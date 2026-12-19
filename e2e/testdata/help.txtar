@@ -1,0 +1,12 @@
+# SPA-149 AC2: zk --help, and zk with no arguments, print the usage and exit 0.
+
+exitcode 0 zk --help
+stdout 'zk verifies code that coding agents write\.'
+stdout '--verbose'
+stdout '--version'
+! stderr .
+cp stdout help.txt
+
+exitcode 0 zk
+cmp stdout help.txt
+! stderr .

@@ -1,0 +1,10 @@
+# SPA-149 AC4: --verbose writes debug logs to stderr, and logs never reach
+# stdout. Without --verbose there are no debug logs.
+
+exitcode 0 zk
+! stderr .
+cp stdout plain.txt
+
+exitcode 0 zk --verbose
+cmp stdout plain.txt
+stderr 'level=DEBUG msg="zk started" version=dev command=zk'

@@ -1,0 +1,12 @@
+# SPA-149 AC3: an unknown command or flag prints what is wrong and how to get
+# the usage on stderr, prints nothing on stdout, and exits 2.
+
+exitcode 2 zk nosuch
+! stdout .
+stderr '^zk: unknown command "nosuch"$'
+stderr '^Run ''zk --help'' for usage\.$'
+
+exitcode 2 zk --nope
+! stdout .
+stderr '^zk: unknown flag: --nope$'
+stderr '^Run ''zk --help'' for usage\.$'
