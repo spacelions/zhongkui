@@ -27,3 +27,9 @@ what gets in. Its hard checks can't be talked out of a verdict, and its
 acceptance review asks for evidence that every criterion really works.
 
 The command is `zk`, short for zhongkui.
+
+## Development
+
+Run `nix develop` to get the tools this repository uses. Entering it also
+installs a pre-push hook, run by [hk](https://hk.jdx.dev), that runs the
+linter and the tests before every push.

@@ -1,0 +1,27 @@
+// Git hooks for this repository. They only remind: CI is what blocks a
+// pull request (see docs/verification.md). Entering `nix develop` installs
+// them.
+amends "hk:/Config.pkl"
+
+local goFiles = List("**/*.go", "go.mod", "go.sum")
+
+hooks {
+  ["pre-push"] {
+    steps {
+      ["golangci-lint"] {
+        glob = goFiles + List(".golangci.yml")
+        // Before the first Go code there is no module to lint.
+        step_condition = "exec_ok('test -f go.mod')"
+        prefix = "nix develop -c"
+        check = "golangci-lint run ./..."
+      }
+      ["go-test"] {
+        // One `nix develop` at a time; two at once contend for its cache.
+        depends = "golangci-lint"
+        glob = goFiles
+        prefix = "nix develop -c"
+        check = "go test ./..."
+      }
+    }
+  }
+}

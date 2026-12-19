@@ -41,8 +41,8 @@ Linear yourself; `zk` or the maintainer records what you report.
   stop and ask.
 - Follow the test rules: no skips, sleeps or retries to get green, and never
   delete a failing or flaky test.
-- Do not skip git hooks (`--no-verify`) or rewrite pushed history (no
-  force-push, no rebase). Merge `main` in to resolve conflicts.
+- Do not skip git hooks (`--no-verify`, `HK=0`) or rewrite pushed history
+  (no force-push, no rebase). Merge `main` in to resolve conflicts.
 - Never merge a pull request, and never push to `main`.
 
 ## Handling review comments

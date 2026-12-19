@@ -626,7 +626,7 @@ linters:
       - linters: [gosec]
         text: "G304|G703"
         path: "^internal/(verify|verdict|pick|patrol|rules|setup|github|linear|claude|agy|git|nix)/"
-      # setup writes executable git hooks and the workflow directory.
+      # setup creates the workflow directory and writes the workflow files.
       - linters: [gosec]
         text: "G30[126]"
         path: "^internal/setup/"
@@ -641,4 +641,8 @@ formatters:
     - gofumpt
   settings:
     gofumpt:
-      extra-rules: true
+      # The same rules as the deprecated `extra-rules: true`.
+      extra:
+        group-params: true
+        clothe-returns: true
+        balance-calls: true
