@@ -61,7 +61,7 @@ same judging code, and posts the result through `internal/github`.
 | Flow | `internal/pick` | `zk pick` and `zk release`. |
 | Flow | `internal/patrol` | `zk patrol`, one pull request at a time. |
 | Flow | `internal/rules` | `zk rules`. |
-| Flow | `internal/setup` | `zk init`: generates the CI workflows and installs the git hooks. |
+| Flow | `internal/setup` | `zk init`: generates the CI workflows. It does not install git hooks: it tells the maintainer to call `zk verify` from the project's own pre-push hook. |
 | Judging | `internal/check` | The hard checks: protected paths, scope, baseline, acceptance criteria versus end-to-end tests, and the rest. |
 | Judging | `internal/lang/golang` | The Go language pack. Parses Go source handed to it with `go/parser`, never `go/packages` (which starts `go list`). Builds the function and type list, finds `//nolint` and newly added skips, sleeps and retries, and normalizes golangci-lint output. |
 | Judging | `internal/accept` | Builds the acceptance question list and verifies the code quoted in answers. |

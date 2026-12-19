@@ -27,3 +27,11 @@ what gets in. Its hard checks can't be talked out of a verdict, and its
 acceptance review asks for evidence that every criterion really works.
 
 The command is `zk`, short for zhongkui.
+
+## Development
+
+You need Nix with flakes enabled, and Git 2.54 or newer. Run `nix develop` to
+get the tools this repository uses. Entering it also registers a pre-push
+hook, run by [hk](https://hk.jdx.dev). It scans every push for secrets. When a
+push changes anything besides documentation, it also runs the linter and the
+tests on the commit being pushed. Format code with `golangci-lint fmt`.

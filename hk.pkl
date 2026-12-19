@@ -1,0 +1,69 @@
+// Git hooks for this repository. A failing check stops the push. Hooks can be
+// skipped, so CI is what counts. Entering `nix develop` registers the hook
+// (see flake.nix), and the hook runs inside that shell.
+//
+// Raw golangci-lint does not know the baseline. Before the baseline gets its
+// first entry, both checks must move to `zk verify`.
+amends "hk:/Config.pkl"
+
+import "hk:/Builtins.pkl"
+
+// Anything but documentation can change what the checks report: Go code, test
+// data (Markdown fixtures included), end-to-end scripts, the lint
+// configuration, the tool versions. hk's `*` also matches `/`, so the
+// documentation is listed by name.
+local everything = "**"
+local docs = List("README.md", "AGENTS.md", "docs/**")
+
+// Before the first Go code there is no module to lint or test.
+local hasModule = "exec_ok('test -f go.mod')"
+
+hooks {
+  ["pre-push"] {
+    steps {
+      // A secret pushed to a public repository is already leaked, so every
+      // push is scanned, documentation included. This scans the pushed
+      // commits, not the files on disk.
+      ["gitleaks"] = (Builtins.gitleaks) { scan = "commits" }
+
+      // The checks below read the files on disk, so those must be exactly the
+      // commit being pushed.
+      ["committed"] {
+        glob = everything
+        exclude = docs
+        check = """
+          to=$(git rev-parse "$HK_TO_REF^{commit}" 2>/dev/null)
+          if [ -n "$HK_TO_REF" ] && [ "$(git rev-parse HEAD)" != "$to" ]; then
+            echo "Check out the branch you are pushing:"
+            echo "the checks read the files on disk."
+            exit 1
+          fi
+          # The same files as `docs` above.
+          changes=$(git status --porcelain -uall -- . \\
+            ':(top,exclude)README.md' ':(top,exclude)AGENTS.md' \\
+            ':(top,exclude)docs/')
+          if [ -n "$changes" ]; then
+            echo "Commit or stash these first:"
+            echo "the checks read the files on disk."
+            echo "$changes"
+            exit 1
+          fi
+          """
+      }
+      ["golangci-lint"] {
+        glob = everything
+        exclude = docs
+        depends = "committed"
+        step_condition = hasModule
+        check = "golangci-lint run ./..."
+      }
+      ["go-test"] {
+        glob = everything
+        exclude = docs
+        depends = "committed"
+        step_condition = hasModule
+        check = "go test ./..."
+      }
+    }
+  }
+}
