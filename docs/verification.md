@@ -23,12 +23,14 @@ else.
    "Bug-fix tests").
 3. **No new rule violations.** golangci-lint and the custom analyzers report
    nothing beyond the baseline.
-4. **Coverage stays at or above the threshold.** Coverage is statement
-   coverage from `go test`, unit and integration tests. Two kinds of number
-   must meet the threshold: the whole repository's, and that of every package
-   the pull request changes, so an untested new file cannot hide behind the
-   total. `cmd/zk`, `internal/testutil` and the small `main` that builds the
-   analyzers into one program are left out.
+4. **Coverage stays at or above the threshold.** Coverage counts statements
+   run by `go test` and by the end-to-end tests: CI builds `zk` with coverage
+   turned on for the end-to-end runs and merges the results. Two numbers must
+   meet the threshold: the whole repository's, and that of the code this pull
+   request adds or changes, so untested new code cannot hide behind the
+   total. Lines that are not statements, such as comments and type
+   declarations, do not count. `cmd/zk`, `internal/testutil` and the small
+   `main` that builds the analyzers into one program are left out.
 5. **The security scanners pass.** Secrets scanning and dependency
    vulnerability checks are declared commands like any other. New
    dependencies are listed in the report.
