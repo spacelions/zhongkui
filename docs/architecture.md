@@ -1,0 +1,134 @@
+# zhongkui architecture
+
+## Principle: judging is separate from doing
+
+Every decision about whether something is right is pure logic: it gets data
+and returns findings. It never touches the network, never starts a process
+and never reads the working tree; file contents and diffs are handed to it.
+Code that talks to GitHub, Linear, `claude`, git or Nix lives in a thin outer
+layer and makes no decisions.
+
+So the judging code is tested without fake servers, and no code exists only to
+make tests possible.
+
+## Modules
+
+| Layer | Directory | Responsibility |
+| -- | -- | -- |
+| Entry | `cmd/zk` | The `zk` binary. Wires the commands together and turns errors into exit codes. |
+| Entry | `internal/cli` | Command definitions and flags; output for people, and `--json` where a program reads it. |
+| Flow | `internal/verify` | `zk verify`: runs the hard checks locally, in git hooks and in CI's parallel jobs. Runs the declared commands through `internal/nix`, gets diffs through `internal/git`, and hands everything to `internal/check`. |
+| Flow | `internal/verdict` | The CI verdict job: collects the parallel jobs' results, runs the checks that only need the diff, and posts the two check results and the verdict comment. |
+| Flow | `internal/pick` | `zk pick` and `zk release`. |
+| Flow | `internal/patrol` | `zk patrol`, one pull request at a time. |
+| Flow | `internal/rules` | `zk rules`. |
+| Flow | `internal/setup` | `zk init`: generates the CI workflows and installs the git hooks. |
+| Judging | `internal/check` | The hard checks: protected paths, scope, baseline, acceptance criteria versus end-to-end tests, and the rest. |
+| Judging | `internal/lang/golang` | The Go language pack. Parses Go source handed to it with `go/parser`, never `go/packages` (which starts `go list`). Builds the function and type list, finds `//nolint` and newly added skips, sleeps and retries, and normalizes golangci-lint output. |
+| Judging | `internal/accept` | Builds the acceptance question list and verifies the code quoted in answers. |
+| Judging | `internal/report` | The single finding format. Renders the verdict-first report, its JSON and zhongkui's comments, and parses them back, so `internal/patrol` reads earlier comments through it. Keeps output within GitHub's size limits. |
+| Judging | `internal/config` | Parses and validates `zhongkui.toml` from the bytes it is given; it never opens files. |
+| Outside world | `internal/github` | GitHub over its HTTP API: pull requests, comments, check runs, workflow artifacts. Takes its token from `GITHUB_TOKEN`, or once from `gh auth token`; never runs other `gh` commands. |
+| Outside world | `internal/linear` | Linear: issues, acceptance criteria, history, comments, states. |
+| Outside world | `internal/claude` | The only place that runs `claude`. |
+| Outside world | `internal/git` | Local git: worktrees, fetch, merge, diffs, file contents at a given commit. |
+| Outside world | `internal/nix` | Runs the project's declared commands inside its Nix dev shell (`nix develop -c`), and checks that the flake and its lock file are there. |
+| Support | `internal/testutil` | Shared test helpers. |
+| Support | `analyzers/` | Custom go/analysis checkers, built into one multichecker binary that `zk verify` runs through `internal/nix`. Protected. |
+| Support | `e2e/` | End-to-end tests written with testscript, in two kinds (see Tests). |
+
+Each outside-world package is named after the one system it talks to, so the
+name says what it does.
+
+## How modules may depend on each other
+
+Dependencies only point down: entry, then flow, then judging and outside
+world. In addition:
+
+- Flow packages never import each other. Something two commands need moves
+  down into the judging or outside-world layer.
+- Judging and outside-world packages never import each other. A flow package
+  fetches data through the outside world and hands it to judging.
+- Outside-world packages never import each other.
+- Inside judging, `internal/report` and `internal/config` sit at the bottom.
+  `internal/lang/golang` may import them, and `internal/check` and
+  `internal/accept` may import all three.
+- `analyzers/` imports only the standard library and `golang.org/x/tools`,
+  never `internal/`, so the base branch's analyzers keep working whatever a
+  pull request changes in `internal/`.
+- Only `_test.go` files may import `internal/testutil`.
+
+The exact allowed imports live in the depguard settings in `.golangci.yml`,
+which the linter enforces.
+
+Language packs sit under `internal/lang/`, one directory per language. There
+is no shared interface while Go is the only language. When a second language
+arrives, the functions that both packs provide become a small interface in
+`internal/lang`.
+
+## Change types and reference implementations
+
+Most changes are one of these types. Each type gets one reference
+implementation during the skeleton phase, listed here once it lands. New code
+of that type follows its reference.
+
+| Change type | Touches | Reference |
+| -- | -- | -- |
+| A new hard check | `internal/check`, a finding kind in `internal/report`, an offline end-to-end test | not yet |
+| A new command or flag | `internal/cli` and one flow package | not yet |
+| A new call to an outside system | one method in the matching outside-world package, tested against a local fake server | not yet |
+| A new language-pack capability | `internal/lang/golang` | not yet |
+| A new custom analyzer | `analyzers/`, with analysistest good and bad examples | not yet |
+
+## Foundational conventions
+
+**Command line.** Commands and flags use cobra, with `SilenceUsage` and
+`SilenceErrors` set. Commands return errors, and `cmd/zk` turns them into the
+exit codes below.
+
+**Configuration.** Project settings live in `zhongkui.toml` at the repository
+root and are parsed with `github.com/pelletier/go-toml/v2`. Verification always
+reads the base branch's copy, handed to the parser as file content. Two rules
+keep it strict:
+
+- Decode with `DisallowUnknownFields`, so a misspelled key is an error instead
+  of being silently ignored.
+- Environment variables and flags never override verification settings, so
+  no run can loosen the project's rules.
+
+Secrets never go in that file: they come from the environment or from logins
+the user already has, such as `gh` and `claude`.
+
+**Output and logging.** Standard output carries the command's result, for
+people or as JSON. Logs go to standard error through `log/slog`; `--verbose`
+adds debug detail.
+
+**Errors.** Wrap errors with context using `fmt.Errorf("...: %w", err)`.
+Exit codes:
+
+- `0`: done, and every check passed;
+- `1`: done, and at least one check failed;
+- `2`: could not finish, for example bad input, a missing tool or an API
+  error.
+
+**Context.** Any function that does I/O takes a `context.Context` as its
+first parameter.
+
+**Wiring.** Outside-world clients take their base URL in their constructor.
+Flow packages take those concrete clients as constructor arguments. There are
+no interfaces that exist only so tests can swap in mocks.
+
+**Tests.**
+
+- Unit tests sit next to the code they test.
+- External programs such as `claude` are faked by putting a fake binary on
+  `PATH`. HTTP APIs are faked in unit and integration tests by pointing the
+  real clients at local servers. Both helpers live in `internal/testutil`, so
+  there are no test-only packages.
+- Offline end-to-end tests, the default, run the compiled `zk` against a
+  temporary git repository, with a fake `claude`. Nothing outside the machine
+  is involved.
+- Live end-to-end tests, behind the `live` build tag, cover everything that
+  talks to GitHub or Linear. They run against a real test GitHub organization
+  and a real test Linear workspace, never against fakes. Each run uses names
+  with a random prefix and cleans up after itself.
