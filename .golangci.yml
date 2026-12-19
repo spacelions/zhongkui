@@ -624,12 +624,11 @@ linters:
               desc: cli reaches judging only through flows
         # Every Go package sits in a module directory that
         # docs/architecture.md lists, or below one; cmd/zk alone has no
-        # subdirectories. Code in any other
-        # directory may import nothing (this rule), and nothing may import it
-        # (the next rule), so a new module directory fails until the
-        # architecture and these settings register it. ${base-path} is the
-        # go.mod directory, so a name such as e2e only counts at the top of
-        # the repository, wherever the clone lives.
+        # subdirectories. Code in any other directory may import nothing (this
+        # rule), and nothing may import it (the next rule), so a new module
+        # directory fails until the architecture and these settings register
+        # it. ${base-path} is the go.mod directory, so a name such as e2e only
+        # counts at the top of the repository, wherever the clone lives.
         unregistered-directory:
           list-mode: strict
           files:

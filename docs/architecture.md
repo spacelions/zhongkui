@@ -117,8 +117,8 @@ world. In addition:
 - No package imports a directory that `./...` skips (a name starting with
   `_` or `.`, or `testdata`), since no linter reads one.
 
-The exact allowed imports live in the depguard settings in `.golangci.yml`,
-which the linter enforces.
+The exact import rules live in `.golangci.yml`, in the depguard settings and
+revive's `imports-blocklist`, which the linter enforces.
 
 Language packs sit under `internal/lang/`, one directory per language. There
 is no shared interface while Go is the only language. When a second language

@@ -135,11 +135,11 @@ the maintainer's admin merge. Planned changes go in their own pull request: a
 documentation pull request from a design discussion, or a rules pull request
 from `zk rules`. The one exception is a protected document that the pull
 request itself made out of date (see "Keeping documents current"). A pull
-request that
-changes rule files is also checked against its own new rules: the
-configuration loads, the analyzers' own tests pass, and running the new rules
-over the whole repository finds no violation beyond the pull request's own
-baseline. The report shows how many baseline entries it adds and removes.
+request that changes rule files is also checked against its own new rules:
+the configuration loads, the analyzers' own tests pass, and running the new
+rules over the whole repository finds no violation beyond the pull request's
+own baseline. The report shows how many baseline entries it adds and
+removes.
 
 Checks always read rules, configuration and the baseline from the base
 branch, so a pull request cannot loosen the rules it is judged by.

@@ -43,18 +43,22 @@ exclude = [
   "./analyzers/cmd/...",
 ]
 
-# Changing any of these fails the protected-files check and needs the
-# maintainer's admin merge. In these patterns `*` never crosses a `/`, and
-# `**` matches any number of directories, so `docs/rules/**` covers
+# Changing anything in either list fails the protected-files check and needs
+# the maintainer's admin merge. In these patterns `*` never crosses a `/`,
+# and `**` matches any number of directories, so `docs/rules/**` covers
 # everything under `docs/rules`.
 [protected]
-paths = [
-  # design documents
+# The protected documents: a code pull request may fix a statement in one
+# that it made out of date (see docs/verification.md).
+documents = [
   "AGENTS.md",
   "docs/brief.md",
   "docs/architecture.md",
   "docs/verification.md",
   "docs/rules/**",
+]
+# Every other protected file.
+files = [
   # zk's own files: this configuration and the baseline
   ".zhongkui/**",
   # rule configuration and custom analyzers
