@@ -28,7 +28,7 @@ make tests possible.
 | Judging | `internal/accept` | Builds the acceptance question list and verifies the code quoted in answers. |
 | Judging | `internal/report` | The single finding format. Renders the verdict-first report, its JSON and zhongkui's comments, and parses them back, so `internal/patrol` reads earlier comments through it. Keeps output within GitHub's size limits. |
 | Judging | `internal/config` | Parses and validates `zhongkui.toml` from the bytes it is given; it never opens files. |
-| Outside world | `internal/github` | GitHub over its HTTP API: pull requests, comments, check runs, workflow artifacts. Takes its token from `GITHUB_TOKEN`, or once from `gh auth token`; never runs other `gh` commands. |
+| Outside world | `internal/github` | GitHub over its HTTP API: pull requests, comments, check runs, workflow artifacts. Takes its token from `GITHUB_TOKEN`, or once from `gh auth token`; never runs other `gh` commands. In CI, the workflow mints a short-lived GitHub App token with `actions/create-github-app-token` and passes it in `GITHUB_TOKEN`, so zk never signs App JWTs or handles the App's private key. |
 | Outside world | `internal/linear` | Linear: issues, acceptance criteria, history, comments, states. |
 | Outside world | `internal/claude` | The only place that runs `claude`. |
 | Outside world | `internal/git` | Local git: worktrees, fetch, merge, diffs, file contents at a given commit. |
@@ -124,7 +124,7 @@ no interfaces that exist only so tests can swap in mocks.
 - External programs such as `claude` are faked by putting a fake binary on
   `PATH`. HTTP APIs are faked in unit and integration tests by pointing the
   real clients at local servers. Both helpers live in `internal/testutil`, so
-  there are no test-only packages.
+  there are no other test-only packages.
 - Offline end-to-end tests, the default, run the compiled `zk` against a
   temporary git repository, with a fake `claude`. Nothing outside the machine
   is involved.
