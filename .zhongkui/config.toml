@@ -1,0 +1,101 @@
+# zhongkui's settings for its own repository, read by zk.
+#
+# zk always reads the base branch's copy, so a pull request cannot loosen the
+# rules it is judged by. Everything in .zhongkui/ is protected.
+# docs/verification.md explains the settings and does not repeat the values.
+#
+# Nothing reads this file yet. Its format is a draft until internal/config is
+# written in milestone M2, and the file changes with it.
+
+# Commands that must pass. zk runs each one from the repository root inside
+# the Nix dev shell (`nix develop -c`).
+#
+# - build and security pass or fail by their exit code.
+# - lint is judged by its findings, not its exit code: only findings beyond
+#   the baseline fail the check. test fails when a test fails, and also when
+#   coverage misses the threshold. zk runs both its own way: golangci-lint
+#   with the base branch's .golangci.yml and machine-readable output, and the
+#   tests with coverage turned on, merging unit and end-to-end coverage. So
+#   how lint and test are written here may change in M2.
+#
+# Live, local-only and smoke tests get their own commands when the first of
+# each kind lands.
+[commands]
+build = "go build ./..."
+lint = "golangci-lint run ./..."
+test = "go test ./..."
+security = [
+  "gitleaks git --redact --no-banner",
+  "govulncheck ./...",
+]
+
+# Both numbers must reach the threshold, in percent: the whole repository's
+# coverage, and that of the code a pull request adds or changes. Unit tests
+# and end-to-end tests both count.
+[coverage]
+threshold = 100
+# Packages left out.
+exclude = [
+  "./cmd/zk",
+  "./internal/testutil/...",
+  # The analyzers' main, listed before it exists: CI reads the base branch's
+  # copy, so listing it in the pull request that adds it would be too late.
+  "./analyzers/cmd/...",
+]
+
+# Changing any of these fails the protected-files check and needs the
+# maintainer's admin merge. In these patterns `*` never crosses a `/`, and
+# `**` matches any number of directories, so `docs/rules/**` covers
+# everything under `docs/rules`.
+[protected]
+paths = [
+  # design documents
+  "AGENTS.md",
+  "docs/brief.md",
+  "docs/architecture.md",
+  "docs/verification.md",
+  "docs/rules/**",
+  # zk's own files: this configuration and the baseline
+  ".zhongkui/**",
+  # rule configuration and custom analyzers
+  ".golangci.yml",
+  "analyzers/**",
+  # gitleaks reads these from the repository root when they exist: a
+  # configuration, which replaces the built-in rules, and an ignore list
+  ".gitleaks.toml",
+  ".gitleaksignore",
+  # environment
+  "flake.nix",
+  "flake.lock",
+  # CI
+  ".github/workflows/**",
+]
+
+# Which agent plays each role. vendor is claude (the `claude` command) or
+# gemini (Antigravity's `agy`), and every model a role names must belong to
+# that vendor. Claude models are aliases, so an upgrade needs no change here;
+# agy has no aliases. A role may also set effort. The acceptance vendor must
+# differ from every vendor that changes code: coding, fixing and conflicts.
+[roles.coding]
+vendor = "claude"
+model = "sonnet"
+
+[roles.fixing]
+vendor = "claude"
+model = "sonnet"
+# Used from the next round on when a problem is still there after a round.
+stronger_model = "opus"
+# Past this many rounds, the pull request goes to the maintainer.
+max_rounds = 3
+
+[roles.conflicts]
+vendor = "claude"
+model = "opus"
+
+[roles.acceptance]
+vendor = "gemini"
+model = "gemini-4-neon-xhigh"
+
+[roles.rules]
+vendor = "claude"
+model = "opus"

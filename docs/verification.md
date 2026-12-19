@@ -2,7 +2,8 @@
 
 This document says what "done" means for a pull request to zhongkui, and why.
 Commands, thresholds and path lists that a program reads live in
-`zhongkui.toml`; this document explains them and does not repeat them.
+`.zhongkui/config.toml`; this document explains them and does not repeat
+them.
 
 ## Done
 
@@ -112,13 +113,14 @@ quietly change them:
 
 - the design documents: the brief, the architecture, this document, the rules
   and `AGENTS.md`;
-- the project configuration, `zhongkui.toml`;
+- zk's own files in `.zhongkui/`: the project configuration and the baseline;
 - the rule configuration and the custom analyzers;
+- the secrets scanner's configuration and ignore list, either of which can
+  turn its rules off;
 - the environment: the Nix flake and its lock file;
-- the CI workflows;
-- the baseline.
+- the CI workflows.
 
-The exact paths are listed in `zhongkui.toml`.
+The exact paths are listed in `.zhongkui/config.toml`.
 
 Any pull request that changes one fails the protected-files check and needs
 the maintainer's admin merge. Planned changes go in their own pull request: a
@@ -134,11 +136,11 @@ branch, so a pull request cannot loosen the rules it is judged by.
 
 ## Baseline
 
-The baseline lists the violations that already existed when a rule was added.
-Each entry records a file, a rule and how many violations of that rule the
-file has, never line numbers. A check fails when a file has more violations of
-a rule than its entry allows, so moving code around inside a file breaks
-nothing.
+The baseline, `.zhongkui/baseline.toml`, lists the violations that already
+existed when a rule was added. Each entry records a file, a rule and how many
+violations of that rule the file has, never line numbers. A check fails when
+a file has more violations of a rule than its entry allows, so moving code
+around inside a file breaks nothing.
 
 - A rules pull request that adds a rule includes that rule's baseline entries
   in the same pull request, so the main branch stays green once it is merged.
@@ -194,11 +196,11 @@ the version the pull request is changing, so a pull request cannot change its
 own judge. A new check takes effect on the next pull request after it merges,
 without waiting for a release; releases are only for other projects.
 
-Until the smallest hard checks are on main (reading `zhongkui.toml`, running
-the declared commands, comparing lint results with the baseline, checking
-protected files and posting check results as the App), CI runs the existing
-tools directly: golangci-lint, and `go test` with coverage. The maintainer
-reads every line of those first pull requests.
+Until the smallest hard checks are on main (reading `.zhongkui/config.toml`,
+running the declared commands, comparing lint results with the baseline,
+checking protected files and posting check results as the App), CI runs the
+existing tools directly: golangci-lint, and `go test` with coverage. The
+maintainer reads every line of those first pull requests.
 
 ## Test rules
 

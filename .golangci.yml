@@ -145,7 +145,7 @@ linters:
             - "**/internal/lang/**"
           deny:
             - pkg: "github.com/pelletier/go-toml"
-              desc: only internal/config parses zhongkui.toml
+              desc: only internal/config parses TOML
         judging-stays-pure:
           list-mode: lax
           files:

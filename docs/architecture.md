@@ -24,9 +24,9 @@ Judging is kept pure for four reasons:
    network hiccup or a new push. Handed the data, its verdict depends on that
    data alone, and the report can say exactly what was judged.
 2. **It cannot read the wrong rules.** Rules always come from the base branch.
-   A check that read `zhongkui.toml` from disk could pick up the pull
-   request's own edited copy, so a pull request could loosen the rules it is
-   judged by.
+   A check that read `.zhongkui/config.toml` from disk could pick up the
+   pull request's own edited copy, so a pull request could loosen the rules
+   it is judged by.
 3. **The same judging runs in three places:** `zk verify` locally, CI's
    parallel jobs, and CI's verdict job. Each gets its data differently, and
    judging does not need to know where it runs.
@@ -40,7 +40,7 @@ Judging is kept pure for four reasons:
 zk verify              entry: takes the command
 └─ internal/verify     flow: runs the steps in order
    ├─ internal/git     outside world: which files changed against the
-   │                   base branch, and the base branch's zhongkui.toml
+   │                   base branch, and the base branch's .zhongkui/config.toml
    ├─ internal/config  judging: parses the configuration
    ├─ internal/check   judging: which changes touch protected files
    └─ internal/report  judging: writes the report for cli to print
@@ -66,7 +66,7 @@ same judging code, and posts the result through `internal/github`.
 | Judging | `internal/lang/golang` | The Go language pack. Parses Go source handed to it with `go/parser`, never `go/packages` (which starts `go list`). Builds the function and type list, finds `//nolint` and newly added skips, sleeps and retries, and normalizes golangci-lint output. |
 | Judging | `internal/accept` | Builds the acceptance question list and verifies the code quoted in answers. |
 | Judging | `internal/report` | The single finding format. Renders the verdict-first report, its JSON and zhongkui's comments, and parses them back, so `internal/patrol` reads earlier comments through it. Keeps output within GitHub's size limits. |
-| Judging | `internal/config` | Parses and validates `zhongkui.toml` from the bytes it is given; it never opens files. |
+| Judging | `internal/config` | Parses and validates zk's files in `.zhongkui/`, the configuration and the baseline, from the bytes it is given; it never opens files. |
 | Outside world | `internal/github` | GitHub over its HTTP API: pull requests, comments, check runs, workflow artifacts. Takes its token from `GITHUB_TOKEN`, or once from `gh auth token`; never runs other `gh` commands. In CI, the workflow mints a short-lived GitHub App token with `actions/create-github-app-token` and passes it in `GITHUB_TOKEN`, so zk never signs App JWTs or handles the App's private key. |
 | Outside world | `internal/linear` | Linear: issues, acceptance criteria, history, comments, states. |
 | Outside world | `internal/claude` | The only place that runs `claude`. Implements the agent contract. |
@@ -75,7 +75,7 @@ same judging code, and posts the result through `internal/github`.
 | Outside world | `internal/nix` | Runs the project's declared commands inside its Nix dev shell (`nix develop -c`), and checks that the flake and its lock file are there. |
 | Contract | `internal/agent` | The agent contract: the types and the one interface that `internal/claude` and `internal/agy` implement and that flows call. Nothing else. |
 | Support | `internal/testutil` | Shared test helpers. |
-| Support | `analyzers/` | Custom go/analysis checkers, built into one multichecker binary that `zk verify` runs through `internal/nix`. Protected. |
+| Support | `analyzers/` | Custom go/analysis checkers, built into one multichecker binary that `zk verify` runs through `internal/nix`. Its `main` sits under `analyzers/cmd/`. Protected. |
 | Support | `e2e/` | End-to-end tests written with testscript, in two kinds (see Tests). |
 
 Each outside-world package is named after the one system it talks to, so the
@@ -129,17 +129,21 @@ never in CI.
   for one-off runs, the JSON shape of the result. Reading `AGENTS.md` is not a
   method: both command-line tools already do it in the project directory.
   Flows depend only on this contract.
-- **Roles are configured.** `zhongkui.toml` names a vendor and a model for
-  each role: coding, fixing, conflict resolution, acceptance and rules, plus an
-  optional effort level, which both `claude` and `agy` accept as `--effort`.
-  The default is Claude to write and Gemini to review, and any role can be
-  switched.
+- **Roles are configured.** `.zhongkui/config.toml` names a vendor and a
+  model for each role: coding, fixing, conflict resolution, acceptance and
+  rules, plus an optional effort level, which both `claude` and `agy` accept
+  as `--effort`. The default is Claude to write and Gemini to review, and any
+  role can be switched. Claude models are named by alias, such as `opus`, so
+  an upgrade needs no configuration change. `agy` has no aliases, so its
+  model names change when Gemini's do.
 - **The writer never reviews its own work.** The acceptance role's vendor must
   differ from the vendor of every role that changes code: coding, fixing and
   conflict resolution. `internal/config` rejects a configuration that breaks
   this, since otherwise one vendor could fix code and then accept its own fix.
-  A fresh session of the same model brings a new view but the same blind
-  spots.
+  `agy` also runs Claude models, so `internal/config` also checks that every
+  model a role names, the stronger fixing model included, belongs to its
+  role's vendor. A fresh session of the same model brings a new view but the
+  same blind spots.
 - **No fallback across vendors.** When one vendor fails, the other does not
   step in, since that could break the rule above. The step is left undone and
   the next `zk patrol` tries again.
@@ -167,17 +171,17 @@ of that type follows its reference.
 `SilenceErrors` set. Commands return errors, and `cmd/zk` turns them into the
 exit codes below.
 
-**Configuration.** Project settings live in `zhongkui.toml` at the repository
-root and are parsed with `github.com/pelletier/go-toml/v2`. Verification always
-reads the base branch's copy, handed to the parser as file content. Two rules
-keep it strict:
+**Configuration.** Project settings live in `.zhongkui/config.toml` and the
+baseline in `.zhongkui/baseline.toml`. `internal/config` parses both with
+`github.com/pelletier/go-toml/v2`. Verification always reads the base branch's
+copies, handed to the parser as file content. Two rules keep them strict:
 
 - Decode with `DisallowUnknownFields`, so a misspelled key is an error instead
   of being silently ignored.
 - Environment variables and flags never override verification settings, so
   no run can loosen the project's rules.
 
-Secrets never go in that file: they come from the environment or from logins
+Secrets never go in `.zhongkui/`: they come from the environment or from logins
 the user already has, such as `gh`, `claude` and `agy`.
 
 **Output and logging.** Standard output carries the command's result, for
