@@ -6,10 +6,14 @@
 // first entry, both checks must move to `zk verify`.
 amends "hk:/Config.pkl"
 
+import "hk:/Builtins.pkl"
+
 // Anything but documentation can change what the checks report: Go code, test
-// data, end-to-end scripts, the lint configuration, the tool versions.
+// data (Markdown fixtures included), end-to-end scripts, the lint
+// configuration, the tool versions. hk's `*` also matches `/`, so the
+// documentation is listed by name.
 local everything = "**"
-local docs = List("**/*.md", "docs/**")
+local docs = List("README.md", "AGENTS.md", "docs/**")
 
 // Before the first Go code there is no module to lint or test.
 local hasModule = "exec_ok('test -f go.mod')"
@@ -17,21 +21,27 @@ local hasModule = "exec_ok('test -f go.mod')"
 hooks {
   ["pre-push"] {
     steps {
-      // The checks read the files on disk, so those must be exactly the
+      // A secret pushed to a public repository is already leaked, so every
+      // push is scanned, documentation included. This scans the pushed
+      // commits, not the files on disk.
+      ["gitleaks"] = (Builtins.gitleaks) { scan = "commits" }
+
+      // The checks below read the files on disk, so those must be exactly the
       // commit being pushed.
       ["committed"] {
         glob = everything
         exclude = docs
         check = """
-          if [ -n "$HK_TO_REF" ] && [ "$(git rev-parse HEAD)" != "$HK_TO_REF" ]
-          then
+          to=$(git rev-parse "$HK_TO_REF^{commit}" 2>/dev/null)
+          if [ -n "$HK_TO_REF" ] && [ "$(git rev-parse HEAD)" != "$to" ]; then
             echo "Check out the branch you are pushing:"
             echo "the checks read the files on disk."
             exit 1
           fi
-          md=':(exclude)*.md'
-          docs=':(exclude)docs/'
-          changes=$(git status --porcelain -uall -- . "$md" "$docs")
+          # The same files as `docs` above.
+          changes=$(git status --porcelain -uall -- . \\
+            ':(top,exclude)README.md' ':(top,exclude)AGENTS.md' \\
+            ':(top,exclude)docs/')
           if [ -n "$changes" ]; then
             echo "Commit or stash these first:"
             echo "the checks read the files on disk."
