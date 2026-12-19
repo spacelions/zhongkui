@@ -99,6 +99,8 @@ linters:
         - name: argument-limit
           arguments: [6]
         - name: context-as-argument
+          arguments:
+            - allow-types-before: "*testing.T,*testing.B,*testing.F,testing.TB"
 
     depguard:
       rules:
@@ -134,6 +136,16 @@ linters:
               desc: judging code never reads files; the caller hands it content
             - pkg: "io/ioutil"
               desc: judging code never reads files; the caller hands it content
+        only-config-parses-toml:
+          list-mode: lax
+          files:
+            - "**/internal/check/**"
+            - "**/internal/accept/**"
+            - "**/internal/report/**"
+            - "**/internal/lang/**"
+          deny:
+            - pkg: "github.com/pelletier/go-toml"
+              desc: only internal/config parses zhongkui.toml
         judging-stays-pure:
           list-mode: lax
           files:
@@ -146,6 +158,8 @@ linters:
             - pkg: "os/exec"
               desc: judging code never starts a process
             - pkg: "os/user"
+              desc: judging code never looks at the machine
+            - pkg: "os/signal"
               desc: judging code never looks at the machine
             - pkg: "syscall"
               desc: judging code never makes system calls
@@ -468,6 +482,73 @@ linters:
           deny:
             - pkg: "github.com/spacelions/zhongkui/internal"
               desc: analyzers import only the standard library and x/tools
+        analyzers-only-in-analyzers:
+          list-mode: lax
+          files: ["!**/analyzers/**"]
+          deny:
+            - pkg: "github.com/spacelions/zhongkui/analyzers"
+              desc: analyzers are a separate program; zk never imports them
+        testutil-stays-a-helper:
+          list-mode: lax
+          files: ["**/internal/testutil/**"]
+          deny:
+            - pkg: "github.com/spacelions/zhongkui/internal/cli"
+              desc: testutil holds generic helpers, not product code
+            - pkg: "github.com/spacelions/zhongkui/internal/verify"
+              desc: testutil holds generic helpers, not product code
+            - pkg: "github.com/spacelions/zhongkui/internal/verdict"
+              desc: testutil holds generic helpers, not product code
+            - pkg: "github.com/spacelions/zhongkui/internal/pick"
+              desc: testutil holds generic helpers, not product code
+            - pkg: "github.com/spacelions/zhongkui/internal/patrol"
+              desc: testutil holds generic helpers, not product code
+            - pkg: "github.com/spacelions/zhongkui/internal/rules"
+              desc: testutil holds generic helpers, not product code
+            - pkg: "github.com/spacelions/zhongkui/internal/setup"
+              desc: testutil holds generic helpers, not product code
+            - pkg: "github.com/spacelions/zhongkui/internal/check"
+              desc: testutil holds generic helpers, not product code
+            - pkg: "github.com/spacelions/zhongkui/internal/accept"
+              desc: testutil holds generic helpers, not product code
+            - pkg: "github.com/spacelions/zhongkui/internal/lang"
+              desc: testutil holds generic helpers, not product code
+            - pkg: "github.com/spacelions/zhongkui/internal/github"
+              desc: testutil holds generic helpers, not product code
+            - pkg: "github.com/spacelions/zhongkui/internal/linear"
+              desc: testutil holds generic helpers, not product code
+            - pkg: "github.com/spacelions/zhongkui/internal/claude"
+              desc: testutil holds generic helpers, not product code
+            - pkg: "github.com/spacelions/zhongkui/internal/git$"
+              desc: testutil holds generic helpers, not product code
+            - pkg: "github.com/spacelions/zhongkui/internal/git/"
+              desc: testutil holds generic helpers, not product code
+            - pkg: "github.com/spacelions/zhongkui/internal/nix"
+              desc: testutil holds generic helpers, not product code
+
+        # Entry: cli defines commands and calls flows. cmd/zk builds the
+        # outside-world clients and the flows and hands them to cli.
+        cli-goes-through-flows:
+          list-mode: lax
+          files: ["**/internal/cli/**"]
+          deny:
+            - pkg: "github.com/spacelions/zhongkui/internal/github"
+              desc: cli reaches the outside world only through flows
+            - pkg: "github.com/spacelions/zhongkui/internal/linear"
+              desc: cli reaches the outside world only through flows
+            - pkg: "github.com/spacelions/zhongkui/internal/claude"
+              desc: cli reaches the outside world only through flows
+            - pkg: "github.com/spacelions/zhongkui/internal/git$"
+              desc: cli reaches the outside world only through flows
+            - pkg: "github.com/spacelions/zhongkui/internal/git/"
+              desc: cli reaches the outside world only through flows
+            - pkg: "github.com/spacelions/zhongkui/internal/nix"
+              desc: cli reaches the outside world only through flows
+            - pkg: "github.com/spacelions/zhongkui/internal/check"
+              desc: cli reaches judging only through flows
+            - pkg: "github.com/spacelions/zhongkui/internal/accept"
+              desc: cli reaches judging only through flows
+            - pkg: "github.com/spacelions/zhongkui/internal/lang"
+              desc: cli reaches judging only through flows
 
   exclusions:
     rules:
@@ -485,17 +566,20 @@ linters:
       # Flow, outside-world and test-helper packages read files at paths
       # they are given.
       - linters: [gosec]
-        text: "G304"
-        path: "^internal/(verify|verdict|pick|patrol|rules|setup|github|linear|claude|git|nix|testutil)/"
-      # setup writes executable git hooks and the workflow directory, and
-      # testutil writes fake binaries; both need those permissions.
+        text: "G304|G703"
+        path: "^internal/(verify|verdict|pick|patrol|rules|setup|github|linear|claude|git|nix)/"
+      # setup writes executable git hooks and the workflow directory.
       - linters: [gosec]
         text: "G30[126]"
-        path: "^internal/(setup|testutil)/"
+        path: "^internal/setup/"
+      # Test code runs fake binaries, uses fake tokens and writes temporary
+      # files on purpose; security findings there are noise.
+      - linters: [gosec]
+        path: "_test\\.go|^e2e/|^internal/testutil/"
 
 formatters:
   enable:
-    - gofmt
+    # gofumpt is a stricter gofmt; enabling both reports issues twice.
     - gofumpt
   settings:
     gofumpt:

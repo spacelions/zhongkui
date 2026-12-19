@@ -26,7 +26,13 @@ needs the maintainer's admin merge.
 
 golangci-lint runs with the `live` build tag, so the live end-to-end tests
 are checked too, and it keeps every issue on a line, so baseline counts are
-exact.
+exact. Each finding is identified by linter and sub-rule, such as
+`revive/file-length-limit`, `gosec/G204` or `depguard/judging-stays-pure`, and
+the baseline counts per file and per such rule, so fixing one kind of finding
+never lets another kind slip through.
+
+Test code, `e2e/` and `internal/testutil` follow every rule except gosec:
+they run fake binaries, use fake tokens and write temporary files on purpose.
 
 ## Hard rules
 
@@ -36,15 +42,16 @@ exact.
 | Non-test functions have at most 80 lines, comments included, and 60 statements | `funlen` | The maintainer's standing rules |
 | Function and method declarations have at most 6 named parameters | revive `argument-limit` | The maintainer's standing rules |
 | Lines have at most 80 characters, counting a tab as one | `lll` | The maintainer's standing rules |
-| Code is formatted with gofmt and gofumpt | golangci-lint formatters | The maintainer's standing rules |
+| Code is formatted with gofumpt, a stricter gofmt | golangci-lint formatters | The maintainer's standing rules |
 | Packages and exported names have doc comments | revive `package-comments` and `exported` | The maintainer's standing rules |
 | Imports follow the layers in the architecture | `depguard` | `docs/architecture.md` |
-| Non-test judging code imports only the standard library, other judging packages and the TOML parser | `depguard` | `docs/architecture.md` |
-| Judging code never imports `os` (tests excepted), `os/exec`, system calls, networking, `go/build`, `go/importer` or `go/packages` | `depguard` | `docs/architecture.md` |
+| Non-test judging code imports only the standard library and other judging packages; `internal/config` may also import the TOML parser, and nothing else in judging may | `depguard` | `docs/architecture.md` |
+| Judging code never imports `os` (tests excepted), `os/exec`, `os/user`, `os/signal`, system calls, networking, `go/build`, `go/importer` or `go/packages` | `depguard` | `docs/architecture.md` |
+| `internal/cli` reaches the outside world and judging only through flow packages; `cmd/zk` builds the clients and flows and hands them to it | `depguard` | `docs/architecture.md` |
 | Only the outside-world packages and `internal/testutil` import `os/exec`, `golang.org/x/sys/execabs` or `net/http` | `depguard` | `docs/architecture.md` |
-| Only test files and `internal/testutil` itself import `internal/testutil` | `depguard` | `docs/architecture.md` |
-| `analyzers/` imports only the standard library, `golang.org/x/tools` and its own packages | `depguard` | `docs/architecture.md` |
-| A `context.Context` parameter comes first | revive `context-as-argument` | `docs/architecture.md` |
+| Only test files and `internal/testutil` itself import `internal/testutil`, and `internal/testutil` imports no product package except `internal/report` and `internal/config` | `depguard` | `docs/architecture.md` |
+| `analyzers/` imports only the standard library, `golang.org/x/tools` and its own packages, and nothing outside `analyzers/` imports it | `depguard` | `docs/architecture.md` |
+| A `context.Context` parameter comes first, after `*testing.T` and its relatives in test helpers | revive `context-as-argument` | `docs/architecture.md` |
 | `fmt.Errorf` wraps errors with `%w` | `errorlint`, which also requires `errors.Is` and `errors.As` for comparisons | `docs/architecture.md` |
 | Every `//nolint` names its linter and gives a reason | `nolintlint` | `docs/verification.md` |
 | Style, complexity, testing, correctness, security, performance and modern-Go checks | the other linters enabled in `.golangci.yml` | The maintainer's standing rules |
