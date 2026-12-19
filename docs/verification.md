@@ -150,8 +150,8 @@ evidence, and the same file runs in CI.
 - **Local-only** tests are tagged and run only on the maintainer's machine.
   The report marks them "verified locally only".
 
-Real `claude` calls happen only in smoke tests behind a manual tag. Every
-other test uses a fake `claude` on `PATH`.
+Real `claude` and `agy` calls happen only in smoke tests behind a manual tag.
+Every other test uses fake `claude` and `agy` binaries on `PATH`.
 
 ## Environment
 
