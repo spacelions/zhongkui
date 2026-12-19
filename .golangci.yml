@@ -529,7 +529,9 @@ linters:
         # outside-world clients and the flows and hands them to cli.
         cli-goes-through-flows:
           list-mode: lax
-          files: ["**/internal/cli/**"]
+          # cli tests build real flows from real clients pointed at local
+          # servers, so they may import outside-world packages.
+          files: ["**/internal/cli/**", "!$test"]
           deny:
             - pkg: "github.com/spacelions/zhongkui/internal/github"
               desc: cli reaches the outside world only through flows

@@ -31,8 +31,14 @@ exact. Each finding is identified by linter and sub-rule, such as
 the baseline counts per file and per such rule, so fixing one kind of finding
 never lets another kind slip through.
 
-Test code, `e2e/` and `internal/testutil` follow every rule except gosec:
-they run fake binaries, use fake tokens and write temporary files on purpose.
+Test code, `e2e/` and `internal/testutil` follow every rule, with two
+exceptions:
+
+- gosec does not run there: tests run fake binaries, use fake tokens and
+  write temporary files on purpose.
+- Test files are exempt from the size and complexity limits: file length,
+  function length, gocyclo, nestif, dupl and goconst. Line length and every
+  other rule still apply.
 
 ## Hard rules
 
