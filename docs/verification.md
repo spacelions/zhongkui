@@ -50,12 +50,17 @@ just as they skip acceptance.
 - no clarification is waiting for an answer;
 - every comment has been handled.
 
-CI never checks these, so it never waits for the maintainer's machine.
+CI never checks these, so it never waits for the maintainer's machine. One
+hard check is handled differently: a failing protected-files check never
+holds up a pull request whose only protected changes are to protected
+documents (see "Keeping documents current").
 
 The acceptance report answers two kinds of question: whether the tests fully
-check each acceptance criterion, and whether the structure holds, including
-the soft rules in `docs/rules/soft.md` and whether the change made any
-statement in the protected documents out of date.
+check each acceptance criterion, and whether the structure holds. The
+structure questions include the soft rules in `docs/rules/soft.md`, whether
+the change made any statement in the protected documents out of date, and
+whether its edits to those documents only bring statements up to date
+without changing a rule.
 
 A pull request without a linked issue gets every check except behavior: its
 report says behavior was not verified. Acceptance criteria written in a pull
@@ -128,8 +133,9 @@ The exact paths are listed in `.zhongkui/config.toml`.
 Any pull request that changes one fails the protected-files check and needs
 the maintainer's admin merge. Planned changes go in their own pull request: a
 documentation pull request from a design discussion, or a rules pull request
-from `zk rules`. The one exception is a document that the pull request itself
-made out of date (see "Keeping documents current"). A pull request that
+from `zk rules`. The one exception is a protected document that the pull
+request itself made out of date (see "Keeping documents current"). A pull
+request that
 changes rule files is also checked against its own new rules: the
 configuration loads, the analyzers' own tests pass, and running the new rules
 over the whole repository finds no violation beyond the pull request's own
@@ -149,19 +155,24 @@ pull request that changes the code updates them too.
 
 When a pull request makes a statement in a protected document out of date,
 the same pull request fixes it, whether its author or a review noticed. The
-document is fixed only when the code is right. A statement that says never,
-only, must or always is a rule: code that breaks it is changed instead, or
-its author stops and asks, and changing a rule needs a documentation pull
-request first.
+document is fixed only when the code is right. Any statement that limits
+what code may or must do is a rule: words such as never, only, must, always,
+do not, no and nothing mark one, and everything in `docs/rules/` is one.
+Code that breaks a rule is changed instead, or its author stops and asks;
+changing a rule needs its own documentation or rules pull request first.
 
-The protected-files check fails as usual. `zk patrol` never asks an agent to
-fix that failure: the pull request goes to the maintainer, who reads the
-change and admin-merges it.
+The protected-files check fails as usual, and no agent is ever asked to fix
+that failure. When the only protected files a pull request changed are
+protected documents, `zk patrol` carries on as usual: acceptance runs, other
+problems get fixed, and once everything else is ready the issue moves to In
+Review with the changed statements under "needs your eyes". The maintainer
+reads them and admin-merges. A change to any other protected file goes to
+the maintainer straight away, as a clarification.
 
 Until `zk patrol` runs acceptance, the maintainer asks the other vendor's AI
-to review each pull request, and that review asks whether the pull request
-made any statement in these documents out of date. After that, the
-acceptance report asks.
+to review each pull request. That review asks whether the pull request made
+any statement in these documents out of date, and whether its edits to them
+only bring statements up to date. After that, the acceptance report asks.
 
 ## Baseline
 

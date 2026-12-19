@@ -101,6 +101,15 @@ linters:
         - name: context-as-argument
           arguments:
             - allow-types-before: "*testing.T,*testing.B,*testing.F,testing.TB"
+        # Directories that ./... skips (names starting with _ or ., and
+        # testdata) are never linted, so nothing may import them, at any
+        # depth. depguard matches only prefixes, so revive does this. Each
+        # argument is a regular expression for the import path.
+        - name: imports-blocklist
+          arguments:
+            - 'github\.com/spacelions/zhongkui/(.*/)?_.*'
+            - 'github\.com/spacelions/zhongkui/(.*/)?\..*'
+            - 'github\.com/spacelions/zhongkui/(.*/)?testdata(/.*)?'
 
     depguard:
       rules:
@@ -536,6 +545,12 @@ linters:
           deny:
             - pkg: "github.com/spacelions/zhongkui/analyzers"
               desc: analyzers are a separate program; zk never imports them
+        e2e-only-in-e2e:
+          list-mode: lax
+          files: ["!${base-path}/e2e/**"]
+          deny:
+            - pkg: "github.com/spacelions/zhongkui/e2e"
+              desc: end-to-end tests are a separate harness; nothing imports them
         testutil-stays-a-helper:
           list-mode: lax
           files: ["${base-path}/internal/testutil/**"]
@@ -608,7 +623,8 @@ linters:
             - pkg: "github.com/spacelions/zhongkui/internal/lang"
               desc: cli reaches judging only through flows
         # Every Go package sits in a module directory that
-        # docs/architecture.md lists, or below one. Code in any other
+        # docs/architecture.md lists, or below one; cmd/zk alone has no
+        # subdirectories. Code in any other
         # directory may import nothing (this rule), and nothing may import it
         # (the next rule), so a new module directory fails until the
         # architecture and these settings register it. ${base-path} is the
@@ -618,7 +634,8 @@ linters:
           list-mode: strict
           files:
             - "$all"
-            - "!${base-path}/cmd/zk/**"
+            # cmd/zk is a single package: only its own files are exempt.
+            - "!${base-path}/cmd/zk/*.go"
             - "!${base-path}/internal/cli/**"
             - "!${base-path}/internal/verify/**"
             - "!${base-path}/internal/verdict/**"
@@ -642,21 +659,27 @@ linters:
             - "!${base-path}/analyzers/**"
             - "!${base-path}/e2e/**"
           allow:
-            # Matches no real package, so every import is denied; the deny
-            # entries only add the reason to the message.
+            # Matches no real package, so every import is denied. The deny
+            # entries add the reason for standard-library and module imports;
+            # other imports get depguard's plain message.
             - "invalid.invalid/no-package"
           deny:
             - pkg: "$gostd"
               desc: this directory is not in the module table; stop and ask
-            - pkg: "github.com/spacelions/zhongkui"
+            - pkg: "github.com/spacelions/zhongkui$"
               desc: this directory is not in the module table; stop and ask
-        # Directories that `./...` skips, such as names starting with `_` and
-        # `testdata`, are never linted, yet they can still be imported. So
-        # every package imports only packages in the module table.
+            - pkg: "github.com/spacelions/zhongkui/"
+              desc: this directory is not in the module table; stop and ask
+        # Every package imports only packages in the module table, so code
+        # that sits outside it is never pulled in. Directories that ./...
+        # skips, which no rule lints, are blocked by revive's
+        # imports-blocklist at any depth.
         imports-registered-modules-only:
           list-mode: lax
           deny:
-            - pkg: "github.com/spacelions/zhongkui"
+            - pkg: "github.com/spacelions/zhongkui$"
+              desc: import only packages in the module table; stop and ask
+            - pkg: "github.com/spacelions/zhongkui/"
               desc: import only packages in the module table; stop and ask
           allow:
             - "github.com/spacelions/zhongkui/internal/cli$"

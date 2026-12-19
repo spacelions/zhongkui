@@ -54,7 +54,7 @@ same judging code, and posts the result through `internal/github`.
 
 | Layer | Directory | Responsibility |
 | -- | -- | -- |
-| Entry | `cmd/zk` | The `zk` binary. Builds the outside-world clients and the flows, picks each role's agent from the configuration, hands the flows to `internal/cli`, and turns errors into exit codes. |
+| Entry | `cmd/zk` | The `zk` binary, a single package with no subdirectories. Builds the outside-world clients and the flows, picks each role's agent from the configuration, hands the flows to `internal/cli`, and turns errors into exit codes. |
 | Entry | `internal/cli` | Command definitions and flags; output for people, and `--json` where a program reads it. |
 | Flow | `internal/verify` | `zk verify`: runs the hard checks locally, in git hooks and in CI's parallel jobs. Runs the declared commands through `internal/nix`, gets diffs through `internal/git`, and hands everything to `internal/check`. |
 | Flow | `internal/verdict` | The CI verdict job: collects the parallel jobs' results, runs the checks that only need the diff, and posts the two check results and the verdict comment. |
@@ -92,9 +92,9 @@ world. In addition:
   fetches data through the outside world and hands it to judging.
 - Outside-world packages never import each other.
 - Inside judging, `internal/report` and `internal/config` sit at the bottom.
-  `internal/lang/golang` may import them, and `internal/check` and
-  `internal/accept` may import all three, but not each other. Only
-  `internal/config` parses TOML.
+  The language packs under `internal/lang/` may import them, and
+  `internal/check` and `internal/accept` may import all three, but not each
+  other. Only `internal/config` parses TOML.
 - `internal/cli` reaches the outside world and judging only through flow
   packages.
 - Only outside-world packages start processes or make HTTP calls.
@@ -107,11 +107,15 @@ world. In addition:
   imports it.
 - Only `_test.go` files may import `internal/testutil`, and it imports no
   product package except `internal/report` and `internal/config`.
-- Every Go package sits in a directory in the module table, or below one.
-  depguard checks this both ways: code in any other directory may import
-  nothing, and no package may import it. So a new module needs this document
-  and the depguard settings changed first. A new directory inside a module,
-  such as a language pack under `internal/lang/`, needs neither.
+- Nothing outside `e2e/` imports a package in `e2e/`.
+- Every Go package sits in a directory in the module table, or below one;
+  `cmd/zk` alone has no subdirectories. depguard checks this both ways: code
+  in any other directory may import nothing, and no package may import it.
+  So a new module needs this document and the depguard settings changed
+  first. A new directory inside a module, such as a language pack under
+  `internal/lang/`, needs neither.
+- No package imports a directory that `./...` skips (a name starting with
+  `_` or `.`, or `testdata`), since no linter reads one.
 
 The exact allowed imports live in the depguard settings in `.golangci.yml`,
 which the linter enforces.
@@ -205,8 +209,8 @@ Exit codes:
 first parameter; in test helpers it comes right after `*testing.T`.
 
 **Package comments.** Each package's doc comment says what the package does
-and how, in more detail than the module table above, which keeps one line per
-module. The comment changes with the code, in the same pull request. When a
+and how, in more detail than the module table above, which aims for one line
+per module. The comment changes with the code, in the same pull request. When a
 package is written, its comment takes over the details this document gives
 about it, and the maintainer trims them from this document in the next
 documentation pull request.
