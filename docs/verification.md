@@ -18,10 +18,6 @@ else.
 1. **Every acceptance criterion has an end-to-end test.** Each test names the
    criterion it proves, and the results belong to the latest commit. Unit
    tests count toward coverage but are not evidence for a criterion.
-   Exception: an issue labeled `internal` in Linear has no user-facing
-   behavior, so unit or integration tests that name its criteria are its
-   evidence, and the report says so. The label is set when the issue is
-   split, never by the coding agent.
 2. **A bug fix proves the bug.** When the linked Linear issue has the Bug
    label, its tests must fail on the old program and pass on the new one (see
    "Bug-fix tests").
