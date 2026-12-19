@@ -72,12 +72,13 @@ through a permitted package is caught by the soft rule "Judging code is handed
 its data". Elsewhere, calls such as `os.StartProcess` are not checked at all;
 review catches them.
 
-Tools treat a file as generated, and skip it, by rules of their own:
-golangci-lint by Go's rule for a header before the package clause, even an
-indented one, and revive, staticcheck and unused for a marker line anywhere,
-even inside a string. The configuration cannot turn off the last three.
-Every marker contains `DO NOT EDIT`, so every Go file containing that text
-is highlighted for the maintainer instead (see `docs/verification.md`).
+Tools treat a file as generated, and skip checks on it, by rules of their
+own: golangci-lint by Go's rule for a header before the package clause, even
+an indented one, and revive and staticcheck for a marker line anywhere, even
+inside a string. The configuration cannot turn off those two; unused's own
+rule is turned off, so it follows golangci-lint's. Every marker contains
+`DO NOT EDIT`, so every Go file containing that text is highlighted for the
+maintainer instead (see `docs/verification.md`).
 
 One forbidden import can match more than one rule, and each match is reported.
 The counts stay the same from run to run, so the baseline still works.

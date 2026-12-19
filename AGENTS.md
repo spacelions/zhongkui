@@ -43,9 +43,10 @@ Linear yourself; `zk` or the maintainer records what you report.
   code breaks a rule, meaning any statement that limits what code may or must
   do (one with never, only, must, always, do not, no or nothing, say, or
   anything in `docs/rules/`), change the code, or stop and ask.
-- Do not add `//nolint` or a similar suppression, and do not write
-  `DO NOT EDIT` in a file you wrote: tools then skip it. If a rule seems
-  wrong, stop and ask.
+- Do not add `//nolint` or a similar suppression, and do not put a
+  generated-code marker, such as a `// Code generated ... DO NOT EDIT.` line,
+  in a Go file you wrote: tools skip checks on a file with one. If a rule
+  seems wrong, stop and ask.
 - Follow the test rules: no skips, sleeps or retries to get green, and never
   delete a failing or flaky test.
 - Do not skip or weaken git hooks, for example with `--no-verify`, an

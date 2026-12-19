@@ -90,6 +90,10 @@ linters:
     nolintlint:
       require-explanation: true
       require-specific: true
+    unused:
+      # Let exclusions.generated decide which files are generated, instead of
+      # unused's own scan for a marker line anywhere in a file.
+      generated-is-used: false
     revive:
       enable-default-rules: true
       rules:
@@ -731,10 +735,11 @@ linters:
     # DO NOT EDIT." comment before the package clause, even an indented one.
     # The "lax" mode would also skip any file whose leading comments merely
     # say "do not edit". strict is the default; it is written out so it
-    # cannot change unnoticed. revive, staticcheck and unused still skip, by
-    # checks of their own that cannot be turned off here, a file with a
-    # marker line anywhere in it. Every marker contains "DO NOT EDIT", so zk
-    # highlights every Go file containing it (docs/verification.md).
+    # cannot change unnoticed. revive and staticcheck still skip checks on a
+    # file with a marker line anywhere in it, by rules of their own that
+    # cannot be turned off here; unused's is turned off in its settings.
+    # Every marker contains "DO NOT EDIT", so zk highlights every Go file
+    # containing it (docs/verification.md).
     generated: strict
     rules:
       # The size limits apply to non-test code. Tests may be long.
