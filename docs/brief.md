@@ -30,9 +30,9 @@ to merge their pull requests by reading a short report instead of every line.
   security scanners. The zhongkui GitHub App posts the verdict.
 - **Local agents from two vendors.** One writes the code and its end-to-end
   tests from the acceptance criteria. The other reviews the code and tests
-  against those criteria, and reviews changes to the design documents; it
-  never edits files. By default Claude writes and Gemini reviews, and the
-  roles can be switched, but nothing is reviewed by the vendor that wrote it.
+  against those criteria and never edits files. By default Claude writes and
+  Gemini reviews. The roles can be switched, but code is never accepted by a
+  vendor that changed it.
 - **`zk pick`** claims a Linear issue and opens a coding session with its
   acceptance criteria.
 - **`zk patrol`** moves open pull requests forward: acceptance review, fixes

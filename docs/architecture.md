@@ -127,13 +127,16 @@ never in CI.
   task without interaction; limit what the agent may do; return a result as
   JSON in a given shape; read `AGENTS.md`. Flows depend only on this contract.
 - **Roles are configured.** `zhongkui.toml` names a vendor and a model for
-  each role: coding, fixing, conflict resolution, acceptance, protected-document
-  review and rules. The default is Claude to write and Gemini to review, and
-  any role can be switched.
-- **The writer never reviews its own work.** A change is never reviewed by the
-  vendor that wrote it; `internal/config` rejects a configuration that would
-  allow it. A fresh session of the same model brings a new view but the same
-  blind spots.
+  each role: coding, fixing, conflict resolution, acceptance and rules, plus an
+  optional effort level, which both `claude` and `agy` accept as `--effort`.
+  The default is Claude to write and Gemini to review, and any role can be
+  switched.
+- **The writer never reviews its own work.** The acceptance role's vendor must
+  differ from the vendor of every role that changes code: coding, fixing and
+  conflict resolution. `internal/config` rejects a configuration that breaks
+  this, since otherwise one vendor could fix code and then accept its own fix.
+  A fresh session of the same model brings a new view but the same blind
+  spots.
 - **No fallback across vendors.** When one vendor fails, the other does not
   step in, since that could break the rule above. The step is left undone and
   the next `zk patrol` tries again.

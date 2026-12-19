@@ -65,6 +65,11 @@ A pull request that changes a protected document goes through rounds of AI
 review before the maintainer looks at it. These documents set the rules for
 every later pull request, so a mistake in them spreads.
 
+In v1 this is done by hand: the maintainer asks the other vendor's AI to
+review, and `zk` does not run it. Few protected-document pull requests are
+left after the first documents, and doing it by hand lets the maintainer see
+every reply, including what each side gave up.
+
 - **Each round:** the reviewer comments; the writer handles every comment by
   changing the document, answering, declining with a reason, or passing it to
   the maintainer, and replies; the reviewer then checks the changes and the
