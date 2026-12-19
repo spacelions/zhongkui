@@ -1,5 +1,19 @@
 // Package cli defines zk's commands and flags, and writes their output for
 // people.
+//
+// Execute builds a cobra root command for one run and executes it with the
+// arguments, output streams and version it is given; it never reads the
+// process's own arguments. The root command sets SilenceUsage and
+// SilenceErrors, so cobra prints neither the usage nor the error: commands
+// return errors, and cmd/zk reports them and chooses the exit code. Two
+// kinds of error carry meaning for cmd/zk: ErrChecksFailed, when zk finished
+// and a check failed, and usage errors, recognized by IsUsageError, which
+// cover unknown commands and flags. cobra's generated completion command is
+// turned off.
+//
+// Logs go to the standard error stream through log/slog, as text: warnings
+// and errors only, or debug detail as well with the global --verbose flag.
+// Standard output carries only the command's result.
 package cli
 
 import (
@@ -30,7 +44,12 @@ type Options struct {
 // Execute runs the command line in opts and returns the command's error.
 func Execute(ctx context.Context, opts Options) error {
 	root := newRoot(opts)
-	root.SetArgs(opts.Args)
+	args := opts.Args
+	if args == nil {
+		// cobra reads os.Args when the arguments are nil.
+		args = []string{}
+	}
+	root.SetArgs(args)
 	return root.ExecuteContext(ctx)
 }
 

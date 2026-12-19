@@ -1,12 +1,17 @@
-# SPA-149 AC3: an unknown command or flag prints what is wrong and how to get
-# the usage on stderr, prints nothing on stdout, and exits 2.
+# SPA-149 AC3: an unknown command or flag fails with a hint and exits 2.
+# stderr holds exactly the error and the hint; stdout stays empty.
 
 exitcode 2 zk nosuch
 ! stdout .
-stderr '^zk: unknown command "nosuch"$'
-stderr '^Run ''zk --help'' for usage\.$'
+cmp stderr want_command.txt
 
 exitcode 2 zk --nope
 ! stdout .
-stderr '^zk: unknown flag: --nope$'
-stderr '^Run ''zk --help'' for usage\.$'
+cmp stderr want_flag.txt
+
+-- want_command.txt --
+zk: unknown command "nosuch"
+Run 'zk --help' for usage.
+-- want_flag.txt --
+zk: unknown flag: --nope
+Run 'zk --help' for usage.

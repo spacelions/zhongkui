@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 	"testing"
 )
@@ -20,6 +21,17 @@ func run(t *testing.T, args ...string) (stdout, stderr string, err error) {
 		Stderr:  &errOut,
 	})
 	return out.String(), errOut.String(), err
+}
+
+// TestProcessArgsIgnored checks that Execute never falls back to the
+// process's own arguments, which cobra reads when it is given none.
+func TestProcessArgsIgnored(t *testing.T) {
+	saved := os.Args
+	t.Cleanup(func() { os.Args = saved })
+	os.Args = []string{"zk", "nosuch"}
+	if _, _, err := run(t); err != nil {
+		t.Fatalf("Execute with no arguments read os.Args: %v", err)
+	}
 }
 
 func TestVersion(t *testing.T) {
@@ -48,12 +60,15 @@ func TestHelp(t *testing.T) {
 	if stderr != "" {
 		t.Errorf("stderr = %q, want nothing", stderr)
 	}
-	bare, _, err := run(t)
+	bare, bareErr, err := run(t)
 	if err != nil {
 		t.Fatalf("Execute with no arguments: %v", err)
 	}
 	if bare != help {
 		t.Errorf("zk with no arguments printed\n%s\nwant the help:\n%s", bare, help)
+	}
+	if bareErr != "" {
+		t.Errorf("stderr with no arguments = %q, want nothing", bareErr)
 	}
 }
 
@@ -68,7 +83,7 @@ func TestUsageErrors(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			stdout, _, err := run(t, tt.args...)
+			stdout, stderr, err := run(t, tt.args...)
 			if !IsUsageError(err) {
 				t.Fatalf("Execute(%q) = %v, want a usage error", tt.args, err)
 			}
@@ -77,6 +92,10 @@ func TestUsageErrors(t *testing.T) {
 			}
 			if stdout != "" {
 				t.Errorf("stdout = %q, want nothing", stdout)
+			}
+			// cmd/zk reports the error; cobra must print nothing itself.
+			if stderr != "" {
+				t.Errorf("stderr = %q, want nothing", stderr)
 			}
 		})
 	}

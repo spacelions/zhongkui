@@ -1,5 +1,5 @@
-# SPA-149 AC4: --verbose writes debug logs to stderr, and logs never reach
-# stdout. Without --verbose there are no debug logs.
+# SPA-149 AC4: --verbose logs to stderr only; no logs without it.
+# With --verbose, stdout is the same as without it.
 
 exitcode 0 zk
 ! stderr .

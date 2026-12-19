@@ -1,5 +1,5 @@
-# SPA-149 AC1: zk --version prints the version and exits 0. A local build is
-# version dev.
+# SPA-149 AC1: zk --version prints the version and exits 0.
+# A local build is version dev.
 
 exitcode 0 zk --version
 cmp stdout want.txt

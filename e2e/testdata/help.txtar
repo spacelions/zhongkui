@@ -1,12 +1,24 @@
-# SPA-149 AC2: zk --help, and zk with no arguments, print the usage and exit 0.
+# SPA-149 AC2: zk --help and bare zk print the usage and exit 0.
+# The usage names --verbose and --version, and there are no subcommands yet,
+# not even cobra's generated completion command.
 
 exitcode 0 zk --help
 stdout 'zk verifies code that coding agents write\.'
 stdout '--verbose'
 stdout '--version'
+! stdout 'Available Commands'
+! stdout 'completion'
 ! stderr .
 cp stdout help.txt
 
 exitcode 0 zk
 cmp stdout help.txt
 ! stderr .
+
+exitcode 2 zk completion
+! stdout .
+cmp stderr want_completion.txt
+
+-- want_completion.txt --
+zk: unknown command "completion"
+Run 'zk --help' for usage.
