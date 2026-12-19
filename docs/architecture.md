@@ -122,10 +122,13 @@ zhongkui works with two agent vendors: Claude through `internal/claude`, and
 Gemini through `internal/agy`. Both run only on the maintainer's machine,
 never in CI.
 
-- **One contract.** Both implement the interface in `internal/agent`. It
-  covers five things: start an interactive session with a first task; run a
-  task without interaction; limit what the agent may do; return a result as
-  JSON in a given shape; read `AGENTS.md`. Flows depend only on this contract.
+- **One contract.** Both implement the interface in `internal/agent`, which
+  has two methods: start an interactive session with a first task, and run a
+  task once without interaction. Each call takes a request that carries the
+  model, the optional effort level, the limits on what the agent may do and,
+  for one-off runs, the JSON shape of the result. Reading `AGENTS.md` is not a
+  method: both command-line tools already do it in the project directory.
+  Flows depend only on this contract.
 - **Roles are configured.** `zhongkui.toml` names a vendor and a model for
   each role: coding, fixing, conflict resolution, acceptance and rules, plus an
   optional effort level, which both `claude` and `agy` accept as `--effort`.
@@ -202,7 +205,10 @@ mocks.
 
 - Unit tests sit next to the code they test.
 - External programs such as `claude` and `agy` are faked by putting a fake
-  binary on `PATH`. HTTP APIs are faked in unit and integration tests by pointing the
+  binary on `PATH`. Flow tests use the real `internal/claude` and
+  `internal/agy` against those fakes, never a hand-written stand-in for the
+  `internal/agent` interface, so the code that runs the real tools is tested
+  too. HTTP APIs are faked in unit and integration tests by pointing the
   real clients at local servers. Both helpers live in `internal/testutil`, so
   there are no other test-only packages.
 - Offline end-to-end tests, the default, run the compiled `zk` against a

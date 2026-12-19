@@ -247,7 +247,7 @@ linters:
             - pkg: "github.com/spacelions/zhongkui/internal/check"
               desc: check and accept never import each other
 
-        # Outside world: github, linear, claude, git, nix.
+        # Outside world: github, linear, claude, agy, git, nix.
         outside-world-stays-thin:
           list-mode: lax
           files:
@@ -298,6 +298,8 @@ linters:
               desc: outside-world packages never import each other
             - pkg: "github.com/spacelions/zhongkui/internal/agy"
               desc: outside-world packages never import each other
+            - pkg: "github.com/spacelions/zhongkui/internal/agent"
+              desc: only flows, claude, agy and cmd/zk use the agent contract
         linear-alone:
           list-mode: lax
           files: ["**/internal/linear/**"]
@@ -314,6 +316,8 @@ linters:
               desc: outside-world packages never import each other
             - pkg: "github.com/spacelions/zhongkui/internal/agy"
               desc: outside-world packages never import each other
+            - pkg: "github.com/spacelions/zhongkui/internal/agent"
+              desc: only flows, claude, agy and cmd/zk use the agent contract
         claude-alone:
           list-mode: lax
           files: ["**/internal/claude/**"]
@@ -344,6 +348,8 @@ linters:
               desc: outside-world packages never import each other
             - pkg: "github.com/spacelions/zhongkui/internal/agy"
               desc: outside-world packages never import each other
+            - pkg: "github.com/spacelions/zhongkui/internal/agent"
+              desc: only flows, claude, agy and cmd/zk use the agent contract
         nix-alone:
           list-mode: lax
           files: ["**/internal/nix/**"]
@@ -360,6 +366,8 @@ linters:
               desc: outside-world packages never import each other
             - pkg: "github.com/spacelions/zhongkui/internal/agy"
               desc: outside-world packages never import each other
+            - pkg: "github.com/spacelions/zhongkui/internal/agent"
+              desc: only flows, claude, agy and cmd/zk use the agent contract
         agy-alone:
           list-mode: lax
           files: ["**/internal/agy/**"]
@@ -565,6 +573,8 @@ linters:
             - pkg: "github.com/spacelions/zhongkui/internal/git/"
               desc: testutil holds generic helpers, not product code
             - pkg: "github.com/spacelions/zhongkui/internal/nix"
+              desc: testutil holds generic helpers, not product code
+            - pkg: "github.com/spacelions/zhongkui/internal/agent"
               desc: testutil holds generic helpers, not product code
 
         # Entry: cli defines commands and calls flows. cmd/zk builds the
