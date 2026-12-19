@@ -168,10 +168,12 @@ evidence, and the same file runs in CI.
 - **Offline** tests are the default and involve nothing outside the machine.
 - **Live** tests, behind the `live` build tag, cover everything that talks to
   GitHub or Linear. They run against a real test GitHub organization and a
-  real test Linear workspace, never against fakes. CI runs them on every pull
-  request from this repository. It skips them, and lists them as not
-  verified, on pull requests from forks, which get no test credentials, and
-  on documentation-only changes.
+  real test Linear workspace, never against fakes. Their credentials reach
+  only that organization and workspace, never a real repository or issue. A
+  scheduled job deletes anything left behind by a run that died before
+  cleaning up. CI runs them on every pull request from this repository. It
+  skips them, and lists them as not verified, on pull requests from forks,
+  which get no test credentials, and on documentation-only changes.
 - **Local-only** tests are tagged and run only on the maintainer's machine.
   The report marks them "verified locally only".
 
@@ -183,6 +185,19 @@ Every other test uses fake `claude` and `agy` binaries on `PATH`.
 Every declared command runs inside the project's Nix flake, pinned by
 `flake.lock`, so a laptop and CI use the same tools. A command that did not run
 inside the flake is reported as not verified.
+
+## Which `zk` does the judging
+
+zhongkui's own pull requests are judged by the `zk` already merged on the main
+branch. CI builds `zk` from main and runs it against the pull request, never
+the version the pull request is changing, so a pull request cannot change its
+own judge. A new check takes effect on the next pull request after it merges,
+without waiting for a release; releases are only for other projects.
+
+Until the smallest hard checks are on main (reading `zhongkui.toml`, running
+the declared commands, checking protected paths and posting check results as
+the App), CI runs the existing tools directly: golangci-lint, and `go test`
+with coverage. The maintainer reads every line of those first pull requests.
 
 ## Test rules
 
