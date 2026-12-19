@@ -55,7 +55,7 @@ CI never checks these, so it never waits for the maintainer's machine.
 The acceptance report answers two kinds of question: whether the tests fully
 check each acceptance criterion, and whether the structure holds, including
 the soft rules in `docs/rules/soft.md` and whether the change made any
-statement in the protected documents wrong.
+statement in the protected documents out of date.
 
 A pull request without a linked issue gets every check except behavior: its
 report says behavior was not verified. Acceptance criteria written in a pull
@@ -65,7 +65,9 @@ request description do not count, because the coding agent wrote them.
 
 A pull request that changes a protected document goes through rounds of AI
 review before the maintainer looks at it. These documents set the rules for
-every later pull request, so a mistake in them spreads.
+every later pull request, so a mistake in them spreads. A code pull request
+that only fixes a statement it made out of date (see "Keeping documents
+current") needs no extra rounds: its own review covers the fix.
 
 In v1 this is done by hand: the maintainer asks the other vendor's AI to
 review, and `zk` does not run it. Few protected-document pull requests are
@@ -138,22 +140,28 @@ branch, so a pull request cannot loosen the rules it is judged by.
 
 ## Keeping documents current
 
-The protected documents hold rules and the map: which modules exist, what
-each one owns and where the reference implementations are. Details that
-change with the code live in package doc comments (see
-`docs/architecture.md`), so the pull request that changes the code updates
-them too.
+The protected documents are the design documents listed under "Protected
+files": the brief, the architecture, this document, the rules and
+`AGENTS.md`. They hold rules and the map: which modules exist, what each one
+owns and where the reference implementations are. Details that change with
+the code live in package doc comments (see `docs/architecture.md`), so the
+pull request that changes the code updates them too.
 
-When a review finds that a pull request made a statement in a protected
-document wrong, the same pull request fixes it. The fix only describes what
-the code now does and never loosens a rule: changing a rule still means
-stopping to ask, and a documentation pull request goes first. The
-protected-files check fails as usual, and the maintainer reads the change
-before the admin merge.
+When a pull request makes a statement in a protected document out of date,
+the same pull request fixes it, whether its author or a review noticed. The
+document is fixed only when the code is right. A statement that says never,
+only, must or always is a rule: code that breaks it is changed instead, or
+its author stops and asks, and changing a rule needs a documentation pull
+request first.
 
-Until `zk patrol` runs acceptance, the AI review that the maintainer asks
-for on each pull request checks for such statements. After that, the
-acceptance report does.
+The protected-files check fails as usual. `zk patrol` never asks an agent to
+fix that failure: the pull request goes to the maintainer, who reads the
+change and admin-merges it.
+
+Until `zk patrol` runs acceptance, the maintainer asks the other vendor's AI
+to review each pull request, and that review asks whether the pull request
+made any statement in these documents out of date. After that, the
+acceptance report asks.
 
 ## Baseline
 
