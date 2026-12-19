@@ -43,8 +43,8 @@ Linear yourself; `zk` or the maintainer records what you report.
   code breaks a rule, meaning any statement that limits what code may or must
   do (one with never, only, must, always, do not, no or nothing, say, or
   anything in `docs/rules/`), change the code, or stop and ask.
-- Do not add `//nolint` or a similar suppression. If a rule seems wrong,
-  stop and ask.
+- Do not add `//nolint`, a generated-code header to a file you wrote, or a
+  similar suppression. If a rule seems wrong, stop and ask.
 - Follow the test rules: no skips, sleeps or retries to get green, and never
   delete a failing or flaky test.
 - Do not skip or weaken git hooks, for example with `--no-verify`, an

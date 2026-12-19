@@ -105,6 +105,9 @@ The CI verdict comment lists:
 - edits to existing end-to-end tests;
 - skips, sleeps and retries newly added to tests, and deleted tests;
 - new `//nolint` comments and similar suppressions, always with their reason;
+- files with a generated-code header (`// Code generated ... DO NOT EDIT.`),
+  new or changed: no linter reads them, so the maintainer confirms that a
+  tool really produced them before merging;
 - acceptance criteria edited in Linear after the issue was picked.
 
 The local acceptance report lists:
