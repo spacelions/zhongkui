@@ -105,6 +105,14 @@ The CI verdict comment lists:
 - edits to existing end-to-end tests;
 - skips, sleeps and retries newly added to tests, and deleted tests;
 - new `//nolint` comments and similar suppressions, always with their reason;
+- Go files containing the text `DO NOT EDIT`, new or changed. Every
+  generated-code marker contains it, and tools skip checks on a file with a
+  marker by rules of their own: golangci-lint by Go's rule for a
+  `// Code generated ... DO NOT EDIT.` comment before the package clause,
+  even an indented one; revive and staticcheck for a marker line anywhere,
+  even inside a string, including cgo's old
+  `// Created by cgo - DO NOT EDIT`. The maintainer confirms that each file
+  really is generated, or only mentions the text, before merging;
 - acceptance criteria edited in Linear after the issue was picked.
 
 The local acceptance report lists:
