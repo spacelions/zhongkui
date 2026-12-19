@@ -64,6 +64,7 @@ exceptions:
 | A `context.Context` parameter comes first, after `*testing.T` and its relatives in test helpers | revive `context-as-argument` | `docs/architecture.md` |
 | `fmt.Errorf` wraps errors with `%w` | `errorlint`, which also requires `errors.Is` and `errors.As` for comparisons | `docs/architecture.md` |
 | Every `//nolint` names its linter and gives a reason | `nolintlint` | `docs/verification.md` |
+| Only Go's official generated-code header hides a file from the linters | golangci-lint `exclusions.generated: strict` | `docs/verification.md` |
 | Style, complexity, testing, correctness, security, performance and modern-Go checks | the other linters enabled in `.golangci.yml` | The maintainer's standing rules |
 
 Imports are checked, calls are not. In judging code, a call that reads files
