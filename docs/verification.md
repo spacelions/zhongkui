@@ -54,7 +54,8 @@ CI never checks these, so it never waits for the maintainer's machine.
 
 The acceptance report answers two kinds of question: whether the tests fully
 check each acceptance criterion, and whether the structure holds, including
-the soft rules in `docs/rules/soft.md`.
+the soft rules in `docs/rules/soft.md` and whether the change made any
+statement in the protected documents wrong.
 
 A pull request without a linked issue gets every check except behavior: its
 report says behavior was not verified. Acceptance criteria written in a pull
@@ -125,14 +126,34 @@ The exact paths are listed in `.zhongkui/config.toml`.
 Any pull request that changes one fails the protected-files check and needs
 the maintainer's admin merge. Planned changes go in their own pull request: a
 documentation pull request from a design discussion, or a rules pull request
-from `zk rules`. A pull request that changes rule files is also checked
-against its own new rules: the configuration loads, the analyzers' own tests
-pass, and running the new rules over the whole repository finds no violation
-beyond the pull request's own baseline. The report shows how many baseline
-entries it adds and removes.
+from `zk rules`. The one exception is a document that the pull request itself
+made out of date (see "Keeping documents current"). A pull request that
+changes rule files is also checked against its own new rules: the
+configuration loads, the analyzers' own tests pass, and running the new rules
+over the whole repository finds no violation beyond the pull request's own
+baseline. The report shows how many baseline entries it adds and removes.
 
 Checks always read rules, configuration and the baseline from the base
 branch, so a pull request cannot loosen the rules it is judged by.
+
+## Keeping documents current
+
+The protected documents hold rules and the map: which modules exist, what
+each one owns and where the reference implementations are. Details that
+change with the code live in package doc comments (see
+`docs/architecture.md`), so the pull request that changes the code updates
+them too.
+
+When a review finds that a pull request made a statement in a protected
+document wrong, the same pull request fixes it. The fix only describes what
+the code now does and never loosens a rule: changing a rule still means
+stopping to ask, and a documentation pull request goes first. The
+protected-files check fails as usual, and the maintainer reads the change
+before the admin merge.
+
+Until `zk patrol` runs acceptance, the AI review that the maintainer asks
+for on each pull request checks for such statements. After that, the
+acceptance report does.
 
 ## Baseline
 

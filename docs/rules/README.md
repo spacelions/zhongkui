@@ -51,6 +51,7 @@ exceptions:
 | Code is formatted with gofumpt, a stricter gofmt | golangci-lint formatters | The maintainer's standing rules |
 | Packages and exported names have doc comments | revive `package-comments` and `exported` | The maintainer's standing rules |
 | Imports follow the layers in the architecture | `depguard` | `docs/architecture.md` |
+| Every Go package sits in a directory in the architecture's module table; code elsewhere may import nothing | `depguard` | `docs/architecture.md` |
 | Non-test judging code imports only the standard library and other judging packages; `internal/config` may also import the TOML parser, and nothing else in judging may | `depguard` | `docs/architecture.md` |
 | Judging code never imports `os` (tests excepted), `os/exec`, `os/user`, `os/signal`, system calls, networking, `go/build`, `go/importer` or `go/packages` | `depguard` | `docs/architecture.md` |
 | `internal/cli` reaches the outside world and judging only through flow packages; `cmd/zk` builds the clients and flows and hands them to it | `depguard` | `docs/architecture.md` |

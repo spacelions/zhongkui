@@ -36,7 +36,10 @@ Linear yourself; `zk` or the maintainer records what you report.
 
 ## Rules you must not work around
 
-- Do not edit protected files. If one must change, stop and ask.
+- Do not edit protected files on your own. If one must change, stop and ask.
+  When a review says your pull request made a statement in a protected
+  document wrong, fix that statement in the same pull request so it says what
+  the code now does; never loosen a rule that way.
 - Do not add `//nolint` or a similar suppression. If a rule seems wrong,
   stop and ask.
 - Follow the test rules: no skips, sleeps or retries to get green, and never

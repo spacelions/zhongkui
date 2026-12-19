@@ -107,6 +107,10 @@ world. In addition:
   imports it.
 - Only `_test.go` files may import `internal/testutil`, and it imports no
   product package except `internal/report` and `internal/config`.
+- Every Go package sits in a directory in the module table. Code anywhere
+  else may import nothing, so a new top-level module needs this document and
+  the depguard settings changed first. A new directory inside a module, such
+  as a language pack under `internal/lang/`, needs neither.
 
 The exact allowed imports live in the depguard settings in `.golangci.yml`,
 which the linter enforces.
@@ -198,6 +202,12 @@ Exit codes:
 
 **Context.** Any function that does I/O takes a `context.Context` as its
 first parameter; in test helpers it comes right after `*testing.T`.
+
+**Package comments.** Each package's doc comment says what the package does
+and how, in more detail than the module table above, which keeps one line per
+module. The comment changes with the code, in the same pull request. When a
+package is written, the details this document gives about it move into its
+comment.
 
 **Wiring.** Outside-world clients take their base URL in their constructor.
 Flow packages take those concrete clients as constructor arguments, and take

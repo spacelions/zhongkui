@@ -607,6 +607,40 @@ linters:
               desc: cli reaches judging only through flows
             - pkg: "github.com/spacelions/zhongkui/internal/lang"
               desc: cli reaches judging only through flows
+        # Every Go package sits in a module that docs/architecture.md lists.
+        # Code anywhere else may import nothing, so a new top-level directory
+        # fails here until the architecture and these settings register it.
+        # A new directory inside a module needs neither.
+        unregistered-directory:
+          list-mode: strict
+          files:
+            - "$all"
+            - "!**/cmd/zk/**"
+            - "!**/internal/cli/**"
+            - "!**/internal/verify/**"
+            - "!**/internal/verdict/**"
+            - "!**/internal/pick/**"
+            - "!**/internal/patrol/**"
+            - "!**/internal/rules/**"
+            - "!**/internal/setup/**"
+            - "!**/internal/check/**"
+            - "!**/internal/lang/**"
+            - "!**/internal/accept/**"
+            - "!**/internal/report/**"
+            - "!**/internal/config/**"
+            - "!**/internal/github/**"
+            - "!**/internal/linear/**"
+            - "!**/internal/claude/**"
+            - "!**/internal/agy/**"
+            - "!**/internal/git/**"
+            - "!**/internal/nix/**"
+            - "!**/internal/agent/**"
+            - "!**/internal/testutil/**"
+            - "!**/analyzers/**"
+            - "!**/e2e/**"
+          allow:
+            # Matches no real package, so every import is denied.
+            - "invalid.invalid/no-package"
 
   exclusions:
     rules:
