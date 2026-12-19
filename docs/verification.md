@@ -195,9 +195,10 @@ own judge. A new check takes effect on the next pull request after it merges,
 without waiting for a release; releases are only for other projects.
 
 Until the smallest hard checks are on main (reading `zhongkui.toml`, running
-the declared commands, checking protected paths and posting check results as
-the App), CI runs the existing tools directly: golangci-lint, and `go test`
-with coverage. The maintainer reads every line of those first pull requests.
+the declared commands, comparing lint results with the baseline, checking
+protected files and posting check results as the App), CI runs the existing
+tools directly: golangci-lint, and `go test` with coverage. The maintainer
+reads every line of those first pull requests.
 
 ## Test rules
 
