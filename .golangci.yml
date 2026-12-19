@@ -727,11 +727,14 @@ linters:
             - "github.com/spacelions/zhongkui/e2e/"
 
   exclusions:
-    # Only Go's official header, a "// Code generated ... DO NOT EDIT." line
-    # before the package clause, marks a file as generated and unlinted. The
-    # "lax" mode would also skip any file whose leading comments merely say
-    # "do not edit". strict is the default; it is written out so it cannot
-    # change unnoticed.
+    # golangci-lint's own filter honours only Go's official header, a
+    # "// Code generated ... DO NOT EDIT." line before the package clause.
+    # The "lax" mode would also skip any file whose leading comments merely
+    # say "do not edit". strict is the default; it is written out so it
+    # cannot change unnoticed. revive, staticcheck and unused still skip, by
+    # checks of their own that cannot be turned off here, any file with such
+    # a line anywhere in it, even inside a string, so zk highlights every
+    # such file (docs/verification.md).
     generated: strict
     rules:
       # The size limits apply to non-test code. Tests may be long.
@@ -771,3 +774,7 @@ formatters:
         group-params: true
         clothe-returns: true
         balance-calls: true
+  # The formatters' filter defaults to "lax", so without this
+  # `golangci-lint fmt` would skip files that `golangci-lint run` checks.
+  exclusions:
+    generated: strict

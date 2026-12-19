@@ -64,13 +64,19 @@ exceptions:
 | A `context.Context` parameter comes first, after `*testing.T` and its relatives in test helpers | revive `context-as-argument` | `docs/architecture.md` |
 | `fmt.Errorf` wraps errors with `%w` | `errorlint`, which also requires `errors.Is` and `errors.As` for comparisons | `docs/architecture.md` |
 | Every `//nolint` names its linter and gives a reason | `nolintlint` | `docs/verification.md` |
-| Only Go's official generated-code header hides a file from the linters | golangci-lint `exclusions.generated: strict` | `docs/verification.md` |
+| golangci-lint's own filters skip only files with Go's official generated-code header, never files that merely say "do not edit" | `linters.exclusions.generated` and `formatters.exclusions.generated` set to `strict` | `docs/verification.md` |
 | Style, complexity, testing, correctness, security, performance and modern-Go checks | the other linters enabled in `.golangci.yml` | The maintainer's standing rules |
 
 Imports are checked, calls are not. In judging code, a call that reads files
 through a permitted package is caught by the soft rule "Judging code is handed
 its data". Elsewhere, calls such as `os.StartProcess` are not checked at all;
 review catches them.
+
+revive, staticcheck and unused skip a file with a
+`// Code generated ... DO NOT EDIT.` line anywhere in it, even inside a
+string, by checks of their own that the configuration cannot turn off. So
+every such file is highlighted for the maintainer instead (see
+`docs/verification.md`).
 
 One forbidden import can match more than one rule, and each match is reported.
 The counts stay the same from run to run, so the baseline still works.

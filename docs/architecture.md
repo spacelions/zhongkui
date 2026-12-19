@@ -63,7 +63,7 @@ same judging code, and posts the result through `internal/github`.
 | Flow | `internal/rules` | `zk rules`. |
 | Flow | `internal/setup` | `zk init`: generates the CI workflows. It does not install git hooks: it tells the maintainer to call `zk verify` from the project's own pre-push hook. |
 | Judging | `internal/check` | The hard checks: protected paths, scope, baseline, acceptance criteria versus end-to-end tests, and the rest. |
-| Judging | `internal/lang/` | Language packs, one directory per language. The Go pack, `internal/lang/golang`, parses Go source handed to it with `go/parser`, never `go/packages` (which starts `go list`). It builds the function and type list, finds `//nolint` and newly added skips, sleeps and retries, and normalizes golangci-lint output. |
+| Judging | `internal/lang/` | Language packs, one directory per language. The Go pack, `internal/lang/golang`, parses Go source handed to it with `go/parser`, never `go/packages` (which starts `go list`). It builds the function and type list, finds `//nolint`, generated-code markers and newly added skips, sleeps and retries, and normalizes golangci-lint output. |
 | Judging | `internal/accept` | Builds the acceptance question list and verifies the code quoted in answers. |
 | Judging | `internal/report` | The single finding format. Renders the verdict-first report, its JSON and zhongkui's comments, and parses them back, so `internal/patrol` reads earlier comments through it. Keeps output within GitHub's size limits. |
 | Judging | `internal/config` | Parses and validates zk's files in `.zhongkui/`, the configuration and the baseline, from the bytes it is given; it never opens files. |

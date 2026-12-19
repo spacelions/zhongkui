@@ -105,10 +105,11 @@ The CI verdict comment lists:
 - edits to existing end-to-end tests;
 - skips, sleeps and retries newly added to tests, and deleted tests;
 - new `//nolint` comments and similar suppressions, always with their reason;
-- files with Go's generated-code header, a `// Code generated ... DO NOT
-  EDIT.` line before the package clause, new or changed: the linters skip
-  exactly these files, so the maintainer confirms that a tool really produced
-  them before merging;
+- Go files with a line `// Code generated ... DO NOT EDIT.` anywhere in
+  them, new or changed. golangci-lint skips a file whose header is that line
+  before the package clause, and revive, staticcheck and unused skip a file
+  with the line anywhere, even inside a string. So the maintainer confirms
+  that a tool really produced each one before merging;
 - acceptance criteria edited in Linear after the issue was picked.
 
 The local acceptance report lists:
