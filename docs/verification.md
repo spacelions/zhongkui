@@ -42,7 +42,8 @@ just as they skip acceptance.
 
 ### Ready for review
 
-`zk patrol` moves an issue to In Review only when, beyond the hard checks:
+`zk patrol` moves an issue to In Review only when, beyond the hard checks
+(with one exception for the protected-files check, below):
 
 - the local-only end-to-end tests pass;
 - the acceptance report for the latest commit is posted and its findings are
@@ -50,10 +51,10 @@ just as they skip acceptance.
 - no clarification is waiting for an answer;
 - every comment has been handled.
 
-CI never checks these, so it never waits for the maintainer's machine. One
-hard check is handled differently: a failing protected-files check never
-holds up a pull request whose only protected changes are to protected
-documents (see "Keeping documents current").
+CI never checks these, so it never waits for the maintainer's machine. The
+exception: a failing protected-files check never holds up a code pull
+request whose only protected changes are to protected documents (see
+"Keeping documents current").
 
 The acceptance report answers two kinds of question: whether the tests fully
 check each acceptance criterion, and whether the structure holds. The
@@ -162,12 +163,14 @@ Code that breaks a rule is changed instead, or its author stops and asks;
 changing a rule needs its own documentation or rules pull request first.
 
 The protected-files check fails as usual, and no agent is ever asked to fix
-that failure. When the only protected files a pull request changed are
+that failure. When the only protected files a code pull request changed are
 protected documents, `zk patrol` carries on as usual: acceptance runs, other
 problems get fixed, and once everything else is ready the issue moves to In
-Review with the changed statements under "needs your eyes". The maintainer
-reads them and admin-merges. A change to any other protected file goes to
-the maintainer straight away, as a clarification.
+Review. The CI verdict comment shows the failed check and the documents it
+changed, and the acceptance report says whether those edits only bring
+statements up to date. The maintainer reads them and admin-merges. A change
+to any other protected file goes to the maintainer straight away, as a
+clarification.
 
 Until `zk patrol` runs acceptance, the maintainer asks the other vendor's AI
 to review each pull request. That review asks whether the pull request made
