@@ -87,11 +87,12 @@ of that type follows its reference.
 exit codes below.
 
 **Configuration.** Project settings live in `zhongkui.toml` at the repository
-root and are read with viper. Verification always reads the base branch's
-copy, handed to viper as file content. Two rules keep it strict:
+root and are parsed with `github.com/pelletier/go-toml/v2`. Verification always
+reads the base branch's copy, handed to the parser as file content. Two rules
+keep it strict:
 
-- Decode with `UnmarshalExact`, so a misspelled key is an error instead of
-  being silently ignored.
+- Decode with `DisallowUnknownFields`, so a misspelled key is an error instead
+  of being silently ignored.
 - Environment variables and flags never override verification settings, so
   no run can loosen the project's rules.
 
