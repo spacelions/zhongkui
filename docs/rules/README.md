@@ -51,6 +51,8 @@ exceptions:
 | Code is formatted with gofumpt, a stricter gofmt | golangci-lint formatters | The maintainer's standing rules |
 | Packages and exported names have doc comments | revive `package-comments` and `exported` | The maintainer's standing rules |
 | Imports follow the layers in the architecture | `depguard` | `docs/architecture.md` |
+| Every Go package sits in a directory in the architecture's module table, or below one, and `cmd/zk` has no subdirectories: code anywhere else may import nothing, and no package may import it | `depguard` | `docs/architecture.md` |
+| No package imports a directory that `./...` skips: a name starting with `_` or `.`, or `testdata` | revive `imports-blocklist` | `docs/architecture.md` |
 | Non-test judging code imports only the standard library and other judging packages; `internal/config` may also import the TOML parser, and nothing else in judging may | `depguard` | `docs/architecture.md` |
 | Judging code never imports `os` (tests excepted), `os/exec`, `os/user`, `os/signal`, system calls, networking, `go/build`, `go/importer` or `go/packages` | `depguard` | `docs/architecture.md` |
 | `internal/cli` reaches the outside world and judging only through flow packages; `cmd/zk` builds the clients and flows and hands them to it | `depguard` | `docs/architecture.md` |
@@ -58,6 +60,7 @@ exceptions:
 | Only test files and `internal/testutil` itself import `internal/testutil`, and `internal/testutil` imports no product package except `internal/report` and `internal/config` | `depguard` | `docs/architecture.md` |
 | `internal/agent` holds only the agent contract and imports only the standard library; judging and `internal/cli` never import it | `depguard` | `docs/architecture.md` |
 | `analyzers/` imports only the standard library, `golang.org/x/tools` and its own packages, and nothing outside `analyzers/` imports it | `depguard` | `docs/architecture.md` |
+| Nothing outside `e2e/` imports a package in `e2e/` | `depguard` | `docs/architecture.md` |
 | A `context.Context` parameter comes first, after `*testing.T` and its relatives in test helpers | revive `context-as-argument` | `docs/architecture.md` |
 | `fmt.Errorf` wraps errors with `%w` | `errorlint`, which also requires `errors.Is` and `errors.As` for comparisons | `docs/architecture.md` |
 | Every `//nolint` names its linter and gives a reason | `nolintlint` | `docs/verification.md` |
