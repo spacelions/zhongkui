@@ -727,6 +727,10 @@ linters:
             - "github.com/spacelions/zhongkui/e2e/"
 
   exclusions:
+    # Lint generated files too. Otherwise a "Code generated ... DO NOT
+    # EDIT." header would hide any file from every linter. The repository
+    # has no generated code.
+    generated: disable
     rules:
       # The size limits apply to non-test code. Tests may be long.
       - linters: [funlen, gocyclo, nestif, dupl, goconst]
@@ -765,3 +769,6 @@ formatters:
         group-params: true
         clothe-returns: true
         balance-calls: true
+  # Format generated files too, for the same reason as the linters.
+  exclusions:
+    generated: disable
