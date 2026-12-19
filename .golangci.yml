@@ -626,9 +626,10 @@ linters:
       - linters: [gosec]
         text: "G304|G703"
         path: "^internal/(verify|verdict|pick|patrol|rules|setup|github|linear|claude|agy|git|nix)/"
-      # setup creates the workflow directory and writes the workflow files.
+      # setup creates the workflow directory (G301) and writes the workflow
+      # files (G306).
       - linters: [gosec]
-        text: "G30[126]"
+        text: "G30[16]"
         path: "^internal/setup/"
       # Test code runs fake binaries, uses fake tokens and writes temporary
       # files on purpose; security findings there are noise.

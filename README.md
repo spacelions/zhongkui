@@ -30,6 +30,8 @@ The command is `zk`, short for zhongkui.
 
 ## Development
 
-Run `nix develop` to get the tools this repository uses. Entering it also
-installs a pre-push hook, run by [hk](https://hk.jdx.dev), that runs the
-linter and the tests before every push.
+You need Nix with flakes enabled, and Git 2.54 or newer. Run `nix develop` to
+get the tools this repository uses. Entering it also registers a pre-push
+hook, run by [hk](https://hk.jdx.dev). When a push changes anything besides
+documentation, the hook runs the linter and the tests on the commit being
+pushed. Format code with `golangci-lint fmt`.

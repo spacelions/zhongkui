@@ -1,25 +1,57 @@
-// Git hooks for this repository. They only remind: CI is what blocks a
-// pull request (see docs/verification.md). Entering `nix develop` installs
-// them.
+// Git hooks for this repository. A failing check stops the push. Hooks can be
+// skipped, so CI is what counts. Entering `nix develop` registers the hook
+// (see flake.nix), and the hook runs inside that shell.
+//
+// Raw golangci-lint does not know the baseline. Before the baseline gets its
+// first entry, both checks must move to `zk verify`.
 amends "hk:/Config.pkl"
 
-local goFiles = List("**/*.go", "go.mod", "go.sum")
+// Anything but documentation can change what the checks report: Go code, test
+// data, end-to-end scripts, the lint configuration, the tool versions.
+local everything = "**"
+local docs = List("**/*.md", "docs/**")
+
+// Before the first Go code there is no module to lint or test.
+local hasModule = "exec_ok('test -f go.mod')"
 
 hooks {
   ["pre-push"] {
     steps {
+      // The checks read the files on disk, so those must be exactly the
+      // commit being pushed.
+      ["committed"] {
+        glob = everything
+        exclude = docs
+        check = """
+          if [ -n "$HK_TO_REF" ] && [ "$(git rev-parse HEAD)" != "$HK_TO_REF" ]
+          then
+            echo "Check out the branch you are pushing:"
+            echo "the checks read the files on disk."
+            exit 1
+          fi
+          md=':(exclude)*.md'
+          docs=':(exclude)docs/'
+          changes=$(git status --porcelain -uall -- . "$md" "$docs")
+          if [ -n "$changes" ]; then
+            echo "Commit or stash these first:"
+            echo "the checks read the files on disk."
+            echo "$changes"
+            exit 1
+          fi
+          """
+      }
       ["golangci-lint"] {
-        glob = goFiles + List(".golangci.yml")
-        // Before the first Go code there is no module to lint.
-        step_condition = "exec_ok('test -f go.mod')"
-        prefix = "nix develop -c"
+        glob = everything
+        exclude = docs
+        depends = "committed"
+        step_condition = hasModule
         check = "golangci-lint run ./..."
       }
       ["go-test"] {
-        // One `nix develop` at a time; two at once contend for its cache.
-        depends = "golangci-lint"
-        glob = goFiles
-        prefix = "nix develop -c"
+        glob = everything
+        exclude = docs
+        depends = "committed"
+        step_condition = hasModule
         check = "go test ./..."
       }
     }
