@@ -25,11 +25,15 @@ else.
    nothing beyond the baseline.
 4. **Coverage stays at or above the threshold.** Coverage is statement
    coverage from `go test`, unit and integration tests, as one number for the
-   whole repository. `cmd/zk` and `internal/testutil` are left out.
+   whole repository. `cmd/zk`, `internal/testutil` and the small `main` that
+   builds the analyzers into one program are left out.
 5. **The security scanners pass.** Secrets scanning and dependency
    vulnerability checks are declared commands like any other. New
    dependencies are listed in the report.
 6. **No protected file changed** (see "Protected files").
+
+Documentation-only changes change no behavior, so they skip checks 1 and 2,
+just as they skip acceptance.
 
 ### Ready for review
 
@@ -49,14 +53,19 @@ request description do not count, because the coding agent wrote them.
 
 ## Highlighted, not failed
 
-The report lists these under "needs your eyes" at the top. They need judgment,
-so they never fail a check on their own:
+These need judgment, so they never fail a check on their own. Each report
+lists its own under "needs your eyes" at the top.
+
+The CI verdict comment lists:
 
 - files changed outside the issue's expected modules;
 - edits to existing end-to-end tests;
 - skips, sleeps and retries newly added to tests, and deleted tests;
 - new `//nolint` comments and similar suppressions, always with their reason;
-- acceptance criteria edited in Linear after the issue was picked;
+- acceptance criteria edited in Linear after the issue was picked.
+
+The local acceptance report lists:
+
 - acceptance findings the fix agent declined;
 - merge conflicts that were resolved.
 
@@ -70,6 +79,7 @@ quietly change them:
 
 - the design documents: the brief, the architecture, this document, the rules
   and `AGENTS.md`;
+- the project configuration, `zhongkui.toml`;
 - the rule configuration and the custom analyzers;
 - the environment: the Nix flake and its lock file;
 - the CI workflows;
@@ -80,8 +90,11 @@ The exact paths are listed in `zhongkui.toml`.
 Any pull request that changes one fails the protected-files check and needs
 the maintainer's admin merge. Planned changes go in their own pull request: a
 documentation pull request from a design discussion, or a rules pull request
-from `zk rules`. A pull request that changes rule files also gets its new
-rules validated: the configuration loads, and the analyzers' own tests pass.
+from `zk rules`. A pull request that changes rule files is also checked
+against its own new rules: the configuration loads, the analyzers' own tests
+pass, and running the new rules over the whole repository finds no violation
+beyond the pull request's own baseline. The report shows how many baseline
+entries it adds and removes.
 
 Checks always read rules, configuration and the baseline from the base
 branch, so a pull request cannot loosen the rules it is judged by.
@@ -89,21 +102,25 @@ branch, so a pull request cannot loosen the rules it is judged by.
 ## Baseline
 
 The baseline lists the violations that already existed when a rule was added.
-A check fails only on violations that are not in it.
+Each entry records a file, a rule and how many violations of that rule the
+file has, never line numbers. A check fails when a file has more violations of
+a rule than its entry allows, so moving code around inside a file breaks
+nothing.
 
 - A rules pull request that adds a rule includes that rule's baseline entries
   in the same pull request, so the main branch stays green once it is merged.
-- Other pull requests never edit the baseline. When one fixes a listed
-  violation, its entry goes stale, and the next rules pull request removes
-  stale entries.
+- Other pull requests never edit the baseline. When one fixes listed
+  violations, an entry allows more than the file still has, and the next
+  rules pull request lowers it.
 - So the baseline grows only together with a new rule.
 
 ## Bug-fix tests
 
-For an issue with the Bug label, CI builds the base commit and runs the
-testscript files that the pull request adds or changes and that name the
-issue's criteria. At least one must fail there by its own checks; a build
-failure does not count. All of them must pass on the pull request.
+For an issue with the Bug label, CI builds `zk` from the base commit. It then
+runs the testscript files that the pull request adds or changes and that name
+the issue's criteria against that old `zk`, using the pull request's own test
+runner. At least one must fail by its own checks; a build failure does not
+count. All of them must pass against the pull request's `zk`.
 
 Offline and live tests do this in CI. Local-only tests do it in `zk patrol`,
 and the report marks the result "verified locally only".
