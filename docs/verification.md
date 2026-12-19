@@ -51,6 +51,10 @@ just as they skip acceptance.
 
 CI never checks these, so it never waits for the maintainer's machine.
 
+The acceptance report answers two kinds of question: whether the tests fully
+check each acceptance criterion, and whether the structure holds, including
+the soft rules in `docs/rules/soft.md`.
+
 A pull request without a linked issue gets every check except behavior: its
 report says behavior was not verified. Acceptance criteria written in a pull
 request description do not count, because the coding agent wrote them.
