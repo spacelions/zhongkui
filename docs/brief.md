@@ -28,9 +28,11 @@ to merge their pull requests by reading a short report instead of every line.
   and test commands, coverage, an end-to-end test for every acceptance
   criterion, a test that fails before a bug fix and passes after it, and
   security scanners. The zhongkui GitHub App posts the verdict.
-- **Two local agents.** One writes the code and its end-to-end tests from the
-  acceptance criteria. The other reviews code and tests against those criteria
-  and never edits files.
+- **Local agents from two vendors.** One writes the code and its end-to-end
+  tests from the acceptance criteria. The other reviews the code and tests
+  against those criteria and never edits files. By default Claude writes and
+  Gemini reviews. The roles can be switched, but code is never accepted by a
+  vendor that changed it.
 - **`zk pick`** claims a Linear issue and opens a coding session with its
   acceptance criteria.
 - **`zk patrol`** moves open pull requests forward: acceptance review, fixes
@@ -56,7 +58,7 @@ On its own repository, zhongkui goes through two phases:
 
 - Deploy or roll back.
 - Run as a hosted service, or offer anyone's subscription to others.
-- Run agents, or hold Anthropic credentials, in CI.
+- Run agents, or hold any AI vendor's credentials, in CI.
 - Merge pull requests. In v1 the maintainer merges every one by hand.
 - Pick the next issue by itself (not in v1).
 - Run as a daemon or schedule processes. `zk` keeps no task state of its own;

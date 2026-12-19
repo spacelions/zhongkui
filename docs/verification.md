@@ -51,9 +51,38 @@ just as they skip acceptance.
 
 CI never checks these, so it never waits for the maintainer's machine.
 
+The acceptance report answers two kinds of question: whether the tests fully
+check each acceptance criterion, and whether the structure holds, including
+the soft rules in `docs/rules/soft.md`.
+
 A pull request without a linked issue gets every check except behavior: its
 report says behavior was not verified. Acceptance criteria written in a pull
 request description do not count, because the coding agent wrote them.
+
+## Protected-document review
+
+A pull request that changes a protected document goes through rounds of AI
+review before the maintainer looks at it. These documents set the rules for
+every later pull request, so a mistake in them spreads.
+
+In v1 this is done by hand: the maintainer asks the other vendor's AI to
+review, and `zk` does not run it. Few protected-document pull requests are
+left after the first documents, and doing it by hand lets the maintainer see
+every reply, including what each side gave up.
+
+- **Each round:** the reviewer comments; the writer handles every comment by
+  changing the document, answering, declining with a reason, or passing it to
+  the maintainer, and replies; the reviewer then checks the changes and the
+  replies.
+- **Stop** after 3 rounds, or when the reviewer has nothing left that must
+  change.
+- **The reviewer comes from a different vendor than the writer.** A fresh
+  session of the same model brings a new view but the same blind spots.
+- **The reviewer's brief** says what to review and gives the background. It
+  never lists what the writer is worried about, so it does not steer the
+  review.
+- **The maintainer gets a summary:** what changed, what did not and why, and
+  what is left to decide.
 
 ## Highlighted, not failed
 
@@ -146,8 +175,8 @@ evidence, and the same file runs in CI.
 - **Local-only** tests are tagged and run only on the maintainer's machine.
   The report marks them "verified locally only".
 
-Real `claude` calls happen only in smoke tests behind a manual tag. Every
-other test uses a fake `claude` on `PATH`.
+Real `claude` and `agy` calls happen only in smoke tests behind a manual tag.
+Every other test uses fake `claude` and `agy` binaries on `PATH`.
 
 ## Environment
 
@@ -168,6 +197,9 @@ Both show up as highlights, so the maintainer sees them.
 
 - Fix rounds per pull request are capped; past the cap the pull request goes
   to the maintainer.
+- Every round starts a fresh session. It first reads the handoff note in the
+  pull request description and the earlier rounds' notes on what was tried,
+  and it adds its own note when it is done.
 - The first round uses the cheaper model. If the same problem is still there
   after a round, the next round uses the stronger one.
 - Merge conflicts are always resolved with the stronger model.

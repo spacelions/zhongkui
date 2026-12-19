@@ -7,15 +7,15 @@ something is right is pure logic there: it gets data and returns findings. It
 never touches the network, never starts a process and never reads the working
 tree; file contents and diffs are handed to it.
 
-Code that talks to GitHub, Linear, `claude`, git or Nix lives in the
+Code that talks to GitHub, Linear, `claude`, `agy`, git or Nix lives in the
 outside-world layer and makes no decisions. The flow layer sits between the
 two: it fetches data through the outside world, hands it to judging, and sends
 the result on.
 
 The judging layer is a program applying rules, not a model. Where a model's
-judgment is needed, the acceptance agent gives it through `internal/claude`.
-The judging layer writes that agent's questions and checks that the code it
-quotes really exists.
+judgment is needed, the acceptance agent gives it, through whichever agent the
+configuration picks for that role. The judging layer writes that agent's
+questions and checks that the code it quotes really exists.
 
 Judging is kept pure for four reasons:
 
@@ -54,7 +54,7 @@ same judging code, and posts the result through `internal/github`.
 
 | Layer | Directory | Responsibility |
 | -- | -- | -- |
-| Entry | `cmd/zk` | The `zk` binary. Wires the commands together and turns errors into exit codes. |
+| Entry | `cmd/zk` | The `zk` binary. Builds the outside-world clients and the flows, picks each role's agent from the configuration, hands the flows to `internal/cli`, and turns errors into exit codes. |
 | Entry | `internal/cli` | Command definitions and flags; output for people, and `--json` where a program reads it. |
 | Flow | `internal/verify` | `zk verify`: runs the hard checks locally, in git hooks and in CI's parallel jobs. Runs the declared commands through `internal/nix`, gets diffs through `internal/git`, and hands everything to `internal/check`. |
 | Flow | `internal/verdict` | The CI verdict job: collects the parallel jobs' results, runs the checks that only need the diff, and posts the two check results and the verdict comment. |
@@ -69,9 +69,11 @@ same judging code, and posts the result through `internal/github`.
 | Judging | `internal/config` | Parses and validates `zhongkui.toml` from the bytes it is given; it never opens files. |
 | Outside world | `internal/github` | GitHub over its HTTP API: pull requests, comments, check runs, workflow artifacts. Takes its token from `GITHUB_TOKEN`, or once from `gh auth token`; never runs other `gh` commands. In CI, the workflow mints a short-lived GitHub App token with `actions/create-github-app-token` and passes it in `GITHUB_TOKEN`, so zk never signs App JWTs or handles the App's private key. |
 | Outside world | `internal/linear` | Linear: issues, acceptance criteria, history, comments, states. |
-| Outside world | `internal/claude` | The only place that runs `claude`. |
+| Outside world | `internal/claude` | The only place that runs `claude`. Implements the agent contract. |
+| Outside world | `internal/agy` | The only place that runs `agy`, Antigravity's command line for Gemini. Implements the agent contract. |
 | Outside world | `internal/git` | Local git: worktrees, fetch, merge, diffs, file contents at a given commit. |
 | Outside world | `internal/nix` | Runs the project's declared commands inside its Nix dev shell (`nix develop -c`), and checks that the flake and its lock file are there. |
+| Contract | `internal/agent` | The agent contract: the types and the one interface that `internal/claude` and `internal/agy` implement and that flows call. Nothing else. |
 | Support | `internal/testutil` | Shared test helpers. |
 | Support | `analyzers/` | Custom go/analysis checkers, built into one multichecker binary that `zk verify` runs through `internal/nix`. Protected. |
 | Support | `e2e/` | End-to-end tests written with testscript, in two kinds (see Tests). |
@@ -91,11 +93,20 @@ world. In addition:
 - Outside-world packages never import each other.
 - Inside judging, `internal/report` and `internal/config` sit at the bottom.
   `internal/lang/golang` may import them, and `internal/check` and
-  `internal/accept` may import all three.
-- `analyzers/` imports only the standard library and `golang.org/x/tools`,
-  never `internal/`, so the base branch's analyzers keep working whatever a
-  pull request changes in `internal/`.
-- Only `_test.go` files may import `internal/testutil`.
+  `internal/accept` may import all three, but not each other. Only
+  `internal/config` parses TOML.
+- `internal/cli` reaches the outside world and judging only through flow
+  packages.
+- Only outside-world packages start processes or make HTTP calls.
+- `internal/agent` imports only the standard library. Flows, `internal/claude`,
+  `internal/agy` and `cmd/zk` may import it; judging and `internal/cli` may
+  not.
+- `analyzers/` imports only the standard library, `golang.org/x/tools` and its
+  own packages, never `internal/`, so the base branch's analyzers keep working
+  whatever a pull request changes in `internal/`. Nothing outside `analyzers/`
+  imports it.
+- Only `_test.go` files may import `internal/testutil`, and it imports no
+  product package except `internal/report` and `internal/config`.
 
 The exact allowed imports live in the depguard settings in `.golangci.yml`,
 which the linter enforces.
@@ -104,6 +115,36 @@ Language packs sit under `internal/lang/`, one directory per language. There
 is no shared interface while Go is the only language. When a second language
 arrives, the functions that both packs provide become a small interface in
 `internal/lang`.
+
+## Agents
+
+zhongkui works with two agent vendors: Claude through `internal/claude`, and
+Gemini through `internal/agy`. Both run only on the maintainer's machine,
+never in CI.
+
+- **One contract.** Both implement the interface in `internal/agent`, which
+  has two methods: start an interactive session with a first task, and run a
+  task once without interaction. Each call takes a request that carries the
+  model, the optional effort level, the limits on what the agent may do and,
+  for one-off runs, the JSON shape of the result. Reading `AGENTS.md` is not a
+  method: both command-line tools already do it in the project directory.
+  Flows depend only on this contract.
+- **Roles are configured.** `zhongkui.toml` names a vendor and a model for
+  each role: coding, fixing, conflict resolution, acceptance and rules, plus an
+  optional effort level, which both `claude` and `agy` accept as `--effort`.
+  The default is Claude to write and Gemini to review, and any role can be
+  switched.
+- **The writer never reviews its own work.** The acceptance role's vendor must
+  differ from the vendor of every role that changes code: coding, fixing and
+  conflict resolution. `internal/config` rejects a configuration that breaks
+  this, since otherwise one vendor could fix code and then accept its own fix.
+  A fresh session of the same model brings a new view but the same blind
+  spots.
+- **No fallback across vendors.** When one vendor fails, the other does not
+  step in, since that could break the rule above. The step is left undone and
+  the next `zk patrol` tries again.
+- **Adding a vendor** means one more outside-world package that implements
+  the same contract.
 
 ## Change types and reference implementations
 
@@ -118,6 +159,7 @@ of that type follows its reference.
 | A new call to an outside system | one method in the matching outside-world package, tested against a local fake server | not yet |
 | A new language-pack capability | `internal/lang/golang` | not yet |
 | A new custom analyzer | `analyzers/`, with analysistest good and bad examples | not yet |
+| A new agent capability | the contract in `internal/agent`, and both `internal/claude` and `internal/agy` | not yet |
 
 ## Foundational conventions
 
@@ -136,7 +178,7 @@ keep it strict:
   no run can loosen the project's rules.
 
 Secrets never go in that file: they come from the environment or from logins
-the user already has, such as `gh` and `claude`.
+the user already has, such as `gh`, `claude` and `agy`.
 
 **Output and logging.** Standard output carries the command's result, for
 people or as JSON. Logs go to standard error through `log/slog`; `--verbose`
@@ -151,22 +193,27 @@ Exit codes:
   error.
 
 **Context.** Any function that does I/O takes a `context.Context` as its
-first parameter.
+first parameter; in test helpers it comes right after `*testing.T`.
 
 **Wiring.** Outside-world clients take their base URL in their constructor.
-Flow packages take those concrete clients as constructor arguments. There are
-no interfaces that exist only so tests can swap in mocks.
+Flow packages take those concrete clients as constructor arguments, and take
+agents through the `internal/agent` interface, which has two real
+implementations. There are no interfaces that exist only so tests can swap in
+mocks.
 
 **Tests.**
 
 - Unit tests sit next to the code they test.
-- External programs such as `claude` are faked by putting a fake binary on
-  `PATH`. HTTP APIs are faked in unit and integration tests by pointing the
+- External programs such as `claude` and `agy` are faked by putting a fake
+  binary on `PATH`. Flow tests use the real `internal/claude` and
+  `internal/agy` against those fakes, never a hand-written stand-in for the
+  `internal/agent` interface, so the code that runs the real tools is tested
+  too. HTTP APIs are faked in unit and integration tests by pointing the
   real clients at local servers. Both helpers live in `internal/testutil`, so
   there are no other test-only packages.
 - Offline end-to-end tests, the default, run the compiled `zk` against a
-  temporary git repository, with a fake `claude`. Nothing outside the machine
-  is involved.
+  temporary git repository, with fake `claude` and `agy`. Nothing outside the
+  machine is involved.
 - Live end-to-end tests, behind the `live` build tag, cover everything that
   talks to GitHub or Linear. They run against a real test GitHub organization
   and a real test Linear workspace, never against fakes. Each run uses names
