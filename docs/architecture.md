@@ -2,14 +2,53 @@
 
 ## Principle: judging is separate from doing
 
-Every decision about whether something is right is pure logic: it gets data
-and returns findings. It never touches the network, never starts a process
-and never reads the working tree; file contents and diffs are handed to it.
-Code that talks to GitHub, Linear, `claude`, git or Nix lives in a thin outer
-layer and makes no decisions.
+The judging layer is zhongkui's referee. Every decision about whether
+something is right is pure logic there: it gets data and returns findings. It
+never touches the network, never starts a process and never reads the working
+tree; file contents and diffs are handed to it.
 
-So the judging code is tested without fake servers, and no code exists only to
-make tests possible.
+Code that talks to GitHub, Linear, `claude`, git or Nix lives in the
+outside-world layer and makes no decisions. The flow layer sits between the
+two: it fetches data through the outside world, hands it to judging, and sends
+the result on.
+
+The judging layer is a program applying rules, not a model. Where a model's
+judgment is needed, the acceptance agent gives it through `internal/claude`.
+The judging layer writes that agent's questions and checks that the code it
+quotes really exists.
+
+Judging is kept pure for four reasons:
+
+1. **The same data always gives the same verdict.** A check that fetched the
+   changed files itself could answer differently between two runs, after a
+   network hiccup or a new push. Handed the data, its verdict depends on that
+   data alone, and the report can say exactly what was judged.
+2. **It cannot read the wrong rules.** Rules always come from the base branch.
+   A check that read `zhongkui.toml` from disk could pick up the pull
+   request's own edited copy, so a pull request could loosen the rules it is
+   judged by.
+3. **The same judging runs in three places:** `zk verify` locally, CI's
+   parallel jobs, and CI's verdict job. Each gets its data differently, and
+   judging does not need to know where it runs.
+4. **It is easy to test.** Tests hand it data and read the findings. There are
+   no fake servers or fake programs, and no code exists only to make tests
+   possible.
+
+### Example: checking protected paths in `zk verify`
+
+```
+zk verify              entry: takes the command
+└─ internal/verify     flow: runs the steps in order
+   ├─ internal/git     outside world: which files changed against the
+   │                   base branch, and the base branch's zhongkui.toml
+   ├─ internal/config  judging: parses the configuration
+   ├─ internal/check   judging: which changes touch protected files
+   └─ internal/report  judging: writes the report for cli to print
+```
+
+In CI's verdict job, `internal/verdict` takes the place of `internal/verify`.
+It gets its data from the parallel jobs' results and the GitHub API, calls the
+same judging code, and posts the result through `internal/github`.
 
 ## Modules
 
