@@ -1,30 +1,51 @@
 # zhongkui verification
 
 This document says what "done" means for a pull request to zhongkui, and why.
-Commands, thresholds and lists that a program reads live in `zhongkui.toml`;
-this document explains them and does not repeat their values.
+Commands, thresholds and path lists that a program reads live in
+`zhongkui.toml`; this document explains them and does not repeat them.
 
 ## Done
 
-A pull request is done when all of these hold:
+Done has two parts: hard checks that CI runs, and readiness that `zk patrol`
+confirms before asking for review.
 
-1. **Both zhongkui checks are green.** One covers protected files. The other
-   covers every other hard check below.
-2. **Every acceptance criterion has an end-to-end test.** Each test names the
+### Hard checks in CI
+
+CI runs these on every push and never waits for anything that runs locally.
+Two zhongkui checks report them: one for protected files, one for everything
+else.
+
+1. **Every acceptance criterion has an end-to-end test.** Each test names the
    criterion it proves, and the results belong to the latest commit. Unit
    tests count toward coverage but are not evidence for a criterion.
-3. **A bug fix proves the bug.** When the linked Linear issue has the Bug
-   label, the end-to-end test for the fix must run and fail on the old
-   program, then pass on the new one. A build failure on the old program does
-   not count.
-4. **No new rule violations.** golangci-lint and the custom analyzers report
+   Exception: an issue labeled `internal` in Linear has no user-facing
+   behavior, so unit or integration tests that name its criteria are its
+   evidence, and the report says so. The label is set when the issue is
+   split, never by the coding agent.
+2. **A bug fix proves the bug.** When the linked Linear issue has the Bug
+   label, its tests must fail on the old program and pass on the new one (see
+   "Bug-fix tests").
+3. **No new rule violations.** golangci-lint and the custom analyzers report
    nothing beyond the baseline.
-5. **Coverage stays at or above the threshold.**
-6. **The security scanners pass.** Secrets scanning and dependency
+4. **Coverage stays at or above the threshold.** Coverage is statement
+   coverage from `go test`, unit and integration tests, as one number for the
+   whole repository. `cmd/zk` and `internal/testutil` are left out.
+5. **The security scanners pass.** Secrets scanning and dependency
    vulnerability checks are declared commands like any other. New
    dependencies are listed in the report.
-7. **The acceptance report for the latest commit is posted, and its findings
-   are handled.** Documentation-only changes skip acceptance.
+6. **No protected file changed** (see "Protected files").
+
+### Ready for review
+
+`zk patrol` moves an issue to In Review only when, beyond the hard checks:
+
+- the local-only end-to-end tests pass;
+- the acceptance report for the latest commit is posted and its findings are
+  handled, except for documentation-only changes, which skip acceptance;
+- no clarification is waiting for an answer;
+- every comment has been handled.
+
+CI never checks these, so it never waits for the maintainer's machine.
 
 A pull request without a linked issue gets every check except behavior: its
 report says behavior was not verified. Acceptance criteria written in a pull
@@ -48,22 +69,48 @@ Highlighting them keeps the maintainer's attention where it is needed.
 
 ## Protected files
 
-These files decide how zhongkui judges a change:
+These files decide how zhongkui judges a change, so a pull request cannot
+quietly change them:
 
-- the documents: `docs/brief.md`, `docs/architecture.md`,
-  `docs/verification.md`, `docs/rules/` and `AGENTS.md`;
-- the configuration: `zhongkui.toml`, `.golangci.yml`, `analyzers/`, the CI
-  workflows and the baseline.
+- the design documents: the brief, the architecture, this document, the rules
+  and `AGENTS.md`;
+- the rule configuration and the custom analyzers;
+- the environment: the Nix flake and its lock file;
+- the CI workflows;
+- the baseline.
+
+The exact paths are listed in `zhongkui.toml`.
 
 Any pull request that changes one fails the protected-files check and needs
 the maintainer's admin merge. Planned changes go in their own pull request: a
 documentation pull request from a design discussion, or a rules pull request
 from `zk rules`. A pull request that changes rule files also gets its new
-rules validated: the configuration loads, the analyzers' own tests pass, and
-the report shows how many new violations the rules would add to the baseline.
+rules validated: the configuration loads, and the analyzers' own tests pass.
 
 Checks always read rules, configuration and the baseline from the base
 branch, so a pull request cannot loosen the rules it is judged by.
+
+## Baseline
+
+The baseline lists the violations that already existed when a rule was added.
+A check fails only on violations that are not in it.
+
+- A rules pull request that adds a rule includes that rule's baseline entries
+  in the same pull request, so the main branch stays green once it is merged.
+- Other pull requests never edit the baseline. When one fixes a listed
+  violation, its entry goes stale, and the next rules pull request removes
+  stale entries.
+- So the baseline grows only together with a new rule.
+
+## Bug-fix tests
+
+For an issue with the Bug label, CI builds the base commit and runs the
+testscript files that the pull request adds or changes and that name the
+issue's criteria. At least one must fail there by its own checks; a build
+failure does not count. All of them must pass on the pull request.
+
+Offline and live tests do this in CI. Local-only tests do it in `zk patrol`,
+and the report marks the result "verified locally only".
 
 ## Evidence
 
@@ -75,7 +122,10 @@ evidence, and the same file runs in CI.
 - **Offline** tests are the default and involve nothing outside the machine.
 - **Live** tests, behind the `live` build tag, cover everything that talks to
   GitHub or Linear. They run against a real test GitHub organization and a
-  real test Linear workspace, never against fakes.
+  real test Linear workspace, never against fakes. CI runs them on every pull
+  request from this repository. It skips them, and lists them as not
+  verified, on pull requests from forks, which get no test credentials, and
+  on documentation-only changes.
 - **Local-only** tests are tagged and run only on the maintainer's machine.
   The report marks them "verified locally only".
 
@@ -91,8 +141,9 @@ inside the flake is reported as not verified.
 ## Test rules
 
 - Do not add skips, sleeps or retries to make a test pass.
-- When a flaky test has no root cause, delete it and give the reason in the
-  pull request.
+- Agents never delete a failing or flaky test to get green. When they cannot
+  find the root cause, they stop and ask. Only the maintainer decides to
+  delete a test, for example when an acceptance criterion changed.
 
 Both show up as highlights, so the maintainer sees them.
 
