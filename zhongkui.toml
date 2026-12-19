@@ -1,0 +1,85 @@
+# zhongkui's settings for its own repository, read by zk.
+#
+# zk always reads the base branch's copy, so a pull request cannot loosen the
+# rules it is judged by. This file is protected. docs/verification.md
+# explains the settings and does not repeat the values.
+#
+# Nothing reads this file yet. Its format is a draft until internal/config is
+# written in milestone M2, and the file changes with it.
+
+# Commands that must pass. zk runs each one from the repository root inside
+# the Nix dev shell (`nix develop -c`), and a non-zero exit fails the check.
+# zk also reads what two of them find: lint findings, which it compares with
+# the baseline, and test coverage. Live, local-only and smoke tests get their
+# own commands when the first of each kind lands.
+[commands]
+build = "go build ./..."
+lint = "golangci-lint run ./..."
+test = "go test ./..."
+security = [
+  "gitleaks git --redact --no-banner",
+  "govulncheck ./...",
+]
+
+# Both numbers must reach the threshold, in percent: the whole repository's
+# coverage, and that of the code a pull request adds or changes. Unit tests
+# and end-to-end tests both count.
+[coverage]
+threshold = 100
+# Packages left out. The analyzers' main joins this list in the pull request
+# that adds it.
+exclude = ["./cmd/zk", "./internal/testutil/..."]
+
+# Changing any of these fails the protected-files check and needs the
+# maintainer's admin merge. In these patterns `*` never crosses a `/`, and
+# `**` matches any number of directories, so `docs/rules/**` covers
+# everything under `docs/rules`.
+[protected]
+paths = [
+  # design documents
+  "AGENTS.md",
+  "docs/brief.md",
+  "docs/architecture.md",
+  "docs/verification.md",
+  "docs/rules/**",
+  # this file
+  "zhongkui.toml",
+  # rule configuration, custom analyzers and the baseline
+  ".golangci.yml",
+  "analyzers/**",
+  "zhongkui-baseline.json",
+  # environment
+  "flake.nix",
+  "flake.lock",
+  # CI
+  ".github/workflows/**",
+]
+
+# Which agent plays each role. vendor is claude (the `claude` command) or
+# gemini (Antigravity's `agy`), and the model must belong to that vendor.
+# Claude models are aliases, so an upgrade needs no change here; agy has no
+# aliases. A role may also set effort. The acceptance vendor must differ from
+# every vendor that changes code: coding, fixing and conflicts.
+[roles.coding]
+vendor = "claude"
+model = "sonnet"
+
+[roles.fixing]
+vendor = "claude"
+model = "sonnet"
+# Used from the next round on when a problem is still there after a round.
+stronger_model = "opus"
+# Past this many rounds, the pull request goes to the maintainer.
+max_rounds = 3
+
+[roles.conflicts]
+vendor = "claude"
+model = "opus"
+
+[roles.acceptance]
+vendor = "gemini"
+model = "gemini-4-neon-xhigh"
+
+[roles.rules]
+vendor = "claude"
+model = "opus"

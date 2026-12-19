@@ -133,13 +133,16 @@ never in CI.
   each role: coding, fixing, conflict resolution, acceptance and rules, plus an
   optional effort level, which both `claude` and `agy` accept as `--effort`.
   The default is Claude to write and Gemini to review, and any role can be
-  switched.
+  switched. Claude models are named by alias, such as `opus`, so an upgrade
+  needs no configuration change. `agy` has no aliases, so its model names
+  change when Gemini's do.
 - **The writer never reviews its own work.** The acceptance role's vendor must
   differ from the vendor of every role that changes code: coding, fixing and
   conflict resolution. `internal/config` rejects a configuration that breaks
   this, since otherwise one vendor could fix code and then accept its own fix.
-  A fresh session of the same model brings a new view but the same blind
-  spots.
+  `agy` also runs Claude models, so `internal/config` also rejects a model
+  that does not belong to its role's vendor. A fresh session of the same
+  model brings a new view but the same blind spots.
 - **No fallback across vendors.** When one vendor fails, the other does not
   step in, since that could break the rule above. The step is left undone and
   the next `zk patrol` tries again.
