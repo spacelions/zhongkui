@@ -233,6 +233,15 @@ evidence, and the same file runs in CI.
 Real `claude` and `agy` calls happen only in smoke tests behind a manual tag.
 Every other test uses fake `claude` and `agy` binaries on `PATH`.
 
+A pull request with acceptance criteria also gets a terminal recording. The
+acceptance review runs the `zk` built from the pull request in a real
+terminal, shows each criterion in turn, records the session with VHS from the
+flake's `record` shell, and attaches the video to the pull request in a
+comment, so the maintainer can watch the behavior instead of trying it by
+hand. The recording is not evidence; the testscript files are. It is made on
+the maintainer's machine, since CI's token cannot attach files, and it shows
+no home directory paths, user names or e-mail addresses.
+
 ## Environment
 
 Every declared command runs inside the project's Nix flake, pinned by
