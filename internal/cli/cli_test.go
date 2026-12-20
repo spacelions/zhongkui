@@ -2,7 +2,6 @@ package cli
 
 import (
 	"bytes"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -84,19 +83,16 @@ func TestUsageErrors(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			stdout, stderr, err := run(t, tt.args...)
-			if _, ok := errors.AsType[usageError](err); !ok {
-				t.Fatalf("Execute(%q) = %v, want a usage error", tt.args, err)
-			}
-			if err.Error() != tt.want {
-				t.Errorf("error = %q, want %q", err, tt.want)
+			want := tt.want + "\n" + helpHint
+			if err == nil || err.Error() != want {
+				t.Fatalf("Execute(%q) = %v, want %q", tt.args, err, want)
 			}
 			if stdout != "" {
 				t.Errorf("stdout = %q, want nothing", stdout)
 			}
 			// Only Execute's report: cobra must print nothing itself.
-			report := "zk: " + tt.want + "\nRun 'zk --help' for usage.\n"
-			if stderr != report {
-				t.Errorf("stderr = %q, want %q", stderr, report)
+			if stderr != "zk: "+want+"\n" {
+				t.Errorf("stderr = %q, want %q", stderr, "zk: "+want+"\n")
 			}
 		})
 	}
@@ -124,8 +120,6 @@ func TestVerbose(t *testing.T) {
 }
 
 func TestReport(t *testing.T) {
-	usage := usageError{err: io.EOF}
-	hint := "Run 'zk --help' for usage.\n"
 	tests := []struct {
 		name string
 		err  error
@@ -135,11 +129,6 @@ func TestReport(t *testing.T) {
 		{"checks failed", ErrChecksFailed, ""},
 		{"wrapped checks failed", fmt.Errorf("verify: %w", ErrChecksFailed), ""},
 		{"other error", io.EOF, "zk: EOF\n"},
-		{"usage error", usage, "zk: EOF\n" + hint},
-		{
-			"wrapped usage error", fmt.Errorf("parsing: %w", usage),
-			"zk: parsing: EOF\n" + hint,
-		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -149,8 +138,5 @@ func TestReport(t *testing.T) {
 				t.Errorf("report(%v) wrote %q, want %q", tt.err, w.String(), tt.want)
 			}
 		})
-	}
-	if !errors.Is(usage, io.EOF) {
-		t.Error("a usage error does not unwrap to the error it marks")
 	}
 }
