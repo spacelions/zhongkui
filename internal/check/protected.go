@@ -1,13 +1,5 @@
 // Package check holds zk's hard checks. A check judges only the data it is
 // handed: it reads no files and runs no programs.
-//
-// Protected is the protected-files check. In a protected pattern, `*`
-// matches any run of characters within one segment, never a `/`, and every
-// other character matches itself. A segment that is exactly `**` matches
-// zero or more directories, so `docs/**/a.md` matches docs/a.md and
-// docs/x/y/a.md. Last in a pattern, it covers everything below the
-// directory before it: `docs/rules/**` matches docs/rules/a/b.md, but not a
-// file named docs/rules.
 package check
 
 import (
@@ -18,8 +10,14 @@ import (
 	"github.com/spacelions/zhongkui/internal/config"
 )
 
-// Protected returns the paths in changed that a pattern in either of the
-// protected lists matches, in the order given.
+// Protected is the protected-files check. It returns the paths in changed
+// that a pattern in either of the protected lists matches, in the order
+// given. In a pattern, `*` matches any run of characters within one
+// segment, never a `/`, and every other character matches itself. A segment
+// that is exactly `**` matches zero or more directories, so `docs/**/a.md`
+// matches docs/a.md and docs/x/y/a.md. Last in a pattern, it covers
+// everything below the directory before it: `docs/rules/**` matches
+// docs/rules/a/b.md, but not a file named docs/rules.
 func Protected(lists config.Protected, changed []string) []string {
 	patterns := slices.Concat(lists.Documents, lists.Files)
 	var touched []string

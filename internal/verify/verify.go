@@ -6,9 +6,8 @@
 // It then gets the files that the current commit changed since it forked
 // from the base branch, also through internal/git, and runs the checks on
 // them: so far, internal/check's protected-files check. internal/report
-// writes up the checks that failed. When the flow cannot finish, the error
-// says what went wrong for people: the missing base branch or file, or the
-// settings' error with the offending line quoted.
+// writes up the checks that failed. When the flow cannot finish, its error
+// says why, for people to read.
 package verify
 
 import (
@@ -55,18 +54,18 @@ func (f Flow) settings(
 	ctx context.Context, base string,
 ) (config.Config, error) {
 	ok, err := f.repo.HasCommit(ctx, base)
-	if err == nil && !ok {
-		err = fmt.Errorf("base branch %s not found", base)
-	}
 	if err != nil {
 		return config.Config{}, err
+	}
+	if !ok {
+		return config.Config{}, fmt.Errorf("base branch %s not found", base)
 	}
 	data, found, err := f.repo.FileAt(ctx, base, config.Path)
-	if err == nil && !found {
-		err = fmt.Errorf("no %s on %s", config.Path, base)
-	}
 	if err != nil {
 		return config.Config{}, err
+	}
+	if !found {
+		return config.Config{}, fmt.Errorf("no %s on %s", config.Path, base)
 	}
 	settings, err := config.Parse(data)
 	if err != nil {

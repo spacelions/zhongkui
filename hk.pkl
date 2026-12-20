@@ -15,9 +15,6 @@ import "hk:/Builtins.pkl"
 local everything = "**"
 local docs = List("README.md", "AGENTS.md", "docs/**")
 
-// Before the first Go code there is no module to lint or test.
-local hasModule = "exec_ok('test -f go.mod')"
-
 hooks {
   ["pre-push"] {
     steps {
@@ -54,14 +51,12 @@ hooks {
         glob = everything
         exclude = docs
         depends = "committed"
-        step_condition = hasModule
         check = "golangci-lint run ./..."
       }
       ["go-test"] {
         glob = everything
         exclude = docs
         depends = "committed"
-        step_condition = hasModule
         check = "go test ./..."
       }
     }

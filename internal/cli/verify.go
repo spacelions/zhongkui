@@ -24,8 +24,11 @@ func newVerify(flow verify.Flow) *cobra.Command {
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			report, err := flow.Run(cmd.Context(), base)
-			if err != nil || report == "" {
+			if err != nil {
 				return err
+			}
+			if report == "" {
+				return nil
 			}
 			// Exit code 1 still says that a check failed if this write fails.
 			_, _ = io.WriteString(cmd.OutOrStdout(), report)

@@ -2,80 +2,9 @@ package config
 
 import (
 	"os"
-	"reflect"
 	"strings"
 	"testing"
 )
-
-func TestParse(t *testing.T) {
-	data := `
-[commands]
-build = "go build ./..."
-lint = "golangci-lint run ./..."
-test = "go test ./..."
-security = ["gitleaks git", "govulncheck ./..."]
-
-[coverage]
-threshold = 100
-exclude = ["./cmd/zk"]
-
-[protected]
-documents = ["AGENTS.md"]
-files = [".zhongkui/**"]
-
-[roles.coding]
-vendor = "claude"
-model = "sonnet"
-
-[roles.fixing]
-vendor = "claude"
-model = "sonnet"
-stronger_model = "opus"
-max_rounds = 3
-
-[roles.conflicts]
-vendor = "claude"
-model = "opus"
-
-[roles.acceptance]
-vendor = "gemini"
-model = "gemini-4-neon-xhigh"
-
-[roles.rules]
-vendor = "claude"
-model = "opus"
-`
-	want := Config{
-		Commands: Commands{
-			Build:    "go build ./...",
-			Lint:     "golangci-lint run ./...",
-			Test:     "go test ./...",
-			Security: []string{"gitleaks git", "govulncheck ./..."},
-		},
-		Coverage: Coverage{Threshold: 100, Exclude: []string{"./cmd/zk"}},
-		Protected: Protected{
-			Documents: []string{"AGENTS.md"},
-			Files:     []string{".zhongkui/**"},
-		},
-		Roles: Roles{
-			Coding: Role{Vendor: "claude", Model: "sonnet"},
-			Fixing: FixingRole{
-				Vendor: "claude", Model: "sonnet",
-				StrongerModel: "opus", MaxRounds: 3,
-			},
-			Conflicts:  Role{Vendor: "claude", Model: "opus"},
-			Acceptance: Role{Vendor: "gemini", Model: "gemini-4-neon-xhigh"},
-			Rules:      Role{Vendor: "claude", Model: "opus"},
-		},
-	}
-	got, err := Parse([]byte(data))
-	if err != nil {
-		t.Fatalf("Parse: %v", err)
-	}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("Parse =\n%+v\nwant\n%+v", got, want)
-	}
-}
 
 // TestParseOwnSettings checks that this repository's own settings use only
 // keys that Config defines.

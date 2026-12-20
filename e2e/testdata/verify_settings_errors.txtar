@@ -30,6 +30,16 @@ stderr '(?m)^ *2\| threshhold = 100 *$'
 stderr '(?m)^ *\| ~{10} unknown field'
 stderr '(?m)^ *5\| max_rounds = 3 *$'
 
+# A directory where the settings file belongs: git says why it cannot read it.
+exec git rm -q .zhongkui/config.toml
+mkdir .zhongkui/config.toml
+cp invalid.toml .zhongkui/config.toml/settings.toml
+exec git add .zhongkui
+exec git commit -q -m 'settings path is a directory'
+exitcode 2 zk verify --base main
+! stdout .
+stderr '^zk: git cat-file: .*bad file$'
+
 -- invalid.toml --
 [coverage]
 threshold = = 100
