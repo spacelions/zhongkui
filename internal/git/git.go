@@ -1,5 +1,6 @@
 // Package git reads a repository through the local git program: whether a
-// commit exists, and what a file holds at a commit. It only reports what git
+// commit exists, what a file holds at a commit, and which files the current
+// commit changed since it forked from another. It only reports what git
 // says; the flows decide what that means.
 //
 // Every call runs git in Repo.Dir, so the repository is the one that
@@ -41,6 +42,24 @@ func (r Repo) FileAt(
 	}
 	data, _, err := r.git(ctx, "cat-file", "--end-of-options", "blob", object)
 	return data, true, err
+}
+
+// ChangedFiles returns the paths that the current commit changed since it
+// forked from the commit rev: the files it added, changed, deleted or turned
+// into another kind of file, such as a symbolic link. Renames are not looked
+// for, so a rename gives both of its paths. What rev changed after the fork
+// does not count, and neither does the working tree.
+func (r Repo) ChangedFiles(ctx context.Context, rev string) ([]string, error) {
+	// diff-tree, unlike git diff, ignores settings such as diff.relative
+	// that would change what it lists.
+	out, _, err := r.git(ctx, "diff-tree", "-r", "-z", "--name-only",
+		"--no-renames", "--merge-base", "--end-of-options", rev, "HEAD")
+	if err != nil {
+		return nil, err
+	}
+	// -z ends every path with a NUL, so the last field is empty.
+	paths := strings.Split(string(out), "\x00")
+	return paths[:len(paths)-1], nil
 }
 
 // exists reports whether git can resolve object.

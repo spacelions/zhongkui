@@ -1,0 +1,50 @@
+# SPA-151 AC2: when the current commit touched no protected file since it
+# forked from the base branch, zk verify prints nothing and exits 0: when
+# only other files changed, when nothing changed, and when only the base
+# branch changed a protected file after the fork.
+
+exec git init -q -b main
+mkdir .zhongkui
+cp settings.toml .zhongkui/config.toml
+cp text AGENTS.md
+cp text notes.md
+exec git add -A
+exec git commit -q -m 'first'
+
+# Nothing changed: the current commit is the base branch's.
+exitcode 0 zk verify --base main
+! stdout .
+! stderr .
+
+# Only other files changed.
+exec git checkout -q -b topic
+cp more notes.md
+exec git commit -q -am 'change notes.md'
+exitcode 0 zk verify --base main
+! stdout .
+! stderr .
+
+# The base branch changed a protected file after the fork, and the current
+# branch did not...
+exec git checkout -q main
+cp more AGENTS.md
+exec git commit -q -am 'change AGENTS.md on main'
+exec git checkout -q topic
+exitcode 0 zk verify --base main
+! stdout .
+! stderr .
+
+# ...also when the current branch has no commit of its own.
+exec git checkout -q -b behind main~1
+exitcode 0 zk verify --base main
+! stdout .
+! stderr .
+
+-- settings.toml --
+[protected]
+documents = ["AGENTS.md"]
+files = [".zhongkui/**"]
+-- text --
+text
+-- more --
+more text

@@ -1,0 +1,47 @@
+# SPA-151 AC4: zk verify compares commits only. Uncommitted, staged and
+# untracked changes change nothing, and undoing a committed change without
+# committing the undo does not hide it.
+
+exec git init -q -b main
+mkdir .zhongkui docs
+cp settings.toml .zhongkui/config.toml
+cp text AGENTS.md
+cp text docs/brief.md
+exec git add -A
+exec git commit -q -m 'first'
+exec git checkout -q -b topic
+
+# Protected files changed in the working tree, staged, and untracked.
+cp more AGENTS.md
+cp more docs/brief.md
+exec git add docs/brief.md
+cp text docs/new.md
+exitcode 0 zk verify --base main
+! stdout .
+! stderr .
+
+# A committed change still counts when the working tree undoes it...
+exec git reset -q --hard
+cp more AGENTS.md
+exec git commit -q -am 'change AGENTS.md'
+cp text AGENTS.md
+exitcode 1 zk verify --base main
+cmp stdout want.txt
+! stderr .
+
+# ...and when the undo is staged.
+exec git add AGENTS.md
+exitcode 1 zk verify --base main
+cmp stdout want.txt
+! stderr .
+
+-- settings.toml --
+[protected]
+documents = ["AGENTS.md", "docs/**"]
+-- text --
+text
+-- more --
+more text
+-- want.txt --
+protected files changed:
+  AGENTS.md

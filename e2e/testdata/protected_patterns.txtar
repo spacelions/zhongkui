@@ -1,0 +1,94 @@
+# SPA-151 AC3: protected patterns match as the settings' comment says: `*`
+# never crosses a `/`, and `**` matches zero or more directories.
+
+exec git init -q -b main
+mkdir .zhongkui docs/rules/a docs/rules-old docs/x/y
+cp none.toml .zhongkui/config.toml
+cp text docs/rules/README.md
+cp text docs/rules/a/b.md
+cp text docs/rules-old/a.md
+cp text docs/a.md
+cp text docs/x/y/a.md
+cp text docs/brief.md
+cp text docs/brief.md.bak
+exec git add -A
+exec git commit -q -m 'add the files, protecting none'
+
+# The current branch changes every file.
+exec git checkout -q -b change main
+cp more docs/rules/README.md
+cp more docs/rules/a/b.md
+cp more docs/rules-old/a.md
+cp more docs/a.md
+cp more docs/x/y/a.md
+cp more docs/brief.md
+cp more docs/brief.md.bak
+exec git commit -q -am 'change every file'
+
+# After the fork, each base branch protects one pattern.
+exec git checkout -q -b rules main
+cp rules.toml .zhongkui/config.toml
+exec git commit -q -am 'protect docs/rules/**'
+exec git checkout -q -b star main
+cp star.toml .zhongkui/config.toml
+exec git commit -q -am 'protect docs/*.md'
+exec git checkout -q -b deep main
+cp deep.toml .zhongkui/config.toml
+exec git commit -q -am 'protect docs/**/a.md'
+exec git checkout -q -b exact main
+cp exact.toml .zhongkui/config.toml
+exec git commit -q -am 'protect docs/brief.md'
+exec git checkout -q change
+
+# docs/rules/** covers everything below docs/rules, but not docs/rules-old.
+exitcode 1 zk verify --base rules
+cmp stdout want_rules.txt
+
+# docs/*.md stays in docs: not docs/rules/README.md, not docs/brief.md.bak.
+exitcode 1 zk verify --base star
+cmp stdout want_star.txt
+
+# docs/**/a.md matches docs/a.md and every a.md below docs.
+exitcode 1 zk verify --base deep
+cmp stdout want_deep.txt
+
+# docs/brief.md matches only itself, not docs/brief.md.bak.
+exitcode 1 zk verify --base exact
+cmp stdout want_exact.txt
+
+-- none.toml --
+[protected]
+documents = []
+files = []
+-- rules.toml --
+[protected]
+documents = ["docs/rules/**"]
+-- star.toml --
+[protected]
+files = ["docs/*.md"]
+-- deep.toml --
+[protected]
+documents = ["docs/**/a.md"]
+-- exact.toml --
+[protected]
+files = ["docs/brief.md"]
+-- text --
+text
+-- more --
+more text
+-- want_rules.txt --
+protected files changed:
+  docs/rules/README.md
+  docs/rules/a/b.md
+-- want_star.txt --
+protected files changed:
+  docs/a.md
+  docs/brief.md
+-- want_deep.txt --
+protected files changed:
+  docs/a.md
+  docs/rules-old/a.md
+  docs/x/y/a.md
+-- want_exact.txt --
+protected files changed:
+  docs/brief.md

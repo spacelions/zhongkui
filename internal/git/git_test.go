@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -30,22 +31,30 @@ func newRepo(t *testing.T) Repo {
 	if err := os.MkdirAll(filepath.Join(dir, "a"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	file := filepath.Join(dir, "a", "b.txt")
-	if err := os.WriteFile(file, []byte("hello\n"), 0o600); err != nil {
+	writeFile(t, dir, "a/b.txt", "hello\n")
+	runGit(t, dir, "init", "-q", "-b", "main")
+	runGit(t, dir, "add", "a")
+	runGit(t, dir, "commit", "-q", "-m", "first")
+	return Repo{Dir: dir}
+}
+
+// runGit runs git with args in dir, and fails the test if git fails.
+func runGit(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), "git", args...)
+	cmd.Dir = dir
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+}
+
+// writeFile writes content to the file name, a path below dir.
+func writeFile(t *testing.T, dir, name, content string) {
+	t.Helper()
+	file := filepath.Join(dir, name)
+	if err := os.WriteFile(file, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	for _, args := range [][]string{
-		{"init", "-q", "-b", "main"},
-		{"add", "a"},
-		{"commit", "-q", "-m", "first"},
-	} {
-		cmd := exec.CommandContext(t.Context(), "git", args...)
-		cmd.Dir = dir
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
-		}
-	}
-	return Repo{Dir: dir}
 }
 
 // clearRepoEnv unsets, for the test, every variable that git calls local
@@ -92,10 +101,7 @@ func TestHasCommit(t *testing.T) {
 func TestFileAt(t *testing.T) {
 	repo := newRepo(t)
 	// The working tree does not count, only the commit.
-	file := filepath.Join(repo.Dir, "a", "b.txt")
-	if err := os.WriteFile(file, []byte("changed\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFile(t, repo.Dir, "a/b.txt", "changed\n")
 	data, found, err := repo.FileAt(t.Context(), "main", "a/b.txt")
 	if err != nil || !found || string(data) != "hello\n" {
 		t.Errorf("FileAt(a/b.txt) = %q, %v, %v; want the committed content",
@@ -109,15 +115,71 @@ func TestFileAt(t *testing.T) {
 		t.Error("FileAt(a), a directory, succeeded; want an error")
 	}
 	// A revision that starts with a dash is still a revision.
-	tag := exec.CommandContext(t.Context(),
-		"git", "update-ref", "refs/tags/-dash", "main")
-	tag.Dir = repo.Dir
-	if out, err := tag.CombinedOutput(); err != nil {
-		t.Fatalf("git update-ref: %v\n%s", err, out)
-	}
+	runGit(t, repo.Dir, "update-ref", "refs/tags/-dash", "main")
 	data, found, err = repo.FileAt(t.Context(), "-dash", "a/b.txt")
 	if err != nil || !found || string(data) != "hello\n" {
 		t.Errorf("FileAt(-dash) = %q, %v, %v; want the committed content",
 			data, found, err)
+	}
+}
+
+func TestChangedFiles(t *testing.T) {
+	repo := newRepo(t)
+	dir := repo.Dir
+	for _, name := range []string{"d.txt", "e.txt", "f.txt", "same.txt"} {
+		writeFile(t, dir, name, "hello\n")
+	}
+	runGit(t, dir, "add", ".")
+	runGit(t, dir, "commit", "-q", "-m", "more")
+	// The current branch changes, adds, deletes and renames a file, and
+	// turns one into a symbolic link.
+	runGit(t, dir, "checkout", "-q", "-b", "topic")
+	writeFile(t, dir, "a/b.txt", "changed\n")
+	writeFile(t, dir, "new file.txt", "new\n")
+	runGit(t, dir, "rm", "-q", "d.txt")
+	runGit(t, dir, "mv", "e.txt", "g.txt")
+	runGit(t, dir, "rm", "-q", "f.txt")
+	if err := os.Symlink("a/b.txt", filepath.Join(dir, "f.txt")); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, dir, "add", ".")
+	runGit(t, dir, "commit", "-q", "-m", "topic")
+	// What main changes after the fork does not count, and neither does
+	// the working tree.
+	runGit(t, dir, "checkout", "-q", "main")
+	writeFile(t, dir, "main.txt", "main\n")
+	runGit(t, dir, "add", ".")
+	runGit(t, dir, "commit", "-q", "-m", "main")
+	runGit(t, dir, "checkout", "-q", "topic")
+	writeFile(t, dir, "same.txt", "uncommitted\n")
+	writeFile(t, dir, "untracked.txt", "untracked\n")
+
+	want := []string{
+		"a/b.txt", "d.txt", "e.txt", "f.txt", "g.txt", "new file.txt",
+	}
+	got, err := repo.ChangedFiles(t.Context(), "main")
+	if err != nil || !slices.Equal(got, want) {
+		t.Errorf("ChangedFiles(main) = %q, %v; want %q", got, err, want)
+	}
+	// Settings that change what git diff lists change nothing, from a
+	// subdirectory either, and a revision may start with a dash.
+	runGit(t, dir, "config", "diff.relative", "true")
+	runGit(t, dir, "config", "diff.renames", "true")
+	runGit(t, dir, "update-ref", "refs/tags/-dash", "main")
+	sub := Repo{Dir: filepath.Join(dir, "a")}
+	got, err = sub.ChangedFiles(t.Context(), "-dash")
+	if err != nil || !slices.Equal(got, want) {
+		t.Errorf("ChangedFiles(-dash) in a/ = %q, %v; want %q", got, err, want)
+	}
+	got, err = repo.ChangedFiles(t.Context(), "topic")
+	if err != nil || len(got) != 0 {
+		t.Errorf("ChangedFiles(topic) = %q, %v; want nothing", got, err)
+	}
+	// Without a common commit there is no fork.
+	runGit(t, dir, "checkout", "-q", "--orphan", "lonely")
+	runGit(t, dir, "commit", "-q", "--allow-empty", "-m", "lonely")
+	_, err = repo.ChangedFiles(t.Context(), "main")
+	if err == nil || !strings.Contains(err.Error(), "no merge base found") {
+		t.Errorf("ChangedFiles without a merge base: %v", err)
 	}
 }

@@ -3,8 +3,10 @@
 // main builds the flows each command runs, here zk verify's on the
 // repository in the current directory, and runs internal/cli with them and
 // the process's arguments and output streams, under a context that Ctrl-C
-// cancels. When the command fails, main prints its error to the standard
-// error stream after "zk: " and exits with code 2: zk could not finish.
+// cancels. When a check fails, the command has already written its report,
+// and main exits with code 1. When the command fails in any other way, main
+// prints its error to the standard error stream after "zk: " and exits with
+// code 2: zk could not finish.
 //
 // The version comes from the version variable, dev unless a build sets it
 // with -ldflags "-X main.version=<version>".
@@ -12,6 +14,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/signal"
@@ -34,6 +37,9 @@ func main() {
 		Verify:  verify.New(git.Repo{Dir: "."}),
 	})
 	stop()
+	if errors.Is(err, cli.ErrChecksFailed) {
+		os.Exit(1)
+	}
 	if err != nil {
 		// zk is exiting anyway; a failed write to stderr cannot be reported.
 		_, _ = fmt.Fprintf(os.Stderr, "zk: %v\n", err)
