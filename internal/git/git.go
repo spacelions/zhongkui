@@ -7,6 +7,10 @@
 // contains that directory, and paths start at the repository's top
 // directory. When git fails, the error carries git's own message, in
 // English like the rest of zk's output.
+//
+// Revisions come after --end-of-options, so one that starts with a dash is
+// not taken for an option, and a command that could also take paths ends
+// its revisions with --, so a file of the same name is not taken for one.
 package git
 
 import (
@@ -37,8 +41,11 @@ func (r Repo) FileAt(
 ) ([]byte, bool, error) {
 	object := rev + ":" + path
 	found, err := r.exists(ctx, object)
-	if !found {
+	if err != nil {
 		return nil, false, err
+	}
+	if !found {
+		return nil, false, nil
 	}
 	data, _, err := r.git(ctx, "cat-file", "--end-of-options", "blob", object)
 	return data, true, err

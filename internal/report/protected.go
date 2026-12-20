@@ -1,14 +1,11 @@
 // Package report writes up what zk's checks found, for people to read.
-//
-// There is one report so far, Protected, for the protected-files check. Its
-// first line says what failed, and each path follows on a line of its own,
-// indented by two spaces.
 package report
 
 import "strings"
 
-// Protected returns the report for paths, the protected files that a change
-// touched.
+// Protected returns the protected-files check's report on paths, the
+// protected files that a change touched. Its first line says what failed,
+// and each path follows on a line of its own, indented by two spaces.
 func Protected(paths []string) string {
 	var b strings.Builder
 	b.WriteString("protected files changed:\n")

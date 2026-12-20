@@ -114,6 +114,11 @@ func TestFileAt(t *testing.T) {
 	if _, _, err := repo.FileAt(t.Context(), "main", "a"); err == nil {
 		t.Error("FileAt(a), a directory, succeeded; want an error")
 	}
+	outside := Repo{Dir: t.TempDir()}
+	_, _, err = outside.FileAt(t.Context(), "main", "a/b.txt")
+	if err == nil || !strings.Contains(err.Error(), "not a git repository") {
+		t.Errorf("FileAt outside a repository: %v", err)
+	}
 	// A revision that starts with a dash is still a revision.
 	runGit(t, repo.Dir, "update-ref", "refs/tags/-dash", "main")
 	data, found, err = repo.FileAt(t.Context(), "-dash", "a/b.txt")
