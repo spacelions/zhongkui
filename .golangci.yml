@@ -149,8 +149,8 @@ linters:
               desc: judging code never reads files; the caller hands it content
             - pkg: "io/ioutil"
               desc: judging code never reads files; the caller hands it content
-        # Anywhere else, a package could read .zhongkui/config.toml on its
-        # own, from the working tree instead of the base branch.
+        # Outside internal/config, a package could read .zhongkui/config.toml
+        # on its own, from the working tree instead of the base branch.
         only-config-parses-toml:
           list-mode: lax
           files:
