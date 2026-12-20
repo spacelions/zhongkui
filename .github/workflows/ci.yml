@@ -99,7 +99,8 @@ jobs:
                 covered, total, int(1000 * covered / total) / 10, min
               if (covered * 100 >= min * total) exit 0
               print "Not covered by unit or end-to-end tests:"
-              cmd = "sort -t: -k1,1 -k2,2n"
+              # By file, then line and column (GNU sort, from the dev shell).
+              cmd = "sort -t: -k1,1 -k2,2V"
               for (b in ran) if (ran[b] == 0) print b | cmd
               close(cmd)
               exit 1
