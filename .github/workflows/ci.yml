@@ -1,0 +1,115 @@
+# Checks every pull request to main with ready-made tools, until zk judges
+# zhongkui's pull requests itself in M2. Every step runs inside the
+# repository's Nix dev shell, so CI uses the tool versions that flake.lock
+# pins, the same as a laptop. The commands, the coverage threshold and the
+# packages left out of coverage are copied from .zhongkui/config.toml; in M2
+# zk reads that file instead.
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+
+# A new push to a pull request cancels the run still going for its older
+# commit. Other pull requests are not affected.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+# Only the default token, read-only. CI holds no secrets and runs no agents.
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: nix develop -c bash -euo pipefail {0}
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+      # .golangci.yml also turns on gofumpt, so this checks formatting too.
+      - run: golangci-lint run ./...
+
+  test:
+    name: Tests and coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+      - name: Build
+        run: go build ./...
+      - name: Unit tests
+        # Every package but e2e, which runs next. -coverprofile also lists
+        # packages that have no tests, at 0%.
+        run: |
+          mapfile -t pkgs < <(go list ./... | grep -v '/e2e$')
+          go test -cover -coverpkg=./... -coverprofile="$RUNNER_TEMP/unit.out" \
+            "${pkgs[@]}"
+      - name: End-to-end tests
+        # With GOCOVERDIR set, e2e builds zk with coverage turned on and
+        # merges every script's data there. No -cover here: go test -cover
+        # would point GOCOVERDIR at a directory of its own.
+        run: |
+          mkdir -p "$RUNNER_TEMP/e2e"
+          GOCOVERDIR="$RUNNER_TEMP/e2e" go test ./e2e
+          go tool covdata textfmt -i="$RUNNER_TEMP/e2e" -o="$RUNNER_TEMP/e2e.out"
+      - name: Coverage
+        # The whole repository's coverage, unit and end-to-end tests
+        # together. Coverage of the changed code waits for zk in M2; with the
+        # threshold at 100%, the whole repository reaching it covers the
+        # changed code too.
+        run: |
+          threshold=100
+          # The packages left out. One that does not exist yet matches
+          # nothing.
+          exclude='^github\.com/spacelions/zhongkui/(cmd/zk/[^/]+:|internal/testutil/|analyzers/cmd/)'
+          { cat "$RUNNER_TEMP/unit.out"; tail -n +2 "$RUNNER_TEMP/e2e.out"; } |
+            grep -v -E "$exclude" > "$RUNNER_TEMP/all.out"
+          total=$(go tool cover -func="$RUNNER_TEMP/all.out" |
+            awk '/^total:/ { print $NF }')
+          echo "Coverage: $total (threshold $threshold%)"
+          if awk -v t="${total%\%}" -v min="$threshold" \
+            'BEGIN { exit !(t < min) }'; then
+            echo "Not covered by unit or end-to-end tests:"
+            # A block is covered when either run covered it.
+            awk 'NR > 1 { if (!($1 in n) || $NF > n[$1]) n[$1] = $NF }
+              END { for (b in n) if (n[b] == 0) print b }' \
+              "$RUNNER_TEMP/all.out" | sort -t: -k1,1 -k2,2n
+            exit 1
+          fi
+
+  gitleaks:
+    name: Secrets
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # gitleaks scans every commit, not just the merge result, so fetch
+          # the whole history.
+          fetch-depth: 0
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+      # --redact keeps any secret it finds out of the log.
+      - run: gitleaks git --redact --no-banner
+
+  govulncheck:
+    name: Vulnerabilities
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+      - run: govulncheck ./...
