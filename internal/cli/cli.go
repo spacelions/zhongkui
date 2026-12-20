@@ -6,7 +6,9 @@
 // process's own arguments. The root command sets SilenceUsage and
 // SilenceErrors, so cobra prints neither the usage nor the error: Execute
 // returns the error, and cmd/zk reports it and turns it into the exit code.
-// cobra's generated completion command is turned off.
+// When checks fail, the command writes their report to standard output and
+// returns ErrChecksFailed. cobra's generated completion command is turned
+// off.
 //
 // Each command gets the flow it runs from cmd/zk through Options, so this
 // package reaches git and the settings only through those flows.
@@ -18,6 +20,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 
@@ -25,6 +28,11 @@ import (
 
 	"github.com/spacelions/zhongkui/internal/verify"
 )
+
+// ErrChecksFailed means that the command finished and at least one check
+// failed. The command has already written the report to standard output,
+// so cmd/zk adds nothing and exits with code 1.
+var ErrChecksFailed = errors.New("checks failed")
 
 // Options is what Execute needs from the process that runs it.
 type Options struct {

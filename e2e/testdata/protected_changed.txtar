@@ -1,0 +1,97 @@
+# SPA-151 AC1: when the current commit added, changed, deleted or renamed a
+# protected file since it forked from the base branch, zk verify lists the
+# protected paths on stdout, writes nothing on stderr and exits 1.
+
+exec git init -q -b main
+mkdir .zhongkui docs
+cp settings.toml .zhongkui/config.toml
+cp text AGENTS.md
+cp text docs/brief.md
+cp text flake.nix
+cp text notes.md
+exec git add -A
+exec git commit -q -m 'first'
+
+# A changed protected document.
+exec git checkout -q -b change main
+cp more AGENTS.md
+exec git commit -q -am 'change AGENTS.md'
+exitcode 1 zk verify --base main
+cmp stdout want_agents.txt
+! stderr .
+
+# Both lists count, and so do an added file and a deleted one.
+exec git checkout -q -b mixed main
+cp more AGENTS.md
+mkdir .github/workflows
+cp text .github/workflows/ci.yml
+rm flake.nix
+exec git add -A
+exec git commit -q -m 'mixed'
+exitcode 1 zk verify --base main
+cmp stdout want_mixed.txt
+! stderr .
+
+# A rename counts when either of its paths is protected, and the report
+# lists each protected one.
+exec git checkout -q -b renames main
+exec git mv docs/brief.md docs/brief-old.md
+exec git mv notes.md .zhongkui/notes.md
+exec git mv flake.nix .zhongkui/flake.nix
+exec git commit -q -m 'renames'
+exitcode 1 zk verify --base main
+cmp stdout want_renames.txt
+! stderr .
+
+# Turning a protected file into a symbolic link changes it.
+exec git checkout -q -b link main
+rm AGENTS.md
+symlink AGENTS.md -> notes.md
+exec git add -A
+exec git commit -q -m 'link AGENTS.md'
+exitcode 1 zk verify --base main
+cmp stdout want_agents.txt
+! stderr .
+
+# Every commit since the fork counts, but not what the base branch changed
+# after it.
+exec git checkout -q main
+cp more flake.nix
+exec git commit -q -am 'change flake.nix on main'
+exec git checkout -q change
+cp more notes.md
+exec git commit -q -am 'change notes.md'
+exitcode 1 zk verify --base main
+cmp stdout want_agents.txt
+! stderr .
+
+# Without a common commit there is no fork to count from: zk verify cannot
+# finish, says why and exits 2.
+exec git checkout -q --orphan lonely
+exec git commit -q -m 'lonely'
+exitcode 2 zk verify --base main
+! stdout .
+stderr '^zk: git diff-tree: no merge base found$'
+
+-- settings.toml --
+[protected]
+documents = ["AGENTS.md", "docs/brief.md"]
+files = [".zhongkui/**", "flake.nix", ".github/workflows/**"]
+-- text --
+text
+-- more --
+more text
+-- want_agents.txt --
+protected files changed:
+  AGENTS.md
+-- want_mixed.txt --
+protected files changed:
+  .github/workflows/ci.yml
+  AGENTS.md
+  flake.nix
+-- want_renames.txt --
+protected files changed:
+  .zhongkui/flake.nix
+  .zhongkui/notes.md
+  docs/brief.md
+  flake.nix
