@@ -20,5 +20,4 @@ exitcode 2 zk completion
 cmp stderr want_completion.txt
 
 -- want_completion.txt --
-zk: unknown command "completion"
-Run 'zk --help' for usage.
+zk: unknown command "completion" for "zk"

@@ -2,8 +2,6 @@ package cli
 
 import (
 	"bytes"
-	"fmt"
-	"io"
 	"os"
 	"strings"
 	"testing"
@@ -77,22 +75,21 @@ func TestUsageErrors(t *testing.T) {
 		args []string
 		want string
 	}{
-		{"unknown command", []string{"nosuch"}, `unknown command "nosuch"`},
+		{"unknown command", []string{"nosuch"}, `unknown command "nosuch" for "zk"`},
 		{"unknown flag", []string{"--nope"}, "unknown flag: --nope"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			stdout, stderr, err := run(t, tt.args...)
-			want := tt.want + "\n" + helpHint
-			if err == nil || err.Error() != want {
-				t.Fatalf("Execute(%q) = %v, want %q", tt.args, err, want)
+			if err == nil || err.Error() != tt.want {
+				t.Fatalf("Execute(%q) = %v, want %q", tt.args, err, tt.want)
 			}
 			if stdout != "" {
 				t.Errorf("stdout = %q, want nothing", stdout)
 			}
-			// Only Execute's report: cobra must print nothing itself.
-			if stderr != "zk: "+want+"\n" {
-				t.Errorf("stderr = %q, want %q", stderr, "zk: "+want+"\n")
+			// cmd/zk reports the error; cobra must print nothing itself.
+			if stderr != "" {
+				t.Errorf("stderr = %q, want nothing", stderr)
 			}
 		})
 	}
@@ -116,27 +113,5 @@ func TestVerbose(t *testing.T) {
 	want := `level=DEBUG msg="zk started" version=1.2.3 command=zk`
 	if !strings.Contains(stderr, want) {
 		t.Errorf("stderr = %q, want a debug line containing %q", stderr, want)
-	}
-}
-
-func TestReport(t *testing.T) {
-	tests := []struct {
-		name string
-		err  error
-		want string
-	}{
-		{"no error", nil, ""},
-		{"checks failed", ErrChecksFailed, ""},
-		{"wrapped checks failed", fmt.Errorf("verify: %w", ErrChecksFailed), ""},
-		{"other error", io.EOF, "zk: EOF\n"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			var w bytes.Buffer
-			report(&w, tt.err)
-			if w.String() != tt.want {
-				t.Errorf("report(%v) wrote %q, want %q", tt.err, w.String(), tt.want)
-			}
-		})
 	}
 }

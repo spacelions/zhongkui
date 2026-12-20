@@ -5,13 +5,8 @@
 // arguments, output streams and version it is given; it never reads the
 // process's own arguments. The root command sets SilenceUsage and
 // SilenceErrors, so cobra prints neither the usage nor the error: Execute
-// reports a failed command's error itself on the standard error stream. An
-// error in how zk was called, such as an unknown command or flag, ends with
-// a second line, a hint to run zk --help; other errors are one line. The
-// exception is ErrChecksFailed, which means zk finished and a check failed:
-// the command has already written its findings. Execute returns the error
-// either way, and cmd/zk turns it into the exit code. cobra's generated
-// completion command is turned off.
+// returns the error, and cmd/zk reports it and turns it into the exit code.
+// cobra's generated completion command is turned off.
 //
 // Logs go to the standard error stream through log/slog, as text: warnings
 // and errors only, or debug detail as well with the global --verbose flag.
@@ -20,19 +15,11 @@ package cli
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"io"
 	"log/slog"
 
 	"github.com/spf13/cobra"
 )
-
-// ErrChecksFailed means that zk finished and at least one check failed.
-var ErrChecksFailed = errors.New("checks failed")
-
-// helpHint ends an error in how zk was called, on a line of its own.
-const helpHint = "Run 'zk --help' for usage."
 
 // Options is what Execute needs from the process that runs it.
 type Options struct {
@@ -42,12 +29,11 @@ type Options struct {
 	Args []string
 	// Stdout receives the command's result.
 	Stdout io.Writer
-	// Stderr receives logs and error reports.
+	// Stderr receives logs.
 	Stderr io.Writer
 }
 
-// Execute runs the command line in opts, reports the command's error on
-// opts.Stderr, and returns it.
+// Execute runs the command line in opts and returns the command's error.
 func Execute(ctx context.Context, opts Options) error {
 	root := newRoot(opts)
 	args := opts.Args
@@ -56,19 +42,7 @@ func Execute(ctx context.Context, opts Options) error {
 		args = []string{}
 	}
 	root.SetArgs(args)
-	err := root.ExecuteContext(ctx)
-	report(opts.Stderr, err)
-	return err
-}
-
-// report writes err to w for people. It writes nothing when there is no
-// error, or for ErrChecksFailed, whose findings the command wrote.
-func report(w io.Writer, err error) {
-	if err == nil || errors.Is(err, ErrChecksFailed) {
-		return
-	}
-	// A failed write to stderr has nowhere else to be reported.
-	_, _ = fmt.Fprintf(w, "zk: %v\n", err)
+	return root.ExecuteContext(ctx)
 }
 
 func newRoot(opts Options) *cobra.Command {
@@ -78,7 +52,7 @@ func newRoot(opts Options) *cobra.Command {
 		Short:         "Verify code that coding agents write",
 		Long:          "zk verifies code that coding agents write.",
 		Version:       opts.Version,
-		Args:          noArgs,
+		Args:          cobra.NoArgs,
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		PersistentPreRun: func(cmd *cobra.Command, _ []string) {
@@ -93,21 +67,10 @@ func newRoot(opts Options) *cobra.Command {
 	root.SetOut(opts.Stdout)
 	root.SetErr(opts.Stderr)
 	root.SetVersionTemplate("zk version {{.Version}}\n")
-	root.SetFlagErrorFunc(func(_ *cobra.Command, err error) error {
-		return fmt.Errorf("%w\n%s", err, helpHint)
-	})
 	root.CompletionOptions.DisableDefaultCmd = true
 	root.PersistentFlags().BoolVar(&verbose, "verbose", false,
 		"write debug logs to standard error")
 	return root
-}
-
-// noArgs rejects arguments that name no command.
-func noArgs(_ *cobra.Command, args []string) error {
-	if len(args) > 0 {
-		return fmt.Errorf("unknown command %q\n%s", args[0], helpHint)
-	}
-	return nil
 }
 
 // newLogger writes logs to w: warnings and errors, plus debug detail when
