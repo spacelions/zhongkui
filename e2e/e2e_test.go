@@ -1,0 +1,190 @@
+// Package e2e_test runs the compiled zk against the scripts in testdata.
+//
+// TestMain builds the real zk once, from ./cmd/zk, and TestScripts runs
+// every testdata/*.txtar file with testscript, each in its own temporary
+// directory and with that zk first on PATH. The first line of each script
+// names the acceptance criterion it proves, as
+// "# SPA-<number> AC<n>: <text>". testscript has no check for an exact exit
+// code, so the exitcode command adds one: exitcode 2 zk nosuch.
+//
+// When GOCOVERDIR is set, as in CI, zk is built with coverage. testscript
+// runs the scripts in parallel, and parallel processes writing coverage to
+// one directory can collide, so each script gets a directory of its own.
+// After the scripts finish, TestMain merges those directories into
+// GOCOVERDIR with go tool covdata, where CI merges them with the unit
+// tests' coverage. Without GOCOVERDIR, zk is built without coverage, since
+// a coverage build would warn on stderr.
+package e2e_test
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/rogpeppe/go-internal/testscript"
+)
+
+var (
+	// binDir holds the zk binary that the scripts run.
+	binDir string
+	// coverStage holds one coverage directory per script; it is empty when
+	// GOCOVERDIR is not set.
+	coverStage string
+)
+
+func TestMain(m *testing.M) {
+	os.Exit(run(m))
+}
+
+func run(m *testing.M) int {
+	coverDir, err := coverageDir()
+	if err != nil {
+		report("reading GOCOVERDIR:", err)
+		return 1
+	}
+	tmp, err := os.MkdirTemp("", "zk-e2e-")
+	if err != nil {
+		report("creating a temporary directory:", err)
+		return 1
+	}
+	defer func() {
+		if err := os.RemoveAll(tmp); err != nil {
+			report("removing the temporary directory:", err)
+		}
+	}()
+	binDir = filepath.Join(tmp, "bin")
+	if err := build(binDir, coverDir != ""); err != nil {
+		report("building zk:", err)
+		return 1
+	}
+	if coverDir != "" {
+		coverStage = filepath.Join(tmp, "cover")
+		if err := os.Mkdir(coverStage, 0o700); err != nil {
+			report("creating the coverage directory:", err)
+			return 1
+		}
+	}
+	code := m.Run()
+	if coverDir != "" {
+		if err := mergeCoverage(coverStage, coverDir); err != nil {
+			report("merging coverage:", err)
+			return 1
+		}
+	}
+	return code
+}
+
+// coverageDir returns GOCOVERDIR as an absolute path, since the scripts run
+// in other directories, or "" when it is not set.
+func coverageDir() (string, error) {
+	dir := os.Getenv("GOCOVERDIR")
+	if dir == "" {
+		return "", nil
+	}
+	return filepath.Abs(dir)
+}
+
+// build compiles zk into dir, with coverage when cover is set.
+func build(dir string, cover bool) error {
+	args := []string{"build", "-o", filepath.Join(dir, "zk")}
+	if cover {
+		args = append(args, "-cover",
+			"-coverpkg=github.com/spacelions/zhongkui/...")
+	}
+	args = append(args, "github.com/spacelions/zhongkui/cmd/zk")
+	return gocmd(args...)
+}
+
+// mergeCoverage merges the scripts' coverage directories in stage into out.
+// Scripts that never ran zk leave their directory empty.
+func mergeCoverage(stage, out string) error {
+	entries, err := os.ReadDir(stage)
+	if err != nil {
+		return err
+	}
+	var inputs []string
+	for _, entry := range entries {
+		dir := filepath.Join(stage, entry.Name())
+		files, err := os.ReadDir(dir)
+		if err != nil {
+			return err
+		}
+		if len(files) > 0 {
+			inputs = append(inputs, dir)
+		}
+	}
+	if len(inputs) == 0 {
+		return nil
+	}
+	return gocmd("tool", "covdata", "merge",
+		"-i="+strings.Join(inputs, ","), "-o="+out)
+}
+
+// gocmd runs the go command, sending its output to stderr.
+func gocmd(args ...string) error {
+	cmd := exec.CommandContext(context.Background(), "go", args...)
+	cmd.Stdout = os.Stderr
+	cmd.Stderr = os.Stderr
+	return cmd.Run()
+}
+
+// report writes a setup failure to stderr; TestMain has no *testing.T.
+func report(what string, err error) {
+	_, _ = fmt.Fprintln(os.Stderr, what, err)
+}
+
+func TestScripts(t *testing.T) {
+	testscript.Run(t, testscript.Params{
+		Dir:   "testdata",
+		Setup: setup,
+		Cmds: map[string]func(*testscript.TestScript, bool, []string){
+			"exitcode": exitCode,
+		},
+	})
+}
+
+// setup puts zk first on PATH and, when coverage is on, gives the script a
+// coverage directory of its own.
+func setup(env *testscript.Env) error {
+	env.Setenv("PATH",
+		binDir+string(os.PathListSeparator)+env.Getenv("PATH"))
+	if coverStage == "" {
+		return nil
+	}
+	dir, err := os.MkdirTemp(coverStage, "script-")
+	if err != nil {
+		return err
+	}
+	env.Setenv("GOCOVERDIR", dir)
+	return nil
+}
+
+// exitCode runs a program and checks its exit code, keeping its stdout and
+// stderr for the next commands: exitcode 2 zk nosuch.
+func exitCode(ts *testscript.TestScript, neg bool, args []string) {
+	if neg {
+		ts.Fatalf("exitcode does not support !; give the expected code")
+	}
+	if len(args) < 2 {
+		ts.Fatalf("usage: exitcode code program [args...]")
+	}
+	want, err := strconv.Atoi(args[0])
+	ts.Check(err)
+	got := 0
+	if err := ts.Exec(args[1], args[2:]...); err != nil {
+		var exit *exec.ExitError
+		if !errors.As(err, &exit) {
+			ts.Fatalf("running %s: %v", args[1], err)
+		}
+		got = exit.ExitCode()
+	}
+	if got != want {
+		ts.Fatalf("%s exited with %d, want %d", args[1], got, want)
+	}
+}

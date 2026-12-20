@@ -1,0 +1,10 @@
+# SPA-149 AC4: --verbose logs to stderr only; no logs without it.
+# With --verbose, stdout is the same as without it.
+
+exitcode 0 zk
+! stderr .
+cp stdout plain.txt
+
+exitcode 0 zk --verbose
+cmp stdout plain.txt
+stderr 'level=DEBUG msg="zk started" version=dev command=zk'
