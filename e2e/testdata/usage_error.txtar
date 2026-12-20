@@ -1,15 +1,21 @@
-# SPA-149 AC3: an unknown command or flag fails with one line on stderr and
-# exits 2. stderr holds exactly the error; stdout stays empty.
+# SPA-150 AC5: an unknown command or flag fails with exit 2, and fang ends
+# the error with a hint to use --help. stdout stays empty; no color codes.
 
 exitcode 2 zk nosuch
 ! stdout .
-cmp stderr want_command.txt
+stderr 'ERROR'
+stderr 'Unknown command "nosuch" for "zk"\.'
+stderr 'Try --help for usage\.'
+! stderr '\x1b'
 
 exitcode 2 zk --nope
 ! stdout .
-cmp stderr want_flag.txt
+stderr 'Unknown flag: --nope\.'
+stderr 'Try --help for usage\.'
 
--- want_command.txt --
-zk: unknown command "nosuch" for "zk"
--- want_flag.txt --
-zk: unknown flag: --nope
+exitcode 2 zk completion
+stderr 'Unknown command "completion" for "zk"\.'
+
+exitcode 2 zk verify extra
+stderr 'Unknown command "extra" for "zk verify"\.'
+stderr 'Try --help for usage\.'

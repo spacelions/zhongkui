@@ -154,6 +154,19 @@ func TestScripts(t *testing.T) {
 func setup(env *testscript.Env) error {
 	env.Setenv("PATH",
 		binDir+string(os.PathListSeparator)+env.Getenv("PATH"))
+	// Scripts make commits in throwaway repositories: give git an identity,
+	// and keep the machine's git settings out.
+	for name, value := range map[string]string{
+		"GIT_AUTHOR_NAME":     "zk test",
+		"GIT_AUTHOR_EMAIL":    "zk@example.invalid",
+		"GIT_COMMITTER_NAME":  "zk test",
+		"GIT_COMMITTER_EMAIL": "zk@example.invalid",
+		"GIT_CONFIG_NOSYSTEM": "1",
+		// Never find a repository above the script's directory.
+		"GIT_CEILING_DIRECTORIES": filepath.Dir(env.WorkDir),
+	} {
+		env.Setenv(name, value)
+	}
 	if coverStage == "" {
 		return nil
 	}

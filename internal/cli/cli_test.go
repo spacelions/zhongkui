@@ -49,7 +49,9 @@ func TestHelp(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Execute --help: %v", err)
 	}
-	for _, want := range []string{"zk verifies code", "--verbose", "--version"} {
+	for _, want := range []string{
+		"zk verifies code", "--verbose", "--version", "verify",
+	} {
 		if !strings.Contains(help, want) {
 			t.Errorf("help does not mention %q:\n%s", want, help)
 		}
@@ -87,9 +89,9 @@ func TestUsageErrors(t *testing.T) {
 			if stdout != "" {
 				t.Errorf("stdout = %q, want nothing", stdout)
 			}
-			// cmd/zk reports the error; cobra must print nothing itself.
-			if stderr != "" {
-				t.Errorf("stderr = %q, want nothing", stderr)
+			// fang prints the error, with a hint after a usage error.
+			if !strings.Contains(stderr, "Try --help for usage.") {
+				t.Errorf("stderr = %q, want the --help hint", stderr)
 			}
 		})
 	}

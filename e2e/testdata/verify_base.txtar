@@ -1,0 +1,40 @@
+# SPA-150 AC1: zk verify reads the settings on the base branch's latest
+# commit, by default origin/main, never the working tree or the current
+# branch.
+
+exec git init -q -b main
+mkdir .zhongkui
+cp valid.toml .zhongkui/config.toml
+exec git add .zhongkui
+exec git commit -q -m 'add settings'
+exec git update-ref refs/remotes/origin/main main
+
+# The default base is origin/main.
+exitcode 0 zk verify
+! stdout .
+! stderr .
+
+# Broken settings committed on the current branch change nothing...
+exec git checkout -q -b topic
+cp broken.toml .zhongkui/config.toml
+exec git commit -q -am 'break settings'
+exitcode 0 zk verify
+exitcode 0 zk verify --base main
+! stderr .
+
+# ...and neither do broken settings left uncommitted in the working tree.
+exec git checkout -q main
+cp broken.toml .zhongkui/config.toml
+exitcode 0 zk verify --base main
+! stderr .
+
+# The base branch's own commit is what counts.
+exitcode 2 zk verify --base topic
+stderr 'threshhold'
+
+-- valid.toml --
+[coverage]
+threshold = 100
+-- broken.toml --
+[coverage]
+threshhold = 100

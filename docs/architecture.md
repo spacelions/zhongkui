@@ -168,7 +168,7 @@ of that type follows its reference.
 | Change type | Touches | Reference |
 | -- | -- | -- |
 | A new hard check | `internal/check`, a finding kind in `internal/report`, an offline end-to-end test | not yet |
-| A new command or flag | `internal/cli` and one flow package | not yet |
+| A new command or flag | `internal/cli` and one flow package | `zk verify`: `internal/cli/verify.go` and `internal/verify` |
 | A new call to an outside system | one method in the matching outside-world package, tested against a local fake server | not yet |
 | A new language-pack capability | `internal/lang/golang` | not yet |
 | A new custom analyzer | `analyzers/`, with analysistest good and bad examples | not yet |

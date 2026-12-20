@@ -1,0 +1,38 @@
+# SPA-150 AC2: with valid settings zk verify prints nothing and exits 0. The
+# help lists the verify command, and zk verify --help lists --base.
+
+exec git init -q -b main
+mkdir .zhongkui
+cp settings.toml .zhongkui/config.toml
+exec git add .zhongkui
+exec git commit -q -m 'add settings'
+
+exitcode 0 zk verify --base main
+! stdout .
+! stderr .
+
+exitcode 0 zk --help
+stdout 'verify'
+
+exitcode 0 zk verify --help
+stdout '--base'
+! stderr .
+
+-- settings.toml --
+[commands]
+build = "go build ./..."
+security = ["govulncheck ./..."]
+
+[coverage]
+threshold = 100
+exclude = ["./cmd/zk"]
+
+[protected]
+documents = ["AGENTS.md"]
+files = [".zhongkui/**"]
+
+[roles.fixing]
+vendor = "claude"
+model = "sonnet"
+stronger_model = "opus"
+max_rounds = 3

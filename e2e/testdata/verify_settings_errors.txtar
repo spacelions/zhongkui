@@ -1,0 +1,41 @@
+# SPA-150 AC3: zk verify parses the base branch's settings strictly. A
+# missing settings file, invalid TOML or an unknown key fails with exit 2 and
+# empty stdout; stderr says what is wrong, quoting the line and marking it.
+
+exec git init -q -b main
+exec git commit -q --allow-empty -m 'no settings yet'
+
+# No settings file on the base branch: name the file and the branch.
+exitcode 2 zk verify --base main
+! stdout .
+stderr 'No \.zhongkui/config\.toml on main\.'
+
+# Invalid TOML: the line number, the line and a mark under the problem.
+mkdir .zhongkui
+cp invalid.toml .zhongkui/config.toml
+exec git add .zhongkui
+exec git commit -q -m 'invalid settings'
+exitcode 2 zk verify --base main
+! stdout .
+stderr '\.zhongkui/config\.toml on main:'
+stderr '(?m)^ *2\| threshold = = 100 *$'
+stderr '(?m)^ *\| +~ unexpected character'
+
+# An unknown key, even one that belongs to another role.
+cp unknown.toml .zhongkui/config.toml
+exec git commit -q -am 'unknown key'
+exitcode 2 zk verify --base main
+! stdout .
+stderr '(?m)^ *2\| threshhold = 100 *$'
+stderr '(?m)^ *\| ~{10} unknown field'
+stderr '(?m)^ *5\| max_rounds = 3 *$'
+
+-- invalid.toml --
+[coverage]
+threshold = = 100
+-- unknown.toml --
+[coverage]
+threshhold = 100
+
+[roles.coding]
+max_rounds = 3
