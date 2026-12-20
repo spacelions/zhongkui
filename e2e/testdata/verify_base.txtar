@@ -32,6 +32,12 @@ exitcode 0 zk verify --base main
 exitcode 2 zk verify --base topic
 stderr 'threshhold'
 
+# The default is origin/main, not main: with the broken settings committed
+# on main, zk verify still passes and zk verify --base main fails.
+exec git commit -q -am 'break settings on main'
+exitcode 0 zk verify
+exitcode 2 zk verify --base main
+
 -- valid.toml --
 [coverage]
 threshold = 100
