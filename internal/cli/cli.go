@@ -1,20 +1,12 @@
 // Package cli defines zk's commands and flags, and writes their output for
 // people.
 //
-// Execute builds a cobra root command for one run and executes it through
-// fang with the arguments, output streams and version it is given; it never
-// reads the process's own arguments. fang lays out the help and the errors,
-// in color on a terminal only, sets SilenceUsage and SilenceErrors so cobra
-// prints neither, and prints a failed command's error itself, with a hint to
-// use --help after an unknown command or flag. Execute returns the error, and
-// cmd/zk turns it into the exit code. The completion and manpage commands
-// that cobra and fang would add are turned off.
-//
-// Error messages print as they are written: fang's error text style
-// capitalizes the first word, which mangles a path, and rebuilds the text
-// from its words, which joins the lines of a settings error that quotes a
-// line and marks a spot under it. So printError drops that transform and
-// leaves the rest to fang (see charmbracelet/fang#102).
+// Execute builds a cobra root command for one run and executes it with the
+// arguments, output streams and version it is given; it never reads the
+// process's own arguments. The root command sets SilenceUsage and
+// SilenceErrors, so cobra prints neither the usage nor the error: Execute
+// returns the error, and cmd/zk reports it and turns it into the exit code.
+// cobra's generated completion command is turned off.
 //
 // Each command gets the flow it runs from cmd/zk through Options, so this
 // package reaches git and the settings only through those flows.
@@ -29,7 +21,6 @@ import (
 	"io"
 	"log/slog"
 
-	"github.com/charmbracelet/fang"
 	"github.com/spf13/cobra"
 )
 
@@ -41,7 +32,7 @@ type Options struct {
 	Args []string
 	// Stdout receives the command's result.
 	Stdout io.Writer
-	// Stderr receives logs and errors.
+	// Stderr receives logs.
 	Stderr io.Writer
 	// Verify runs zk verify against the base branch base.
 	Verify func(ctx context.Context, base string) error
@@ -56,25 +47,19 @@ func Execute(ctx context.Context, opts Options) error {
 		args = []string{}
 	}
 	root.SetArgs(args)
-	return fang.Execute(ctx, root, fang.WithVersion(opts.Version),
-		fang.WithoutCompletions(), fang.WithoutManpage(),
-		fang.WithErrorHandler(printError))
-}
-
-// printError prints err with fang's handler, without the error text's
-// transform.
-func printError(w io.Writer, styles fang.Styles, err error) {
-	styles.ErrorText = styles.ErrorText.UnsetTransform()
-	fang.DefaultErrorHandler(w, styles, err)
+	return root.ExecuteContext(ctx)
 }
 
 func newRoot(opts Options) *cobra.Command {
 	var verbose bool
 	root := &cobra.Command{
-		Use:   "zk",
-		Short: "Verify code that coding agents write",
-		Long:  "zk verifies code that coding agents write.",
-		Args:  cobra.NoArgs,
+		Use:           "zk",
+		Short:         "Verify code that coding agents write",
+		Long:          "zk verifies code that coding agents write.",
+		Version:       opts.Version,
+		Args:          cobra.NoArgs,
+		SilenceUsage:  true,
+		SilenceErrors: true,
 		PersistentPreRun: func(cmd *cobra.Command, _ []string) {
 			logger := newLogger(opts.Stderr, verbose)
 			logger.Debug("zk started",
@@ -87,6 +72,7 @@ func newRoot(opts Options) *cobra.Command {
 	root.SetOut(opts.Stdout)
 	root.SetErr(opts.Stderr)
 	root.SetVersionTemplate("zk version {{.Version}}\n")
+	root.CompletionOptions.DisableDefaultCmd = true
 	root.PersistentFlags().BoolVar(&verbose, "verbose", false,
 		"write debug logs to standard error")
 	root.AddCommand(newVerify(opts.Verify))

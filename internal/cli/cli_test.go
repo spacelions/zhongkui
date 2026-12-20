@@ -89,9 +89,9 @@ func TestUsageErrors(t *testing.T) {
 			if stdout != "" {
 				t.Errorf("stdout = %q, want nothing", stdout)
 			}
-			// fang prints the error, with a hint after a usage error.
-			if !strings.Contains(stderr, "Try --help for usage.") {
-				t.Errorf("stderr = %q, want the --help hint", stderr)
+			// cmd/zk reports the error; cobra must print nothing itself.
+			if stderr != "" {
+				t.Errorf("stderr = %q, want nothing", stderr)
 			}
 		})
 	}

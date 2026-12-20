@@ -1,12 +1,11 @@
-# SPA-150 AC5: fang prints the help for zk --help and bare zk, exit 0. Off a
-# terminal it has no color codes. It names --verbose, --version and verify.
+# SPA-149 AC2: zk --help and bare zk print the usage and exit 0.
+# The usage names --verbose and --version. cobra's generated completion
+# command is off; the commands zk has are their own criteria's business.
 
 exitcode 0 zk --help
 stdout 'zk verifies code that coding agents write\.'
 stdout '--verbose'
 stdout '--version'
-stdout 'verify'
-! stdout '\x1b'
 ! stdout 'completion'
 ! stderr .
 cp stdout help.txt
@@ -14,3 +13,10 @@ cp stdout help.txt
 exitcode 0 zk
 cmp stdout help.txt
 ! stderr .
+
+exitcode 2 zk completion
+! stdout .
+cmp stderr want_completion.txt
+
+-- want_completion.txt --
+zk: unknown command "completion" for "zk"

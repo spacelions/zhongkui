@@ -8,7 +8,7 @@ exec git commit -q --allow-empty -m 'no settings yet'
 # No settings file on the base branch: name the file and the branch.
 exitcode 2 zk verify --base main
 ! stdout .
-stderr 'no \.zhongkui/config\.toml on main\.'
+stderr '^zk: no \.zhongkui/config\.toml on main$'
 
 # Invalid TOML: the line number, the line and a mark under the problem.
 mkdir .zhongkui
@@ -17,7 +17,7 @@ exec git add .zhongkui
 exec git commit -q -m 'invalid settings'
 exitcode 2 zk verify --base main
 ! stdout .
-stderr '\.zhongkui/config\.toml on main:'
+stderr '^zk: \.zhongkui/config\.toml on main:$'
 stderr '(?m)^ *2\| threshold = = 100 *$'
 stderr '(?m)^ *\| +~ unexpected character'
 

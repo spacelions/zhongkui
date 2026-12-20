@@ -1,8 +1,0 @@
-# SPA-150 AC5: any other error fails with exit 2 and no --help hint, and has
-# no color codes. Here zk verify runs outside a git repository.
-
-exitcode 2 zk verify
-! stdout .
-stderr 'ERROR'
-! stderr 'Try --help'
-! stderr '\x1b'
