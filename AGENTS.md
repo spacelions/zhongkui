@@ -27,7 +27,7 @@ To stop and ask, or to report something: in an interactive session, tell the mai
 
 - Do not edit protected files on your own; if one must change, stop and ask. One exception: if your change makes a statement in a protected document out of date, fix that statement in the same pull request, whether you noticed it or a review did. Fix the document only when the code is right. If your code breaks a rule, meaning any statement that limits what code may or must do (one with never, only, must, always, do not, no or nothing, say, or anything in `docs/rules/`), change the code, or stop and ask.
 - Do not add `//nolint` or a similar suppression, and do not put a generated-code marker, such as a `// Code generated ... DO NOT EDIT.` line, in a Go file you wrote: tools skip checks on a file with one. If a rule seems wrong, stop and ask.
-- Follow the test rules: no skips, sleeps or retries to get green, and never delete a failing or flaky test.
+- Follow the test rules in `docs/verification.md`.
 - Do not skip or weaken git hooks, for example with `--no-verify`, an environment variable that turns them off, or an edit to the hook configuration.
 - Do not rewrite pushed history: no force-push, no rebase. Merge `main` in to resolve conflicts.
 - Never merge a pull request, and never push to `main`.

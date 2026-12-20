@@ -16,10 +16,11 @@ These files, `.golangci.yml` and `analyzers/` are protected: changing them needs
 
 golangci-lint runs with the `live` build tag, so the live end-to-end tests are checked too, and it keeps every issue on a line, so baseline counts are exact. Each finding is identified by linter and sub-rule, such as `revive/file-length-limit`, `gosec/G204` or `depguard/judging-stays-pure`, and the baseline counts per file and per such rule, so fixing one kind of finding never lets another kind slip through.
 
-Test code, `e2e/` and `internal/testutil` follow every rule, with two exceptions:
+Test code, `e2e/` and `internal/testutil` follow every rule, with three exceptions:
 
 - gosec does not run there: tests run fake binaries, use fake tokens and write temporary files on purpose.
 - Test files are exempt from the size and complexity limits: file length, function length, gocyclo, nestif, dupl and goconst. Line length and every other rule still apply.
+- Some import rules apply outside tests only, as the table below says: tests start programs, such as the `zk` they build, and `internal/cli`'s tests build real flows.
 
 ## Hard rules
 
@@ -36,8 +37,8 @@ Test code, `e2e/` and `internal/testutil` follow every rule, with two exceptions
 | No package imports a directory that `./...` skips: a name starting with `_` or `.`, or `testdata` | revive `imports-blocklist` | `docs/architecture.md` |
 | Non-test judging code imports only the standard library and other judging packages; `internal/config` may also import the TOML parser, and nothing else in judging may | `depguard` | `docs/architecture.md` |
 | Judging code never imports `os` (tests excepted), `os/exec`, `os/user`, `os/signal`, system calls, networking, `go/build`, `go/importer` or `go/packages` | `depguard` | `docs/architecture.md` |
-| `internal/cli` reaches the outside world and judging only through flow packages; `cmd/zk` builds the clients and flows and hands them to it | `depguard` | `docs/architecture.md` |
-| Only the outside-world packages and `internal/testutil` import `os/exec`, `golang.org/x/sys/execabs` or `net/http` | `depguard` | `docs/architecture.md` |
+| Outside tests, `internal/cli` reaches the outside world and judging only through flow packages; `cmd/zk` builds the clients and flows and hands them to it | `depguard` | `docs/architecture.md` |
+| Outside tests, only the outside-world packages and `internal/testutil` import `os/exec`, `golang.org/x/sys/execabs` or `net/http` | `depguard` | `docs/architecture.md` |
 | Only test files and `internal/testutil` itself import `internal/testutil`, and `internal/testutil` imports no product package except `internal/report` and `internal/config` | `depguard` | `docs/architecture.md` |
 | `internal/agent` holds only the agent contract and imports only the standard library; judging and `internal/cli` never import it | `depguard` | `docs/architecture.md` |
 | `analyzers/` imports only the standard library, `golang.org/x/tools` and its own packages, and nothing outside `analyzers/` imports it | `depguard` | `docs/architecture.md` |

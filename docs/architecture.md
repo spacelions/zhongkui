@@ -55,7 +55,7 @@ In CI's verdict job, `internal/verdict` takes the place of `internal/verify`. It
 | Contract | `internal/agent` | The agent contract: the types and the one interface that `internal/claude` and `internal/agy` implement and that flows call. Nothing else. |
 | Support | `internal/testutil` | Shared test helpers. |
 | Support | `analyzers/` | Custom go/analysis checkers, built into one multichecker binary that `zk verify` runs through `internal/nix`. Its `main` sits under `analyzers/cmd/`. Protected. |
-| Support | `e2e/` | End-to-end tests written with testscript, in two kinds (see Tests). |
+| Support | `e2e/` | End-to-end tests written with testscript (see "Tests"). |
 
 Each outside-world package is named after the one system it talks to, so the name says what it does.
 
@@ -67,8 +67,8 @@ Dependencies only point down: entry, then flow, then judging and outside world. 
 - Judging and outside-world packages never import each other. A flow package fetches data through the outside world and hands it to judging.
 - Outside-world packages never import each other.
 - Inside judging, `internal/report` and `internal/config` sit at the bottom. The language packs under `internal/lang/` may import them, and `internal/check` and `internal/accept` may import all three, but not each other. Only `internal/config` parses TOML.
-- `internal/cli` reaches the outside world and judging only through flow packages.
-- Only outside-world packages start processes or make HTTP calls.
+- Outside tests, `internal/cli` reaches the outside world and judging only through flow packages.
+- Outside tests, only outside-world packages and `internal/testutil` start processes or make HTTP calls.
 - `internal/agent` imports only the standard library. Flows, `internal/claude`, `internal/agy` and `cmd/zk` may import it; judging and `internal/cli` may not.
 - `analyzers/` imports only the standard library, `golang.org/x/tools` and its own packages, never `internal/`, so the base branch's analyzers keep working whatever a pull request changes in `internal/`. Nothing outside `analyzers/` imports it.
 - Only `_test.go` files may import `internal/testutil`, and it imports no product package except `internal/report` and `internal/config`.
@@ -105,7 +105,7 @@ Most changes are one of these types. Each type gets one reference implementation
 
 ## Foundational conventions
 
-**Command line.** Commands and flags use cobra, with `SilenceUsage` and `SilenceErrors` set. Commands return errors, and `cmd/zk` turns them into the exit codes below.
+**Command line.** Commands and flags use cobra. Commands return errors, and `cmd/zk` turns them into the exit codes below.
 
 **Configuration.** Project settings live in `.zhongkui/config.toml` and the baseline in `.zhongkui/baseline.toml`. `internal/config` parses both with `github.com/pelletier/go-toml/v2`. Verification always reads the base branch's copies, handed to the parser as file content. Two rules keep them strict:
 
@@ -126,11 +126,10 @@ Secrets never go in `.zhongkui/`: they come from the environment or from logins 
 
 **Package comments.** Each package's doc comment says what the package does and how, in more detail than the module table above, which aims for one line per module. The comment changes with the code, in the same pull request. When a package is written, its comment takes over the details this document gives about it, and the maintainer trims them from this document in the next documentation pull request.
 
-**Wiring.** Outside-world clients take their base URL in their constructor. Flow packages take those concrete clients as constructor arguments, and take agents through the `internal/agent` interface, which has two real implementations. There are no interfaces that exist only so tests can swap in mocks.
+**Wiring.** Outside-world clients that call an HTTP API take its base URL in their constructor. Flow packages take those concrete clients as constructor arguments, and take agents through the `internal/agent` interface, which has two real implementations. There are no interfaces that exist only so tests can swap in mocks.
 
 **Tests.**
 
 - Unit tests sit next to the code they test.
 - External programs such as `claude` and `agy` are faked by putting a fake binary on `PATH`. Flow tests use the real `internal/claude` and `internal/agy` against those fakes, never a hand-written stand-in for the `internal/agent` interface, so the code that runs the real tools is tested too. HTTP APIs are faked in unit and integration tests by pointing the real clients at local servers. Both helpers live in `internal/testutil`, so there are no other test-only packages.
-- Offline end-to-end tests, the default, run the compiled `zk` against a temporary git repository, with fake `claude` and `agy`. Nothing outside the machine is involved.
-- Live end-to-end tests, behind the `live` build tag, cover everything that talks to GitHub or Linear. They run against a real test GitHub organization and a real test Linear workspace, never against fakes. Each run uses names with a random prefix and cleans up after itself.
+- End-to-end tests run the compiled `zk` against a temporary git repository. `docs/verification.md`, "Evidence", says which kinds there are and what each may reach.
