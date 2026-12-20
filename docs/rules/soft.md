@@ -1,6 +1,6 @@
 # Soft rules
 
-Each rule says where it applies and shows a good and a bad example. The acceptance review's structure questions cover these rules, and a finding never fails CI on its own.
+Each rule says where it applies and shows a good and a bad example. The acceptance review covers these rules, and a finding never fails CI on its own.
 
 ## Outside-world packages are named after their system
 
@@ -52,16 +52,16 @@ Bad: the function fetches the changed paths itself through a callback, so I/O hi
 func Protected(
 	lists config.Protected,
 	listChanged func() ([]string, error),
-) []string
+) ([]string, error)
 ```
 
 **Source:** `docs/architecture.md`, "Principle".
 
 ## A test fails when its behavior breaks
 
-**Applies to:** all tests, above all the end-to-end tests that prove an acceptance criterion.
+**Applies to:** all tests, above all the end-to-end tests that prove an acceptance criterion, and the code they test.
 
-A test proves a behavior only if it fails when that behavior breaks. Compare the whole output where a criterion fixes it, make the cases that code could mix up differ, and give each case its own check so coverage shows the one no test reaches. Before opening the pull request, break each behavior on purpose and watch a test fail.
+A test proves a behavior only if it fails when that behavior breaks. Compare the whole output where a criterion fixes it, make the cases that code could mix up differ, and in the code under test give each case its own branch and return, so coverage shows a case that no test reaches.
 
 Good: the whole of stderr is compared, so an extra line fails the test.
 
@@ -77,7 +77,9 @@ exitcode 2 zk nosuch
 stderr 'unknown command'
 ```
 
-Good: `main` and `origin/main` point at different commits, so the test shows which one `--base` defaults to. Bad: both point at the same commit, so a wrong default passes.
+Good: `origin/main` has valid settings and `main` has broken ones, so `zk verify` fails if `--base` defaults to `main`.
+
+Bad: `main` and `origin/main` point at the same commit, so a wrong default passes.
 
 Good: each case returns on its own, so coverage shows a case that no test reaches.
 
@@ -91,7 +93,7 @@ if !ok {
 }
 ```
 
-Bad: two cases share one return, so a test of either one covers both.
+Bad: the `!ok` case sets `err` and falls through to the shared return, so a test of `!ok` alone covers every statement and hides a missing test of the `err != nil` case.
 
 ```go
 ok, err := repo.HasCommit(ctx, base)

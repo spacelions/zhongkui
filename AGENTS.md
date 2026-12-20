@@ -20,6 +20,7 @@ To stop and ask, or to report something: in an interactive session, tell the mai
 - If the work needs something no issue covers, do not build it: report the missing dependency and stop.
 - If the plan looks wrong (a criterion, the design, a rule, the split), stop and ask instead of working around it.
 - Before you push, run the tests and checks with `nix develop -c ...`. Do not push to let CI find your errors.
+- Before opening the pull request, break each behavior on purpose and check that a test fails.
 - In the pull request description, write a handoff note: why you did it this way, what you tried and gave up, and the pitfalls you hit.
 - Do not wrap Markdown or pull request text: write each paragraph or list item on one line.
 

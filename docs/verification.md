@@ -30,7 +30,7 @@ Documentation-only changes change no behavior, so they skip checks 1 and 2, just
 
 CI never checks these, so it never waits for the maintainer's machine. The exception: a failing protected-files check never holds up a code pull request whose only protected changes are to protected documents (see "Keeping documents current").
 
-The acceptance report answers two kinds of question: whether the tests fully check each acceptance criterion, and whether the structure holds. The structure questions include the soft rules in `docs/rules/soft.md`, whether the change made any statement in the protected documents out of date, and whether its edits to those documents only bring statements up to date without changing a rule.
+The acceptance report answers two kinds of question: whether the tests fully check each acceptance criterion, and whether the structure holds. Both kinds draw on the soft rules in `docs/rules/soft.md`. The structure questions also ask whether the change made any statement in the protected documents out of date, and whether its edits to those documents only bring statements up to date without changing a rule.
 
 A pull request without a linked issue gets every check except behavior: its report says behavior was not verified. Acceptance criteria written in a pull request description do not count, because the coding agent wrote them.
 

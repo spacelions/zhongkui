@@ -3,7 +3,7 @@
 Rules say how code in this repository must be written. There are two kinds:
 
 - **Hard rules** are checked by a program with almost no false alarms. They live in `.golangci.yml`, or in custom analyzers under `analyzers/` when no existing linter fits. CI fails on any violation that is not in the baseline.
-- **Soft rules** need judgment. They live in [soft.md](soft.md), each with where it applies and a good and a bad example. The acceptance review's structure questions cover them; they never fail CI on their own.
+- **Soft rules** need judgment. They live in [soft.md](soft.md), each with where it applies and a good and a bad example. The acceptance review covers them; they never fail CI on their own.
 
 These files, `.golangci.yml` and `analyzers/` are protected: changing them needs the maintainer's admin merge.
 
