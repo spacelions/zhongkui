@@ -10,7 +10,8 @@
 //
 // Revisions come after --end-of-options, so one that starts with a dash is
 // not taken for an option, and a command that could also take paths ends
-// its revisions with --, so a file of the same name is not taken for one.
+// its revisions with --, so a revision is not taken for a file of the same
+// name.
 package git
 
 import (
@@ -48,7 +49,10 @@ func (r Repo) FileAt(
 		return nil, false, nil
 	}
 	data, _, err := r.git(ctx, "cat-file", "--end-of-options", "blob", object)
-	return data, true, err
+	if err != nil {
+		return nil, false, err
+	}
+	return data, true, nil
 }
 
 // ChangedFiles returns the paths that the current commit changed since it
@@ -79,7 +83,10 @@ func (r Repo) exists(ctx context.Context, object string) (bool, error) {
 		// With --quiet, rev-parse exits 1 when the object does not exist.
 		return false, nil
 	}
-	return err == nil, err
+	if err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // git runs git with args and returns its standard output and exit code.

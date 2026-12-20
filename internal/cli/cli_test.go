@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"os"
+	"strings"
 	"testing"
 )
 
@@ -27,5 +28,21 @@ func TestProcessArgsIgnored(t *testing.T) {
 	os.Args = []string{"zk", "nosuch"}
 	if _, _, err := run(t); err != nil {
 		t.Fatalf("Execute with no arguments read os.Args: %v", err)
+	}
+}
+
+// TestOptions checks that Execute reports the version it is given and
+// writes to the streams it is given. The end-to-end scripts cannot: their
+// zk is a local build, version dev, writing to the process's own streams.
+func TestOptions(t *testing.T) {
+	stdout, stderr, err := run(t, "--version")
+	if err != nil || stdout != "zk version 1.2.3\n" || stderr != "" {
+		t.Errorf("zk --version = %q, %q, %v; want the version on stdout",
+			stdout, stderr, err)
+	}
+	_, stderr, err = run(t, "--verbose")
+	if err != nil || !strings.Contains(stderr, "version=1.2.3") {
+		t.Errorf("zk --verbose: stderr %q, %v; want a log line with the version",
+			stderr, err)
 	}
 }
