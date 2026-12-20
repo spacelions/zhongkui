@@ -92,7 +92,7 @@ zhongkui works with two agent vendors: Claude through `internal/claude`, and Gem
 
 ## Change types and reference implementations
 
-Most changes are one of these types. Each type gets one reference implementation during the skeleton phase, listed here once it lands. New code of that type follows its reference.
+Most changes are one of these types. Each type gets one reference implementation, built with the first real feature of that type and listed here once it lands. New code of that type follows its reference.
 
 | Change type | Touches | Reference |
 | -- | -- | -- |
