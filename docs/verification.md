@@ -250,8 +250,9 @@ without waiting for a release; releases are only for other projects.
 Until the smallest hard checks are on main (reading `.zhongkui/config.toml`,
 running the declared commands, comparing lint results with the baseline,
 checking protected files and posting check results as the App), CI runs the
-existing tools directly: golangci-lint, and `go test` with coverage. The
-maintainer reads every line of those first pull requests.
+existing tools directly: golangci-lint, `go build`, `go test` with coverage,
+gitleaks and govulncheck. The maintainer reads every line of those first pull
+requests.
 
 ## Test rules
 
