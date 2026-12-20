@@ -138,6 +138,8 @@ Until the smallest hard checks are on main (reading `.zhongkui/config.toml`, run
 
 Both show up as highlights, so the maintainer sees them.
 
+A test that runs git must not inherit the variables that `git rev-parse --local-env-vars` lists. A git hook exports some of them, such as `GIT_DIR`, and they would point the test's git at the repository being pushed. Go tests unset them first; testscript scripts never inherit them.
+
 ## Fixing
 
 - Fix rounds per pull request are capped; past the cap the pull request goes to the maintainer.

@@ -40,19 +40,67 @@ var runCommand = exec.CommandContext
 
 Judging functions take the data they judge, such as file contents, changed paths, parsed configuration or issue text, and return findings. They never take something that fetches data for them. depguard catches forbidden imports; this rule catches the rest, such as a callback that reads files or calls an API, or a call that reads the working tree, such as `template.ParseFiles`, `filepath.Glob` or `filepath.WalkDir`.
 
-Good: the caller collects the changed paths and hands them over.
+Good: the caller collects the changed paths and hands them over, as the protected-files check does.
 
 ```go
-func ProtectedPaths(changed, protected []string) []report.Finding
+func Protected(lists config.Protected, changed []string) []string
 ```
 
 Bad: the function fetches the changed paths itself through a callback, so I/O hides inside judging.
 
 ```go
-func ProtectedPaths(
+func Protected(
+	lists config.Protected,
 	listChanged func() ([]string, error),
-	protected []string,
-) []report.Finding
+) []string
 ```
 
 **Source:** `docs/architecture.md`, "Principle".
+
+## A test fails when its behavior breaks
+
+**Applies to:** all tests, above all the end-to-end tests that prove an acceptance criterion.
+
+A test proves a behavior only if it fails when that behavior breaks. Compare the whole output where a criterion fixes it, make the cases that code could mix up differ, and give each case its own check so coverage shows the one no test reaches. Before opening the pull request, break each behavior on purpose and watch a test fail.
+
+Good: the whole of stderr is compared, so an extra line fails the test.
+
+```
+exitcode 2 zk nosuch
+cmp stderr want.txt
+```
+
+Bad: one line is searched for, so a usage dump printed after it passes too.
+
+```
+exitcode 2 zk nosuch
+stderr 'unknown command'
+```
+
+Good: `main` and `origin/main` point at different commits, so the test shows which one `--base` defaults to. Bad: both point at the same commit, so a wrong default passes.
+
+Good: each case returns on its own, so coverage shows a case that no test reaches.
+
+```go
+ok, err := repo.HasCommit(ctx, base)
+if err != nil {
+	return err
+}
+if !ok {
+	return fmt.Errorf("base branch %s not found", base)
+}
+```
+
+Bad: two cases share one return, so a test of either one covers both.
+
+```go
+ok, err := repo.HasCommit(ctx, base)
+if err == nil && !ok {
+	err = fmt.Errorf("base branch %s not found", base)
+}
+if err != nil {
+	return err
+}
+```
+
+**Source:** `docs/verification.md`, "Ready for review": the acceptance report asks whether the tests fully check each acceptance criterion.
