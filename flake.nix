@@ -2,9 +2,13 @@
   description = "zhongkui development environment";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+  # Only Go comes from this input, until nixos-unstable has Go 1.27.5 or
+  # newer: 1.27.5 fixes GO-2026-7038 in encoding/json, and the 26.05 release
+  # already ships it. Then remove this input and use nixpkgs's go again.
+  inputs.nixpkgs-go.url = "github:NixOS/nixpkgs/nixos-26.05";
 
   outputs =
-    { nixpkgs, ... }:
+    { nixpkgs, nixpkgs-go, ... }:
     let
       systems = [
         "aarch64-darwin"
@@ -19,7 +23,8 @@
       devShells = forAllSystems (pkgs: {
         default = pkgs.mkShell {
           packages = with pkgs; [
-            go
+            # See the nixpkgs-go input above.
+            nixpkgs-go.legacyPackages.${stdenv.hostPlatform.system}.go_1_27
             golangci-lint
             gitleaks
             govulncheck
