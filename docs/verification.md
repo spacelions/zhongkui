@@ -24,7 +24,7 @@ Documentation-only changes change no behavior, so they skip checks 1 and 2, just
 `zk patrol` moves an issue to In Review only when, beyond the hard checks (with one exception for the protected-files check, below):
 
 - the local-only end-to-end tests pass;
-- the acceptance report for the latest commit is posted and its findings are handled, except for documentation-only changes, which skip acceptance;
+- the acceptance report and the terminal recording for the latest commit are posted (see "Terminal recording"), and the report's findings are handled, except for documentation-only changes, which skip acceptance;
 - no clarification is waiting for an answer;
 - every comment has been handled.
 
@@ -117,7 +117,9 @@ zhongkui is a command-line program, so its evidence is testscript files in `e2e/
 
 Real `claude` and `agy` calls happen only in smoke tests behind a manual tag. Every other test uses fake `claude` and `agy` binaries on `PATH`.
 
-A pull request with acceptance criteria also gets a terminal recording. The acceptance review runs the `zk` built from the pull request in a real terminal, shows each criterion in turn, records the session with VHS from the flake's `record` shell, and attaches the video to the pull request in a comment, so the maintainer can watch the behavior instead of trying it by hand. The recording is not evidence; the testscript files are. It is made on the maintainer's machine, since CI's token cannot attach files, and it shows no home directory paths, user names or e-mail addresses.
+## Terminal recording
+
+Acceptance also records the acceptance criteria for the maintainer: the acceptance review runs the `zk` built from the pull request's latest commit, shows each criterion in turn, records the session with VHS from the flake's `record` shell, and attaches the video to the pull request in a comment, so the maintainer can watch the behavior instead of trying it by hand. The recording is not evidence; the testscript files are. It shows no secrets or personal data.
 
 ## Environment
 
