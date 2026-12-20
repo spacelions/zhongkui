@@ -4,8 +4,9 @@
 # rules it is judged by. Everything in .zhongkui/ is protected.
 # docs/verification.md explains the settings and does not repeat the values.
 #
-# Nothing reads this file yet. Its format is a draft until internal/config is
-# written in milestone M2, and the file changes with it.
+# zk verify reads this file and rejects any key it does not know. Each
+# setting takes effect when the code that uses it lands, and its format may
+# change with that code.
 
 # Commands that must pass. zk runs each one from the repository root inside
 # the Nix dev shell (`nix develop -c`).
@@ -78,8 +79,8 @@ files = [
 # Which agent plays each role. vendor is claude (the `claude` command) or
 # gemini (Antigravity's `agy`), and every model a role names must belong to
 # that vendor. Claude models are aliases, so an upgrade needs no change here;
-# agy has no aliases. A role may also set effort. The acceptance vendor must
-# differ from every vendor that changes code: coding, fixing and conflicts.
+# agy has no aliases. The acceptance vendor must differ from every vendor
+# that changes code: coding, fixing and conflicts.
 [roles.coding]
 vendor = "claude"
 model = "sonnet"
