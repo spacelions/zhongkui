@@ -10,10 +10,11 @@
 // cmd/zk turns it into the exit code. The completion and manpage commands
 // that cobra and fang would add are turned off.
 //
-// fang's error handler joins an error's lines into one and capitalizes its
-// first word, so errors of more than one line, such as a settings error that
-// quotes a line and marks a spot under it, print line by line as they are.
-// One-line errors start with an ordinary word, which only gets capitalized.
+// Error messages print as they are written: fang's error text style
+// capitalizes the first word, which mangles a path, and rebuilds the text
+// from its words, which joins the lines of a settings error that quotes a
+// line and marks a spot under it. So printError drops that transform and
+// leaves the rest to fang (see charmbracelet/fang#102).
 //
 // Each command gets the flow it runs from cmd/zk through Options, so this
 // package reaches git and the settings only through those flows.
@@ -25,10 +26,8 @@ package cli
 
 import (
 	"context"
-	"fmt"
 	"io"
 	"log/slog"
-	"strings"
 
 	"github.com/charmbracelet/fang"
 	"github.com/spf13/cobra"
@@ -62,17 +61,11 @@ func Execute(ctx context.Context, opts Options) error {
 		fang.WithErrorHandler(printError))
 }
 
-// printError prints err in fang's style, keeping the lines of an error that
-// has more than one.
+// printError prints err with fang's handler, without the error text's
+// transform.
 func printError(w io.Writer, styles fang.Styles, err error) {
-	if !strings.Contains(err.Error(), "\n") {
-		fang.DefaultErrorHandler(w, styles, err)
-		return
-	}
-	text := styles.ErrorText.UnsetTransform().UnsetWidth()
-	_, _ = fmt.Fprintln(w, styles.ErrorHeader.String())
-	_, _ = fmt.Fprintln(w, text.Render(err.Error()))
-	_, _ = fmt.Fprintln(w)
+	styles.ErrorText = styles.ErrorText.UnsetTransform()
+	fang.DefaultErrorHandler(w, styles, err)
 }
 
 func newRoot(opts Options) *cobra.Command {

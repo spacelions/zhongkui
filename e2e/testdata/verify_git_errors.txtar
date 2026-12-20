@@ -11,7 +11,7 @@ exec git commit -q --allow-empty -m 'first'
 # The default base, origin/main, does not exist here.
 exitcode 2 zk verify
 ! stdout .
-stderr 'Base branch origin/main not found'
+stderr 'base branch origin/main not found'
 
 exitcode 2 zk verify --base nosuch
-stderr 'Base branch nosuch not found'
+stderr 'base branch nosuch not found'

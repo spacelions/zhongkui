@@ -4,18 +4,18 @@
 exitcode 2 zk nosuch
 ! stdout .
 stderr 'ERROR'
-stderr 'Unknown command "nosuch" for "zk"\.'
+stderr 'unknown command "nosuch" for "zk"\.'
 stderr 'Try --help for usage\.'
 ! stderr '\x1b'
 
 exitcode 2 zk --nope
 ! stdout .
-stderr 'Unknown flag: --nope\.'
+stderr 'unknown flag: --nope\.'
 stderr 'Try --help for usage\.'
 
 exitcode 2 zk completion
-stderr 'Unknown command "completion" for "zk"\.'
+stderr 'unknown command "completion" for "zk"\.'
 
 exitcode 2 zk verify extra
-stderr 'Unknown command "extra" for "zk verify"\.'
+stderr 'unknown command "extra" for "zk verify"\.'
 stderr 'Try --help for usage\.'
