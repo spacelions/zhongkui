@@ -19,8 +19,8 @@ golangci-lint runs with the `live` build tag, so the live end-to-end tests are c
 Test code, `e2e/` and `internal/testutil` follow every rule, with three exceptions:
 
 - gosec does not run there: tests run fake binaries, use fake tokens and write temporary files on purpose.
-- Test files are exempt from the size and complexity limits: file length, function length, gocyclo, nestif, dupl and goconst. Line length and every other rule still apply.
-- Some import rules apply outside tests only, as the table below says: tests start programs, such as the `zk` they build, and `internal/cli`'s tests build real flows.
+- Test files are exempt from the size and complexity limits: file length, function length, gocyclo, nestif, dupl and goconst. Line length still applies.
+- Some import rules apply outside tests only, as the table below says: tests read files, use `internal/testutil`, start programs such as the `zk` they build, and run local HTTP servers, and `internal/cli`'s tests build real flows.
 
 ## Hard rules
 
@@ -40,7 +40,7 @@ Test code, `e2e/` and `internal/testutil` follow every rule, with three exceptio
 | Outside tests, `internal/cli` reaches the outside world and judging only through flow packages; `cmd/zk` builds the clients and flows and hands them to it | `depguard` | `docs/architecture.md` |
 | Outside tests, only the outside-world packages and `internal/testutil` import `os/exec`, `golang.org/x/sys/execabs` or `net/http` | `depguard` | `docs/architecture.md` |
 | Only test files and `internal/testutil` itself import `internal/testutil`, and `internal/testutil` imports no product package except `internal/report` and `internal/config` | `depguard` | `docs/architecture.md` |
-| `internal/agent` holds only the agent contract and imports only the standard library; judging and `internal/cli` never import it | `depguard` | `docs/architecture.md` |
+| `internal/agent` holds only the agent contract and imports only the standard library; judging never imports it, and `internal/cli` never imports it outside tests | `depguard` | `docs/architecture.md` |
 | `analyzers/` imports only the standard library, `golang.org/x/tools` and its own packages, and nothing outside `analyzers/` imports it | `depguard` | `docs/architecture.md` |
 | Nothing outside `e2e/` imports a package in `e2e/` | `depguard` | `docs/architecture.md` |
 | A `context.Context` parameter comes first, after `*testing.T` and its relatives in test helpers | revive `context-as-argument` | `docs/architecture.md` |
@@ -51,7 +51,7 @@ Test code, `e2e/` and `internal/testutil` follow every rule, with three exceptio
 
 Imports are checked, calls are not. In judging code, a call that reads files through a permitted package is caught by the soft rule "Judging code is handed its data". Elsewhere, calls such as `os.StartProcess` are not checked at all; review catches them.
 
-Tools treat a file as generated, and skip checks on it, by rules of their own: golangci-lint by Go's rule for a header before the package clause, even an indented one, and revive and staticcheck for a marker line anywhere, even inside a string. The configuration cannot turn off those two; unused's own rule is turned off, so it follows golangci-lint's. Every marker contains `DO NOT EDIT`, so every Go file containing that text is highlighted for the maintainer instead (see `docs/verification.md`).
+Tools treat a file as generated, and skip checks on it, by rules of their own: golangci-lint by Go's rule for a `// Code generated ... DO NOT EDIT.` header before the package clause, even an indented one, and revive and staticcheck for a marker line anywhere, even inside a string, including cgo's old `// Created by cgo - DO NOT EDIT`. The configuration cannot turn off those two; unused's own rule is turned off, so it follows golangci-lint's. Every marker contains `DO NOT EDIT`, so every Go file containing that text is highlighted for the maintainer instead (see `docs/verification.md`).
 
 One forbidden import can match more than one rule, and each match is reported. The counts stay the same from run to run, so the baseline still works.
 
