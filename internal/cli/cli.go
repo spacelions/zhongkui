@@ -4,12 +4,14 @@
 // Execute builds a cobra root command for one run and executes it with the
 // arguments, output streams and version it is given; it never reads the
 // process's own arguments. The root command sets SilenceUsage and
-// SilenceErrors, so cobra prints neither the usage nor the error: commands
-// return errors, and cmd/zk reports them and chooses the exit code. Two
-// kinds of error carry meaning for cmd/zk: ErrChecksFailed, when zk finished
-// and a check failed, and usage errors, recognized by IsUsageError, which
-// cover unknown commands and flags. cobra's generated completion command is
-// turned off.
+// SilenceErrors, so cobra prints neither the usage nor the error: Execute
+// reports a failed command's error itself, as one line on the standard
+// error stream, followed by a hint to run zk --help when the error is in how
+// zk was called, such as an unknown command or flag. The exception is
+// ErrChecksFailed, which means zk finished and a check failed: the command
+// has already written its findings. Execute returns the error either way,
+// and cmd/zk turns it into the exit code. cobra's generated completion
+// command is turned off.
 //
 // Logs go to the standard error stream through log/slog, as text: warnings
 // and errors only, or debug detail as well with the global --verbose flag.
@@ -37,11 +39,12 @@ type Options struct {
 	Args []string
 	// Stdout receives the command's result.
 	Stdout io.Writer
-	// Stderr receives logs.
+	// Stderr receives logs and error reports.
 	Stderr io.Writer
 }
 
-// Execute runs the command line in opts and returns the command's error.
+// Execute runs the command line in opts, reports the command's error on
+// opts.Stderr, and returns it.
 func Execute(ctx context.Context, opts Options) error {
 	root := newRoot(opts)
 	args := opts.Args
@@ -50,14 +53,23 @@ func Execute(ctx context.Context, opts Options) error {
 		args = []string{}
 	}
 	root.SetArgs(args)
-	return root.ExecuteContext(ctx)
+	err := root.ExecuteContext(ctx)
+	report(opts.Stderr, err)
+	return err
 }
 
-// IsUsageError reports whether err comes from how zk was called, such as an
-// unknown command or flag.
-func IsUsageError(err error) bool {
-	var usage usageError
-	return errors.As(err, &usage)
+// report writes err to w for people: one line, followed by a hint to run
+// zk --help when err is in how zk was called. It writes nothing when there
+// is no error, or for ErrChecksFailed, whose findings the command wrote.
+func report(w io.Writer, err error) {
+	if err == nil || errors.Is(err, ErrChecksFailed) {
+		return
+	}
+	// A failed write to stderr has nowhere else to be reported.
+	_, _ = fmt.Fprintf(w, "zk: %v\n", err)
+	if _, ok := errors.AsType[usageError](err); ok {
+		_, _ = fmt.Fprintln(w, "Run 'zk --help' for usage.")
+	}
 }
 
 // usageError marks an error in how zk was called.

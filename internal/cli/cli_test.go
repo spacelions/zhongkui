@@ -84,7 +84,7 @@ func TestUsageErrors(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			stdout, stderr, err := run(t, tt.args...)
-			if !IsUsageError(err) {
+			if _, ok := errors.AsType[usageError](err); !ok {
 				t.Fatalf("Execute(%q) = %v, want a usage error", tt.args, err)
 			}
 			if err.Error() != tt.want {
@@ -93,9 +93,10 @@ func TestUsageErrors(t *testing.T) {
 			if stdout != "" {
 				t.Errorf("stdout = %q, want nothing", stdout)
 			}
-			// cmd/zk reports the error; cobra must print nothing itself.
-			if stderr != "" {
-				t.Errorf("stderr = %q, want nothing", stderr)
+			// Only Execute's report: cobra must print nothing itself.
+			report := "zk: " + tt.want + "\nRun 'zk --help' for usage.\n"
+			if stderr != report {
+				t.Errorf("stderr = %q, want %q", stderr, report)
 			}
 		})
 	}
@@ -122,22 +123,30 @@ func TestVerbose(t *testing.T) {
 	}
 }
 
-func TestIsUsageError(t *testing.T) {
+func TestReport(t *testing.T) {
 	usage := usageError{err: io.EOF}
+	hint := "Run 'zk --help' for usage.\n"
 	tests := []struct {
 		name string
 		err  error
-		want bool
+		want string
 	}{
-		{"nil", nil, false},
-		{"other error", io.EOF, false},
-		{"usage error", usage, true},
-		{"wrapped usage error", fmt.Errorf("parsing: %w", usage), true},
+		{"no error", nil, ""},
+		{"checks failed", ErrChecksFailed, ""},
+		{"wrapped checks failed", fmt.Errorf("verify: %w", ErrChecksFailed), ""},
+		{"other error", io.EOF, "zk: EOF\n"},
+		{"usage error", usage, "zk: EOF\n" + hint},
+		{
+			"wrapped usage error", fmt.Errorf("parsing: %w", usage),
+			"zk: parsing: EOF\n" + hint,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := IsUsageError(tt.err); got != tt.want {
-				t.Errorf("IsUsageError(%v) = %v, want %v", tt.err, got, tt.want)
+			var w bytes.Buffer
+			report(&w, tt.err)
+			if w.String() != tt.want {
+				t.Errorf("report(%v) wrote %q, want %q", tt.err, w.String(), tt.want)
 			}
 		})
 	}
