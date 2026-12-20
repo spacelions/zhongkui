@@ -2,43 +2,24 @@
 
 Rules say how code in this repository must be written. There are two kinds:
 
-- **Hard rules** are checked by a program with almost no false alarms. They
-  live in `.golangci.yml`, or in custom analyzers under `analyzers/` when no
-  existing linter fits. CI fails on any violation that is not in the baseline.
-- **Soft rules** need judgment. They live in [soft.md](soft.md), each with
-  where it applies and a good and a bad example. The acceptance review's
-  structure questions cover them; they never fail CI on their own.
+- **Hard rules** are checked by a program with almost no false alarms. They live in `.golangci.yml`, or in custom analyzers under `analyzers/` when no existing linter fits. CI fails on any violation that is not in the baseline.
+- **Soft rules** need judgment. They live in [soft.md](soft.md), each with where it applies and a good and a bad example. The acceptance review's structure questions cover them; they never fail CI on their own.
 
-These files, `.golangci.yml` and `analyzers/` are protected: changing them
-needs the maintainer's admin merge.
+These files, `.golangci.yml` and `analyzers/` are protected: changing them needs the maintainer's admin merge.
 
 ## Where rules come from
 
-- New rules come from the maintainer's review comments. `zk rules` drafts them
-  and opens a rules pull request.
-- A rule becomes a hard rule whenever a program can check it reliably;
-  otherwise it is a soft rule.
-- Every rule records its source: the review comment it came from, the
-  document that set it, or the maintainer's standing rules, which were
-  carried over from earlier projects and the design discussion.
-- A rules pull request that adds a hard rule includes that rule's baseline
-  entries (see `docs/verification.md`).
+- New rules come from the maintainer's review comments. `zk rules` drafts them and opens a rules pull request.
+- A rule becomes a hard rule whenever a program can check it reliably; otherwise it is a soft rule.
+- Every rule records its source: the review comment it came from, the document that set it, or the maintainer's standing rules, which were carried over from earlier projects and the design discussion.
+- A rules pull request that adds a hard rule includes that rule's baseline entries (see `docs/verification.md`).
 
-golangci-lint runs with the `live` build tag, so the live end-to-end tests
-are checked too, and it keeps every issue on a line, so baseline counts are
-exact. Each finding is identified by linter and sub-rule, such as
-`revive/file-length-limit`, `gosec/G204` or `depguard/judging-stays-pure`, and
-the baseline counts per file and per such rule, so fixing one kind of finding
-never lets another kind slip through.
+golangci-lint runs with the `live` build tag, so the live end-to-end tests are checked too, and it keeps every issue on a line, so baseline counts are exact. Each finding is identified by linter and sub-rule, such as `revive/file-length-limit`, `gosec/G204` or `depguard/judging-stays-pure`, and the baseline counts per file and per such rule, so fixing one kind of finding never lets another kind slip through.
 
-Test code, `e2e/` and `internal/testutil` follow every rule, with two
-exceptions:
+Test code, `e2e/` and `internal/testutil` follow every rule, with two exceptions:
 
-- gosec does not run there: tests run fake binaries, use fake tokens and
-  write temporary files on purpose.
-- Test files are exempt from the size and complexity limits: file length,
-  function length, gocyclo, nestif, dupl and goconst. Line length and every
-  other rule still apply.
+- gosec does not run there: tests run fake binaries, use fake tokens and write temporary files on purpose.
+- Test files are exempt from the size and complexity limits: file length, function length, gocyclo, nestif, dupl and goconst. Line length and every other rule still apply.
 
 ## Hard rules
 
@@ -47,7 +28,7 @@ exceptions:
 | Non-test files have at most 300 lines | revive `file-length-limit` | The maintainer's standing rules |
 | Non-test functions have at most 80 lines, comments included, and 60 statements | `funlen` | The maintainer's standing rules |
 | Function and method declarations have at most 6 named parameters | revive `argument-limit` | The maintainer's standing rules |
-| Lines have at most 80 characters, counting a tab as one | `lll` | The maintainer's standing rules |
+| Go lines have at most 80 characters, counting a tab as one | `lll` | The maintainer's standing rules |
 | Code is formatted with gofumpt, a stricter gofmt | golangci-lint formatters | The maintainer's standing rules |
 | Packages and exported names have doc comments | revive `package-comments` and `exported` | The maintainer's standing rules |
 | Imports follow the layers in the architecture | `depguard` | `docs/architecture.md` |
@@ -67,21 +48,11 @@ exceptions:
 | golangci-lint's own filters skip only files with Go's official generated-code header, never files that merely say "do not edit" | `linters.exclusions.generated` and `formatters.exclusions.generated` set to `strict` | `docs/verification.md` |
 | Style, complexity, testing, correctness, security, performance and modern-Go checks | the other linters enabled in `.golangci.yml` | The maintainer's standing rules |
 
-Imports are checked, calls are not. In judging code, a call that reads files
-through a permitted package is caught by the soft rule "Judging code is handed
-its data". Elsewhere, calls such as `os.StartProcess` are not checked at all;
-review catches them.
+Imports are checked, calls are not. In judging code, a call that reads files through a permitted package is caught by the soft rule "Judging code is handed its data". Elsewhere, calls such as `os.StartProcess` are not checked at all; review catches them.
 
-Tools treat a file as generated, and skip checks on it, by rules of their
-own: golangci-lint by Go's rule for a header before the package clause, even
-an indented one, and revive and staticcheck for a marker line anywhere, even
-inside a string. The configuration cannot turn off those two; unused's own
-rule is turned off, so it follows golangci-lint's. Every marker contains
-`DO NOT EDIT`, so every Go file containing that text is highlighted for the
-maintainer instead (see `docs/verification.md`).
+Tools treat a file as generated, and skip checks on it, by rules of their own: golangci-lint by Go's rule for a header before the package clause, even an indented one, and revive and staticcheck for a marker line anywhere, even inside a string. The configuration cannot turn off those two; unused's own rule is turned off, so it follows golangci-lint's. Every marker contains `DO NOT EDIT`, so every Go file containing that text is highlighted for the maintainer instead (see `docs/verification.md`).
 
-One forbidden import can match more than one rule, and each match is reported.
-The counts stay the same from run to run, so the baseline still works.
+One forbidden import can match more than one rule, and each match is reported. The counts stay the same from run to run, so the baseline still works.
 
 ## Soft rules
 
