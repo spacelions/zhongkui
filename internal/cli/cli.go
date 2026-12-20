@@ -22,6 +22,8 @@ import (
 	"log/slog"
 
 	"github.com/spf13/cobra"
+
+	"github.com/spacelions/zhongkui/internal/verify"
 )
 
 // Options is what Execute needs from the process that runs it.
@@ -34,8 +36,8 @@ type Options struct {
 	Stdout io.Writer
 	// Stderr receives logs.
 	Stderr io.Writer
-	// Verify runs zk verify against the base branch base.
-	Verify func(ctx context.Context, base string) error
+	// Verify is the flow behind zk verify.
+	Verify verify.Flow
 }
 
 // Execute runs the command line in opts and returns the command's error.

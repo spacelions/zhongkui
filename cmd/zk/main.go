@@ -31,7 +31,7 @@ func main() {
 		Args:    os.Args[1:],
 		Stdout:  os.Stdout,
 		Stderr:  os.Stderr,
-		Verify:  verify.Flow{Repo: git.Repo{Dir: "."}}.Run,
+		Verify:  verify.New(git.Repo{Dir: "."}),
 	})
 	stop()
 	if err != nil {

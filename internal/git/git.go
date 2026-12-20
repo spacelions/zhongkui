@@ -39,7 +39,7 @@ func (r Repo) FileAt(
 	if !found {
 		return nil, false, err
 	}
-	data, _, err := r.git(ctx, "cat-file", "blob", object)
+	data, _, err := r.git(ctx, "cat-file", "--end-of-options", "blob", object)
 	return data, true, err
 }
 
@@ -70,5 +70,9 @@ func (r Repo) git(ctx context.Context, args ...string) ([]byte, int, error) {
 		code = exit.ExitCode()
 	}
 	msg := strings.TrimPrefix(strings.TrimSpace(stderr.String()), "fatal: ")
+	if msg == "" {
+		// git did not run, or said nothing: keep the cause.
+		return nil, code, fmt.Errorf("git %s: %w", args[0], err)
+	}
 	return nil, code, fmt.Errorf("git %s: %s", args[0], msg)
 }

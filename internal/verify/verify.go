@@ -18,20 +18,24 @@ import (
 
 // Flow runs zk verify in one repository.
 type Flow struct {
-	// Repo is the repository being verified.
-	Repo git.Repo
+	repo git.Repo
+}
+
+// New returns the flow that verifies repo.
+func New(repo git.Repo) Flow {
+	return Flow{repo: repo}
 }
 
 // Run reads the settings on the commit that base names and parses them.
 func (f Flow) Run(ctx context.Context, base string) error {
-	ok, err := f.Repo.HasCommit(ctx, base)
+	ok, err := f.repo.HasCommit(ctx, base)
 	if err == nil && !ok {
 		err = fmt.Errorf("base branch %s not found", base)
 	}
 	if err != nil {
 		return err
 	}
-	data, found, err := f.Repo.FileAt(ctx, base, config.Path)
+	data, found, err := f.repo.FileAt(ctx, base, config.Path)
 	if err == nil && !found {
 		err = fmt.Errorf("no %s on %s", config.Path, base)
 	}

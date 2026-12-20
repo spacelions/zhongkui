@@ -1,15 +1,13 @@
 package cli
 
 import (
-	"context"
-
 	"github.com/spf13/cobra"
+
+	"github.com/spacelions/zhongkui/internal/verify"
 )
 
-// newVerify builds zk verify, which hands the base branch to run.
-func newVerify(
-	run func(ctx context.Context, base string) error,
-) *cobra.Command {
+// newVerify builds zk verify, which runs flow against the base branch.
+func newVerify(flow verify.Flow) *cobra.Command {
 	var base string
 	cmd := &cobra.Command{
 		Use:   "verify",
@@ -20,7 +18,7 @@ func newVerify(
 			"judged by.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return run(cmd.Context(), base)
+			return flow.Run(cmd.Context(), base)
 		},
 	}
 	cmd.Flags().StringVar(&base, "base", "origin/main",

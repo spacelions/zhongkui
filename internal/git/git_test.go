@@ -1,6 +1,8 @@
 package git
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -78,6 +80,13 @@ func TestHasCommit(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "not a git repository") {
 		t.Errorf("HasCommit outside a repository: %v", err)
 	}
+	// When git cannot even start, the error keeps the cause.
+	missing := Repo{Dir: filepath.Join(t.TempDir(), "missing")}
+	if _, err := missing.HasCommit(t.Context(), "main"); !errors.Is(
+		err, fs.ErrNotExist,
+	) {
+		t.Errorf("HasCommit in a missing directory: %v", err)
+	}
 }
 
 func TestFileAt(t *testing.T) {
@@ -98,5 +107,17 @@ func TestFileAt(t *testing.T) {
 	}
 	if _, _, err := repo.FileAt(t.Context(), "main", "a"); err == nil {
 		t.Error("FileAt(a), a directory, succeeded; want an error")
+	}
+	// A revision that starts with a dash is still a revision.
+	tag := exec.CommandContext(t.Context(),
+		"git", "update-ref", "refs/tags/-dash", "main")
+	tag.Dir = repo.Dir
+	if out, err := tag.CombinedOutput(); err != nil {
+		t.Fatalf("git update-ref: %v\n%s", err, out)
+	}
+	data, found, err = repo.FileAt(t.Context(), "-dash", "a/b.txt")
+	if err != nil || !found || string(data) != "hello\n" {
+		t.Errorf("FileAt(-dash) = %q, %v, %v; want the committed content",
+			data, found, err)
 	}
 }

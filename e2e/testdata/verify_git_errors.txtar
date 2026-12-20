@@ -14,4 +14,5 @@ exitcode 2 zk verify
 stderr '^zk: base branch origin/main not found$'
 
 exitcode 2 zk verify --base nosuch
+! stdout .
 stderr '^zk: base branch nosuch not found$'
