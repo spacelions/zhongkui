@@ -51,9 +51,11 @@ func (r Repo) FileAt(
 // does not count, and neither does the working tree.
 func (r Repo) ChangedFiles(ctx context.Context, rev string) ([]string, error) {
 	// diff-tree, unlike git diff, ignores settings such as diff.relative
-	// that would change what it lists.
+	// that would change what it lists. The final -- stops git from taking a
+	// revision for a file of the same name.
 	out, _, err := r.git(ctx, "diff-tree", "-r", "-z", "--name-only",
-		"--no-renames", "--merge-base", "--end-of-options", rev, "HEAD")
+		"--no-renames", "--merge-base", "--end-of-options",
+		rev+"^{commit}", "HEAD", "--")
 	if err != nil {
 		return nil, err
 	}

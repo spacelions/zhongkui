@@ -136,6 +136,8 @@ func TestChangedFiles(t *testing.T) {
 	runGit(t, dir, "checkout", "-q", "-b", "topic")
 	writeFile(t, dir, "a/b.txt", "changed\n")
 	writeFile(t, dir, "new file.txt", "new\n")
+	// Without -z, git would quote this name.
+	writeFile(t, dir, "中文.txt", "new\n")
 	runGit(t, dir, "rm", "-q", "d.txt")
 	runGit(t, dir, "mv", "e.txt", "g.txt")
 	runGit(t, dir, "rm", "-q", "f.txt")
@@ -145,31 +147,37 @@ func TestChangedFiles(t *testing.T) {
 	runGit(t, dir, "add", ".")
 	runGit(t, dir, "commit", "-q", "-m", "topic")
 	// What main changes after the fork does not count, and neither does
-	// the working tree.
+	// the working tree, even with files named like the revisions.
 	runGit(t, dir, "checkout", "-q", "main")
 	writeFile(t, dir, "main.txt", "main\n")
 	runGit(t, dir, "add", ".")
 	runGit(t, dir, "commit", "-q", "-m", "main")
 	runGit(t, dir, "checkout", "-q", "topic")
 	writeFile(t, dir, "same.txt", "uncommitted\n")
-	writeFile(t, dir, "untracked.txt", "untracked\n")
+	for _, name := range []string{"untracked.txt", "main", "HEAD"} {
+		writeFile(t, dir, name, "untracked\n")
+	}
 
 	want := []string{
 		"a/b.txt", "d.txt", "e.txt", "f.txt", "g.txt", "new file.txt",
+		"中文.txt",
 	}
 	got, err := repo.ChangedFiles(t.Context(), "main")
 	if err != nil || !slices.Equal(got, want) {
 		t.Errorf("ChangedFiles(main) = %q, %v; want %q", got, err, want)
 	}
 	// Settings that change what git diff lists change nothing, from a
-	// subdirectory either, and a revision may start with a dash.
+	// subdirectory either, and a revision may look like an option.
 	runGit(t, dir, "config", "diff.relative", "true")
 	runGit(t, dir, "config", "diff.renames", "true")
-	runGit(t, dir, "update-ref", "refs/tags/-dash", "main")
 	sub := Repo{Dir: filepath.Join(dir, "a")}
-	got, err = sub.ChangedFiles(t.Context(), "-dash")
-	if err != nil || !slices.Equal(got, want) {
-		t.Errorf("ChangedFiles(-dash) in a/ = %q, %v; want %q", got, err, want)
+	for _, tag := range []string{"-dash", "--"} {
+		runGit(t, dir, "update-ref", "refs/tags/"+tag, "main")
+		got, err = sub.ChangedFiles(t.Context(), tag)
+		if err != nil || !slices.Equal(got, want) {
+			t.Errorf("ChangedFiles(%s) in a/ = %q, %v; want %q",
+				tag, got, err, want)
+		}
 	}
 	got, err = repo.ChangedFiles(t.Context(), "topic")
 	if err != nil || len(got) != 0 {

@@ -18,7 +18,12 @@ func TestProtectedPatterns(t *testing.T) {
 			matches: []string{"docs/rules/README.md", "docs/rules/a/b.md"},
 			misses: []string{
 				"docs/rules-old/a.md", "docs/rules.md", "a/docs/rules/b.md",
+				"docs/rules",
 			},
+		},
+		{
+			pattern: "**",
+			matches: []string{"a", "a/b"},
 		},
 		{
 			pattern: "docs/*.md",
@@ -46,8 +51,25 @@ func TestProtectedPatterns(t *testing.T) {
 			misses:  []string{"a/x/c"},
 		},
 		{
-			pattern: "docs/[",
-			misses:  []string{"docs/[", "docs/a"},
+			pattern: "a/**/**",
+			matches: []string{"a/x", "a/x/y"},
+			misses:  []string{"a"},
+		},
+		// Only `*` is a wildcard: what path.Match would read as a class, a
+		// single-character wildcard or an escape matches itself.
+		{
+			pattern: "docs/[draft]?.md",
+			matches: []string{"docs/[draft]?.md"},
+			misses:  []string{"docs/d.md", "docs/[draft]x.md"},
+		},
+		{
+			pattern: `docs/[unclosed`,
+			matches: []string{`docs/[unclosed`},
+		},
+		{
+			pattern: `a\*`,
+			matches: []string{`a\`, `a\b`},
+			misses:  []string{`a*`, "ab"},
 		},
 	}
 	for _, tt := range tests {

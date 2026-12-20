@@ -36,10 +36,10 @@ func New(repo git.Repo) Flow {
 // every check passed.
 func (f Flow) Run(ctx context.Context, base string) (string, error) {
 	settings, err := f.settings(ctx, base)
-	var changed []string
-	if err == nil {
-		changed, err = f.repo.ChangedFiles(ctx, base)
+	if err != nil {
+		return "", err
 	}
+	changed, err := f.repo.ChangedFiles(ctx, base)
 	if err != nil {
 		return "", err
 	}

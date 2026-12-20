@@ -11,11 +11,14 @@ exec git add -A
 exec git commit -q -m 'first'
 exec git checkout -q -b topic
 
-# Protected files changed in the working tree, staged, and untracked.
+# Protected files changed in the working tree, staged, and untracked, and
+# untracked files named like the revisions zk verify compares.
 cp more AGENTS.md
 cp more docs/brief.md
 exec git add docs/brief.md
 cp text docs/new.md
+cp text main
+cp text HEAD
 exitcode 0 zk verify --base main
 ! stdout .
 ! stderr .

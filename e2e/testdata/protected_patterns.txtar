@@ -56,6 +56,22 @@ cmp stdout want_deep.txt
 exitcode 1 zk verify --base exact
 cmp stdout want_exact.txt
 
+# A trailing ** covers what is below the directory, not a file named like
+# the directory.
+exec git checkout -q -b below main
+cp below.toml .zhongkui/config.toml
+exec git commit -q -am 'protect analyzers/**'
+exec git checkout -q -b named below
+cp text analyzers
+exec git add analyzers
+exec git commit -q -m 'add a file named analyzers'
+exitcode 0 zk verify --base below
+! stdout .
+! stderr .
+
+-- below.toml --
+[protected]
+files = ["analyzers/**"]
 -- none.toml --
 [protected]
 documents = []

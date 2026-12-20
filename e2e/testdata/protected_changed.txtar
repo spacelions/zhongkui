@@ -65,6 +65,14 @@ exitcode 1 zk verify --base main
 cmp stdout want_agents.txt
 ! stderr .
 
+# Without a common commit there is no fork to count from: zk verify cannot
+# finish, says why and exits 2.
+exec git checkout -q --orphan lonely
+exec git commit -q -m 'lonely'
+exitcode 2 zk verify --base main
+! stdout .
+stderr '^zk: git diff-tree: no merge base found$'
+
 -- settings.toml --
 [protected]
 documents = ["AGENTS.md", "docs/brief.md"]
