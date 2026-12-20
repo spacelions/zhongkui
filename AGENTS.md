@@ -25,6 +25,8 @@ Linear yourself; `zk` or the maintainer records what you report.
 
 - Work only on the issue you were given. Never edit its acceptance criteria;
   if one looks wrong, stop and ask.
+- Write only the code the acceptance criteria need now, not code for cases
+  you expect later.
 - If the work needs something no issue covers, do not build it: report the
   missing dependency and stop.
 - If the plan looks wrong (a criterion, the design, a rule, the split), stop
