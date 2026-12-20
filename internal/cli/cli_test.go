@@ -49,7 +49,9 @@ func TestHelp(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Execute --help: %v", err)
 	}
-	for _, want := range []string{"zk verifies code", "--verbose", "--version"} {
+	for _, want := range []string{
+		"zk verifies code", "--verbose", "--version", "verify",
+	} {
 		if !strings.Contains(help, want) {
 			t.Errorf("help does not mention %q:\n%s", want, help)
 		}

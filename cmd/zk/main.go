@@ -1,9 +1,10 @@
 // Command zk verifies code that coding agents write.
 //
-// main runs internal/cli with the process's arguments and output streams,
-// under a context that Ctrl-C cancels. When the command fails, main prints
-// its error to the standard error stream as one line and exits with code 2:
-// zk could not finish.
+// main builds the flows each command runs, here zk verify's on the
+// repository in the current directory, and runs internal/cli with them and
+// the process's arguments and output streams, under a context that Ctrl-C
+// cancels. When the command fails, main prints its error to the standard
+// error stream after "zk: " and exits with code 2: zk could not finish.
 //
 // The version comes from the version variable, dev unless a build sets it
 // with -ldflags "-X main.version=<version>".
@@ -16,6 +17,8 @@ import (
 	"os/signal"
 
 	"github.com/spacelions/zhongkui/internal/cli"
+	"github.com/spacelions/zhongkui/internal/git"
+	"github.com/spacelions/zhongkui/internal/verify"
 )
 
 // version is set at build time with -ldflags "-X main.version=...".
@@ -28,6 +31,7 @@ func main() {
 		Args:    os.Args[1:],
 		Stdout:  os.Stdout,
 		Stderr:  os.Stderr,
+		Verify:  verify.New(git.Repo{Dir: "."}),
 	})
 	stop()
 	if err != nil {

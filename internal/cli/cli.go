@@ -8,6 +8,9 @@
 // returns the error, and cmd/zk reports it and turns it into the exit code.
 // cobra's generated completion command is turned off.
 //
+// Each command gets the flow it runs from cmd/zk through Options, so this
+// package reaches git and the settings only through those flows.
+//
 // Logs go to the standard error stream through log/slog, as text: warnings
 // and errors only, or debug detail as well with the global --verbose flag.
 // Standard output carries only the command's result.
@@ -19,6 +22,8 @@ import (
 	"log/slog"
 
 	"github.com/spf13/cobra"
+
+	"github.com/spacelions/zhongkui/internal/verify"
 )
 
 // Options is what Execute needs from the process that runs it.
@@ -31,6 +36,8 @@ type Options struct {
 	Stdout io.Writer
 	// Stderr receives logs.
 	Stderr io.Writer
+	// Verify is the flow behind zk verify.
+	Verify verify.Flow
 }
 
 // Execute runs the command line in opts and returns the command's error.
@@ -70,6 +77,7 @@ func newRoot(opts Options) *cobra.Command {
 	root.CompletionOptions.DisableDefaultCmd = true
 	root.PersistentFlags().BoolVar(&verbose, "verbose", false,
 		"write debug logs to standard error")
+	root.AddCommand(newVerify(opts.Verify))
 	return root
 }
 

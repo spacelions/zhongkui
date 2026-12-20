@@ -1,0 +1,18 @@
+# SPA-150 AC4: outside a git repository, or with a missing base branch, zk
+# verify fails with exit 2 and empty stdout, and stderr says why.
+
+exitcode 2 zk verify
+! stdout .
+stderr '^zk: git rev-parse: not a git repository'
+
+exec git init -q -b main
+exec git commit -q --allow-empty -m 'first'
+
+# The default base, origin/main, does not exist here.
+exitcode 2 zk verify
+! stdout .
+stderr '^zk: base branch origin/main not found$'
+
+exitcode 2 zk verify --base nosuch
+! stdout .
+stderr '^zk: base branch nosuch not found$'
