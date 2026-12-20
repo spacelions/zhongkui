@@ -58,6 +58,13 @@
             fi
           '';
         };
+
+        # VHS records terminal videos of zk for the acceptance review:
+        # nix develop .#record -c vhs demo.tape. It has a shell of its own so
+        # the default shell, and with it CI, does not pull in VHS's ffmpeg.
+        record = pkgs.mkShell {
+          packages = [ pkgs.vhs ];
+        };
       });
     };
 }
