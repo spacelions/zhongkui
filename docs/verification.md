@@ -138,9 +138,9 @@ Real calls to `claude` and `agy` happen only in smoke tests, which run only when
 
 There is one exception: a change that only GitHub can run or enforce. It covers only CI workflows, repository settings and rulesets, because testscript cannot run or enforce them. Code in `zk` never counts as such a change, even code that runs in CI, writes workflows or talks to GitHub, because testscript can run that code.
 
-- **Before the change takes effect**, CI skips checks 1 and 2 for it and lists its acceptance criteria as not verified. A workflow is a protected file, so the maintainer reviews its pull request and admin-merges it.
+- **Before the change takes effect**, when the change has a pull request in this repository, CI skips checks 1 and 2 and lists its acceptance criteria as not verified. A workflow is a protected file, so the maintainer reviews its pull request and admin-merges it.
 - **After the change takes effect**, each acceptance criterion is checked on real pull requests.
-- **Evidence:** for each criterion, a link to the check result, workflow run or pull request that proves it, naming the criterion. The links go on the pull request that made the change; when the change had none, the maintainer posts them on the Linear issue. The maintainer confirms that the links prove every criterion. Until then, the change is not done.
+- **Evidence:** each criterion needs a link to the check result, workflow run or pull request that proves it, with the criterion named next to the link. The links go on the pull request that made the change. When there is no pull request, the maintainer posts them on the Linear issue. The maintainer confirms that the links prove every criterion. Until then, the change is not done.
 
 ## Terminal recording
 
@@ -181,4 +181,4 @@ A test that runs git must not inherit the environment variables that `git rev-pa
 
 ## Not verified
 
-Every report lists what it could not verify: a command that did not run, live tests that were skipped, a check that hit an error, or the criteria of a GitHub-only change that are still waiting to be checked. Nothing silently counts as passed.
+Every report lists what it could not verify: a command that did not run, live tests that were skipped, a check that hit an error, or acceptance criteria waiting to be checked for a change that only GitHub can run or enforce (see "Evidence"). Nothing silently counts as passed.
