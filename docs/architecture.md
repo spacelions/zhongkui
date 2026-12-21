@@ -43,7 +43,7 @@ In CI's verdict job, `internal/verdict` takes the place of `internal/verify`. It
 | Flow | `internal/patrol` | `zk patrol`, one pull request at a time. |
 | Flow | `internal/rules` | `zk rules`. |
 | Flow | `internal/setup` | `zk init`. It generates the CI workflows. It does not install git hooks; it tells the maintainer to call `zk verify` from the project's own pre-push hook. |
-| Judging | `internal/check` | The hard checks (see `docs/verification.md`): protected files, scope, baseline, acceptance criteria compared with end-to-end tests, and the rest. |
+| Judging | `internal/check` | The hard checks (see `docs/done.md`): protected files, scope, baseline, acceptance criteria compared with end-to-end tests, and the rest. |
 | Judging | `internal/lang/` | Language packs, one directory per language. The Go pack, `internal/lang/golang`, parses the Go source it is handed, using `go/parser`. It never uses `go/packages`, which starts `go list`. It builds the list of functions and types. It finds `//nolint` comments, the text `DO NOT EDIT`, and newly added skips, sleeps and retries. It also normalizes golangci-lint output. |
 | Judging | `internal/accept` | Builds the list of acceptance questions, and verifies the code quoted in the answers. |
 | Judging | `internal/report` | The one format for all findings. It renders the report (verdict first), its JSON and zhongkui's comments. It also parses them back, so `internal/patrol` reads earlier comments through it. It keeps output within GitHub's size limits. |
@@ -56,7 +56,7 @@ In CI's verdict job, `internal/verdict` takes the place of `internal/verify`. It
 | Outside world | `internal/nix` | Runs the project's declared commands inside its Nix dev shell (`nix develop --no-update-lock-file -c`). It also checks that nix can enter that shell. |
 | Contract | `internal/agent` | The agent contract: the types, and the one interface that `internal/claude` and `internal/agy` implement and that flows call. It holds nothing else. |
 | Support | `internal/testutil` | Shared test helpers. |
-| Support | `analyzers/` | Custom go/analysis checkers, built into one multichecker binary that `zk verify` runs through `internal/nix`. Its `main` sits under `analyzers/cmd/`. Protected (see `docs/verification.md`, "Protected files"). |
+| Support | `analyzers/` | Custom go/analysis checkers, built into one multichecker binary that `zk verify` runs through `internal/nix`. Its `main` sits under `analyzers/cmd/`. Protected (see `docs/workflow/README.md`, "Protected files"). |
 | Support | `e2e/` | End-to-end tests written with testscript (see "Tests"). |
 
 Each outside-world package is named after the one system it talks to, so its name says what it does.
@@ -137,5 +137,5 @@ What blocks the merge is a check result that fails, or one that is missing when 
 **Tests.**
 
 - Unit tests sit next to the code they test.
-- Tests fake external programs, such as `claude` and `agy`, by putting a fake binary on `PATH`. Flow tests use the real `internal/claude` and `internal/agy` against those fakes, never a hand-written stand-in for the `internal/agent` interface. So the code that runs the real tools is tested too. Unit and integration tests fake HTTP APIs by pointing the real clients at local servers. Until the test GitHub organization in `docs/verification.md` exists, offline end-to-end tests fake GitHub the same way. The helpers for both kinds of fake live in `internal/testutil`, so there are no other test-only packages.
-- End-to-end tests run the compiled `zk` in a temporary directory. `docs/verification.md`, "Evidence", says which kinds there are and what each kind may reach.
+- Tests fake external programs, such as `claude` and `agy`, by putting a fake binary on `PATH`. Flow tests use the real `internal/claude` and `internal/agy` against those fakes, never a hand-written stand-in for the `internal/agent` interface. So the code that runs the real tools is tested too. Unit and integration tests fake HTTP APIs by pointing the real clients at local servers. Until the test GitHub organization in `docs/done.md` exists, offline end-to-end tests fake GitHub the same way. The helpers for both kinds of fake live in `internal/testutil`, so there are no other test-only packages.
+- End-to-end tests run the compiled `zk` in a temporary directory. `docs/done.md`, "Evidence", says which kinds there are and what each kind may reach.

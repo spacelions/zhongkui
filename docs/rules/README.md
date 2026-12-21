@@ -2,17 +2,17 @@
 
 Rules say how code in this repository must be written. There are two kinds:
 
-- **Hard rules** are checked by a program, with almost no false alarms. They live in `.golangci.yml`, or in custom analyzers under `analyzers/` when no existing linter fits. CI fails on any violation that is not in the baseline (see `docs/verification.md`, "Baseline").
+- **Hard rules** are checked by a program, with almost no false alarms. They live in `.golangci.yml`, or in custom analyzers under `analyzers/` when no existing linter fits. CI fails on any violation that is not in the baseline (see `docs/done.md`, "Baseline").
 - **Soft rules** need judgment. They live in [soft.md](soft.md), and never fail CI on their own.
 
-The files in `docs/rules/`, `.golangci.yml` and `analyzers/` are protected (see `docs/verification.md`, "Protected files").
+The files in `docs/rules/`, `.golangci.yml` and `analyzers/` are protected (see `docs/workflow/README.md`, "Protected files").
 
 ## Where rules come from
 
 - New rules come from the maintainer's review comments. `zk rules` drafts them and opens a rules pull request.
 - A rule becomes a hard rule whenever a program can check it reliably. Otherwise it is a soft rule.
 - Every rule records its source: the review comment it came from, the document that set it, or the maintainer's standing rules, which were carried over from earlier projects and from the design discussion.
-- A rules pull request that adds a hard rule includes that rule's baseline entries (see `docs/verification.md`, "Baseline").
+- A rules pull request that adds a hard rule includes that rule's baseline entries (see `docs/done.md`, "Baseline").
 
 golangci-lint runs with the `live` build tag, so it also checks the live end-to-end tests. It keeps every finding, even when one line has several, so the baseline counts are exact. Once the baseline exists (milestone M3), each finding is identified by its linter and sub-rule, such as `revive/file-length-limit`, `gosec/G204` or `depguard/judging-stays-pure`. The baseline counts findings per file and per such rule, so fixing one kind of finding never lets another kind slip through. Until then, there is no baseline: each finding is identified by its linter alone, and every finding fails.
 
@@ -52,8 +52,8 @@ Outside test code, `e2e/` and `internal/testutil`, gosec has three more exceptio
 | Nothing outside `e2e/` imports a package in `e2e/` | `depguard` | `docs/architecture.md` |
 | A `context.Context` parameter comes first. In test helpers, it comes after `*testing.T`, `*testing.B`, `*testing.F` or `testing.TB` | revive `context-as-argument` | `docs/architecture.md` |
 | `fmt.Errorf` wraps errors with `%w` | `errorlint`, which also requires `errors.Is` and `errors.As` for comparisons | `docs/architecture.md` |
-| Every `//nolint` names its linter and gives a reason | `nolintlint` | `docs/verification.md` |
-| golangci-lint's own filters skip only files with Go's official generated-code header. They never skip a file just because it says "do not edit" | `linters.exclusions.generated` and `formatters.exclusions.generated` set to `strict` | `docs/verification.md` |
+| Every `//nolint` names its linter and gives a reason | `nolintlint` | `docs/workflow/5-handoff.md` |
+| golangci-lint's own filters skip only files with Go's official generated-code header. They never skip a file just because it says "do not edit" | `linters.exclusions.generated` and `formatters.exclusions.generated` set to `strict` | `docs/workflow/5-handoff.md` |
 | Style, complexity, testing, correctness, security, performance and modern-Go checks | the other linters enabled in `.golangci.yml` | The maintainer's standing rules |
 
 The import rules check imports, not calls. In judging code, the soft rule "Judging code is handed its data" catches a call that reads files through a package the import rules allow. Elsewhere, the import rules do not catch calls such as `os.StartProcess`; review does.
@@ -63,7 +63,7 @@ Tools skip checks on a generated file, and each tool has its own rule for what c
 - golangci-lint uses Go's rule: a `// Code generated ... DO NOT EDIT.` header before the package clause, even an indented one.
 - revive and staticcheck look for a `// Code generated ... DO NOT EDIT.` marker line anywhere in the file, even inside a string, in the golangci-lint version that the flake pins. staticcheck also accepts cgo's old `// Created by cgo - DO NOT EDIT`.
 
-The configuration cannot turn off the rules of revive and staticcheck. The linter unused also has its own rule, but the configuration turns it off, so unused follows golangci-lint's rule. Every marker contains `DO NOT EDIT`, so instead zk highlights for the maintainer every new or changed Go file that contains that text (see `docs/verification.md`, "Highlighted, not failed").
+The configuration cannot turn off the rules of revive and staticcheck. The linter unused also has its own rule, but the configuration turns it off, so unused follows golangci-lint's rule. Every marker contains `DO NOT EDIT`, so instead zk highlights for the maintainer every new or changed Go file that contains that text (see `docs/workflow/5-handoff.md`, "Highlighted, not failed").
 
 One forbidden import can match more than one rule, and each match is reported. The counts stay the same from run to run, so the baseline still works.
 

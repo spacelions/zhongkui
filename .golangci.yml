@@ -756,7 +756,7 @@ linters:
     # file with a marker line anywhere in it, by rules of their own that
     # cannot be turned off here; unused's is turned off in its settings.
     # Every marker contains "DO NOT EDIT", so zk highlights every Go file
-    # containing it (docs/verification.md).
+    # containing it (docs/workflow/5-handoff.md).
     generated: strict
     rules:
       # The size limits apply to non-test code. Tests may be long.

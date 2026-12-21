@@ -1,6 +1,6 @@
 # Brief for the issue reviewer
 
-The writer of an issue's draft starts each round of review with this brief, as `docs/verification.md` ("Issue review") says: a fresh session of the reviewer, in a clean checkout of the latest main branch. Before using it, replace `{ISSUE}` with the issue's identifier, `{ROUND}` with the round number, and `{REVIEWER}` with the reviewer's name, such as Gemini. Send everything below the line, and nothing else: no notes on what the writer is worried about.
+The writer of an issue's draft starts each round of review with this brief, as `docs/workflow/1-issue-review.md` says: a fresh session of the reviewer, in a clean checkout of the latest main branch. Before using it, replace `{ISSUE}` with the issue's identifier, `{ROUND}` with the round number, and `{REVIEWER}` with the reviewer's name, such as Gemini. Send everything below the line, and nothing else: no notes on what the writer is worried about.
 
 ---
 
@@ -19,7 +19,7 @@ This is round {ROUND} for issue {ISSUE}.
 
 ## What to check
 
-Check the points that `docs/verification.md` lists under "Issue review", and the four cases it gives for a criterion that cannot become an end-to-end test that CI runs. The loopholes matter most: look for a way for code that is wrong to pass every criterion, such as a result that is missing, empty, stale, duplicated or malformed.
+Check the points that `docs/workflow/1-issue-review.md` lists, and the four cases it gives for a criterion that cannot become an end-to-end test that CI runs. The loopholes matter most: look for a way for code that is wrong to pass every criterion, such as a result that is missing, empty, stale, duplicated or malformed.
 
 Give your choice, and why, on each open question the draft lists; from round 2 on, only on new, changed or still disputed ones.
 
