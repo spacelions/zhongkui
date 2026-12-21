@@ -87,7 +87,7 @@ exitcode 0 zk verify --base only-build --only lint
 ! exists nix.log
 
 # The current branch shares no commit with the base branch: a run of
-# every check cannot finish, but build runs as before.
+# every check cannot finish, but build, test and security run as before.
 exec git checkout -q --orphan lonely change
 exec git commit -q -m 'lonely'
 exitcode 2 zk verify --base main
@@ -98,6 +98,16 @@ exitcode 0 zk verify --base main --only build
 ! stdout .
 ! stderr .
 cmp nix.log want_build_nix.txt
+rm nix.log
+exitcode 1 zk verify --base main --only test
+cmp stdout want_test.txt
+! stderr .
+cmp nix.log want_test_nix.txt
+rm nix.log
+exitcode 0 zk verify --base main --only security
+! stdout .
+! stderr .
+cmp nix.log want_security_nix.txt
 
 # The help lists --only with its four values, and --json.
 exitcode 0 zk verify --help
