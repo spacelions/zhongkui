@@ -27,7 +27,7 @@ zk verify              entry: takes the command
    └─ internal/report  judging: writes the report for cli to print
 ```
 
-In CI's verdict job, `internal/verdict` takes the place of `internal/verify`. It gets its data from the parallel jobs' results and the GitHub API, calls the same judging code, and posts the result through `internal/github`.
+In CI's verdict job, `internal/verdict` takes the place of `internal/verify`. It gets its data from `internal/git`, the parallel jobs' results and the GitHub API, calls the same judging code, and posts the result through `internal/github`.
 
 ## Modules
 
@@ -98,7 +98,7 @@ Most changes are one of these types. Each type gets one reference implementation
 | -- | -- | -- |
 | A new hard check | `internal/check`, its report in `internal/report`, an offline end-to-end test | the protected-files check: `internal/check/protected.go`, `internal/report/protected.go` and `e2e/testdata/protected_*.txtar` |
 | A new command or flag | `internal/cli`, one flow package, and the wiring in `cmd/zk` | `zk verify`: `internal/cli/verify.go` and `internal/verify` |
-| A new call to an outside system | one method in the matching outside-world package, tested against a local fake server | not yet |
+| A new call to an outside system | one method in the matching outside-world package, tested against a local fake server | creating a check run: `CreateCheckRun` in `internal/github/checkrun.go`, its unit test against the fake server in `internal/testutil`, and `e2e/testdata/verdict_*.txtar` |
 | A new language-pack capability | `internal/lang/golang` | not yet |
 | A new custom analyzer | `analyzers/`, with analysistest good and bad examples | not yet |
 | A new agent capability | the contract in `internal/agent`, and both `internal/claude` and `internal/agy` | not yet |
