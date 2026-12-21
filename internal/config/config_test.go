@@ -13,7 +13,7 @@ func TestParseOwnSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Parse(data); err != nil {
+	if _, err := Parse(data, "HEAD"); err != nil {
 		t.Errorf("Parse(%s): %v", Path, err)
 	}
 }
@@ -43,9 +43,15 @@ func TestParseErrors(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := Parse([]byte(tt.data))
+			_, err := Parse([]byte(tt.data), "origin/main")
 			if err == nil {
 				t.Fatal("Parse succeeded, want an error")
+			}
+			// The first line names the file and the commit.
+			first, _, _ := strings.Cut(err.Error(), "\n")
+			if first != ".zhongkui/config.toml on origin/main:" {
+				t.Errorf("error starts with %q, want the file and the commit",
+					first)
 			}
 			for _, want := range tt.want {
 				if !strings.Contains(err.Error(), want) {

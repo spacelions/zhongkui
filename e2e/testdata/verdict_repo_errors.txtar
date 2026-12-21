@@ -1,0 +1,76 @@
+# SPA-155 AC4: when zk verdict cannot read what it judges, it says why in
+# the same words as zk verify (SPA-150 AC3 and AC4): outside a git
+# repository, without origin/main, without settings on it, or with broken
+# settings. Nor can it finish when the --head commit has no common commit
+# with origin/main. Each time it exits 2, prints nothing on stdout, and
+# sends GitHub nothing.
+
+env GITHUB_TOKEN=token-for-tests
+env GITHUB_REPOSITORY=owner/name
+
+# Outside a git repository.
+exitcode 2 zk verdict --head main
+! stdout .
+stderr '^zk: git rev-parse: not a git repository'
+cp stderr outside.txt
+exitcode 2 zk verify
+cmp stderr outside.txt
+
+exec git init -q -b main
+exec git commit -q --allow-empty -m 'no settings yet'
+
+# No origin/main.
+exitcode 2 zk verdict --head main
+! stdout .
+cmp stderr want_no_base.txt
+exitcode 2 zk verify
+cmp stderr want_no_base.txt
+
+# No settings on origin/main.
+exec git update-ref refs/remotes/origin/main main
+exitcode 2 zk verdict --head main
+! stdout .
+cmp stderr want_no_settings.txt
+exitcode 2 zk verify
+cmp stderr want_no_settings.txt
+
+# Broken settings on origin/main.
+mkdir .zhongkui
+cp broken.toml .zhongkui/config.toml
+exec git add .zhongkui
+exec git commit -q -m 'broken settings'
+exec git update-ref refs/remotes/origin/main main
+exitcode 2 zk verdict --head main
+! stdout .
+stderr '^zk: \.zhongkui/config\.toml on origin/main:$'
+stderr '^ *2\| threshhold = 100 *$'
+cp stderr broken.txt
+exitcode 2 zk verify
+cmp stderr broken.txt
+
+# A --head commit with no common commit with origin/main: no fork to count
+# changes from.
+cp valid.toml .zhongkui/config.toml
+exec git commit -q -am 'valid settings'
+exec git update-ref refs/remotes/origin/main main
+exec git checkout -q --orphan lonely
+exec git commit -q -m 'lonely'
+exitcode 2 zk verdict --head lonely
+! stdout .
+cmp stderr want_no_fork.txt
+
+github requests
+! stdout .
+
+-- broken.toml --
+[coverage]
+threshhold = 100
+-- valid.toml --
+[coverage]
+threshold = 100
+-- want_no_base.txt --
+zk: base branch origin/main not found
+-- want_no_settings.txt --
+zk: no .zhongkui/config.toml on origin/main
+-- want_no_fork.txt --
+zk: git diff-tree: no merge base found

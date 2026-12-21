@@ -1,0 +1,48 @@
+# SPA-155 AC4: without a token, or without a --head commit that exists
+# here, zk verdict cannot finish: it exits 2, prints nothing on stdout, says
+# why on stderr after "zk: ", and sends GitHub nothing.
+
+env GITHUB_REPOSITORY=owner/name
+
+exec git init -q -b main
+mkdir .zhongkui
+cp settings.toml .zhongkui/config.toml
+exec git add .zhongkui
+exec git commit -q -m 'first'
+exec git update-ref refs/remotes/origin/main main
+
+# GITHUB_TOKEN is not set...
+exitcode 2 zk verdict --head main
+! stdout .
+cmp stderr want_token.txt
+
+# ...or it is empty.
+env GITHUB_TOKEN=
+exitcode 2 zk verdict --head main
+! stdout .
+cmp stderr want_token.txt
+
+env GITHUB_TOKEN=token-for-tests
+
+# No --head.
+exitcode 2 zk verdict
+! stdout .
+cmp stderr want_no_head.txt
+
+# A --head that names no commit here.
+exitcode 2 zk verdict --head nosuch
+! stdout .
+cmp stderr want_nosuch.txt
+
+github requests
+! stdout .
+
+-- settings.toml --
+[protected]
+documents = ["AGENTS.md"]
+-- want_token.txt --
+zk: GITHUB_TOKEN is not set
+-- want_no_head.txt --
+zk: required flag(s) "head" not set
+-- want_nosuch.txt --
+zk: head commit nosuch not found

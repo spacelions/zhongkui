@@ -4,9 +4,10 @@
 // by.
 //
 // Decoding is strict: a key the settings do not define is an error, like
-// invalid TOML or a value of the wrong type, and the error quotes the line
-// and marks the spot. Values are not checked yet: each check comes with the
-// first code that reads the value.
+// invalid TOML or a value of the wrong type. The error names the file and
+// the commit it came from, then quotes the line and marks the spot. Values
+// are not checked yet: each check comes with the first code that reads the
+// value.
 package config
 
 import (
@@ -72,13 +73,14 @@ type FixingRole struct {
 	MaxRounds     int    `toml:"max_rounds"`
 }
 
-// Parse decodes the settings in data.
-func Parse(data []byte) (Config, error) {
+// Parse decodes the settings in data, the content of Path on the commit
+// that rev names, which its error names too.
+func Parse(data []byte, rev string) (Config, error) {
 	var c Config
 	decoder := toml.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&c); err != nil {
-		return Config{}, quoted(err)
+		return Config{}, fmt.Errorf("%s on %s:\n%w", Path, rev, quoted(err))
 	}
 	return c, nil
 }

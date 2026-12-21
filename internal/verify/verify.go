@@ -70,7 +70,7 @@ func (f Flow) Run(ctx context.Context, base string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	changed, err := f.repo.ChangedFiles(ctx, base)
+	changed, err := f.repo.ChangedFiles(ctx, base, "HEAD")
 	if err != nil {
 		return "", err
 	}
@@ -99,35 +99,11 @@ func (f Flow) Run(ctx context.Context, base string) (string, error) {
 func (f Flow) settings(
 	ctx context.Context, base string,
 ) (config.Config, error) {
-	ok, err := f.repo.HasCommit(ctx, base)
+	data, err := f.repo.BaseFile(ctx, base, config.Path)
 	if err != nil {
 		return config.Config{}, err
 	}
-	if !ok {
-		return config.Config{}, fmt.Errorf("base branch %s not found", base)
-	}
-	data, err := f.fileAt(ctx, base, config.Path)
-	if err != nil {
-		return config.Config{}, err
-	}
-	settings, err := config.Parse(data)
-	if err != nil {
-		return config.Config{}, fmt.Errorf("%s on %s:\n%w", config.Path, base, err)
-	}
-	return settings, nil
-}
-
-// fileAt returns the content of the file at path on the commit that base
-// names; when that commit has no file there, the error says so.
-func (f Flow) fileAt(ctx context.Context, base, path string) ([]byte, error) {
-	data, found, err := f.repo.FileAt(ctx, base, path)
-	if err != nil {
-		return nil, err
-	}
-	if !found {
-		return nil, fmt.Errorf("no %s on %s", path, base)
-	}
-	return data, nil
+	return config.Parse(data, base)
 }
 
 // lintRun is the declared lint command, as its line, and the .golangci.yml
@@ -146,7 +122,7 @@ func (f Flow) lintCommand(
 	if line == "" {
 		return lintRun{}, nil
 	}
-	data, err := f.fileAt(ctx, base, golang.LintConfig)
+	data, err := f.repo.BaseFile(ctx, base, golang.LintConfig)
 	if err != nil {
 		return lintRun{}, err
 	}
