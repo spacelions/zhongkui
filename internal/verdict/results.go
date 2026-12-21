@@ -37,7 +37,10 @@ func readResults(dir string) ([]report.ResultFile, error) {
 			if err != nil {
 				return err
 			}
-			if entry.IsDir() || !strings.HasSuffix(name, ".json") {
+			if entry.IsDir() {
+				return nil
+			}
+			if !strings.HasSuffix(name, ".json") {
 				return nil
 			}
 			data, err := fs.ReadFile(fsys, name)

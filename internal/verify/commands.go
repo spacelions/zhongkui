@@ -53,7 +53,10 @@ const lintPart = "lint"
 func declared(cmds config.Commands, part string) []declaredCommand {
 	var list []declaredCommand
 	for _, key := range config.Parts() {
-		if key == lintPart || !runs(part, key) {
+		if key == lintPart {
+			continue
+		}
+		if !runs(part, key) {
 			continue
 		}
 		for _, line := range cmds.Declared(key) {
@@ -66,8 +69,11 @@ func declared(cmds config.Commands, part string) []declaredCommand {
 // lintLine returns the lint command that cmds declare, when part runs
 // lint, or "".
 func lintLine(cmds config.Commands, part string) string {
+	if !runs(part, lintPart) {
+		return ""
+	}
 	lines := cmds.Declared(lintPart)
-	if !runs(part, lintPart) || len(lines) == 0 {
+	if len(lines) == 0 {
 		return ""
 	}
 	return lines[0]

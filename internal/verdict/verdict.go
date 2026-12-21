@@ -127,15 +127,20 @@ func (f Flow) post(ctx context.Context, protected, hard github.CheckRun) error {
 func checkRun(
 	name, sha string, passed bool, text report.CheckRun,
 ) github.CheckRun {
-	conclusion := "failure"
-	if passed {
-		conclusion = "success"
-	}
 	return github.CheckRun{
 		Name:       name,
 		HeadSHA:    sha,
 		Status:     "completed",
-		Conclusion: conclusion,
+		Conclusion: conclusion(passed),
 		Output:     github.Output{Title: text.Title, Summary: text.Summary},
 	}
+}
+
+// conclusion returns how a check ended: success when it passed, and
+// failure otherwise.
+func conclusion(passed bool) string {
+	if passed {
+		return "success"
+	}
+	return "failure"
 }

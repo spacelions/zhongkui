@@ -189,7 +189,11 @@ func decodeResult(
 	}
 	// A list that is missing or null decodes as nil.
 	for _, key := range keys[1:] {
-		if bytes.Equal(top[key], []byte("null")) || top[key] == nil {
+		raw, ok := top[key]
+		if !ok {
+			return fmt.Errorf("no %q list", key)
+		}
+		if bytes.Equal(raw, []byte("null")) {
 			return fmt.Errorf("no %q list", key)
 		}
 	}
