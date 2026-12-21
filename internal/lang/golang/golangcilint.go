@@ -49,11 +49,16 @@ type issue struct {
 // golangci-lint's order, given what it wrote to standard output and to
 // standard error and its exit code. When golangci-lint could not lint, or
 // stdout does not hold its results, the error says why on its first line,
-// and stderr follows verbatim, without its last newline.
+// and stderr follows verbatim, without its last newline. When stderr is
+// empty, the error is that one line, and it ends without a colon.
 func LintFindings(stdout, stderr []byte, code int) ([]report.Finding, error) {
 	if code != 0 && code != 1 {
+		lines := below(stderr)
+		if lines == "" {
+			return nil, fmt.Errorf("golangci-lint exited with code %d", code)
+		}
 		return nil, fmt.Errorf("golangci-lint exited with code %d:%s",
-			code, below(stderr))
+			code, lines)
 	}
 	issues, err := readIssues(stdout)
 	if err != nil {

@@ -141,7 +141,7 @@ func TestLintFindingsErrors(t *testing.T) {
 			// os/exec gives -1 for a program that a signal killed.
 			name: "killed without a word",
 			code: -1,
-			want: "golangci-lint exited with code -1:",
+			want: "golangci-lint exited with code -1",
 		},
 		{
 			// As when nix cannot enter the dev shell.
