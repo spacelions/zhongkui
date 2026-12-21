@@ -10,7 +10,7 @@ Done has two parts: the hard checks, which CI runs, and readiness, which `zk pat
 
 CI runs these checks on every push to a pull request. It never waits for anything that runs locally. zhongkui reports them in two check results: one for protected files, and one for everything else.
 
-1. **Every acceptance criterion has an end-to-end test.** Each test names the criterion it proves, and the test results come from the latest commit. Unit tests count toward coverage, but they are not evidence for a criterion.
+1. **Every acceptance criterion has an end-to-end test.** The one exception is a change that only GitHub can run (see "Evidence"). Each test names the criterion it proves, and the test results come from the latest commit. Unit tests count toward coverage, but they are not evidence for a criterion.
 2. **A bug fix proves the bug.** When the linked Linear issue has the Bug label, at least one of the tests for the issue's criteria must fail on the old program, and all of them must pass on the new one (see "Bug-fix tests").
 3. **No new rule violations.** golangci-lint and the custom analyzers report nothing beyond the baseline (see "Baseline").
 4. **Coverage stays at or above the threshold.** Coverage counts the statements that `go test` and the end-to-end tests run. For the end-to-end runs, CI builds `zk` with coverage turned on, and then merges the results. Two numbers must meet the threshold: the coverage of the whole repository, and the coverage of the code that this pull request adds or changes. The second number makes sure that untested new code cannot hide behind the total. Lines that are not statements, such as comments and type declarations, do not count. A few packages that only wire things together or only help tests are left out, and `.zhongkui/config.toml` lists them.
@@ -133,6 +133,8 @@ zhongkui is a command-line program, so the evidence for its acceptance criteria 
 - **Local-only** tests are tagged, and they run only on the maintainer's machine. The report marks them "verified locally only".
 
 Real calls to `claude` and `agy` happen only in smoke tests, which run only when their tag is set by hand. Every other test uses fake `claude` and `agy` binaries on `PATH`.
+
+Some changes run only on GitHub, such as CI workflows, repository settings and rulesets. testscript cannot run them, so their acceptance criteria are checked on real pull requests after the change is merged. The evidence is links to those check results and workflow runs, posted on the change's pull request, and the maintainer confirms them.
 
 ## Terminal recording
 
