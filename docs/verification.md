@@ -1,6 +1,6 @@
 # zhongkui verification
 
-This document says what "done" means for a pull request to zhongkui, and why. The commands, thresholds and path lists that a program reads are in `.zhongkui/config.toml`. This document explains them but does not repeat them.
+This document says what "done" means for a pull request to zhongkui, and why. The commands, thresholds and path lists that a program reads are in `.zhongkui/config.toml`. This document explains them but does not repeat them. Where a check is not built yet, this document describes the plan; "Which `zk` does the judging" says what CI runs today.
 
 ## Done
 
@@ -8,13 +8,13 @@ Done has two parts: the hard checks, which CI runs, and readiness, which `zk pat
 
 ### Hard checks in CI
 
-CI runs these checks on every push. It never waits for anything that runs locally. zhongkui reports them in two check results: one for protected files, and one for everything else.
+CI runs these checks on every push to a pull request. It never waits for anything that runs locally. zhongkui reports them in two check results: one for protected files, and one for everything else.
 
 1. **Every acceptance criterion has an end-to-end test.** Each test names the criterion it proves, and the test results come from the latest commit. Unit tests count toward coverage, but they are not evidence for a criterion.
-2. **A bug fix proves the bug.** When the linked Linear issue has the Bug label, the issue's tests must fail on the old program and pass on the new one (see "Bug-fix tests").
+2. **A bug fix proves the bug.** When the linked Linear issue has the Bug label, at least one of the tests for the issue's criteria must fail on the old program, and all of them must pass on the new one (see "Bug-fix tests").
 3. **No new rule violations.** golangci-lint and the custom analyzers report nothing beyond the baseline (see "Baseline").
 4. **Coverage stays at or above the threshold.** Coverage counts the statements that `go test` and the end-to-end tests run. For the end-to-end runs, CI builds `zk` with coverage turned on, and then merges the results. Two numbers must meet the threshold: the coverage of the whole repository, and the coverage of the code that this pull request adds or changes. The second number makes sure that untested new code cannot hide behind the total. Lines that are not statements, such as comments and type declarations, do not count. A few packages that only wire things together or only help tests are left out, and `.zhongkui/config.toml` lists them.
-5. **The security scanners pass.** Secrets scanning and the checks for vulnerable dependencies are declared commands in `.zhongkui/config.toml`, like any other. The report lists new dependencies.
+5. **The security scanners pass.** Secrets scanning and the checks for vulnerable dependencies are declared commands in `.zhongkui/config.toml`, like any other. The verdict comment lists new dependencies.
 6. **No protected file changed** (see "Protected files").
 
 A documentation-only change changes no behavior. So it skips checks 1 and 2, just as it skips acceptance, the review by the acceptance agent.
@@ -26,7 +26,7 @@ A documentation-only change changes no behavior. So it skips checks 1 and 2, jus
 - the local-only end-to-end tests pass (see "Evidence");
 - the acceptance report and the terminal recording for the latest commit are posted (see "Terminal recording"), and every finding in the report is handled. Documentation-only changes skip this, because they skip acceptance;
 - no clarification is waiting for an answer;
-- every comment has been handled.
+- every comment from a member has been handled.
 
 CI never checks these, so it never waits for the maintainer's machine.
 
@@ -55,7 +55,7 @@ The items below need judgment, so they never fail a check on their own. Each rep
 
 The CI verdict comment lists:
 
-- files changed outside the issue's expected modules;
+- files changed outside the modules that the issue expects to touch (the issue lists them);
 - edits to existing end-to-end tests;
 - new skips, sleeps and retries in tests, and deleted tests;
 - new `//nolint` comments and similar suppressions, always with their reason;
@@ -82,7 +82,7 @@ These files decide how zhongkui judges a change, so a pull request cannot change
 
 `.zhongkui/config.toml` lists the exact paths.
 
-Any pull request that changes one of these files fails the protected-files check and needs the maintainer's admin merge. Planned changes to these files go in a pull request of their own: a documentation pull request from a design discussion, or a rules pull request from `zk rules`. The one exception is a protected document that the pull request itself made out of date (see "Keeping documents current").
+Any pull request that changes one of these files fails the protected-files check and needs the maintainer's admin merge. Planned changes to these files go in a pull request of their own, never in a code pull request: for example, a documentation pull request from a design discussion, or a rules pull request from `zk rules`. The one exception is a protected document that the pull request itself made out of date (see "Keeping documents current").
 
 A pull request that changes rule files is also checked against its own new rules:
 
@@ -90,7 +90,7 @@ A pull request that changes rule files is also checked against its own new rules
 - the analyzers' own tests pass;
 - running the new rules over the whole repository finds no violation beyond the pull request's own baseline.
 
-The report shows how many baseline entries the pull request adds and removes.
+The verdict comment shows how many baseline entries the pull request adds and removes.
 
 Checks always read the rules, the configuration and the baseline from the base branch, the branch that the pull request will merge into. So a pull request cannot loosen the rules it is judged by.
 
@@ -114,7 +114,7 @@ Until `zk patrol` runs acceptance, the other vendor's AI reviews each pull reque
 
 The baseline, `.zhongkui/baseline.toml`, lists the violations that already existed when a rule was added. Each entry records a file, a rule, and how many violations of that rule the file has. An entry never records line numbers. A check fails when a file has more violations of a rule than its entry allows. So moving code around inside a file breaks nothing.
 
-- A rules pull request that adds a rule includes that rule's baseline entries in the same pull request. So the main branch keeps passing its checks after the merge.
+- A rules pull request that adds a hard rule includes that rule's baseline entries in the same pull request. So the main branch keeps passing its checks after the merge.
 - Other pull requests never edit the baseline. When one of them fixes listed violations, an entry then allows more violations than the file still has. The next rules pull request lowers that entry.
 - So the baseline grows only together with a new rule.
 
@@ -129,7 +129,7 @@ Offline and live tests (see "Evidence") do this in CI. Local-only tests do it in
 zhongkui is a command-line program, so the evidence for its acceptance criteria is testscript files in `e2e/`. Each file runs the compiled `zk` in a temporary directory and records the commands, their output and their exit codes. That transcript is the evidence, and the same file runs in CI.
 
 - **Offline** tests are the default and involve nothing outside the machine.
-- **Live** tests run only when the `live` build tag is set. They cover everything that talks to GitHub or Linear. They run against a real test GitHub organization and a real test Linear workspace, never against fakes. Their credentials reach only that organization and that workspace, never a real repository or issue. Each run uses names with a random prefix and cleans up after itself. A scheduled job deletes anything left behind by a run that died before it could clean up. CI runs live tests on every pull request from this repository. It skips them, and lists them as not verified, in two cases: pull requests from forks, which get no test credentials, and documentation-only changes. There is no test GitHub organization yet. Until there is one, offline tests run the code that talks to GitHub against a local fake server that records each request. Live tests against a real test organization come later.
+- **Live** tests run only when the `live` build tag is set. They cover everything that talks to GitHub or Linear. They run against a real test GitHub organization and a real test Linear workspace, never against fakes. Their credentials reach only that organization and that workspace, never a real repository or issue. Each run uses names with a random prefix and cleans up after itself. A scheduled CI job deletes anything left behind by a run that died before it could clean up. CI runs live tests on every pull request from this repository. It skips them, and lists them as not verified, in two cases: pull requests from forks, which get no test credentials, and documentation-only changes. There is no test GitHub organization yet. Until there is one, offline tests run the code that talks to GitHub against a local fake server that records each request. Live tests against a real test organization come later.
 - **Local-only** tests are tagged, and they run only on the maintainer's machine. The report marks them "verified locally only".
 
 Real calls to `claude` and `agy` happen only in smoke tests, which run only when their tag is set by hand. Every other test uses fake `claude` and `agy` binaries on `PATH`.
