@@ -136,7 +136,7 @@ zhongkui is a command-line program, so the evidence for its acceptance criteria 
 
 Real calls to `claude` and `agy` happen only in smoke tests, which run only when their tag is set by hand. Every other test uses fake `claude` and `agy` binaries on `PATH`.
 
-There is one exception: a change that only GitHub can run or enforce. It covers only CI workflows, repository settings and rulesets, because testscript cannot run them. Code in `zk` never counts as such a change, even code that runs in CI, writes workflows or talks to GitHub, because testscript can run that code.
+There is one exception: a change that only GitHub can run or enforce. It covers only CI workflows, repository settings and rulesets, because testscript cannot run or enforce them. Code in `zk` never counts as such a change, even code that runs in CI, writes workflows or talks to GitHub, because testscript can run that code.
 
 - **Before the change takes effect**, CI skips checks 1 and 2 for it and lists its acceptance criteria as not verified. A workflow is a protected file, so the maintainer reviews its pull request and admin-merges it.
 - **After the change takes effect**, each acceptance criterion is checked on real pull requests.
