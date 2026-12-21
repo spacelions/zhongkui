@@ -11,9 +11,10 @@
 // without the second, a line of statistics follows the JSON. --config
 // names the configuration to use, so a flow can hand it the base branch's
 // copy. golangci-lint picks a parser by that file's extension, so a copy
-// keeps LintConfig's. A copy outside the repository works only when the
-// configuration sets run.relative-path-mode to gomod, as zhongkui's does:
-// paths then count from go.mod, not from the copy's directory.
+// keeps LintConfig's. A copy outside the repository works when the
+// configuration sets run.relative-path-mode to gomod (not the default,
+// cfg), as zhongkui's does: paths then count from go.mod, not from the
+// copy's directory.
 //
 // golangci-lint exits with 0 when it found no issues and with 1 when it
 // found some, code that does not compile included. Any other exit code
