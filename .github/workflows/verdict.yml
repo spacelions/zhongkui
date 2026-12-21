@@ -29,7 +29,8 @@ jobs:
     # Not "protected files": this job's own status goes on main's latest
     # commit, while the check run it posts goes on the pull request.
     name: Post the verdict
-    # CI runs for pull requests only, so far. Skip cancelled runs: ci.yml's
+    # Judge only CI runs for pull requests: CI also runs on pushes to main,
+    # which have no pull request to judge. Skip cancelled runs: ci.yml's
     # concurrency cancels an older commit when a newer one is pushed, and if
     # that push was a force-push the older commit may no longer be fetchable
     # from origin. Otherwise run however CI ended (including failure):
