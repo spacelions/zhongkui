@@ -25,7 +25,7 @@ Never guess. Never write to Linear yourself: `zk` or the maintainer records what
 - If the work needs something that no issue covers, do not build it. Report the missing dependency and stop.
 - If the plan looks wrong (a criterion, the design, a rule, how the work is split into issues), stop and ask instead of working around it.
 - Before you push, run the tests and checks with `nix develop -c ...`. Do not push to let CI find your errors.
-- Before you open the pull request, break each behavior on purpose and check that a test fails.
+- Before you open the pull request, break each behavior on purpose and check that a test fails. The one exception is a change that only GitHub can run or enforce (see `docs/verification.md`, "Evidence").
 - In the pull request description, write a handoff note: why you did it this way, what you tried and gave up on, and the pitfalls you ran into.
 - Do not wrap Markdown or pull request text: write each paragraph or list item on one line.
 
