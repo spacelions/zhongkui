@@ -130,4 +130,4 @@ run
 --config=<copy>.yml
 -- want_nix.txt --
 develop --no-update-lock-file -c true
-develop --no-update-lock-file -c sh -c golangci-lint run ./... "$@" sh --output.json.path=stdout --show-stats=false --config=<copy>.yml
+develop --no-update-lock-file -c sh -c -- golangci-lint run ./... "$@" sh --output.json.path=stdout --show-stats=false --config=<copy>.yml

@@ -22,7 +22,7 @@
 // Run gives a command's stdout and stderr one pipe, so its output keeps
 // the order it was written in. RunApart keeps them apart, for a command
 // whose stdout a program reads, and appends arguments to the command line:
-// sh -c '<command> "$@"' sh <argument>..., so sh passes them on as they
+// sh -c -- '<command> "$@"' sh <argument>..., so sh passes them on as they
 // are, without quoting. Either way the output includes whatever nix itself
 // printed.
 //
@@ -109,7 +109,7 @@ func (Shell) RunApart(
 ) (Streams, error) {
 	var stdout, stderr bytes.Buffer
 	// The sh after the script is its $0; args become "$@".
-	script := []string{"sh", "-c", command + ` "$@"`, "sh"}
+	script := []string{"sh", "-c", "--", command + ` "$@"`, "sh"}
 	err := develop(ctx, dir, &stdout, &stderr, slices.Concat(script, args)...)
 	if exit, ok := errors.AsType[*exec.ExitError](err); ok {
 		return Streams{

@@ -153,7 +153,7 @@ level=warning msg="[linters_context] copyloopvar: this linter is disabled becaus
 -- want_nix.txt --
 develop --no-update-lock-file -c true
 develop --no-update-lock-file -c sh -c -- go build ./...
-develop --no-update-lock-file -c sh -c golangci-lint run ./... "$@" sh --output.json.path=stdout --show-stats=false --config=<copy>.yml
+develop --no-update-lock-file -c sh -c -- golangci-lint run ./... "$@" sh --output.json.path=stdout --show-stats=false --config=<copy>.yml
 -- want_lll.txt --
 lint findings:
   a.go:12:1: lll: The line is 95 characters long, which exceeds the maximum of 80 characters.

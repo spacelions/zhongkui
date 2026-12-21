@@ -23,6 +23,10 @@ func TestInterrupted(t *testing.T) {
 			_, err := Shell{}.Run(ctx, dir, "true")
 			return err
 		},
+		"RunApart": func(ctx context.Context, dir string) error {
+			_, err := Shell{}.RunApart(ctx, dir, "true", "an argument")
+			return err
+		},
 	}
 	for name, call := range calls {
 		t.Run(name, func(t *testing.T) {
