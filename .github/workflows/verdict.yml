@@ -20,6 +20,10 @@ on:
 permissions:
   contents: read
 
+# No Actions cache either: the job holds the App's private key, so it
+# restores nothing that another run saved, and saves nothing.
+cache-mode: none
+
 jobs:
   verdict:
     # Not "protected files": this job's own status goes on main's latest
