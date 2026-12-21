@@ -19,10 +19,6 @@ stdout '--base'
 ! stderr .
 
 -- settings.toml --
-[commands]
-build = "go build ./..."
-security = ["govulncheck ./..."]
-
 [coverage]
 threshold = 100
 exclude = ["./cmd/zk"]

@@ -1,0 +1,26 @@
+// Package testutil holds helpers that tests share.
+package testutil
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+// FakeProgram puts a program named name first on PATH for the rest of the
+// test: an executable file holding script, such as "#!/bin/sh\nexit 1\n",
+// alone in a temporary directory.
+func FakeProgram(t *testing.T, name, script string) {
+	t.Helper()
+	dir := t.TempDir()
+	err := os.WriteFile(filepath.Join(dir, name), []byte(script), 0o755)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// An empty entry in PATH would mean the current directory.
+	path := dir
+	if old := os.Getenv("PATH"); old != "" {
+		path += string(os.PathListSeparator) + old
+	}
+	t.Setenv("PATH", path)
+}

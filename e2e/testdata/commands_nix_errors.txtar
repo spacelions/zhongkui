@@ -1,0 +1,115 @@
+# SPA-152 AC3: when the declared commands cannot run inside the Nix dev
+# shell, zk verify runs none of them and judges nothing: stdout stays
+# empty, even with a protected file changed, the first line of stderr
+# starts with "zk: cannot enter the Nix dev shell:" and says why, and the
+# exit code is 2. When nix cannot start, the reason follows on the same
+# line; when nix cannot enter the dev shell, nix's own message follows on
+# the next lines.
+#
+# Each fake nix that runs notes its arguments in nix.log. The commands
+# would write ran.txt.
+
+exec git init -q -b main
+mkdir .zhongkui bin
+cp settings.toml .zhongkui/config.toml
+cp text AGENTS.md
+exec git add .zhongkui AGENTS.md
+exec git commit -q -m 'first'
+exec git checkout -q -b change
+cp more AGENTS.md
+exec git commit -q -am 'change AGENTS.md'
+env PATH=$WORK/bin${:}$PATH
+
+# nix cannot enter the dev shell, here like nix without a flake.nix: its
+# message follows. zk entered the dev shell only to run true.
+cp failing-nix bin/nix
+chmod 755 bin/nix
+exitcode 2 zk verify --base main
+! stdout .
+cmp stderr want_failing.txt
+cmp nix.log want_check.txt
+! exists ran.txt
+
+# nix fails and prints nothing: its exit status is the reason.
+cp silent-nix bin/nix
+chmod 755 bin/nix
+exitcode 2 zk verify --base main
+! stdout .
+cmp stderr want_silent.txt
+! exists ran.txt
+
+# nix cannot start: its interpreter does not exist.
+rm nix.log
+cp broken-nix bin/nix
+chmod 755 bin/nix
+exitcode 2 zk verify --base main
+! stdout .
+cmpenv stderr want_broken.txt
+! exists nix.log
+! exists ran.txt
+
+# nix enters the dev shell to run true, then cannot start for the first
+# command.
+cp breaking-nix bin/nix
+chmod 755 bin/nix
+exitcode 2 zk verify --base main
+! stdout .
+cmpenv stderr want_broken.txt
+cmp nix.log want_check.txt
+! exists ran.txt
+
+# nix is not installed: PATH holds only zk and git.
+mkdir nonix
+exec sh -c 'ln -s "$(command -v zk)" "$(command -v git)" nonix'
+env PATH=$WORK/nonix
+exitcode 2 zk verify --base main
+! stdout .
+cmp stderr want_missing.txt
+! exists ran.txt
+
+-- failing-nix --
+#!/bin/sh
+# A fake nix that cannot enter the dev shell, like nix without a flake.nix.
+printf '%s\n' "$*" >> "$WORK/nix.log"
+cat >&2 <<'EOF'
+path "/src/zhongkui" does not contain a 'flake.nix', searching up
+error: path "/src/zhongkui" is not part of a flake (neither it nor its parent directories contain a 'flake.nix' file)
+EOF
+exit 1
+-- silent-nix --
+#!/bin/sh
+# A fake nix that fails and prints nothing.
+exit 1
+-- broken-nix --
+#!/nonexistent/sh
+-- breaking-nix --
+#!/bin/sh
+# A fake nix that runs once and then cannot start: it replaces itself with
+# broken-nix.
+printf '%s\n' "$*" >> "$WORK/nix.log"
+cp "$WORK/broken-nix" "$WORK/bin/nix.new"
+chmod 755 "$WORK/bin/nix.new"
+mv "$WORK/bin/nix.new" "$WORK/bin/nix"
+-- settings.toml --
+[protected]
+documents = ["AGENTS.md"]
+
+[commands]
+build = "echo build >> ran.txt"
+test = "echo test >> ran.txt"
+-- text --
+text
+-- more --
+more text
+-- want_failing.txt --
+zk: cannot enter the Nix dev shell:
+path "/src/zhongkui" does not contain a 'flake.nix', searching up
+error: path "/src/zhongkui" is not part of a flake (neither it nor its parent directories contain a 'flake.nix' file)
+-- want_silent.txt --
+zk: cannot enter the Nix dev shell: nix printed nothing: exit status 1
+-- want_check.txt --
+develop --no-update-lock-file -c true
+-- want_broken.txt --
+zk: cannot enter the Nix dev shell: fork/exec $WORK/bin/nix: no such file or directory
+-- want_missing.txt --
+zk: cannot enter the Nix dev shell: exec: "nix": executable file not found in $PATH
