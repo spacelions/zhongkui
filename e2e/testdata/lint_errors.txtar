@@ -1,0 +1,209 @@
+# SPA-153 AC4: when lint cannot run, or its results cannot be had, zk
+# verify cannot judge lint and does not finish: stdout stays empty, even
+# though another check failed, the exit code is 2, and stderr starts with
+# "zk: " and says why. With no .golangci.yml on the base branch, it names
+# the file and the branch. When golangci-lint exits with a code other than
+# 0 and 1, even with results on stdout, the first line gives the code and
+# golangci-lint's stderr follows as it is. When it exits with 0 or 1 but
+# stdout does not hold its results, the first line says why they cannot be
+# read, and its stderr follows as it is.
+#
+# The fake nix notes its arguments in nix.log and runs the command without
+# Nix. The fake golangci-lint writes the results that LINT_STDOUT names and
+# the stderr that LINT_STDERR names, and exits with LINT_CODE. The current
+# branch changes AGENTS.md, a protected file, so that check fails too.
+
+chmod 755 bin/nix
+chmod 755 bin/golangci-lint
+env PATH=$WORK/bin${:}$PATH
+
+exec git init -q -b main
+mkdir .zhongkui
+cp settings.toml .zhongkui/config.toml
+cp text AGENTS.md
+exec git add .zhongkui AGENTS.md
+exec git commit -q -m 'declare only lint'
+exec git checkout -q -b change
+cp more AGENTS.md
+exec git commit -q -am 'change AGENTS.md'
+
+# No .golangci.yml on the base branch, though the working tree has one:
+# nothing runs, not even nix.
+cp golangci.yml .golangci.yml
+exitcode 2 zk verify --base main
+! stdout .
+cmp stderr want_no_config.txt
+! exists nix.log
+
+# From here on, the base branch has a .golangci.yml.
+exec git checkout -q main
+exec git add .golangci.yml
+exec git commit -q -m 'add .golangci.yml'
+exec git checkout -q change
+
+# The issue's example: a configuration that names an unknown linter.
+env LINT_STDOUT= LINT_STDERR=unknown-linter.txt LINT_CODE=3
+exitcode 2 zk verify --base main
+! stdout .
+cmp stderr want_exit_3.txt
+
+# A package pattern that matches nothing: golangci-lint writes results
+# with no issues, but exits with 7.
+env LINT_STDOUT=no-issues.json LINT_STDERR=nosuch.txt LINT_CODE=7
+exitcode 2 zk verify --base main
+! stdout .
+cmp stderr want_exit_7.txt
+
+# Exit code 1 and nothing on stdout, as when nix itself fails.
+env LINT_STDOUT= LINT_STDERR=nix-error.txt LINT_CODE=1
+exitcode 2 zk verify --base main
+! stdout .
+cmp stderr want_no_results.txt
+
+# The declared lint command is not golangci-lint at all, and exits with 0.
+exec git checkout -q -b echo main
+cp echo.toml .zhongkui/config.toml
+exec git commit -q -am 'declare echo as lint'
+exec git checkout -q change
+exitcode 2 zk verify --base echo
+! stdout .
+cmp stderr want_not_golangci.txt
+
+# No temporary copy of .golangci.yml can be made.
+env TMPDIR=$WORK/nosuch LINT_STDOUT=no-issues.json LINT_STDERR= LINT_CODE=0
+exitcode 2 zk verify --base main
+! stdout .
+stderr '\Azk: cannot copy \.golangci\.yml to a temporary file: open \S*/nosuch/zk-golangci-\d+\.yml: no such file or directory\n\z'
+env TMPDIR=$WORK/.tmp
+
+# With only lint declared, zk verify still checks once that nix can enter
+# the dev shell, and stops when it cannot.
+rm nix.log
+cp failing-nix bin/nix
+chmod 755 bin/nix
+exitcode 2 zk verify --base main
+! stdout .
+cmp stderr want_failing_nix.txt
+cmp nix.log want_check.txt
+
+# nix enters the dev shell, then cannot start for the lint command.
+rm nix.log
+cp breaking-nix bin/nix
+chmod 755 bin/nix
+exitcode 2 zk verify --base main
+! stdout .
+cmpenv stderr want_broken_nix.txt
+cmp nix.log want_check.txt
+
+-- bin/nix --
+#!/bin/sh
+# A fake nix: it notes its arguments in $WORK/nix.log, with the path of a
+# --config file replaced, and takes only
+# develop --no-update-lock-file -c <program> [<argument>...]. It runs the
+# program without Nix, with FAKE_NIX_SHELL set to 1.
+printf '%s\n' "$*" |
+	sed 's/--config=[^ ]*\.yml/--config=<copy>.yml/' >> "$WORK/nix.log"
+if [ "$1" != develop ] || [ "$2" != --no-update-lock-file ] ||
+	[ "$3" != -c ]; then
+	echo "fake nix: unexpected arguments: $*" >&2
+	exit 99
+fi
+shift 3
+export FAKE_NIX_SHELL=1
+exec "$@"
+-- bin/golangci-lint --
+#!/bin/sh
+# A fake golangci-lint. It fails unless the fake nix started it. It notes
+# its arguments in lint.log in the directory it runs in, with the path of
+# the --config file replaced, and keeps a copy of that file there, in
+# lint-config.yml, and its path, in lint-config-path.txt. Then it writes
+# the files that LINT_STDOUT and LINT_STDERR name, if any, to stdout and
+# stderr, and exits with LINT_CODE.
+if [ "$FAKE_NIX_SHELL" != 1 ]; then
+	echo 'fake golangci-lint: not started by the fake nix' >&2
+	exit 98
+fi
+for arg in "$@"; do
+	case $arg in
+	--config=*.yml)
+		cp "${arg#--config=}" lint-config.yml
+		printf '%s\n' "${arg#--config=}" > lint-config-path.txt
+		arg='--config=<copy>.yml'
+		;;
+	esac
+	printf '%s\n' "$arg" >> lint.log
+done
+if [ -n "$LINT_STDOUT" ]; then
+	cat "$WORK/$LINT_STDOUT"
+fi
+if [ -n "$LINT_STDERR" ]; then
+	cat "$WORK/$LINT_STDERR" >&2
+fi
+exit "$LINT_CODE"
+-- failing-nix --
+#!/bin/sh
+# A fake nix that cannot enter the dev shell.
+printf '%s\n' "$*" >> "$WORK/nix.log"
+echo "error: cannot connect to socket at '/nix/var/nix/daemon-socket/socket': Connection refused" >&2
+exit 1
+-- breaking-nix --
+#!/bin/sh
+# A fake nix that runs once and then cannot start: it replaces itself with
+# broken-nix.
+printf '%s\n' "$*" >> "$WORK/nix.log"
+cp "$WORK/broken-nix" "$WORK/bin/nix.new"
+chmod 755 "$WORK/bin/nix.new"
+mv "$WORK/bin/nix.new" "$WORK/bin/nix"
+-- broken-nix --
+#!/nonexistent/sh
+-- settings.toml --
+[protected]
+documents = ["AGENTS.md"]
+
+[commands]
+lint = "golangci-lint run ./..."
+-- echo.toml --
+[protected]
+documents = ["AGENTS.md"]
+
+[commands]
+lint = "echo hello"
+-- golangci.yml --
+version: "2"
+linters:
+  enable:
+    - lll
+-- text --
+text
+-- more --
+more text
+-- no-issues.json --
+{"Issues":[]}
+-- unknown-linter.txt --
+Error: unknown linters: 'nosuchlinter', run 'golangci-lint help linters' to see the list of supported linters
+The command is terminated due to an error: unknown linters: 'nosuchlinter', run 'golangci-lint help linters' to see the list of supported linters
+-- nosuch.txt --
+level=error msg="[linters_context] typechecking error: pattern ./nosuch/...: lstat ./nosuch/: no such file or directory"
+-- nix-error.txt --
+error: cannot connect to socket at '/nix/var/nix/daemon-socket/socket': Connection refused
+-- want_no_config.txt --
+zk: no .golangci.yml on main
+-- want_exit_3.txt --
+zk: golangci-lint exited with code 3:
+Error: unknown linters: 'nosuchlinter', run 'golangci-lint help linters' to see the list of supported linters
+The command is terminated due to an error: unknown linters: 'nosuchlinter', run 'golangci-lint help linters' to see the list of supported linters
+-- want_exit_7.txt --
+zk: golangci-lint exited with code 7:
+level=error msg="[linters_context] typechecking error: pattern ./nosuch/...: lstat ./nosuch/: no such file or directory"
+-- want_no_results.txt --
+zk: cannot read golangci-lint's results: unexpected end of JSON input
+error: cannot connect to socket at '/nix/var/nix/daemon-socket/socket': Connection refused
+-- want_not_golangci.txt --
+zk: cannot read golangci-lint's results: invalid character 'h' looking for beginning of value
+-- want_failing_nix.txt --
+zk: cannot enter the Nix dev shell:
+error: cannot connect to socket at '/nix/var/nix/daemon-socket/socket': Connection refused
+-- want_check.txt --
+develop --no-update-lock-file -c true
+-- want_broken_nix.txt --
+zk: cannot enter the Nix dev shell: fork/exec $WORK/bin/nix: no such file or directory

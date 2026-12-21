@@ -9,7 +9,9 @@
 //
 // zk verify runs the declared commands through nix, so every script that
 // declares a command puts a fake nix of its own first on PATH, and no
-// script runs the real one.
+// script runs the real one. A script that declares lint also puts a fake
+// golangci-lint first on PATH: inside the dev shell, where the tests run,
+// the real one is on PATH too.
 //
 // When GOCOVERDIR is set, as in CI, zk is built with coverage. testscript
 // runs the scripts in parallel, and parallel processes writing coverage to
