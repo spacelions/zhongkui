@@ -2,6 +2,37 @@
 
 What the maintainer is shown when a pull request is handed over.
 
+## Entry
+
+Step 4 is done. A pull request that skips step 4 enters once CI passes.
+
+## Work
+
+The writer posts the summary as one comment on the pull request, once in Chinese and once in English, and links it from the Linear issue. Each time the work comes back to this step, the writer updates that comment instead of posting a new one. This comment is the acceptance report that `docs/done.md`, "Ready for review", asks for. It says:
+
+- which commit it is about, marked "local output", because it was made on a local machine and not by CI;
+- what the pull request does;
+- the important problems that the reviews found and that were fixed;
+- what was not changed, and why;
+- "needs your eyes": the items that "Highlighted, not failed" below lists, such as declined findings and resolved conflicts;
+- what was not verified (see `docs/done.md`, "Not verified");
+- for a pull request that changed protected documents, the two answers that `docs/done.md`, "Ready for review", asks for;
+- what the maintainer needs to decide, each with a recommendation;
+- what the maintainer needs to do: a normal merge or an admin merge, and whether there is evidence to confirm after the merge;
+- which agents ran, with each one's vendor and model, and which reviews were skipped and why, such as the feature reviewer's scan matching no rule.
+
+Before posting, the writer scans the summary for secrets.
+
+Then comes the summary check (see `docs/workflow/README.md`, "Summaries"). A GitHub comment cannot have replies under it, so the checking session reads the summary, the whole discussion and the pull request's current state (its latest commit, the files it changed and its checks), and posts a new comment on the pull request that names the commit it checked and links the summary. Once the check is done, the driver moves the Linear issue to In Review.
+
+## Done
+
+The maintainer merges the pull request, with a normal merge or an admin merge. For a change that only GitHub can run or enforce, the work is done once the maintainer confirms the evidence (see `docs/done.md`, "Evidence").
+
+## Going back
+
+When the maintainer comments instead of merging, the comments are handled like review items (see `docs/workflow/README.md`, "Handling review comments"): the work goes back to fixing, and the issue back to In Progress until it is ready again.
+
 ## Highlighted, not failed
 
 The items below need judgment, so they never fail a check on their own. Each report lists its own items at the top, under "needs your eyes".

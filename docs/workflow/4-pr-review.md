@@ -2,6 +2,35 @@
 
 How a pull request is reviewed before the maintainer looks at it. What the acceptance review checks is in `docs/done.md`, "Ready for review".
 
+## Entry
+
+CI passes, or fails only on the protected-files check of a code pull request that only brought protected documents up to date (see `docs/workflow/3-push-and-ci.md`).
+
+## Which review a pull request gets
+
+- A documentation-only pull request that changes no protected file skips this step.
+- A planned pull request that changes only protected documents, and no code and no other protected file, gets "Protected-document review" below, with no feature review and no recording.
+- A planned pull request that changes CI workflows, settings, rule configuration or other protected files that are not documents gets the review under "Work", with the scan and the security review that the scan rules call for. It skips the recording when there is no command-line behavior to run.
+- Every other pull request, including a code pull request that brought a protected document up to date, gets the review under "Work".
+
+## Work
+
+1. **The features first.** The reviewer checks each acceptance criterion: it reads the tests and checks that they really prove the criterion, and it tries the program itself. It also asks whether anything is obviously unsafe, and scans the changes against the scan rules in `docs/workflow/README.md`, "Security": its review says whether a security review is needed and which rule matched. When a feature fails, the pull request goes back to fixing, and nothing else is reviewed until the features pass.
+2. **Then the code and the security, at the same time.** The reviewer that checked the features reviews the code. A separate security reviewer reviews a pull request that touches a sensitive area. In v1 the security reviewer is a fresh session with the vendor and the model of the acceptance role in `.zhongkui/config.toml`.
+3. **Briefs and limits.** The reviewers follow "Reviewers" and "Reviewers' permissions" in `docs/workflow/README.md`, with [4-pr-review-brief.md](4-pr-review-brief.md) and [4-security-review-brief.md](4-security-review-brief.md). A reviewer never edits code: it reads the tests and runs the program in a temporary directory, and breaking behavior on purpose stays with the coding agent (step 2).
+4. **Replies.** The writer handles every review item in one of the ways that `docs/workflow/README.md`, "Handling review comments", lists. The reviewer is not a member for that section, even though in v1 it posts under the maintainer's account: within the 3 rounds it may answer a decline once, and the writer then changes the item or keeps declining. What is still disputed after the rounds goes into the summary for the maintainer.
+5. **Rounds.** Reviewing and fixing are one loop: each review round is followed by one fixing round, at most 3 rounds in all, with the cheaper model first and the stronger model when the same problem is still there (see `docs/workflow/README.md`, "Fixing"). From round 2 on, the reviewers check what changed and the writer's replies. When a fix touches a sensitive area for the first time, the next round adds the security review.
+6. **Then the recording** (see "Terminal recording"). It is not evidence.
+
+## Done
+
+No reviewer has anything left that must change, or 3 rounds are over. The work goes on to step 5.
+
+## Going back
+
+- When a feature fails or a reviewer finds something that must change, the work goes back to fixing, and then through step 3 again.
+- A question that only the maintainer can answer becomes a clarification.
+
 ## Protected-document review
 
 A pull request that changes a protected document goes through rounds of AI review before the maintainer looks at it. These documents set the rules for every later pull request, so a mistake in them spreads. A code pull request that only fixes a statement it made out of date (see `docs/workflow/README.md`, "Keeping documents current") needs no extra rounds, because its own review covers the fix.
