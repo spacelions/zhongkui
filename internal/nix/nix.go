@@ -22,6 +22,10 @@
 // A command's stdout and stderr share one pipe, so its output keeps the
 // order it was written in. The output includes whatever nix itself
 // printed.
+//
+// Canceling the context, as Ctrl-C does, kills nix, so what it did then
+// says nothing about the command: Enter and Run return an error that says
+// nix was interrupted.
 package nix
 
 import (
@@ -51,7 +55,8 @@ type Result struct {
 
 // Enter checks that nix can enter the dev shell of the flake in dir. When
 // nix cannot start, the error gives the reason on its one line; when nix
-// fails, nix's own message follows on the next lines.
+// fails, nix's own message follows on the next lines. When nix is
+// interrupted, the error says so.
 func (Shell) Enter(ctx context.Context, dir string) error {
 	res, err := develop(ctx, dir, "true")
 	if err != nil {
@@ -66,7 +71,7 @@ func (Shell) Enter(ctx context.Context, dir string) error {
 
 // Run runs command, a shell command line, inside the dev shell of the
 // flake in dir, from dir, and returns its exit code and output. The error
-// says why nix could not start.
+// says why nix could not start, or that it was interrupted.
 func (Shell) Run(ctx context.Context, dir, command string) (Result, error) {
 	return develop(ctx, dir, "sh", "-c", "--", command)
 }
@@ -80,6 +85,10 @@ func develop(
 	cmd := exec.CommandContext(ctx, "nix", args...)
 	cmd.Dir = dir
 	out, err := cmd.CombinedOutput()
+	if err != nil && ctx.Err() != nil {
+		// Canceled: nix was killed, or never started.
+		return Result{}, fmt.Errorf("nix develop was interrupted: %w", ctx.Err())
+	}
 	if exit, ok := errors.AsType[*exec.ExitError](err); ok {
 		return Result{ExitCode: exit.ExitCode(), Output: out}, nil
 	}
