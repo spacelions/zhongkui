@@ -9,8 +9,8 @@
 // contains that directory, and paths start at the repository's top
 // directory. When git fails, the error carries git's own message, in
 // English like the rest of zk's output. BaseFile, which both zk verify and
-// zk verdict use to read zk's settings, adds errors of its own for people:
-// that the base branch or the file on it is missing.
+// zk verdict use to read files on the base branch, adds errors of its own
+// for people: that the base branch or the file on it is missing.
 //
 // Revisions come after --end-of-options, so one that starts with a dash is
 // not taken for an option, and a command that could also take paths ends
