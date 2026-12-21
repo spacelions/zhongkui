@@ -180,10 +180,48 @@ func TestLintFindingsErrors(t *testing.T) {
 				"\n3 files checked",
 		},
 		{
+			// encoding/json would match a struct field to it.
+			name:   "the key in another case",
+			stdout: []byte(`{"issues":[]}` + "\n"),
+			code:   0,
+			want:   `cannot read golangci-lint's results: no "Issues" list`,
+		},
+		{
+			name:   "null for the results",
+			stdout: []byte("null\n"),
+			code:   0,
+			want:   `cannot read golangci-lint's results: no "Issues" list`,
+		},
+		{
 			name:   "null for the list of issues",
 			stdout: []byte(`{"Issues":null,"Report":{"Linters":[]}}` + "\n"),
 			code:   1,
-			want:   `cannot read golangci-lint's results: no "Issues" list`,
+			want:   `cannot read golangci-lint's results: "Issues" is null`,
+		},
+		{
+			name:   "issues not in a list",
+			stdout: []byte(`{"Issues":{}}` + "\n"),
+			code:   1,
+			want: "cannot read golangci-lint's results: json: cannot " +
+				"unmarshal object into Go value of type []*golang.issue",
+		},
+		{
+			name:   "a null issue",
+			stdout: []byte(`{"Issues":[null]}` + "\n"),
+			code:   1,
+			want:   "cannot read golangci-lint's results: issue 1 is null",
+		},
+		{
+			// The second issue is in a format with other names.
+			name: "an issue that names no linter",
+			stdout: []byte(`{"Issues":[` +
+				`{"FromLinter":"lll","Text":"too long",` +
+				`"Pos":{"Filename":"a.go","Line":5,"Column":1}},` +
+				`{"Linter":"lll","Message":"too long",` +
+				`"Location":{"File":"a.go","Line":5}}]}` + "\n"),
+			code: 1,
+			want: "cannot read golangci-lint's results: " +
+				`issue 2 has no "FromLinter"`,
 		},
 	}
 	for _, tt := range tests {
@@ -196,5 +234,21 @@ func TestLintFindingsErrors(t *testing.T) {
 				t.Errorf("error =\n%s\nwant\n%s", err, tt.want)
 			}
 		})
+	}
+}
+
+// TestLintFindingsNoPosition checks that an issue at no position, with no
+// file, line or column, is still a finding: golangci-lint gives some.
+func TestLintFindingsNoPosition(t *testing.T) {
+	stdout := []byte(`{"Issues":[{"FromLinter":"gomoddirectives",` +
+		`"Text":"replacement are not allowed: example.com/m",` +
+		`"Pos":{"Filename":"","Line":0,"Column":0}}]}` + "\n")
+	got, err := LintFindings(stdout, nil, 1)
+	want := []report.Finding{{
+		Rule:    "gomoddirectives",
+		Message: "replacement are not allowed: example.com/m",
+	}}
+	if err != nil || !slices.Equal(got, want) {
+		t.Errorf("LintFindings = %v, %v; want %v", got, err, want)
 	}
 }

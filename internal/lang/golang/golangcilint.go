@@ -12,28 +12,26 @@
 // say what it found, since a configuration can change the exit code for
 // issues (run.issues-exit-code).
 //
-// Of each issue, only the linter, the text, and the file, line and column
-// are read. The linter becomes the finding's rule and the text its message,
-// verbatim, so a sub-rule such as revive's file-length-limit stays at the
-// start of the message. Every other field, known or new, is ignored: this
-// is a tool's output, not zk's settings. But the list of issues must be
-// there, even when it is empty, so that a change in golangci-lint's format
-// fails instead of passing as no findings.
+// The results are a JSON object whose Issues key, in exactly that case,
+// holds a list of objects, each naming its linter in FromLinter. Anything
+// else, such as {"issues":[]}, a null list or issue, or an issue in a
+// changed format, fails instead of passing as no findings or as findings
+// with no rule. Of each issue, only the linter, the text, and the file,
+// line and column are read; the file can be empty. The linter becomes the
+// finding's rule and the text its message, verbatim, so a sub-rule such as
+// revive's file-length-limit stays at the start of the message. Every
+// other field, known or new, is ignored: this is a tool's output, not zk's
+// settings.
 package golang
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/spacelions/zhongkui/internal/report"
 )
-
-// results is the part of golangci-lint's JSON that zk reads. Issues is a
-// pointer so that a missing list, or null, differs from an empty one.
-type results struct {
-	Issues *[]issue
-}
 
 // issue is one of the issues that golangci-lint found, with only the fields
 // that zk reads.
@@ -57,19 +55,13 @@ func LintFindings(stdout, stderr []byte, code int) ([]report.Finding, error) {
 		return nil, fmt.Errorf("golangci-lint exited with code %d:%s",
 			code, below(stderr))
 	}
-	var r results
-	if err := json.Unmarshal(stdout, &r); err != nil {
+	issues, err := readIssues(stdout)
+	if err != nil {
 		return nil, fmt.Errorf("cannot read golangci-lint's results: %w%s",
 			err, below(stderr))
 	}
-	if r.Issues == nil {
-		return nil, fmt.Errorf(
-			`cannot read golangci-lint's results: no "Issues" list%s`,
-			below(stderr),
-		)
-	}
-	findings := make([]report.Finding, 0, len(*r.Issues))
-	for _, item := range *r.Issues {
+	findings := make([]report.Finding, 0, len(issues))
+	for _, item := range issues {
 		findings = append(findings, report.Finding{
 			Rule:    item.FromLinter,
 			File:    item.Pos.Filename,
@@ -79,6 +71,37 @@ func LintFindings(stdout, stderr []byte, code int) ([]report.Finding, error) {
 		})
 	}
 	return findings, nil
+}
+
+// readIssues returns the issues in golangci-lint's results, which out
+// holds as JSON. encoding/json matches a struct's fields to keys in any
+// case, so the top level is read as a map, where Issues must match
+// exactly.
+func readIssues(out []byte) ([]*issue, error) {
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(out, &top); err != nil {
+		return nil, err
+	}
+	list, ok := top["Issues"]
+	if !ok {
+		return nil, errors.New(`no "Issues" list`)
+	}
+	var issues []*issue
+	if err := json.Unmarshal(list, &issues); err != nil {
+		return nil, err
+	}
+	if issues == nil {
+		return nil, errors.New(`"Issues" is null`)
+	}
+	for i, item := range issues {
+		if item == nil {
+			return nil, fmt.Errorf("issue %d is null", i+1)
+		}
+		if item.FromLinter == "" {
+			return nil, fmt.Errorf(`issue %d has no "FromLinter"`, i+1)
+		}
+	}
+	return issues, nil
 }
 
 // below returns stderr as the lines below an error's first line: a newline,
