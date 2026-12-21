@@ -1,20 +1,25 @@
 # Checks every pull request to main with ready-made tools, until zk judges
-# zhongkui's pull requests itself in M2. Every step runs inside the
-# repository's Nix dev shell, so CI uses the tool versions that flake.lock
-# pins, the same as a laptop. The commands, the coverage threshold and the
-# packages left out of coverage are copied from .zhongkui/config.toml, with
-# gitleaks limited to the pull request's history; in M2 zk reads that file
+# zhongkui's pull requests itself in M2, and checks main again after each
+# merge: only those runs on main save the Go caches that pull requests
+# restore (see the Lint job). Every command runs inside the repository's
+# Nix dev shell, so CI uses the tool versions that flake.lock pins, the
+# same as a laptop. The commands, the coverage threshold and the packages
+# left out of coverage are copied from .zhongkui/config.toml, with gitleaks
+# limited to the checked-out commit's history; in M2 zk reads that file
 # instead, except for coverage, which stays here until M4.
 name: CI
 
 on:
   pull_request:
     branches: [main]
+  push:
+    branches: [main]
 
 # A new push to a pull request cancels the run still going for its older
-# commit. Other pull requests are not affected.
+# commit. Other pull requests are not affected. Runs on main never cancel
+# each other: each commit there is checked once, in full.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
 # Only the default token, read-only. This workflow holds no secrets; only
@@ -38,8 +43,49 @@ jobs:
         with:
           persist-credentials: false
       - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+      # Go's build cache, its module cache and golangci-lint's own cache,
+      # so the job does not compile everything from scratch. Pull requests
+      # only restore; only a push to main saves (the last step). A pull
+      # request's run can restore what main saved, while what a pull
+      # request saves only its own reruns could restore. Nothing checks a
+      # cache's contents, so main stays the only writer.
+      #
+      # uses: steps run outside the Nix dev shell, so the paths are spelled
+      # out. They are the defaults: neither the dev shell nor the runner
+      # sets GOPATH, GOCACHE, GOMODCACHE, XDG_CACHE_HOME or
+      # GOLANGCI_LINT_CACHE.
+      #
+      # An existing key is never overwritten, so the key ends in the commit
+      # and each run on main saves a new cache. A run restores the newest
+      # one made with the same tools, modules and lint settings. GitHub
+      # deletes caches unused for 7 days, and evicts more past 10 GB.
+      - name: Restore the Go caches
+        id: lint-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+            ~/.cache/golangci-lint
+          key: go-lint-${{ hashFiles('flake.lock', 'go.sum', '.golangci.yml') }}-${{ github.sha }}
+          restore-keys: |
+            go-lint-${{ hashFiles('flake.lock', 'go.sum', '.golangci.yml') }}-
       # .golangci.yml also turns on gofumpt, so this checks formatting too.
       - run: golangci-lint run ./...
+      # Only on main, even after a failure: what was cached is still right.
+      # A cancelled run, stopped partway, saves nothing. A rerun restores
+      # its own key and has nothing new to save.
+      - name: Save the Go caches
+        if: >-
+          github.event_name == 'push' && !cancelled() &&
+          steps.lint-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+            ~/.cache/golangci-lint
+          key: ${{ steps.lint-cache.outputs.cache-primary-key }}
 
   test:
     name: Tests and coverage
@@ -50,23 +96,37 @@ jobs:
         with:
           persist-credentials: false
       - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+      # As in the Lint job, without golangci-lint's cache.
+      - name: Restore the Go caches
+        id: test-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-test-${{ hashFiles('flake.lock', 'go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            go-test-${{ hashFiles('flake.lock', 'go.sum') }}-
       - name: Build
         run: go build ./...
       - name: Unit tests
         # Every package but e2e, which runs next. -coverprofile also lists
-        # packages that have no tests, at 0%.
+        # packages that have no tests, at 0%. -count=1 runs the tests even
+        # when the restored cache holds results from an earlier run, which
+        # go test would otherwise print as (cached) instead.
         run: |
           list=$(go list ./... | grep -v -x 'github.com/spacelions/zhongkui/e2e')
           mapfile -t pkgs <<< "$list"
-          go test -cover -coverpkg=./... -coverprofile="$RUNNER_TEMP/unit.out" \
-            "${pkgs[@]}"
+          go test -count=1 -cover -coverpkg=./... \
+            -coverprofile="$RUNNER_TEMP/unit.out" "${pkgs[@]}"
       - name: End-to-end tests
         # With GOCOVERDIR set, e2e builds zk with coverage turned on and
         # merges every script's data there. No -cover here: go test -cover
-        # would point GOCOVERDIR at a directory of its own.
+        # would point GOCOVERDIR at a directory of its own. -count=1 as
+        # above: a cached result would run no zk and leave GOCOVERDIR empty.
         run: |
           mkdir -p "$RUNNER_TEMP/e2e"
-          GOCOVERDIR="$RUNNER_TEMP/e2e" go test ./e2e
+          GOCOVERDIR="$RUNNER_TEMP/e2e" go test -count=1 ./e2e
           go tool covdata textfmt -i="$RUNNER_TEMP/e2e" -o="$RUNNER_TEMP/e2e.out"
       - name: Coverage
         # The whole repository's coverage, unit and end-to-end tests
@@ -106,6 +166,17 @@ jobs:
               close(cmd)
               exit 1
             }' "$RUNNER_TEMP/all.out"
+      # As in the Lint job.
+      - name: Save the Go caches
+        if: >-
+          github.event_name == 'push' && !cancelled() &&
+          steps.test-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: ${{ steps.test-cache.outputs.cache-primary-key }}
 
   gitleaks:
     name: Secrets
@@ -115,15 +186,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # gitleaks scans every commit, not just the merge result, so fetch
-          # the whole history.
+          # gitleaks scans every commit, not just the one checked out, so
+          # fetch the whole history.
           fetch-depth: 0
       - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
       # --redact keeps any secret it finds out of the log. The clone also
       # holds every other branch, which gitleaks scans by default (--all), so
-      # a leak there would fail every pull request: --log-opts keeps gitleaks'
-      # other defaults and scans only HEAD's history, main and this pull
-      # request.
+      # a leak there would fail every run. --log-opts keeps gitleaks' other
+      # defaults and scans only HEAD's history: main's, and on a pull
+      # request the pull request's too.
       - run: >-
           gitleaks git --redact --no-banner
           --log-opts='--full-history --diff-filter=tuxdb HEAD'
