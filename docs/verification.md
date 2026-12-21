@@ -130,7 +130,7 @@ Every declared command runs inside the project's Nix flake, pinned by `flake.loc
 
 zhongkui's own pull requests are judged by the `zk` already merged on the main branch. CI builds `zk` from main and runs it against the pull request, never the version the pull request is changing, so a pull request cannot change its own judge. A new check takes effect on the next pull request after it merges, without waiting for a release; releases are only for other projects.
 
-Until the smallest hard checks are on main (reading `.zhongkui/config.toml`, running the declared commands, comparing lint results with the baseline, checking protected files and posting check results as the App), CI runs the existing tools directly: golangci-lint, `go build`, `go test` with coverage, gitleaks and govulncheck. The maintainer reads every line of those first pull requests.
+Until the smallest hard checks are on main (reading `.zhongkui/config.toml`, running the declared commands, checking protected files and posting check results as the App), CI runs the existing tools directly: golangci-lint, `go build`, `go test` with coverage, gitleaks and govulncheck. The maintainer reads every line of those first pull requests. After the switch, CI still runs `go test` with coverage directly, until `zk` checks coverage.
 
 ## Test rules
 

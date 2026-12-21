@@ -17,7 +17,7 @@
 #   coverage misses the threshold. zk runs both its own way: golangci-lint
 #   with the base branch's .golangci.yml and machine-readable output, and the
 #   tests with coverage turned on, merging unit and end-to-end coverage. So
-#   how lint and test are written here may change in M2.
+#   the lint command here may change in M2, and the test command in M4.
 #
 # Live, local-only and smoke tests get their own commands when the first of
 # each kind lands.
