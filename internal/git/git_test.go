@@ -98,6 +98,81 @@ func TestHasCommit(t *testing.T) {
 	}
 }
 
+// revParse returns the full name of the object that rev names in dir.
+func revParse(t *testing.T, dir, rev string) string {
+	t.Helper()
+	out, err := exec.CommandContext(t.Context(),
+		"git", "-C", dir, "rev-parse", "--verify", rev).Output()
+	if err != nil {
+		t.Fatalf("git rev-parse %s: %v", rev, err)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func TestCommit(t *testing.T) {
+	repo := newRepo(t)
+	want := revParse(t, repo.Dir, "main")
+	// Any name for the commit gives its full SHA, even an abbreviated SHA,
+	// an annotated tag or a tag that starts with a dash.
+	runGit(t, repo.Dir, "tag", "-a", "-m", "annotated", "annotated", "main")
+	runGit(t, repo.Dir, "update-ref", "refs/tags/-dash", "main")
+	for _, rev := range []string{"main", want[:7], "annotated", "-dash"} {
+		got, found, err := repo.Commit(t.Context(), rev)
+		if err != nil || !found || got != want {
+			t.Errorf("Commit(%q) = %q, %v, %v; want %q", rev, got, found, err,
+				want)
+		}
+	}
+	// A tree or a file is not a commit: not found, like a name of nothing.
+	for _, rev := range []string{
+		revParse(t, repo.Dir, "main^{tree}"),
+		revParse(t, repo.Dir, "main:a/b.txt"),
+		"nosuch",
+	} {
+		got, found, err := repo.Commit(t.Context(), rev)
+		if err != nil || found || got != "" {
+			t.Errorf("Commit(%q) = %q, %v, %v; want not found", rev, got,
+				found, err)
+		}
+	}
+	outside := Repo{Dir: t.TempDir()}
+	_, _, err := outside.Commit(t.Context(), "main")
+	if err == nil || !strings.Contains(err.Error(), "not a git repository") {
+		t.Errorf("Commit outside a repository: %v", err)
+	}
+}
+
+func TestBaseFile(t *testing.T) {
+	repo := newRepo(t)
+	// The working tree does not count, only the commit.
+	writeFile(t, repo.Dir, "a/b.txt", "changed\n")
+	data, err := repo.BaseFile(t.Context(), "main", "a/b.txt")
+	if err != nil || string(data) != "hello\n" {
+		t.Errorf("BaseFile(main, a/b.txt) = %q, %v; want the committed content",
+			data, err)
+	}
+	for _, tt := range []struct{ base, path, want string }{
+		{"nosuch", "a/b.txt", "base branch nosuch not found"},
+		{"main", "missing.txt", "no missing.txt on main"},
+	} {
+		data, err := repo.BaseFile(t.Context(), tt.base, tt.path)
+		if err == nil || err.Error() != tt.want || data != nil {
+			t.Errorf("BaseFile(%s, %s) = %q, %v; want error %q",
+				tt.base, tt.path, data, err, tt.want)
+		}
+	}
+	// git's own errors, from either step, come through.
+	_, err = repo.BaseFile(t.Context(), "main", "a")
+	if err == nil || !strings.HasPrefix(err.Error(), "git cat-file: ") {
+		t.Errorf("BaseFile(main, a), a directory: %v", err)
+	}
+	outside := Repo{Dir: t.TempDir()}
+	_, err = outside.BaseFile(t.Context(), "main", "a/b.txt")
+	if err == nil || !strings.Contains(err.Error(), "not a git repository") {
+		t.Errorf("BaseFile outside a repository: %v", err)
+	}
+}
+
 func TestFileAt(t *testing.T) {
 	repo := newRepo(t)
 	// The working tree does not count, only the commit.
@@ -167,9 +242,9 @@ func TestChangedFiles(t *testing.T) {
 		"a/b.txt", "d.txt", "e.txt", "f.txt", "g.txt", "new file.txt",
 		"中文.txt",
 	}
-	got, err := repo.ChangedFiles(t.Context(), "main")
+	got, err := repo.ChangedFiles(t.Context(), "main", "HEAD")
 	if err != nil || !slices.Equal(got, want) {
-		t.Errorf("ChangedFiles(main) = %q, %v; want %q", got, err, want)
+		t.Errorf("ChangedFiles(main, HEAD) = %q, %v; want %q", got, err, want)
 	}
 	// Settings that change what git diff lists change nothing, from a
 	// subdirectory either, and a revision may look like an option.
@@ -178,20 +253,37 @@ func TestChangedFiles(t *testing.T) {
 	sub := Repo{Dir: filepath.Join(dir, "a")}
 	for _, tag := range []string{"-dash", "--"} {
 		runGit(t, dir, "update-ref", "refs/tags/"+tag, "main")
-		got, err = sub.ChangedFiles(t.Context(), tag)
+		got, err = sub.ChangedFiles(t.Context(), tag, "HEAD")
 		if err != nil || !slices.Equal(got, want) {
-			t.Errorf("ChangedFiles(%s) in a/ = %q, %v; want %q",
+			t.Errorf("ChangedFiles(%s, HEAD) in a/ = %q, %v; want %q",
 				tag, got, err, want)
 		}
 	}
-	got, err = repo.ChangedFiles(t.Context(), "topic")
+	got, err = repo.ChangedFiles(t.Context(), "topic", "HEAD")
 	if err != nil || len(got) != 0 {
-		t.Errorf("ChangedFiles(topic) = %q, %v; want nothing", got, err)
+		t.Errorf("ChangedFiles(topic, HEAD) = %q, %v; want nothing", got, err)
+	}
+	// The head commit need not be the current one: with main checked out,
+	// topic's changes are the same, whatever names topic, even a tag that
+	// starts with a dash, or an untracked file named like it.
+	runGit(t, dir, "checkout", "-q", "main")
+	writeFile(t, dir, "topic", "untracked\n")
+	runGit(t, dir, "update-ref", "refs/tags/-topic", "topic")
+	sha, _, err := repo.Commit(t.Context(), "topic")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, head := range []string{"topic", sha, "-topic"} {
+		got, err = repo.ChangedFiles(t.Context(), "main", head)
+		if err != nil || !slices.Equal(got, want) {
+			t.Errorf("ChangedFiles(main, %s) = %q, %v; want %q",
+				head, got, err, want)
+		}
 	}
 	// Without a common commit there is no fork.
 	runGit(t, dir, "checkout", "-q", "--orphan", "lonely")
 	runGit(t, dir, "commit", "-q", "--allow-empty", "-m", "lonely")
-	_, err = repo.ChangedFiles(t.Context(), "main")
+	_, err = repo.ChangedFiles(t.Context(), "main", "HEAD")
 	if err == nil || !strings.Contains(err.Error(), "no merge base found") {
 		t.Errorf("ChangedFiles without a merge base: %v", err)
 	}
