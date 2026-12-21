@@ -7,8 +7,10 @@ import (
 )
 
 // CheckRun is a check result on one commit, with the fields that GitHub's
-// API names. Only a GitHub App can create one, so no one else's token can
-// fake it.
+// API names. Only GitHub Apps can create check runs, so a person's token
+// cannot. But any App allowed to write checks can, GitHub Actions' own
+// token included: what keeps a check run from being faked is the ruleset,
+// which requires the check from the zhongkui App.
 type CheckRun struct {
 	// Name names the check. A ruleset can require a check by its name.
 	Name string `json:"name"`
