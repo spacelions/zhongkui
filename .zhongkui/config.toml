@@ -59,6 +59,7 @@ documents = [
   "docs/architecture.md",
   "docs/verification.md",
   "docs/rules/**",
+  "docs/review/**",
 ]
 # Every other protected file.
 files = [

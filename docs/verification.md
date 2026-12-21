@@ -36,6 +36,32 @@ The acceptance report answers two kinds of question: whether the tests fully che
 
 A pull request without a linked issue gets every check except the ones about behavior. Its report says that behavior was not verified. Acceptance criteria written in a pull request description do not count, because the coding agent wrote them.
 
+## Issue review
+
+Before the maintainer approves an issue, the other vendor's AI reviews it. A mistake in an acceptance criterion carries into the code, the tests and every review after them, so the issue is the cheapest place to catch it. Every issue is reviewed, whatever its size: size does not show risk, and a small issue takes one short round.
+
+In v1 the agent that wrote the draft starts the reviewer by hand, with the brief in `docs/review/issue-review.md`, and `zk` does not run it. As in "Protected-document review", the reviewer comes from a different vendor than the writer, and its brief never lists what the writer is worried about. The reviewer reads the issue, its comments, the PRD, the repository's documents and the code itself; nobody hands it excerpts. Doubts the writer has go into the draft itself, as open questions that everyone can see.
+
+The reviewer checks that:
+
+1. the draft agrees with the PRD, the milestone and the repository's documents;
+2. each acceptance criterion is exact enough to become a test, and what the draft says matches what the program really does, such as its output, order and exit codes;
+3. no code that is wrong can pass every criterion. This matters most;
+4. every behavior the draft describes has a criterion, and the draft asks for nothing that no criterion needs;
+5. the design fits the architecture, and the agent notes point the coding agent the right way;
+6. the issues that come after it get what they need from it.
+
+A criterion that cannot become a test is one of four cases. A vague one is rewritten as something you can observe, such as an output or an exit code. A change that only GitHub can run is checked after it takes effect (see "Evidence"). A behavior that only runs on the maintainer's machine gets a local-only end-to-end test. A judgment call is not a criterion: it becomes a soft rule, or an item under "needs your eyes".
+
+The review happens on the Linear issue, where the maintainer can read it:
+
+- **Each round:** the reviewer posts one new comment on the issue. It starts with a verdict, then lists what must change and what could. Each item says, in plain language, what the problem is, an example of what would go wrong, and what to change; the technical detail follows, folded away. The writer replies in that comment's thread, handles every item in one of the four ways that "Protected-document review" lists, and puts the new draft in the issue description. The next round checks only what changed, and whether the reasons for declining hold.
+- **Stop** after 3 rounds, or when the reviewer has nothing left that must change. Points still in dispute go into the summary, with each side's reasons.
+- **Plain language both ways.** The comments are written for the maintainer, who should not need the code to follow them.
+- **The maintainer gets a summary:** one screen in plain language, posted by the writer, saying what the issue does, what the review changed, what it did not change and why, and what is left to decide, each with a recommendation.
+
+The issue's status shows who has to act. It is Spec Review while the writer and the reviewer go back and forth, and Awaiting Approval once the summary is posted. When they cannot go on without the maintainer's answer, it is Needs Clarification until the maintainer answers, and then goes back to Spec Review. The maintainer approves an issue by moving it to Todo; no agent ever does. After approval, the writer only removes the draft notice and writes in the options the maintainer chose. Any later change to the criteria goes through review again.
+
 ## Protected-document review
 
 A pull request that changes a protected document goes through rounds of AI review before the maintainer looks at it. These documents set the rules for every later pull request, so a mistake in them spreads. A code pull request that only fixes a statement it made out of date (see "Keeping documents current") needs no extra rounds, because its own review covers the fix.
@@ -73,7 +99,7 @@ Blocking a pull request on judgment calls would push agents to work around the c
 
 These files decide how zhongkui judges a change, so a pull request cannot change them quietly:
 
-- the design documents: the brief, the architecture, this document, the rules and `AGENTS.md`;
+- the design documents: the brief, the architecture, this document, the rules, the reviewers' briefs in `docs/review/` and `AGENTS.md`;
 - zk's own files in `.zhongkui/`: the project configuration and the baseline;
 - the rule configuration and the custom analyzers;
 - the secrets scanner's configuration and its ignore list, because either one can turn the scanner's rules off;
