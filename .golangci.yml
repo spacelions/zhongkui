@@ -627,8 +627,6 @@ linters:
               desc: cli reaches the outside world only through flows
             - pkg: "github.com/spacelions/zhongkui/internal/agy"
               desc: cli reaches the outside world only through flows
-            - pkg: "github.com/spacelions/zhongkui/internal/agent"
-              desc: cmd/zk picks the agents; cli only calls flows
             - pkg: "github.com/spacelions/zhongkui/internal/git$"
               desc: cli reaches the outside world only through flows
             - pkg: "github.com/spacelions/zhongkui/internal/git/"
