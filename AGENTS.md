@@ -7,6 +7,8 @@ This file says how coding agents work in this repository. Read these documents f
 - [docs/verification.md](docs/verification.md): what "done" means for a pull request, how an issue is reviewed before work starts, the test rules and the protected files.
 - [docs/rules/README.md](docs/rules/README.md) and [docs/rules/soft.md](docs/rules/soft.md): the hard and the soft rules.
 
+Every agent, whatever its role, writes in plain language: short sentences and common words, saying what happens and why. This covers everything a person reads: code comments, commit messages, pull request text, review comments, reports and questions.
+
 The rest of this file is for agents that change code. An agent in a role that changes no code, such as acceptance or writing or reviewing an issue, follows its prompt and `docs/verification.md` instead.
 
 ## Asking and reporting
