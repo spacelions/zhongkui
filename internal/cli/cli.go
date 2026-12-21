@@ -6,12 +6,13 @@
 // process's own arguments. The root command sets SilenceUsage and
 // SilenceErrors, so cobra prints neither the usage nor the error: Execute
 // returns the error, and cmd/zk reports it and turns it into the exit code.
-// When checks fail, the command writes their report to standard output and
-// returns ErrChecksFailed. cobra's generated completion command is turned
-// off.
+// When zk verify's checks fail, it writes their report to standard output
+// and returns ErrChecksFailed; zk verdict posts its result on GitHub
+// instead, and a failed check is part of that result, not an error. cobra's
+// generated completion command is turned off.
 //
 // Each command gets the flow it runs from cmd/zk through Options, so this
-// package reaches git and the settings only through those flows.
+// package reaches git, GitHub and the settings only through those flows.
 //
 // Logs go to the standard error stream through log/slog, as text: warnings
 // and errors only, or debug detail as well with the global --verbose flag.
@@ -26,6 +27,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/spacelions/zhongkui/internal/verdict"
 	"github.com/spacelions/zhongkui/internal/verify"
 )
 
@@ -46,6 +48,8 @@ type Options struct {
 	Stderr io.Writer
 	// Verify is the flow behind zk verify.
 	Verify verify.Flow
+	// Verdict is the flow behind zk verdict.
+	Verdict verdict.Flow
 }
 
 // Execute runs the command line in opts and returns the command's error.
@@ -86,6 +90,7 @@ func newRoot(opts Options) *cobra.Command {
 	root.PersistentFlags().BoolVar(&verbose, "verbose", false,
 		"write debug logs to standard error")
 	root.AddCommand(newVerify(opts.Verify))
+	root.AddCommand(newVerdict(opts.Verdict))
 	return root
 }
 
