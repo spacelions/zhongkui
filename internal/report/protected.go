@@ -1,4 +1,9 @@
 // Package report writes up what zk's checks found, for people to read.
+//
+// The checks that find problems in the code, so far only lint, share one
+// format for them, Finding: which rule, where, and what is wrong. Reports
+// list findings in one order, whatever found them: by file, then by line
+// and column, then by rule and message.
 package report
 
 import "strings"

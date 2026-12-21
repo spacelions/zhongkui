@@ -1,0 +1,191 @@
+# SPA-153 AC2: zk verify judges lint by golangci-lint's findings, not by
+# its exit code, and lint and the other checks leave each other alone.
+# With no findings and every other check passing, it prints nothing and
+# exits 0, even when golangci-lint exits with 1; findings fail even when
+# golangci-lint exits with 0. Without a declared lint command,
+# golangci-lint does not run. Lint runs even when a protected file changed
+# and a declared command failed: the report then has a section for each,
+# protected files, failed commands and lint findings in that order, with a
+# blank line between them, stderr stays empty and the exit code is 1.
+#
+# The fake nix notes its arguments in nix.log, fails unless it runs in the
+# top directory, and runs the command without Nix. The fake golangci-lint
+# notes its arguments in lint.log, writes the results that LINT_STDOUT
+# names and the stderr that LINT_STDERR names, and exits with LINT_CODE.
+# The fake go fails when BUILD_FAILS is 1.
+
+chmod 755 bin/nix
+chmod 755 bin/golangci-lint
+chmod 755 bin/go
+env PATH=$WORK/bin${:}$PATH
+
+exec git init -q -b main
+mkdir .zhongkui
+cp settings.toml .zhongkui/config.toml
+cp golangci.yml .golangci.yml
+exec git add .zhongkui .golangci.yml
+exec git commit -q -m 'declare build and lint'
+
+# No findings, and the build passes: nothing shows, not even what
+# golangci-lint wrote to stderr. nix entered the dev shell once, then ran
+# build and lint.
+env LINT_STDOUT=clean.json LINT_STDERR=warning.txt LINT_CODE=0
+exitcode 0 zk verify --base main
+! stdout .
+! stderr .
+cmp nix.log want_nix.txt
+
+# No findings pass even with exit code 1.
+env LINT_STDOUT=clean.json LINT_STDERR= LINT_CODE=1
+exitcode 0 zk verify --base main
+! stdout .
+! stderr .
+
+# Findings fail even with exit code 0, as when the configuration sets
+# run.issues-exit-code to 0.
+env LINT_STDOUT=lll.json LINT_STDERR= LINT_CODE=0
+exitcode 1 zk verify --base main
+cmp stdout want_lll.txt
+! stderr .
+
+# Without a declared lint command, golangci-lint does not run.
+exec git checkout -q -b nolint main
+cp nolint.toml .zhongkui/config.toml
+exec git commit -q -am 'declare only build'
+rm nix.log lint.log
+exitcode 0 zk verify --base nolint
+! stdout .
+! stderr .
+cmp nix.log want_nolint_nix.txt
+! exists lint.log
+
+# The issue's example: the current commit changed .golangci.yml, a
+# protected file, go build fails, and lint still runs and finds an issue.
+exec git checkout -q -b change main
+cp changed.yml .golangci.yml
+exec git commit -q -am 'turn lll off'
+env BUILD_FAILS=1 LINT_STDOUT=lll.json LINT_CODE=1
+exitcode 1 zk verify --base main
+cmp stdout want_example.txt
+! stderr .
+
+# Without findings, the other two sections stay as they are.
+env LINT_STDOUT=clean.json LINT_CODE=0
+exitcode 1 zk verify --base main
+cmp stdout want_without_findings.txt
+! stderr .
+
+-- bin/nix --
+#!/bin/sh
+# A fake nix: it notes its arguments in $WORK/nix.log, with the path of a
+# --config file replaced, and takes only
+# develop --no-update-lock-file -c <program> [<argument>...], run from the
+# top directory in $WORK. It runs the program without Nix, with
+# FAKE_NIX_SHELL set to 1.
+printf '%s\n' "$*" |
+	sed 's/--config=.*\.yml/--config=<copy>.yml/' >> "$WORK/nix.log"
+if [ "$1" != develop ] || [ "$2" != --no-update-lock-file ] ||
+	[ "$3" != -c ]; then
+	echo "fake nix: unexpected arguments: $*" >&2
+	exit 99
+fi
+if [ "$(pwd -P)" != "$(cd "$WORK" && pwd -P)" ]; then
+	echo "fake nix: not in the top directory: $(pwd -P)" >&2
+	exit 99
+fi
+shift 3
+export FAKE_NIX_SHELL=1
+exec "$@"
+-- bin/golangci-lint --
+#!/bin/sh
+# A fake golangci-lint. It fails unless the fake nix started it. It notes
+# its arguments in lint.log in the directory it runs in, with the path of
+# the --config file replaced, and keeps a copy of that file there, in
+# lint-config.yml, and its path, in lint-config-path.txt. Then it writes
+# the files that LINT_STDOUT and LINT_STDERR name, if any, to stdout and
+# stderr, and exits with LINT_CODE.
+if [ "$FAKE_NIX_SHELL" != 1 ]; then
+	echo 'fake golangci-lint: not started by the fake nix' >&2
+	exit 98
+fi
+for arg in "$@"; do
+	case $arg in
+	--config=*.yml)
+		cp "${arg#--config=}" lint-config.yml
+		printf '%s\n' "${arg#--config=}" > lint-config-path.txt
+		arg='--config=<copy>.yml'
+		;;
+	esac
+	printf '%s\n' "$arg" >> lint.log
+done
+if [ -n "$LINT_STDOUT" ]; then
+	cat "$WORK/$LINT_STDOUT"
+fi
+if [ -n "$LINT_STDERR" ]; then
+	cat "$WORK/$LINT_STDERR" >&2
+fi
+exit "$LINT_CODE"
+-- bin/go --
+#!/bin/sh
+# A fake go whose build fails, as in the issue's example, when BUILD_FAILS
+# is 1.
+if [ "$BUILD_FAILS" = 1 ]; then
+	echo './a.go:5:2: undefined: foo' >&2
+	exit 1
+fi
+-- settings.toml --
+[protected]
+files = [".golangci.yml"]
+
+[commands]
+build = "go build ./..."
+lint = "golangci-lint run ./..."
+-- nolint.toml --
+[protected]
+files = [".golangci.yml"]
+
+[commands]
+build = "go build ./..."
+-- golangci.yml --
+version: "2"
+linters:
+  enable:
+    - lll
+-- changed.yml --
+version: "2"
+linters:
+  disable:
+    - lll
+-- clean.json --
+{"Issues":[]}
+-- lll.json --
+{"Issues":[{"FromLinter":"lll","Text":"The line is 95 characters long, which exceeds the maximum of 80 characters.","Pos":{"Filename":"a.go","Line":12,"Column":1}}]}
+-- warning.txt --
+level=warning msg="[linters_context] copyloopvar: this linter is disabled because the Go version (1.21) of your project is lower than Go 1.22"
+-- want_nix.txt --
+develop --no-update-lock-file -c true
+develop --no-update-lock-file -c sh -c -- go build ./...
+develop --no-update-lock-file -c sh -c -- golangci-lint run ./... "$@" sh --output.json.path=stdout --show-stats=false --config=<copy>.yml
+-- want_lll.txt --
+lint findings:
+  a.go:12:1: lll: The line is 95 characters long, which exceeds the maximum of 80 characters.
+-- want_nolint_nix.txt --
+develop --no-update-lock-file -c true
+develop --no-update-lock-file -c sh -c -- go build ./...
+-- want_example.txt --
+protected files changed:
+  .golangci.yml
+
+commands failed:
+  build: go build ./...
+    ./a.go:5:2: undefined: foo
+
+lint findings:
+  a.go:12:1: lll: The line is 95 characters long, which exceeds the maximum of 80 characters.
+-- want_without_findings.txt --
+protected files changed:
+  .golangci.yml
+
+commands failed:
+  build: go build ./...
+    ./a.go:5:2: undefined: foo

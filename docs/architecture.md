@@ -37,7 +37,7 @@ In CI's verdict job, `internal/verdict` takes the place of `internal/verify`. It
 | -- | -- | -- |
 | Entry | `cmd/zk` | The `zk` binary: a single package with no subdirectories. It builds the outside-world clients and the flows, and picks the agent for each role from the configuration. It hands the flows to `internal/cli`, and turns errors into exit codes. |
 | Entry | `internal/cli` | Defines the commands and flags. Writes output for people, and offers `--json` where a program reads the output. |
-| Flow | `internal/verify` | `zk verify`. It runs the hard checks locally, in git hooks and in CI's parallel jobs. It runs the commands declared in `.zhongkui/config.toml` through `internal/nix`, and gets diffs through `internal/git`. Then it hands everything to `internal/check`. |
+| Flow | `internal/verify` | `zk verify`. It runs the hard checks locally, in git hooks and in CI's parallel jobs. It runs the commands declared in `.zhongkui/config.toml` through `internal/nix`, and gets diffs through `internal/git`. Then it hands golangci-lint's output to `internal/lang/golang`, and everything else to `internal/check`. |
 | Flow | `internal/verdict` | The CI verdict job. It collects the results of the parallel jobs, and runs the checks that need only the diff and data from Linear. It posts the two check results (one for protected files, one for everything else) and the verdict comment. |
 | Flow | `internal/pick` | `zk pick` and `zk release`. |
 | Flow | `internal/patrol` | `zk patrol`, one pull request at a time. |
@@ -101,7 +101,7 @@ Most changes are one of the types below. Each type gets one reference implementa
 | A new hard check | `internal/check`, its report in `internal/report`, an offline end-to-end test | the protected-files check: `internal/check/protected.go`, `internal/report/protected.go` and `e2e/testdata/protected_*.txtar` |
 | A new command or flag | `internal/cli`, one flow package, and the wiring in `cmd/zk` | `zk verify`: `internal/cli/verify.go` and `internal/verify` |
 | A new call to an outside system | one method in the matching outside-world package, tested against a local fake server | creating a check run: `CreateCheckRun` in `internal/github/checkrun.go`, its unit test against the fake server in `internal/testutil`, and `e2e/testdata/verdict_*.txtar` |
-| A new language-pack capability | `internal/lang/golang` | not yet |
+| A new language-pack capability | `internal/lang/golang` | reading golangci-lint's results: `internal/lang/golang/golangcilint.go`, the finding format in `internal/report/finding.go` and `e2e/testdata/lint_*.txtar` |
 | A new custom analyzer | `analyzers/`, with analysistest good and bad examples | not yet |
 | A new agent capability | the contract in `internal/agent`, and both `internal/claude` and `internal/agy` | not yet |
 

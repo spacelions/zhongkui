@@ -9,7 +9,9 @@
 //
 // zk verify runs the declared commands through nix, so every script that
 // declares a command puts a fake nix of its own first on PATH, and no
-// script runs the real one.
+// script runs the real one. A script that declares lint also puts a fake
+// golangci-lint first on PATH: inside the dev shell, where the tests run,
+// the real one is on PATH too.
 //
 // No script reaches GitHub. Each gets a fake GitHub of its own, at
 // GITHUB_API_URL, which records every request and answers each with 201

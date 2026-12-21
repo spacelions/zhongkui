@@ -1,0 +1,152 @@
+# SPA-153 AC3: zk verify lints with the .golangci.yml on the base branch's
+# latest commit, never with the one in the working tree, on the current
+# branch or where the current branch forked from the base branch. It runs
+# the declared lint command as it runs the other commands, inside the Nix
+# dev shell and from the repository's top directory, with three arguments
+# after it: --output.json.path=stdout, --show-stats=false and --config with
+# a temporary copy of the base branch's .golangci.yml, whose name ends with
+# .yml. The copy is gone afterwards. The results count as in AC1 and AC2.
+#
+# The fake nix notes its arguments in nix.log, fails unless it runs in the
+# top directory, and runs the command without Nix, with FAKE_NIX_SHELL set;
+# the fake golangci-lint fails without it. It notes its arguments in
+# lint.log in the directory it runs in, keeps a copy of its --config file
+# there, and writes the results that LINT_STDOUT names.
+
+chmod 755 bin/nix
+chmod 755 bin/golangci-lint
+env PATH=$WORK/bin${:}$PATH
+
+exec git init -q -b main
+mkdir .zhongkui sub
+cp settings.toml .zhongkui/config.toml
+cp forked.yml .golangci.yml
+cp text sub/notes.md
+exec git add .zhongkui .golangci.yml sub
+exec git commit -q -m 'declare lint'
+
+# The current branch turns lll off in a commit, and the working tree turns
+# every linter off. After the current branch forked, the base branch moved
+# on with a newer .golangci.yml.
+exec git checkout -q -b topic
+cp topic.yml .golangci.yml
+exec git commit -q -am 'turn lll off'
+exec git checkout -q main
+cp latest.yml .golangci.yml
+exec git commit -q -am 'turn misspell on'
+exec git checkout -q topic
+cp worktree.yml .golangci.yml
+
+# Started in a subdirectory, lint runs in the top directory, inside the
+# Nix dev shell after one check that nix can enter it, as declared with
+# three arguments added, and with the .golangci.yml on the base branch's
+# latest commit.
+env LINT_STDOUT=lll.json LINT_STDERR= LINT_CODE=1
+cd sub
+exitcode 1 zk verify --base main
+cmp stdout $WORK/want_lll.txt
+! stderr .
+! exists lint.log
+cd $WORK
+cmp lint.log want_lint.txt
+cmp lint-config.yml latest.yml
+cmp nix.log want_nix.txt
+
+# The temporary copy is gone.
+exec sh -c 'test ! -e "$(cat lint-config-path.txt)"'
+
+-- bin/nix --
+#!/bin/sh
+# A fake nix: it notes its arguments in $WORK/nix.log, with the path of a
+# --config file replaced, and takes only
+# develop --no-update-lock-file -c <program> [<argument>...], run from the
+# top directory in $WORK. It runs the program without Nix, with
+# FAKE_NIX_SHELL set to 1.
+printf '%s\n' "$*" |
+	sed 's/--config=.*\.yml/--config=<copy>.yml/' >> "$WORK/nix.log"
+if [ "$1" != develop ] || [ "$2" != --no-update-lock-file ] ||
+	[ "$3" != -c ]; then
+	echo "fake nix: unexpected arguments: $*" >&2
+	exit 99
+fi
+if [ "$(pwd -P)" != "$(cd "$WORK" && pwd -P)" ]; then
+	echo "fake nix: not in the top directory: $(pwd -P)" >&2
+	exit 99
+fi
+shift 3
+export FAKE_NIX_SHELL=1
+exec "$@"
+-- bin/golangci-lint --
+#!/bin/sh
+# A fake golangci-lint. It fails unless the fake nix started it. It notes
+# its arguments in lint.log in the directory it runs in, with the path of
+# the --config file replaced, and keeps a copy of that file there, in
+# lint-config.yml, and its path, in lint-config-path.txt. Then it writes
+# the files that LINT_STDOUT and LINT_STDERR name, if any, to stdout and
+# stderr, and exits with LINT_CODE.
+if [ "$FAKE_NIX_SHELL" != 1 ]; then
+	echo 'fake golangci-lint: not started by the fake nix' >&2
+	exit 98
+fi
+for arg in "$@"; do
+	case $arg in
+	--config=*.yml)
+		cp "${arg#--config=}" lint-config.yml
+		printf '%s\n' "${arg#--config=}" > lint-config-path.txt
+		arg='--config=<copy>.yml'
+		;;
+	esac
+	printf '%s\n' "$arg" >> lint.log
+done
+if [ -n "$LINT_STDOUT" ]; then
+	cat "$WORK/$LINT_STDOUT"
+fi
+if [ -n "$LINT_STDERR" ]; then
+	cat "$WORK/$LINT_STDERR" >&2
+fi
+exit "$LINT_CODE"
+-- settings.toml --
+[commands]
+lint = "golangci-lint run ./..."
+-- forked.yml --
+version: "2"
+run:
+  relative-path-mode: gomod
+linters:
+  enable:
+    - lll
+-- latest.yml --
+version: "2"
+run:
+  relative-path-mode: gomod
+linters:
+  enable:
+    - lll
+    - misspell
+-- topic.yml --
+version: "2"
+run:
+  relative-path-mode: gomod
+linters:
+  disable:
+    - lll
+-- worktree.yml --
+version: "2"
+linters:
+  default: none
+-- text --
+text
+-- lll.json --
+{"Issues":[{"FromLinter":"lll","Text":"The line is 95 characters long, which exceeds the maximum of 80 characters.","Pos":{"Filename":"a.go","Line":12,"Column":1}}]}
+-- want_lll.txt --
+lint findings:
+  a.go:12:1: lll: The line is 95 characters long, which exceeds the maximum of 80 characters.
+-- want_lint.txt --
+run
+./...
+--output.json.path=stdout
+--show-stats=false
+--config=<copy>.yml
+-- want_nix.txt --
+develop --no-update-lock-file -c true
+develop --no-update-lock-file -c sh -c -- golangci-lint run ./... "$@" sh --output.json.path=stdout --show-stats=false --config=<copy>.yml

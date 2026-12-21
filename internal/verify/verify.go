@@ -2,32 +2,46 @@
 // the base branch's latest commit through internal/git, never from the
 // working tree or the current branch, and hands them to internal/config, so
 // a pull request cannot change the settings it is judged by, nor the
-// commands it is checked with.
+// commands it is checked with. When a lint command is declared, it reads
+// the base branch's .golangci.yml as well, so a pull request cannot change
+// the lint rules either.
 //
 // It then gets the files that the current commit changed since it forked
 // from the base branch, also through internal/git. Next it runs the
 // declared build and test commands and each security command, in that
-// order, through internal/nix, from the repository's top directory, which
-// internal/git finds. Before the first command it checks once that nix can
-// enter the dev shell; with no command declared, it does not run nix at
-// all. The commands work on the files in the working tree, not on the
-// commit.
+// order, then the lint command, through internal/nix, from the
+// repository's top directory, which internal/git finds. Before the first
+// command it checks once that nix can enter the dev shell; with no command
+// declared, it does not run nix at all. The commands work on the files in
+// the working tree, not on the commit.
+//
+// The lint command runs as declared, with the arguments that
+// internal/lang/golang gives for a temporary copy of the base branch's
+// .golangci.yml, which is removed afterwards. internal/lang/golang also
+// turns what golangci-lint wrote, and its exit code, into findings; its
+// stderr shows only when it could not lint.
 //
 // internal/check runs the checks on what the flow gathered: so far, the
-// protected-files check and the declared-commands check. internal/report
+// protected-files check and the declared-commands check. Lint findings need
+// no check yet: without a baseline, every finding fails. internal/report
 // writes up each check that failed, and the flow puts those sections in
-// that order, with a blank line between them. When the flow cannot finish,
-// its error says why, for people to read.
+// that order, lint findings last, with a blank line between them. When the
+// flow cannot finish, its error says why, for people to read.
 package verify
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/spacelions/zhongkui/internal/check"
 	"github.com/spacelions/zhongkui/internal/config"
 	"github.com/spacelions/zhongkui/internal/git"
+	"github.com/spacelions/zhongkui/internal/lang/golang"
 	"github.com/spacelions/zhongkui/internal/nix"
 	"github.com/spacelions/zhongkui/internal/report"
 )
@@ -52,11 +66,15 @@ func (f Flow) Run(ctx context.Context, base string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	lint, err := f.lintCommand(ctx, base, settings.Commands.Lint)
+	if err != nil {
+		return "", err
+	}
 	changed, err := f.repo.ChangedFiles(ctx, base, "HEAD")
 	if err != nil {
 		return "", err
 	}
-	ran, err := f.runCommands(ctx, declared(settings.Commands))
+	ran, findings, err := f.runCommands(ctx, declared(settings.Commands), lint)
 	if err != nil {
 		return "", err
 	}
@@ -68,6 +86,9 @@ func (f Flow) Run(ctx context.Context, base string) (string, error) {
 	}
 	if len(failed) > 0 {
 		sections = append(sections, report.Commands(failed))
+	}
+	if len(findings) > 0 {
+		sections = append(sections, report.Lint(findings))
 	}
 	// Each section ends with a newline, so this leaves a blank line
 	// between them.
@@ -83,6 +104,29 @@ func (f Flow) settings(
 		return config.Config{}, err
 	}
 	return config.Parse(data, base)
+}
+
+// lintRun is the declared lint command, as its line, and the .golangci.yml
+// it runs with. Its line is empty when no lint command is declared.
+type lintRun struct {
+	line   string
+	config []byte
+}
+
+// lintCommand returns line, the declared lint command, with the
+// .golangci.yml on the commit that base names, or nothing when line is
+// empty.
+func (f Flow) lintCommand(
+	ctx context.Context, base, line string,
+) (lintRun, error) {
+	if line == "" {
+		return lintRun{}, nil
+	}
+	data, err := f.repo.BaseFile(ctx, base, golang.LintConfig)
+	if err != nil {
+		return lintRun{}, err
+	}
+	return lintRun{line: line, config: data}, nil
 }
 
 // declaredCommand is a command that the settings declare, before it runs:
@@ -107,29 +151,30 @@ func declared(cmds config.Commands) []declaredCommand {
 	})
 }
 
-// runCommands runs cmds in order inside the Nix dev shell, from the
-// repository's top directory, after checking that nix can enter the dev
-// shell, and returns what each one did. A command joins the result only
-// once it ran, so one that did not run cannot count as passing. With no
-// commands it runs nothing, not even nix.
+// runCommands runs the declared commands inside the Nix dev shell, from
+// the repository's top directory, after checking once that nix can enter
+// the dev shell: cmds in order, then lint, when declared. It returns what
+// each of cmds did and the findings in lint's results. A command joins the
+// result only once it ran, so one that did not run cannot count as
+// passing. With no command declared it runs nothing, not even nix.
 func (f Flow) runCommands(
-	ctx context.Context, cmds []declaredCommand,
-) ([]report.Command, error) {
-	if len(cmds) == 0 {
-		return nil, nil
+	ctx context.Context, cmds []declaredCommand, lint lintRun,
+) ([]report.Command, []report.Finding, error) {
+	if len(cmds) == 0 && lint.line == "" {
+		return nil, nil, nil
 	}
 	root, err := f.repo.Root(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err := f.shell.Enter(ctx, root); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	ran := make([]report.Command, 0, len(cmds))
 	for _, c := range cmds {
 		res, err := f.shell.Run(ctx, root, c.line)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		ran = append(ran, report.Command{
 			Key:      c.key,
@@ -138,5 +183,48 @@ func (f Flow) runCommands(
 			Output:   string(res.Output),
 		})
 	}
-	return ran, nil
+	if lint.line == "" {
+		return ran, nil, nil
+	}
+	findings, err := f.lint(ctx, root, lint)
+	if err != nil {
+		return nil, nil, err
+	}
+	return ran, findings, nil
+}
+
+// lint runs the lint command inside the Nix dev shell, from dir, with a
+// temporary copy of its .golangci.yml, and returns the findings in
+// golangci-lint's results.
+func (f Flow) lint(
+	ctx context.Context, dir string, cmd lintRun,
+) ([]report.Finding, error) {
+	path, err := tempCopy(cmd.config)
+	if path != "" {
+		// A copy left behind changes no result, so failing to remove it is
+		// no error.
+		defer func() { _ = os.Remove(path) }()
+	}
+	if err != nil {
+		return nil, fmt.Errorf("cannot copy %s to a temporary file: %w",
+			golang.LintConfig, err)
+	}
+	res, err := f.shell.RunApart(ctx, dir, cmd.line, golang.LintArgs(path)...)
+	if err != nil {
+		return nil, err
+	}
+	return golang.LintFindings(res.Stdout, res.Stderr, res.ExitCode)
+}
+
+// tempCopy writes data to a new temporary file whose name ends with the
+// extension of golang.LintConfig, and returns its path, or "" when it could
+// not create one. When it created the file but could not write it, it
+// returns the path with the error, so the file can be removed.
+func tempCopy(data []byte) (string, error) {
+	file, err := os.CreateTemp("", "zk-lint-*"+filepath.Ext(golang.LintConfig))
+	if err != nil {
+		return "", err
+	}
+	_, err = file.Write(data)
+	return file.Name(), errors.Join(err, file.Close())
 }
