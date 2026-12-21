@@ -2,6 +2,10 @@
 
 This document is for agents that change files in the repository, when they commit and push. What CI checks is in `docs/done.md`, "Hard checks in CI".
 
+## Before you push
+
+- Before you push, run the tests and checks with `nix develop -c ...`. Do not push to let CI find your errors.
+
 ## Commits
 
 Commit messages and pull request titles follow `<type>(<component>)[SPA-<number>]: title`.

@@ -1,6 +1,6 @@
 # zhongkui workflow
 
-This folder says how work on an issue moves through zhongkui: one document for each step, and below, written once, the rules that more than one step uses. What "done" means for a pull request is in `docs/done.md`.
+This folder says how work on an issue moves through zhongkui: one document for each step, and below, written once, the rules that more than one step uses. What "done" means for a pull request is in `docs/done.md`. Where a check or command is not built yet, the documents in this folder describe the plan.
 
 ## The steps
 
@@ -39,7 +39,7 @@ Checks always read the rules, the configuration and the baseline from the base b
 
 The protected documents are the design documents listed under "Protected files". They hold rules, and the map of the code: which modules exist, what each module owns, and where the reference implementations are. Details that change with the code live in package doc comments, so the pull request that changes the code updates those comments too (see `docs/architecture.md`, "Package comments").
 
-When a pull request makes a statement in a protected document out of date, the same pull request fixes that statement, whether its author noticed it or a review did, but only when the code is right. Any statement that limits what code, an agent or a reviewer may or must do is a rule. Words such as never, only, must, always, do not, no and nothing mark a rule, and everything in `docs/rules/` and `docs/workflow/` is a rule. The other protected documents, `AGENTS.md`, `docs/brief.md`, `docs/architecture.md` and `docs/done.md`, also describe the code as it is today, such as which `zk` does the judging, and a code pull request may fix such a statement when it made it out of date. When code breaks a rule, its author changes the code instead of the document, or stops and asks. Changing a rule needs its own documentation or rules pull request first.
+When a pull request makes a statement in a protected document out of date, the same pull request fixes that statement, whether its author noticed it or a review did, but only when the code is right. Any statement that limits what code, an agent or a reviewer may or must do is a rule. Words such as never, only, must, always, do not, no and nothing mark a rule, and everything in `docs/rules/` and `docs/workflow/`, including the reviewers' briefs, is a rule. `docs/architecture.md` and `docs/done.md` also describe the code as it is today, such as which modules exist and which `zk` does the judging, and a code pull request may fix such a statement when it made it out of date. When code breaks a rule, its author changes the code instead of the document, or stops and asks. Changing a rule needs its own documentation or rules pull request first.
 
 The protected-files check fails as usual, and no agent is ever asked to fix that failure. When the only protected files that a code pull request changed are protected documents, `zk patrol` carries on as usual:
 
@@ -60,7 +60,7 @@ Until `zk patrol` runs acceptance, the other vendor's AI, started by hand as in 
 
 ## For agents that change files
 
-These rules are for agents that change files in the repository. An agent in a role that changes no files in the repository, such as acceptance, writing or reviewing an issue, or reviewing a pull request, follows its prompt, the document for its step and `docs/done.md` instead.
+These rules are for agents that change files in the repository. An agent in a role that changes no files in the repository, such as acceptance, writing or reviewing an issue, or reviewing a pull request, follows its prompt, the shared rules above, the document for its step and `docs/done.md` instead. An agent that changes files for an issue, in any step, such as a fixing round, also follows `docs/workflow/2-build.md` and `docs/workflow/3-push-and-ci.md`.
 
 ### Asking and reporting
 
@@ -70,6 +70,22 @@ To stop and ask, or to report something:
 - in a run with no one present, end the run and put your question or report in your result, in the format your prompt gives.
 
 Never guess. Never write to Linear yourself: `zk` or the maintainer records what you report.
+
+### Rules you must not work around
+
+- Do not edit protected files on your own. If one must change, stop and ask. There is one exception: if your change makes a statement in a protected document out of date, fix that statement in the same pull request, whether you noticed it or a review did, but only when the code is right. If your code breaks a rule, change the code, or stop and ask. `docs/workflow/README.md`, "Keeping documents current", says what counts as a rule.
+- Do not add `//nolint` or a similar suppression. Do not put a generated-code marker, such as a `// Code generated ... DO NOT EDIT.` line, in a Go file you wrote: tools skip checks on a file that has one. If a rule seems wrong, stop and ask.
+- Follow `docs/done.md`, "Test rules".
+
+The rules under "Never do these" in `AGENTS.md` also apply.
+
+### Writing
+
+- Do not wrap Markdown or pull request text: write each paragraph or list item on one line.
+
+### Command-line tools
+
+In your own shell, prefer `fd`, `rg`, `eza`, `bat` and `sd` over `find`, `grep`, `ls`, `cat` and `sed`. Code and tests must not depend on `fd`, `rg`, `eza`, `bat` or `sd`.
 
 ### Handling review comments
 
