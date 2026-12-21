@@ -35,10 +35,12 @@ func TestInterrupted(t *testing.T) {
 				}
 			}
 			// The fake nix says that it runs, then waits until it is
-			// killed: nothing ever opens never for writing.
+			// killed: nothing ever opens never for writing. It runs in
+			// dir, so relative paths reach both FIFOs, whatever the
+			// temporary directory's name holds.
 			testutil.FakeProgram(t, "nix", "#!/bin/sh\n"+
-				"echo running > '"+running+"'\n"+
-				"read -r line < '"+never+"'\n")
+				"echo running > running\n"+
+				"read -r line < never\n")
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			done := make(chan error, 1)
@@ -53,7 +55,10 @@ func TestInterrupted(t *testing.T) {
 			select {
 			case err := <-started:
 				if err != nil {
-					t.Fatal(err)
+					// Let the call finish before the cleanup runs.
+					cancel()
+					t.Fatalf("waiting for nix to run: %v; %s returned %v",
+						err, name, <-done)
 				}
 			case err := <-done:
 				t.Fatalf("%s returned before nix ran: %v", name, err)
