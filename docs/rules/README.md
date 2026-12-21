@@ -41,7 +41,7 @@ Test code, `e2e/` and `internal/testutil` follow every rule, with three exceptio
 | Outside tests, `internal/cli` reaches the outside world and judging only through flow packages; `cmd/zk` builds the clients and flows and hands them to it | `depguard` | `docs/architecture.md` |
 | Outside tests, only the outside-world packages and `internal/testutil` import `os/exec`, `golang.org/x/sys/execabs` or `net/http` | `depguard` | `docs/architecture.md` |
 | Only test files and `internal/testutil` itself import `internal/testutil`, and `internal/testutil` imports no product package except `internal/report` and `internal/config` | `depguard` | `docs/architecture.md` |
-| `internal/agent` holds only the agent contract and imports only the standard library; judging never imports it, and `internal/cli` never imports it outside tests | `depguard` | `docs/architecture.md` |
+| `internal/agent` holds only the agent contract and imports only the standard library; only flows, `internal/claude`, `internal/agy`, `cmd/zk` and `internal/agent` itself import it | `depguard` | `docs/architecture.md` |
 | `analyzers/` imports only the standard library, `golang.org/x/tools` and its own packages, and nothing outside `analyzers/` imports it | `depguard` | `docs/architecture.md` |
 | Nothing outside `e2e/` imports a package in `e2e/` | `depguard` | `docs/architecture.md` |
 | A `context.Context` parameter comes first, after `*testing.T` and its relatives in test helpers | revive `context-as-argument` | `docs/architecture.md` |

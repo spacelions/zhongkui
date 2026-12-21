@@ -188,7 +188,11 @@ linters:
               desc: judging code never touches the network
             - pkg: "net/smtp"
               desc: judging code never touches the network
+            - pkg: "net/textproto"
+              desc: judging code never touches the network
             - pkg: "crypto/tls"
+              desc: judging code never touches the network
+            - pkg: "log/syslog"
               desc: judging code never touches the network
             - pkg: "go/build$"
               desc: go/build starts `go list`; parse with go/parser
@@ -311,8 +315,6 @@ linters:
               desc: outside-world packages never import each other
             - pkg: "github.com/spacelions/zhongkui/internal/agy"
               desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/agent"
-              desc: only flows, claude, agy and cmd/zk use the agent contract
         linear-alone:
           list-mode: lax
           files: ["${base-path}/internal/linear/**"]
@@ -329,8 +331,6 @@ linters:
               desc: outside-world packages never import each other
             - pkg: "github.com/spacelions/zhongkui/internal/agy"
               desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/agent"
-              desc: only flows, claude, agy and cmd/zk use the agent contract
         claude-alone:
           list-mode: lax
           files: ["${base-path}/internal/claude/**"]
@@ -361,8 +361,6 @@ linters:
               desc: outside-world packages never import each other
             - pkg: "github.com/spacelions/zhongkui/internal/agy"
               desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/agent"
-              desc: only flows, claude, agy and cmd/zk use the agent contract
         nix-alone:
           list-mode: lax
           files: ["${base-path}/internal/nix/**"]
@@ -379,8 +377,6 @@ linters:
               desc: outside-world packages never import each other
             - pkg: "github.com/spacelions/zhongkui/internal/agy"
               desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/agent"
-              desc: only flows, claude, agy and cmd/zk use the agent contract
         agy-alone:
           list-mode: lax
           files: ["${base-path}/internal/agy/**"]
@@ -523,6 +519,25 @@ linters:
           allow:
             - $gostd
             - github.com/spacelions/zhongkui/internal/agent
+        # Covers tests too: no test outside these packages needs the
+        # contract.
+        agent-contract-users-only:
+          list-mode: lax
+          files:
+            - "$all"
+            - "!${base-path}/cmd/zk/*.go"
+            - "!${base-path}/internal/verify/**"
+            - "!${base-path}/internal/verdict/**"
+            - "!${base-path}/internal/pick/**"
+            - "!${base-path}/internal/patrol/**"
+            - "!${base-path}/internal/rules/**"
+            - "!${base-path}/internal/setup/**"
+            - "!${base-path}/internal/claude/**"
+            - "!${base-path}/internal/agy/**"
+            - "!${base-path}/internal/agent/**"
+          deny:
+            - pkg: "github.com/spacelions/zhongkui/internal/agent"
+              desc: only flows, claude, agy and cmd/zk use the agent contract
 
         # Support.
         testutil-only-in-tests:
@@ -612,8 +627,6 @@ linters:
               desc: cli reaches the outside world only through flows
             - pkg: "github.com/spacelions/zhongkui/internal/agy"
               desc: cli reaches the outside world only through flows
-            - pkg: "github.com/spacelions/zhongkui/internal/agent"
-              desc: cmd/zk picks the agents; cli only calls flows
             - pkg: "github.com/spacelions/zhongkui/internal/git$"
               desc: cli reaches the outside world only through flows
             - pkg: "github.com/spacelions/zhongkui/internal/git/"

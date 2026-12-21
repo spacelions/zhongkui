@@ -69,7 +69,7 @@ Dependencies only point down: entry, then flow, then judging and outside world. 
 - Inside judging, `internal/report` and `internal/config` sit at the bottom. The language packs under `internal/lang/` may import them, and `internal/check` and `internal/accept` may import all three, but not each other. Only `internal/config` parses TOML.
 - Outside tests, `internal/cli` reaches the outside world and judging only through flow packages.
 - Outside tests, only outside-world packages and `internal/testutil` start processes or make HTTP calls.
-- `internal/agent` imports only the standard library. Flows, `internal/claude`, `internal/agy` and `cmd/zk` may import it; judging may not, and `internal/cli` may not outside tests.
+- `internal/agent` imports only the standard library. Only flows, `internal/claude`, `internal/agy` and `cmd/zk` may import it.
 - `analyzers/` imports only the standard library, `golang.org/x/tools` and its own packages, never `internal/`, so the base branch's analyzers keep working whatever a pull request changes in `internal/`. Nothing outside `analyzers/` imports it.
 - Only `_test.go` files may import `internal/testutil`, and it imports no product package except `internal/report` and `internal/config`.
 - Nothing outside `e2e/` imports a package in `e2e/`.
