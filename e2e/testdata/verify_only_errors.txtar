@@ -1,0 +1,121 @@
+# SPA-154 AC4: when its input is wrong, or when it cannot finish with
+# --json, zk verify leaves stdout empty, says why on stderr after "zk: "
+# and exits 2. An unknown part, an empty one included, and --json without
+# --only run no command. With --json, zk verify writes no half JSON when
+# it cannot finish, as when the base branch is missing, the settings are
+# broken or a part's commands cannot run, and stderr is the same as
+# without --json.
+#
+# The fake nix notes its arguments in nix.log, fails unless it runs in the
+# top directory, and runs the command without Nix. The base branch
+# declares build and lint, but has no .golangci.yml.
+
+chmod 755 bin/nix
+env PATH=$WORK/bin${:}$PATH
+
+exec git init -q -b main
+mkdir .zhongkui
+cp settings.toml .zhongkui/config.toml
+exec git add .zhongkui
+exec git commit -q -m 'declare build and lint'
+
+# The issue's example: an unknown part runs nothing.
+exitcode 2 zk verify --base main --only nosuch
+! stdout .
+cmp stderr want_nosuch.txt
+! exists nix.log
+
+# Nor does an empty one.
+exitcode 2 zk verify --base main --only=
+! stdout .
+cmp stderr want_empty.txt
+! exists nix.log
+
+# Nor does --json without --only.
+exitcode 2 zk verify --base main --json
+! stdout .
+cmp stderr want_json.txt
+! exists nix.log
+
+# The issue's example: the base branch does not exist.
+exitcode 2 zk verify --base nosuch --only build
+cp stderr no_base.txt
+exitcode 2 zk verify --base nosuch --only build --json
+! stdout .
+cmp stderr no_base.txt
+cmp stderr want_no_base.txt
+
+# The settings on the base branch are broken.
+exec git checkout -q -b broken
+cp broken.toml .zhongkui/config.toml
+exec git commit -q -am 'break the settings'
+exitcode 2 zk verify --base broken --only build
+cp stderr broken.txt
+exitcode 2 zk verify --base broken --only build --json
+! stdout .
+cmp stderr broken.txt
+stderr '\Azk: \.zhongkui/config\.toml on broken:\n'
+stderr 'unknown field'
+
+# lint cannot run without a .golangci.yml on the base branch.
+exitcode 2 zk verify --base main --only lint
+cp stderr no_lint_config.txt
+exitcode 2 zk verify --base main --only lint --json
+! stdout .
+cmp stderr no_lint_config.txt
+cmp stderr want_no_lint_config.txt
+! exists nix.log
+
+# nix cannot enter the dev shell, so build's command cannot run.
+cp failing-nix bin/nix
+chmod 755 bin/nix
+exitcode 2 zk verify --base main --only build
+cp stderr failing.txt
+exitcode 2 zk verify --base main --only build --json
+! stdout .
+cmp stderr failing.txt
+cmp stderr want_failing.txt
+
+-- bin/nix --
+#!/bin/sh
+# A fake nix: it notes its arguments in $WORK/nix.log and takes only
+# develop --no-update-lock-file -c <program> [<argument>...], run from the
+# top directory in $WORK, and runs the program without Nix.
+printf '%s\n' "$*" >> "$WORK/nix.log"
+if [ "$1" != develop ] || [ "$2" != --no-update-lock-file ] ||
+	[ "$3" != -c ]; then
+	echo "fake nix: unexpected arguments: $*" >&2
+	exit 99
+fi
+if [ "$(pwd -P)" != "$(cd "$WORK" && pwd -P)" ]; then
+	echo "fake nix: not in the top directory: $(pwd -P)" >&2
+	exit 99
+fi
+shift 3
+exec "$@"
+-- failing-nix --
+#!/bin/sh
+# A fake nix that cannot enter the dev shell.
+printf '%s\n' "$*" >> "$WORK/nix.log"
+echo "error: cannot connect to socket at '/nix/var/nix/daemon-socket/socket': Connection refused" >&2
+exit 1
+-- settings.toml --
+[commands]
+build = "echo built"
+lint = "golangci-lint run ./..."
+-- broken.toml --
+[commands]
+biuld = "echo built"
+-- want_nosuch.txt --
+zk: invalid argument "nosuch" for "--only" flag: must be build, lint, test or security
+-- want_empty.txt --
+zk: invalid argument "" for "--only" flag: must be build, lint, test or security
+-- want_json.txt --
+zk: --json needs --only
+-- want_no_base.txt --
+zk: base branch nosuch not found
+-- want_no_lint_config.txt --
+zk: no .golangci.yml on main
+-- want_failing.txt --
+zk: cannot enter the Nix dev shell:
+error: cannot connect to socket at '/nix/var/nix/daemon-socket/socket': Connection refused
