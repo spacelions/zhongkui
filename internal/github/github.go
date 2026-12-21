@@ -12,10 +12,11 @@
 // error.
 //
 // Every request asks for API version 2026-03-10 and sends its body as
-// JSON. Each call reads GitHub's whole answer, so the next call through
-// the same Client can reuse the connection. When GitHub answers with a
-// status other than the one the call expects, the error gives the status
-// and the message from GitHub's JSON reply, if it has one.
+// JSON. Each call gives up after 30 seconds, so a stalled connection
+// cannot hang zk, and reads GitHub's whole answer, so the next call
+// through the same Client can reuse the connection. When GitHub answers
+// with a status other than the one the call expects, the error gives the
+// status and the message from GitHub's JSON reply, if it has one.
 package github
 
 import (
@@ -27,10 +28,14 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"time"
 )
 
 // apiVersion is the REST API version that every request asks for.
 const apiVersion = "2026-03-10"
+
+// timeout is how long a call may take, answer included.
+const timeout = 30 * time.Second
 
 // Client calls GitHub's REST API.
 type Client struct {
@@ -41,7 +46,7 @@ type Client struct {
 // New returns a client for the API at baseURL, given without a trailing
 // slash.
 func New(baseURL string) Client {
-	return Client{baseURL: baseURL, http: &http.Client{}}
+	return Client{baseURL: baseURL, http: &http.Client{Timeout: timeout}}
 }
 
 // envToken returns the token in GITHUB_TOKEN.
