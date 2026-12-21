@@ -200,56 +200,56 @@ func TestReadResultProblems(t *testing.T) {
 		{
 			"extra field",
 			`{"part": "build", "ran": [], "failed": [], "passed": true}`,
-			`unknown field "passed"`,
+			`build: unknown field "passed"`,
 		},
 		// encoding/json would take a key in another case for the field.
 		{
 			"field in another case",
 			`{"part": "build", "ran": [], "Failed": ["go build ./..."]}`,
-			`unknown field "Failed"`,
+			`build: unknown field "Failed"`,
 		},
 		{
 			"two extra fields, first by name",
 			`{"part": "build", "ran": [], "failed": [], "z": 1, "a": 1}`,
-			`unknown field "a"`,
+			`build: unknown field "a"`,
 		},
-		{"no failed", `{"part": "build", "ran": []}`, `no "failed" list`},
+		{"no failed", `{"part": "build", "ran": []}`, `build: no "failed" list`},
 		{
 			"null failed", `{"part": "test", "ran": [], "failed": null}`,
-			`no "failed" list`,
+			`test: no "failed" list`,
 		},
 		// SPA-154's results had no "ran".
-		{"no ran", `{"part": "build", "failed": []}`, `no "ran" list`},
+		{"no ran", `{"part": "build", "failed": []}`, `build: no "ran" list`},
 		{
 			"null ran", `{"part": "security", "ran": null, "failed": []}`,
-			`no "ran" list`,
+			`security: no "ran" list`,
 		},
 		{
 			"lint without ran", `{"part": "lint", "findings": []}`,
-			`no "ran" list`,
+			`lint: no "ran" list`,
 		},
 		{
 			"lint with null ran", `{"part": "lint", "ran": null, "findings": []}`,
-			`no "ran" list`,
+			`lint: no "ran" list`,
 		},
 		{
 			"lint without findings", `{"part": "lint", "ran": []}`,
-			`no "findings" list`,
+			`lint: no "findings" list`,
 		},
 		{
 			"lint with null findings",
 			`{"part": "lint", "ran": [], "findings": null}`,
-			`no "findings" list`,
+			`lint: no "findings" list`,
 		},
 		{
 			"lint with failed",
 			`{"part": "lint", "ran": [], "failed": []}`,
-			`unknown field "failed"`,
+			`lint: unknown field "failed"`,
 		},
 		{
 			"build with findings",
 			`{"part": "build", "ran": [], "findings": []}`,
-			`unknown field "findings"`,
+			`build: unknown field "findings"`,
 		},
 		{
 			"two results",
@@ -265,21 +265,21 @@ func TestReadResultProblems(t *testing.T) {
 		{
 			"ran not a list",
 			`{"part": "build", "ran": "go build ./...", "failed": []}`,
-			`"ran" is a JSON string, the wrong type`,
+			`build: "ran" is a JSON string, the wrong type`,
 		},
 		{
 			"finding line not a number",
 			`{"part": "lint", "ran": [], "findings": [` +
 				`{"rule": "lll", "file": "a.go", "line": "3", "column": 0,` +
 				` "message": "long"}]}`,
-			`"findings.0.line" is a JSON string, the wrong type`,
+			`lint: "findings.0.line" is a JSON string, the wrong type`,
 		},
 		{
 			"finding with an extra field",
 			`{"part": "lint", "ran": [], "findings": [` +
 				`{"rule": "lll", "file": "a.go", "line": 3, "column": 0,` +
 				` "message": "long", "severity": "error"}]}`,
-			`unknown field "severity"`,
+			`lint: unknown field "severity"`,
 		},
 	}
 	for _, tt := range tests {

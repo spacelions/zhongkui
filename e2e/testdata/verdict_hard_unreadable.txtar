@@ -1,0 +1,146 @@
+# SPA-156 AC5: a file that holds no result zk can read fails "hard
+# checks", whatever part it was meant for: an empty file, one that is not
+# JSON, an unknown part, an extra field, a missing or null "failed", a
+# missing or null lint "findings", a missing or null "ran" (as in SPA-154's
+# results, for build and for lint alike), a second result after a valid
+# one, and a lint result with "failed". The summary lists each file by its
+# path from the results directory, sorted, with the part when the file
+# names a known one, and the reason; the checks not verified are still
+# listed. Every part also has a valid result that passed, so each file is
+# judged on its own: one that was taken for a result would make its part
+# fail as handed in twice, or would drop out of the list. zk verdict
+# prints nothing and exits 0.
+
+env GITHUB_TOKEN=token-for-tests
+env GITHUB_REPOSITORY=owner/name
+# Fixed dates give the commits fixed SHAs, which the requests name.
+env GIT_AUTHOR_DATE=2026-01-01T00:00:00Z
+env GIT_COMMITTER_DATE=2026-01-01T00:00:00Z
+
+exec git init -q -b main
+mkdir .zhongkui
+cp settings.toml .zhongkui/config.toml
+cp text notes.md
+exec git add .zhongkui notes.md
+exec git commit -q -m 'first'
+exec git update-ref refs/remotes/origin/main main
+exec git checkout -q -b topic
+cp more notes.md
+exec git commit -q -am 'change notes.md'
+exec git rev-parse topic
+stdout '^cd5e6903ddd93793e5c8fe991c284b3c8e275632$'
+
+exitcode 0 zk verdict --head topic --results results
+! stdout .
+! stderr .
+github requests
+cmp stdout want.txt
+
+-- settings.toml --
+[protected]
+documents = ["AGENTS.md"]
+
+[commands]
+build = "go build ./..."
+lint = "golangci-lint run ./..."
+test = "go test ./..."
+security = [
+  "gitleaks git --redact --no-banner",
+  "govulncheck ./...",
+]
+-- text --
+text
+-- more --
+more text
+-- results/build.json --
+{
+  "part": "build",
+  "ran": [
+    "go build ./..."
+  ],
+  "failed": []
+}
+-- results/lint.json --
+{
+  "part": "lint",
+  "ran": [
+    "golangci-lint run ./..."
+  ],
+  "findings": []
+}
+-- results/test.json --
+{
+  "part": "test",
+  "ran": [
+    "go test ./..."
+  ],
+  "failed": []
+}
+-- results/security.json --
+{
+  "part": "security",
+  "ran": [
+    "gitleaks git --redact --no-banner",
+    "govulncheck ./..."
+  ],
+  "failed": []
+}
+-- results/bad/empty.json --
+-- results/bad/not-json.json --
+build passed
+-- results/bad/unknown-part.json --
+{"part": "deploy", "ran": ["deploy.sh"], "failed": []}
+-- results/bad/extra-field.json --
+{"part": "build", "ran": ["go build ./..."], "failed": [], "passed": true}
+-- results/bad/no-failed.json --
+{"part": "test", "ran": ["go test ./..."]}
+-- results/bad/null-failed.json --
+{"part": "test", "ran": ["go test ./..."], "failed": null}
+-- results/bad/no-findings.json --
+{"part": "lint", "ran": ["golangci-lint run ./..."]}
+-- results/bad/null-findings.json --
+{"part": "lint", "ran": ["golangci-lint run ./..."], "findings": null}
+-- results/bad/old-build.json --
+{
+  "part": "build",
+  "failed": []
+}
+-- results/bad/old-lint.json --
+{
+  "part": "lint",
+  "findings": []
+}
+-- results/bad/null-ran.json --
+{"part": "security", "ran": null, "failed": []}
+-- results/bad/null-ran-lint.json --
+{"part": "lint", "ran": null, "findings": []}
+-- results/bad/two-results.json --
+{"part": "build", "ran": ["go build ./..."], "failed": []}
+{"part": "build", "ran": ["go build ./..."], "failed": []}
+-- results/bad/lint-failed.json --
+{"part": "lint", "ran": ["golangci-lint run ./..."], "failed": []}
+-- want.txt --
+POST /repos/owner/name/check-runs
+Authorization: Bearer token-for-tests
+{
+  "conclusion": "success",
+  "head_sha": "cd5e6903ddd93793e5c8fe991c284b3c8e275632",
+  "name": "protected files",
+  "output": {
+    "summary": "None of the files on the protected lists changed.",
+    "title": "No protected files changed"
+  },
+  "status": "completed"
+}
+POST /repos/owner/name/check-runs
+Authorization: Bearer token-for-tests
+{
+  "conclusion": "failure",
+  "head_sha": "cd5e6903ddd93793e5c8fe991c284b3c8e275632",
+  "name": "hard checks",
+  "output": {
+    "summary": "build: passed\n\nlint: passed\n\ntest: passed\n\nsecurity: passed\n\nThese files hold no result that zk can read:\n\n```\nbad/empty.json: the file is empty\nbad/extra-field.json: build: unknown field \"passed\"\nbad/lint-failed.json: lint: unknown field \"failed\"\nbad/no-failed.json: test: no \"failed\" list\nbad/no-findings.json: lint: no \"findings\" list\nbad/not-json.json: not JSON: invalid character 'b' looking for beginning of value\nbad/null-failed.json: test: no \"failed\" list\nbad/null-findings.json: lint: no \"findings\" list\nbad/null-ran-lint.json: lint: no \"ran\" list\nbad/null-ran.json: security: no \"ran\" list\nbad/old-build.json: build: no \"ran\" list\nbad/old-lint.json: lint: no \"ran\" list\nbad/two-results.json: something follows the result\nbad/unknown-part.json: unknown part \"deploy\"\n```\n\nNot verified yet:\n\n- coverage, which CI still checks in a step of its own\n- an end-to-end test for every acceptance criterion\n- a test that fails before a bug fix and passes after it",
+    "title": "Hard checks failed"
+  },
+  "status": "completed"
+}

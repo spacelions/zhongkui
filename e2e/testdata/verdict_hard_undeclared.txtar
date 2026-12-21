@@ -1,0 +1,208 @@
+# SPA-156 AC5: only the parts that origin/main declares are judged. When
+# origin/main does not declare security, one valid security result, even a
+# failing one, changes nothing, and the summary does not mention it. When
+# origin/main declares no part, "hard checks" is a success whose summary
+# says that no commands are declared, as long as no file is unreadable
+# and no part is handed in twice; with an unreadable file, or with a part
+# handed in twice, it is a failure. The checks not verified are listed
+# each time. zk verdict prints nothing and exits 0.
+
+env GITHUB_TOKEN=token-for-tests
+env GITHUB_REPOSITORY=owner/name
+# Fixed dates give the commits fixed SHAs, which the requests name.
+env GIT_AUTHOR_DATE=2026-01-01T00:00:00Z
+env GIT_COMMITTER_DATE=2026-01-01T00:00:00Z
+
+exec git init -q -b main
+mkdir .zhongkui
+cp build.toml .zhongkui/config.toml
+cp text notes.md
+exec git add .zhongkui notes.md
+exec git commit -q -m 'declare build only'
+exec git update-ref refs/remotes/origin/main main
+exec git checkout -q -b topic
+cp more notes.md
+exec git commit -q -am 'change notes.md'
+exec git rev-parse topic
+stdout '^fab0e433a24d1a665510d0e496f5dc11fb792537$'
+
+# security, not declared, failed: only build counts, and it passed.
+exitcode 0 zk verdict --head topic --results build
+! stdout .
+! stderr .
+github requests
+cmp stdout want_build.txt
+
+# origin/main moves to a commit that declares no command.
+exec git checkout -q -b none main
+cp none.toml .zhongkui/config.toml
+exec git commit -q -am 'declare no command'
+exec git update-ref refs/remotes/origin/main none
+exec git rev-parse none
+stdout '^fe66706fe9f8dfe60ff5096bd77721a1ebff7393$'
+
+# Valid results, one of them failing, and nothing else: a success.
+exitcode 0 zk verdict --head none --results build
+! stdout .
+! stderr .
+github requests
+cmp stdout want_none.txt
+
+# An unreadable file: a failure.
+cp build/build.json unreadable/build.json
+cp build/security.json unreadable/security.json
+exitcode 0 zk verdict --head none --results unreadable
+! stdout .
+! stderr .
+github requests
+cmp stdout want_none_unreadable.txt
+
+# build handed in twice: a failure.
+cp build/build.json twice/build.json
+exitcode 0 zk verdict --head none --results twice
+! stdout .
+! stderr .
+github requests
+cmp stdout want_none_twice.txt
+
+-- build.toml --
+[protected]
+documents = ["AGENTS.md"]
+
+[commands]
+build = "go build ./..."
+-- none.toml --
+[protected]
+documents = ["AGENTS.md"]
+-- text --
+text
+-- more --
+more text
+-- build/build.json --
+{
+  "part": "build",
+  "ran": [
+    "go build ./..."
+  ],
+  "failed": []
+}
+-- build/security.json --
+{
+  "part": "security",
+  "ran": [
+    "govulncheck ./..."
+  ],
+  "failed": [
+    "govulncheck ./..."
+  ]
+}
+-- unreadable/lint.json --
+{"part": "lint", "ran": [], "findings": [], "passed": false}
+-- twice/build-again.json --
+{
+  "part": "build",
+  "ran": [
+    "go build ./..."
+  ],
+  "failed": []
+}
+-- want_build.txt --
+POST /repos/owner/name/check-runs
+Authorization: Bearer token-for-tests
+{
+  "conclusion": "success",
+  "head_sha": "fab0e433a24d1a665510d0e496f5dc11fb792537",
+  "name": "protected files",
+  "output": {
+    "summary": "None of the files on the protected lists changed.",
+    "title": "No protected files changed"
+  },
+  "status": "completed"
+}
+POST /repos/owner/name/check-runs
+Authorization: Bearer token-for-tests
+{
+  "conclusion": "success",
+  "head_sha": "fab0e433a24d1a665510d0e496f5dc11fb792537",
+  "name": "hard checks",
+  "output": {
+    "summary": "build: passed\n\nNot verified yet:\n\n- coverage, which CI still checks in a step of its own\n- an end-to-end test for every acceptance criterion\n- a test that fails before a bug fix and passes after it",
+    "title": "Hard checks passed"
+  },
+  "status": "completed"
+}
+-- want_none.txt --
+POST /repos/owner/name/check-runs
+Authorization: Bearer token-for-tests
+{
+  "conclusion": "success",
+  "head_sha": "fe66706fe9f8dfe60ff5096bd77721a1ebff7393",
+  "name": "protected files",
+  "output": {
+    "summary": "None of the files on the protected lists changed.",
+    "title": "No protected files changed"
+  },
+  "status": "completed"
+}
+POST /repos/owner/name/check-runs
+Authorization: Bearer token-for-tests
+{
+  "conclusion": "success",
+  "head_sha": "fe66706fe9f8dfe60ff5096bd77721a1ebff7393",
+  "name": "hard checks",
+  "output": {
+    "summary": "The base branch declares no commands.\n\nNot verified yet:\n\n- coverage, which CI still checks in a step of its own\n- an end-to-end test for every acceptance criterion\n- a test that fails before a bug fix and passes after it",
+    "title": "No commands declared"
+  },
+  "status": "completed"
+}
+-- want_none_unreadable.txt --
+POST /repos/owner/name/check-runs
+Authorization: Bearer token-for-tests
+{
+  "conclusion": "success",
+  "head_sha": "fe66706fe9f8dfe60ff5096bd77721a1ebff7393",
+  "name": "protected files",
+  "output": {
+    "summary": "None of the files on the protected lists changed.",
+    "title": "No protected files changed"
+  },
+  "status": "completed"
+}
+POST /repos/owner/name/check-runs
+Authorization: Bearer token-for-tests
+{
+  "conclusion": "failure",
+  "head_sha": "fe66706fe9f8dfe60ff5096bd77721a1ebff7393",
+  "name": "hard checks",
+  "output": {
+    "summary": "The base branch declares no commands.\n\nThese files hold no result that zk can read:\n\n```\nlint.json: lint: unknown field \"passed\"\n```\n\nNot verified yet:\n\n- coverage, which CI still checks in a step of its own\n- an end-to-end test for every acceptance criterion\n- a test that fails before a bug fix and passes after it",
+    "title": "Hard checks failed"
+  },
+  "status": "completed"
+}
+-- want_none_twice.txt --
+POST /repos/owner/name/check-runs
+Authorization: Bearer token-for-tests
+{
+  "conclusion": "success",
+  "head_sha": "fe66706fe9f8dfe60ff5096bd77721a1ebff7393",
+  "name": "protected files",
+  "output": {
+    "summary": "None of the files on the protected lists changed.",
+    "title": "No protected files changed"
+  },
+  "status": "completed"
+}
+POST /repos/owner/name/check-runs
+Authorization: Bearer token-for-tests
+{
+  "conclusion": "failure",
+  "head_sha": "fe66706fe9f8dfe60ff5096bd77721a1ebff7393",
+  "name": "hard checks",
+  "output": {
+    "summary": "The base branch declares no commands.\n\nbuild, which the base branch does not declare, has a result in more than one file:\n\n```\nbuild-again.json\nbuild.json\n```\n\nNot verified yet:\n\n- coverage, which CI still checks in a step of its own\n- an end-to-end test for every acceptance criterion\n- a test that fails before a bug fix and passes after it",
+    "title": "Hard checks failed"
+  },
+  "status": "completed"
+}

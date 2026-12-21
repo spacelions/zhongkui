@@ -1,0 +1,106 @@
+# SPA-156 AC4: a command that did not run does not pass. origin/main
+# declares two security commands, and the security result lists only one
+# as having run, with nothing failed; origin/main declares a lint command,
+# and the lint result lists an older command as having run, with no
+# findings. "hard checks" is a failure whose summary says that security
+# and lint failed, and lists for each the declared commands that did not
+# run. build and test passed. zk verdict prints nothing and exits 0.
+
+env GITHUB_TOKEN=token-for-tests
+env GITHUB_REPOSITORY=owner/name
+# Fixed dates give the commits fixed SHAs, which the requests name.
+env GIT_AUTHOR_DATE=2026-01-01T00:00:00Z
+env GIT_COMMITTER_DATE=2026-01-01T00:00:00Z
+
+exec git init -q -b main
+mkdir .zhongkui
+cp settings.toml .zhongkui/config.toml
+cp text notes.md
+exec git add .zhongkui notes.md
+exec git commit -q -m 'first'
+exec git update-ref refs/remotes/origin/main main
+exec git checkout -q -b topic
+cp more notes.md
+exec git commit -q -am 'change notes.md'
+exec git rev-parse topic
+stdout '^cd5e6903ddd93793e5c8fe991c284b3c8e275632$'
+
+exitcode 0 zk verdict --head topic --results results
+! stdout .
+! stderr .
+github requests
+cmp stdout want.txt
+
+-- settings.toml --
+[protected]
+documents = ["AGENTS.md"]
+
+[commands]
+build = "go build ./..."
+lint = "golangci-lint run ./..."
+test = "go test ./..."
+security = [
+  "gitleaks git --redact --no-banner",
+  "govulncheck ./...",
+]
+-- text --
+text
+-- more --
+more text
+-- results/build.json --
+{
+  "part": "build",
+  "ran": [
+    "go build ./..."
+  ],
+  "failed": []
+}
+-- results/lint.json --
+{
+  "part": "lint",
+  "ran": [
+    "golangci-lint run"
+  ],
+  "findings": []
+}
+-- results/test.json --
+{
+  "part": "test",
+  "ran": [
+    "go test ./..."
+  ],
+  "failed": []
+}
+-- results/security.json --
+{
+  "part": "security",
+  "ran": [
+    "gitleaks git --redact --no-banner"
+  ],
+  "failed": []
+}
+-- want.txt --
+POST /repos/owner/name/check-runs
+Authorization: Bearer token-for-tests
+{
+  "conclusion": "success",
+  "head_sha": "cd5e6903ddd93793e5c8fe991c284b3c8e275632",
+  "name": "protected files",
+  "output": {
+    "summary": "None of the files on the protected lists changed.",
+    "title": "No protected files changed"
+  },
+  "status": "completed"
+}
+POST /repos/owner/name/check-runs
+Authorization: Bearer token-for-tests
+{
+  "conclusion": "failure",
+  "head_sha": "cd5e6903ddd93793e5c8fe991c284b3c8e275632",
+  "name": "hard checks",
+  "output": {
+    "summary": "build: passed\n\nlint: failed\n\nThese declared commands did not run:\n\n```\ngolangci-lint run ./...\n```\n\ntest: passed\n\nsecurity: failed\n\nThese declared commands did not run:\n\n```\ngovulncheck ./...\n```\n\nNot verified yet:\n\n- coverage, which CI still checks in a step of its own\n- an end-to-end test for every acceptance criterion\n- a test that fails before a bug fix and passes after it",
+    "title": "Hard checks failed"
+  },
+  "status": "completed"
+}

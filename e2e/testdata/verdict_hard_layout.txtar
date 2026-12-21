@@ -1,0 +1,179 @@
+# SPA-156 AC5: zk verdict reads results in directories below --results,
+# as actions/download-artifact leaves them, <dir>/build/result.json, and
+# names files by their paths from --results, sorted, in what it reports.
+# It reads them just the same when --results is a symbolic link to the
+# directory. It looks at no file whose name does not end in .json, and
+# reads no directory as a file, even one whose name ends in .json, while
+# the .json files inside such a directory still count. zk verdict prints
+# nothing and exits 0.
+
+env GITHUB_TOKEN=token-for-tests
+env GITHUB_REPOSITORY=owner/name
+# Fixed dates give the commits fixed SHAs, which the requests name.
+env GIT_AUTHOR_DATE=2026-01-01T00:00:00Z
+env GIT_COMMITTER_DATE=2026-01-01T00:00:00Z
+
+exec git init -q -b main
+mkdir .zhongkui
+cp settings.toml .zhongkui/config.toml
+cp text notes.md
+exec git add .zhongkui notes.md
+exec git commit -q -m 'first'
+exec git update-ref refs/remotes/origin/main main
+exec git checkout -q -b topic
+cp more notes.md
+exec git commit -q -am 'change notes.md'
+exec git rev-parse topic
+stdout '^cd5e6903ddd93793e5c8fe991c284b3c8e275632$'
+
+# Each result in a directory of its own, test's in one named test.json,
+# next to files that are not results: every part passed.
+exitcode 0 zk verdict --head topic --results artifacts
+! stdout .
+! stderr .
+github requests
+cmp stdout want_artifacts.txt
+
+# The same through a symbolic link.
+symlink link -> artifacts
+exitcode 0 zk verdict --head topic --results link
+! stdout .
+! stderr .
+github requests
+cmp stdout want_artifacts.txt
+
+# Files that hold no result, in and next to the directories, are named by
+# their paths from --results, and build.json sorts before build/. A file
+# name may hold a space.
+exitcode 0 zk verdict --head topic --results broken
+! stdout .
+! stderr .
+github requests
+cmp stdout want_broken.txt
+
+-- settings.toml --
+[protected]
+documents = ["AGENTS.md"]
+
+[commands]
+build = "go build ./..."
+lint = "golangci-lint run ./..."
+test = "go test ./..."
+security = [
+  "gitleaks git --redact --no-banner",
+  "govulncheck ./...",
+]
+-- text --
+text
+-- more --
+more text
+-- artifacts/build/result.json --
+{
+  "part": "build",
+  "ran": [
+    "go build ./..."
+  ],
+  "failed": []
+}
+-- artifacts/build/result.json.txt --
+not a result
+-- artifacts/lint/result.json --
+{
+  "part": "lint",
+  "ran": [
+    "golangci-lint run ./..."
+  ],
+  "findings": []
+}
+-- artifacts/test.json/result.json --
+{
+  "part": "test",
+  "ran": [
+    "go test ./..."
+  ],
+  "failed": []
+}
+-- artifacts/security/result.json --
+{
+  "part": "security",
+  "ran": [
+    "gitleaks git --redact --no-banner",
+    "govulncheck ./..."
+  ],
+  "failed": []
+}
+-- artifacts/README --
+{"part": "deploy"}
+-- artifacts/notes.JSON --
+not a result
+-- broken/build/result.json --
+{"part": "build", "ran": [], "failed": []
+-- broken/build.json --
+-- broken/lint/result.json --
+{
+  "part": "lint",
+  "ran": [
+    "golangci-lint run ./..."
+  ],
+  "findings": []
+}
+-- broken/test/my result.json --
+{
+  "part": "test",
+  "ran": [
+    "go test ./..."
+  ],
+  "failed": []
+}
+-- broken/security/deep/er/result.json --
+{"part": "security"}
+-- want_artifacts.txt --
+POST /repos/owner/name/check-runs
+Authorization: Bearer token-for-tests
+{
+  "conclusion": "success",
+  "head_sha": "cd5e6903ddd93793e5c8fe991c284b3c8e275632",
+  "name": "protected files",
+  "output": {
+    "summary": "None of the files on the protected lists changed.",
+    "title": "No protected files changed"
+  },
+  "status": "completed"
+}
+POST /repos/owner/name/check-runs
+Authorization: Bearer token-for-tests
+{
+  "conclusion": "success",
+  "head_sha": "cd5e6903ddd93793e5c8fe991c284b3c8e275632",
+  "name": "hard checks",
+  "output": {
+    "summary": "build: passed\n\nlint: passed\n\ntest: passed\n\nsecurity: passed\n\nNot verified yet:\n\n- coverage, which CI still checks in a step of its own\n- an end-to-end test for every acceptance criterion\n- a test that fails before a bug fix and passes after it",
+    "title": "Hard checks passed"
+  },
+  "status": "completed"
+}
+-- want_broken.txt --
+POST /repos/owner/name/check-runs
+Authorization: Bearer token-for-tests
+{
+  "conclusion": "success",
+  "head_sha": "cd5e6903ddd93793e5c8fe991c284b3c8e275632",
+  "name": "protected files",
+  "output": {
+    "summary": "None of the files on the protected lists changed.",
+    "title": "No protected files changed"
+  },
+  "status": "completed"
+}
+POST /repos/owner/name/check-runs
+Authorization: Bearer token-for-tests
+{
+  "conclusion": "failure",
+  "head_sha": "cd5e6903ddd93793e5c8fe991c284b3c8e275632",
+  "name": "hard checks",
+  "output": {
+    "summary": "build: failed\n\nNo result was handed in.\n\nlint: passed\n\ntest: passed\n\nsecurity: failed\n\nNo result was handed in.\n\nThese files hold no result that zk can read:\n\n```\nbuild.json: the file is empty\nbuild/result.json: not JSON: unexpected EOF\nsecurity/deep/er/result.json: security: no \"ran\" list\n```\n\nNot verified yet:\n\n- coverage, which CI still checks in a step of its own\n- an end-to-end test for every acceptance criterion\n- a test that fails before a bug fix and passes after it",
+    "title": "Hard checks failed"
+  },
+  "status": "completed"
+}

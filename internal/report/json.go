@@ -116,7 +116,8 @@ type ResultFile struct {
 // JSON object, and nothing after it: the result of a part that
 // config.Parts lists, with exactly the keys of that part's result, spelled
 // as they are, and its lists present and not null. Otherwise Problem says
-// why not, and the file holds no result.
+// why not, after the part's name once that is known, and the file holds
+// no result.
 func ReadResult(path string, data []byte) ResultFile {
 	r, err := parse(data)
 	if err != nil {
@@ -140,12 +141,16 @@ func parse(data []byte) (Result, error) {
 	}
 	if part == "lint" {
 		var r LintResult
-		err := decodeResult(data, top, &r, "findings")
-		return Result{Part: part, Ran: r.Ran, Findings: r.Findings}, err
+		if err := decodeResult(data, top, &r, "findings"); err != nil {
+			return Result{}, fmt.Errorf("%s: %w", part, err)
+		}
+		return Result{Part: part, Ran: r.Ran, Findings: r.Findings}, nil
 	}
 	var r CommandsResult
-	err = decodeResult(data, top, &r, "failed")
-	return Result{Part: part, Ran: r.Ran, Failed: r.Failed}, err
+	if err := decodeResult(data, top, &r, "failed"); err != nil {
+		return Result{}, fmt.Errorf("%s: %w", part, err)
+	}
+	return Result{Part: part, Ran: r.Ran, Failed: r.Failed}, nil
 }
 
 // partOf returns the part that top, a result's keys and values, names.

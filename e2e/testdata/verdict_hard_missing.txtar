@@ -1,0 +1,180 @@
+# SPA-156 AC5: a declared part with no result fails. With an empty
+# results directory, "hard checks" is a failure whose summary says, for
+# each part that origin/main declares, that no result was handed in. When
+# origin/main declares security and the directory holds no security
+# result, security fails the same way, and still does when the pull
+# request's own settings no longer declare security: only origin/main's
+# count. The checks not verified are still listed. zk verdict prints
+# nothing and exits 0.
+
+env GITHUB_TOKEN=token-for-tests
+env GITHUB_REPOSITORY=owner/name
+# Fixed dates give the commits fixed SHAs, which the requests name.
+env GIT_AUTHOR_DATE=2026-01-01T00:00:00Z
+env GIT_COMMITTER_DATE=2026-01-01T00:00:00Z
+
+exec git init -q -b main
+mkdir .zhongkui
+cp settings.toml .zhongkui/config.toml
+cp text notes.md
+exec git add .zhongkui notes.md
+exec git commit -q -m 'first'
+exec git update-ref refs/remotes/origin/main main
+exec git checkout -q -b topic
+cp more notes.md
+exec git commit -q -am 'change notes.md'
+exec git rev-parse topic
+stdout '^cd5e6903ddd93793e5c8fe991c284b3c8e275632$'
+
+# An empty directory.
+mkdir empty
+exitcode 0 zk verdict --head topic --results empty
+! stdout .
+! stderr .
+github requests
+cmp stdout want_empty.txt
+
+# No security result.
+exitcode 0 zk verdict --head topic --results results
+! stdout .
+! stderr .
+github requests
+cmp stdout want_no_security.txt
+
+# The pull request stops declaring security in its own settings, which
+# protect nothing here, so "protected files" passes: security is still
+# missing.
+exec git checkout -q -b drop main
+cp drop.toml .zhongkui/config.toml
+exec git commit -q -am 'stop declaring security'
+exec git rev-parse drop
+stdout '^8bbc8b56d9b047cbe98d5712c99985a7b7b339e7$'
+exitcode 0 zk verdict --head drop --results results
+! stdout .
+! stderr .
+github requests
+cmp stdout want_drop.txt
+
+-- settings.toml --
+[protected]
+documents = ["AGENTS.md"]
+
+[commands]
+build = "go build ./..."
+lint = "golangci-lint run ./..."
+test = "go test ./..."
+security = [
+  "gitleaks git --redact --no-banner",
+  "govulncheck ./...",
+]
+-- drop.toml --
+[protected]
+documents = ["AGENTS.md"]
+
+[commands]
+build = "go build ./..."
+lint = "golangci-lint run ./..."
+test = "go test ./..."
+-- text --
+text
+-- more --
+more text
+-- results/build.json --
+{
+  "part": "build",
+  "ran": [
+    "go build ./..."
+  ],
+  "failed": []
+}
+-- results/lint.json --
+{
+  "part": "lint",
+  "ran": [
+    "golangci-lint run ./..."
+  ],
+  "findings": []
+}
+-- results/test.json --
+{
+  "part": "test",
+  "ran": [
+    "go test ./..."
+  ],
+  "failed": []
+}
+-- want_empty.txt --
+POST /repos/owner/name/check-runs
+Authorization: Bearer token-for-tests
+{
+  "conclusion": "success",
+  "head_sha": "cd5e6903ddd93793e5c8fe991c284b3c8e275632",
+  "name": "protected files",
+  "output": {
+    "summary": "None of the files on the protected lists changed.",
+    "title": "No protected files changed"
+  },
+  "status": "completed"
+}
+POST /repos/owner/name/check-runs
+Authorization: Bearer token-for-tests
+{
+  "conclusion": "failure",
+  "head_sha": "cd5e6903ddd93793e5c8fe991c284b3c8e275632",
+  "name": "hard checks",
+  "output": {
+    "summary": "build: failed\n\nNo result was handed in.\n\nlint: failed\n\nNo result was handed in.\n\ntest: failed\n\nNo result was handed in.\n\nsecurity: failed\n\nNo result was handed in.\n\nNot verified yet:\n\n- coverage, which CI still checks in a step of its own\n- an end-to-end test for every acceptance criterion\n- a test that fails before a bug fix and passes after it",
+    "title": "Hard checks failed"
+  },
+  "status": "completed"
+}
+-- want_no_security.txt --
+POST /repos/owner/name/check-runs
+Authorization: Bearer token-for-tests
+{
+  "conclusion": "success",
+  "head_sha": "cd5e6903ddd93793e5c8fe991c284b3c8e275632",
+  "name": "protected files",
+  "output": {
+    "summary": "None of the files on the protected lists changed.",
+    "title": "No protected files changed"
+  },
+  "status": "completed"
+}
+POST /repos/owner/name/check-runs
+Authorization: Bearer token-for-tests
+{
+  "conclusion": "failure",
+  "head_sha": "cd5e6903ddd93793e5c8fe991c284b3c8e275632",
+  "name": "hard checks",
+  "output": {
+    "summary": "build: passed\n\nlint: passed\n\ntest: passed\n\nsecurity: failed\n\nNo result was handed in.\n\nNot verified yet:\n\n- coverage, which CI still checks in a step of its own\n- an end-to-end test for every acceptance criterion\n- a test that fails before a bug fix and passes after it",
+    "title": "Hard checks failed"
+  },
+  "status": "completed"
+}
+-- want_drop.txt --
+POST /repos/owner/name/check-runs
+Authorization: Bearer token-for-tests
+{
+  "conclusion": "success",
+  "head_sha": "8bbc8b56d9b047cbe98d5712c99985a7b7b339e7",
+  "name": "protected files",
+  "output": {
+    "summary": "None of the files on the protected lists changed.",
+    "title": "No protected files changed"
+  },
+  "status": "completed"
+}
+POST /repos/owner/name/check-runs
+Authorization: Bearer token-for-tests
+{
+  "conclusion": "failure",
+  "head_sha": "8bbc8b56d9b047cbe98d5712c99985a7b7b339e7",
+  "name": "hard checks",
+  "output": {
+    "summary": "build: passed\n\nlint: passed\n\ntest: passed\n\nsecurity: failed\n\nNo result was handed in.\n\nNot verified yet:\n\n- coverage, which CI still checks in a step of its own\n- an end-to-end test for every acceptance criterion\n- a test that fails before a bug fix and passes after it",
+    "title": "Hard checks failed"
+  },
+  "status": "completed"
+}

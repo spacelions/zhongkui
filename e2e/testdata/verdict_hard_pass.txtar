@@ -1,0 +1,203 @@
+# SPA-156 AC2: with --results, zk verdict posts "protected files", then
+# "hard checks", both completed and on the --head commit's full SHA. When
+# origin/main declares all four parts and the directory holds a result for
+# each, with every declared command in "ran" and nothing failed, "hard
+# checks" is a success whose summary has a line for each part saying it
+# passed, then the three checks not verified. The two are judged apart:
+# "hard checks" is still a success when "protected files" fails, and
+# "protected files" still a success when "hard checks" fails. zk verdict
+# prints nothing and exits 0 each time. zk verdict --help lists --results.
+
+env GITHUB_TOKEN=token-for-tests
+env GITHUB_REPOSITORY=owner/name
+# Fixed dates give the commits fixed SHAs, which the requests name.
+env GIT_AUTHOR_DATE=2026-01-01T00:00:00Z
+env GIT_COMMITTER_DATE=2026-01-01T00:00:00Z
+
+exec git init -q -b main
+mkdir .zhongkui
+cp settings.toml .zhongkui/config.toml
+cp text AGENTS.md
+cp text notes.md
+exec git add .zhongkui AGENTS.md notes.md
+exec git commit -q -m 'first'
+exec git update-ref refs/remotes/origin/main main
+
+# The commit changed only a file that is not protected, and every part
+# passed.
+exec git checkout -q -b topic
+cp more notes.md
+exec git commit -q -am 'change notes.md'
+exec git rev-parse topic
+stdout '^07d0e7370eb34be5c2f89bb8d4c7611232fd69e6$'
+exitcode 0 zk verdict --head topic --results pass
+! stdout .
+! stderr .
+github requests
+cmp stdout want_pass.txt
+
+# The commit changed AGENTS.md: "protected files" fails, and "hard checks"
+# is still a success.
+exec git checkout -q -b agents main
+cp more AGENTS.md
+exec git commit -q -am 'change AGENTS.md'
+exec git rev-parse agents
+stdout '^6dd4cc65cf9668e7612d57285b3b68c9cae78e9f$'
+exitcode 0 zk verdict --head agents --results pass
+! stdout .
+! stderr .
+github requests
+cmp stdout want_agents.txt
+
+# test failed: "hard checks" fails, and "protected files" is still a
+# success.
+mkdir failing
+cp pass/build.json failing/build.json
+cp pass/lint.json failing/lint.json
+cp pass/security.json failing/security.json
+cp test_failed.json failing/test.json
+exitcode 0 zk verdict --head topic --results failing
+! stdout .
+! stderr .
+github requests
+cmp stdout want_failing.txt
+
+exitcode 0 zk verdict --help
+stdout '^ +--results string +the directory that holds the results of CI''s parallel jobs; with it, zk verdict also posts the "hard checks" check run$'
+! stderr .
+
+-- settings.toml --
+[protected]
+documents = ["AGENTS.md"]
+files = [".zhongkui/**"]
+
+[commands]
+build = "go build ./..."
+lint = "golangci-lint run ./..."
+test = "go test ./..."
+security = [
+  "gitleaks git --redact --no-banner",
+  "govulncheck ./...",
+]
+-- text --
+text
+-- more --
+more text
+-- pass/build.json --
+{
+  "part": "build",
+  "ran": [
+    "go build ./..."
+  ],
+  "failed": []
+}
+-- pass/lint.json --
+{
+  "part": "lint",
+  "ran": [
+    "golangci-lint run ./..."
+  ],
+  "findings": []
+}
+-- pass/test.json --
+{
+  "part": "test",
+  "ran": [
+    "go test ./..."
+  ],
+  "failed": []
+}
+-- pass/security.json --
+{
+  "part": "security",
+  "ran": [
+    "gitleaks git --redact --no-banner",
+    "govulncheck ./..."
+  ],
+  "failed": []
+}
+-- test_failed.json --
+{
+  "part": "test",
+  "ran": [
+    "go test ./..."
+  ],
+  "failed": [
+    "go test ./..."
+  ]
+}
+-- want_pass.txt --
+POST /repos/owner/name/check-runs
+Authorization: Bearer token-for-tests
+{
+  "conclusion": "success",
+  "head_sha": "07d0e7370eb34be5c2f89bb8d4c7611232fd69e6",
+  "name": "protected files",
+  "output": {
+    "summary": "None of the files on the protected lists changed.",
+    "title": "No protected files changed"
+  },
+  "status": "completed"
+}
+POST /repos/owner/name/check-runs
+Authorization: Bearer token-for-tests
+{
+  "conclusion": "success",
+  "head_sha": "07d0e7370eb34be5c2f89bb8d4c7611232fd69e6",
+  "name": "hard checks",
+  "output": {
+    "summary": "build: passed\n\nlint: passed\n\ntest: passed\n\nsecurity: passed\n\nNot verified yet:\n\n- coverage, which CI still checks in a step of its own\n- an end-to-end test for every acceptance criterion\n- a test that fails before a bug fix and passes after it",
+    "title": "Hard checks passed"
+  },
+  "status": "completed"
+}
+-- want_agents.txt --
+POST /repos/owner/name/check-runs
+Authorization: Bearer token-for-tests
+{
+  "conclusion": "failure",
+  "head_sha": "6dd4cc65cf9668e7612d57285b3b68c9cae78e9f",
+  "name": "protected files",
+  "output": {
+    "summary": "These files on the protected lists changed:\n\n```\nAGENTS.md\n```",
+    "title": "Protected files changed"
+  },
+  "status": "completed"
+}
+POST /repos/owner/name/check-runs
+Authorization: Bearer token-for-tests
+{
+  "conclusion": "success",
+  "head_sha": "6dd4cc65cf9668e7612d57285b3b68c9cae78e9f",
+  "name": "hard checks",
+  "output": {
+    "summary": "build: passed\n\nlint: passed\n\ntest: passed\n\nsecurity: passed\n\nNot verified yet:\n\n- coverage, which CI still checks in a step of its own\n- an end-to-end test for every acceptance criterion\n- a test that fails before a bug fix and passes after it",
+    "title": "Hard checks passed"
+  },
+  "status": "completed"
+}
+-- want_failing.txt --
+POST /repos/owner/name/check-runs
+Authorization: Bearer token-for-tests
+{
+  "conclusion": "success",
+  "head_sha": "07d0e7370eb34be5c2f89bb8d4c7611232fd69e6",
+  "name": "protected files",
+  "output": {
+    "summary": "None of the files on the protected lists changed.",
+    "title": "No protected files changed"
+  },
+  "status": "completed"
+}
+POST /repos/owner/name/check-runs
+Authorization: Bearer token-for-tests
+{
+  "conclusion": "failure",
+  "head_sha": "07d0e7370eb34be5c2f89bb8d4c7611232fd69e6",
+  "name": "hard checks",
+  "output": {
+    "summary": "build: passed\n\nlint: passed\n\ntest: failed\n\nThese commands failed:\n\n```\ngo test ./...\n```\n\nsecurity: passed\n\nNot verified yet:\n\n- coverage, which CI still checks in a step of its own\n- an end-to-end test for every acceptance criterion\n- a test that fails before a bug fix and passes after it",
+    "title": "Hard checks failed"
+  },
+  "status": "completed"
+}

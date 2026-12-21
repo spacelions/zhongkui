@@ -1,0 +1,117 @@
+# SPA-156 AC5: a part handed in more than once fails "hard checks". build
+# has two results, both passing: build's line says it failed and lists
+# both files. origin/main does not declare security, and two valid
+# security results came in: they fail the check too, and are listed after
+# the parts. The checks not verified are still listed. zk verdict prints
+# nothing and exits 0.
+
+env GITHUB_TOKEN=token-for-tests
+env GITHUB_REPOSITORY=owner/name
+# Fixed dates give the commits fixed SHAs, which the requests name.
+env GIT_AUTHOR_DATE=2026-01-01T00:00:00Z
+env GIT_COMMITTER_DATE=2026-01-01T00:00:00Z
+
+exec git init -q -b main
+mkdir .zhongkui
+cp settings.toml .zhongkui/config.toml
+cp text notes.md
+exec git add .zhongkui notes.md
+exec git commit -q -m 'first'
+exec git update-ref refs/remotes/origin/main main
+exec git checkout -q -b topic
+cp more notes.md
+exec git commit -q -am 'change notes.md'
+exec git rev-parse topic
+stdout '^78caa3c01b75e0483942b233b8c22f64a0610731$'
+
+exitcode 0 zk verdict --head topic --results results
+! stdout .
+! stderr .
+github requests
+cmp stdout want.txt
+
+-- settings.toml --
+[protected]
+documents = ["AGENTS.md"]
+
+[commands]
+build = "go build ./..."
+lint = "golangci-lint run ./..."
+test = "go test ./..."
+-- text --
+text
+-- more --
+more text
+-- results/build.json --
+{
+  "part": "build",
+  "ran": [
+    "go build ./..."
+  ],
+  "failed": []
+}
+-- results/again/build.json --
+{
+  "part": "build",
+  "ran": [
+    "go build ./..."
+  ],
+  "failed": []
+}
+-- results/lint.json --
+{
+  "part": "lint",
+  "ran": [
+    "golangci-lint run ./..."
+  ],
+  "findings": []
+}
+-- results/test.json --
+{
+  "part": "test",
+  "ran": [
+    "go test ./..."
+  ],
+  "failed": []
+}
+-- results/security-1.json --
+{
+  "part": "security",
+  "ran": [
+    "govulncheck ./..."
+  ],
+  "failed": []
+}
+-- results/security-2.json --
+{
+  "part": "security",
+  "ran": [
+    "govulncheck ./..."
+  ],
+  "failed": []
+}
+-- want.txt --
+POST /repos/owner/name/check-runs
+Authorization: Bearer token-for-tests
+{
+  "conclusion": "success",
+  "head_sha": "78caa3c01b75e0483942b233b8c22f64a0610731",
+  "name": "protected files",
+  "output": {
+    "summary": "None of the files on the protected lists changed.",
+    "title": "No protected files changed"
+  },
+  "status": "completed"
+}
+POST /repos/owner/name/check-runs
+Authorization: Bearer token-for-tests
+{
+  "conclusion": "failure",
+  "head_sha": "78caa3c01b75e0483942b233b8c22f64a0610731",
+  "name": "hard checks",
+  "output": {
+    "summary": "build: failed\n\nIts result is in more than one file:\n\n```\nagain/build.json\nbuild.json\n```\n\nlint: passed\n\ntest: passed\n\nsecurity, which the base branch does not declare, has a result in more than one file:\n\n```\nsecurity-1.json\nsecurity-2.json\n```\n\nNot verified yet:\n\n- coverage, which CI still checks in a step of its own\n- an end-to-end test for every acceptance criterion\n- a test that fails before a bug fix and passes after it",
+    "title": "Hard checks failed"
+  },
+  "status": "completed"
+}

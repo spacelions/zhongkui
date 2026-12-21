@@ -1,0 +1,129 @@
+# SPA-156 AC3: when parts failed, "hard checks" is a failure. Its summary
+# says that test and security failed and lists their failed commands, that
+# lint failed and lists its two findings in the reports' order, though the
+# JSON has them the other way round, written as zk verify's report writes
+# them, without ":0" for the one with no column, and that build passed.
+# Each list is in a Markdown code block whose fences are longer than any
+# run of backticks in it, so a failed command with three backticks shows
+# whole inside its block. The checks not verified come last. zk verdict
+# prints nothing and exits 0.
+
+env GITHUB_TOKEN=token-for-tests
+env GITHUB_REPOSITORY=owner/name
+# Fixed dates give the commits fixed SHAs, which the requests name.
+env GIT_AUTHOR_DATE=2026-01-01T00:00:00Z
+env GIT_COMMITTER_DATE=2026-01-01T00:00:00Z
+
+exec git init -q -b main
+mkdir .zhongkui
+cp settings.toml .zhongkui/config.toml
+cp text notes.md
+exec git add .zhongkui notes.md
+exec git commit -q -m 'first'
+exec git update-ref refs/remotes/origin/main main
+exec git checkout -q -b topic
+cp more notes.md
+exec git commit -q -am 'change notes.md'
+exec git rev-parse topic
+stdout '^e10780f02f63928cca8d52fdf315de70672f78cb$'
+
+exitcode 0 zk verdict --head topic --results results
+! stdout .
+! stderr .
+github requests
+cmp stdout want.txt
+
+-- settings.toml --
+[protected]
+documents = ["AGENTS.md"]
+
+[commands]
+build = "go build ./..."
+lint = "golangci-lint run ./..."
+test = "go test ./..."
+security = [
+  "gitleaks git --redact --no-banner",
+  'printf "```\n" >&2; govulncheck ./...',
+]
+-- text --
+text
+-- more --
+more text
+-- results/build.json --
+{
+  "part": "build",
+  "ran": [
+    "go build ./..."
+  ],
+  "failed": []
+}
+-- results/lint.json --
+{
+  "part": "lint",
+  "ran": [
+    "golangci-lint run ./..."
+  ],
+  "findings": [
+    {
+      "rule": "lll",
+      "file": "internal/cli/verify.go",
+      "line": 6,
+      "column": 1,
+      "message": "The line is 89 characters long, which exceeds the maximum of 80 characters."
+    },
+    {
+      "rule": "typecheck",
+      "file": "internal/cli/cli.go",
+      "line": 12,
+      "column": 0,
+      "message": ": # github.com/spacelions/zhongkui/internal/cli\ninternal/cli/cli.go:12:2: declared and not used: x\ninternal/cli/cli.go:13:2: declared and not used: y"
+    }
+  ]
+}
+-- results/test.json --
+{
+  "part": "test",
+  "ran": [
+    "go test ./..."
+  ],
+  "failed": [
+    "go test ./..."
+  ]
+}
+-- results/security.json --
+{
+  "part": "security",
+  "ran": [
+    "gitleaks git --redact --no-banner",
+    "printf \"```\\n\" >&2; govulncheck ./..."
+  ],
+  "failed": [
+    "gitleaks git --redact --no-banner",
+    "printf \"```\\n\" >&2; govulncheck ./..."
+  ]
+}
+-- want.txt --
+POST /repos/owner/name/check-runs
+Authorization: Bearer token-for-tests
+{
+  "conclusion": "success",
+  "head_sha": "e10780f02f63928cca8d52fdf315de70672f78cb",
+  "name": "protected files",
+  "output": {
+    "summary": "None of the files on the protected lists changed.",
+    "title": "No protected files changed"
+  },
+  "status": "completed"
+}
+POST /repos/owner/name/check-runs
+Authorization: Bearer token-for-tests
+{
+  "conclusion": "failure",
+  "head_sha": "e10780f02f63928cca8d52fdf315de70672f78cb",
+  "name": "hard checks",
+  "output": {
+    "summary": "build: passed\n\nlint: failed\n\nLint found these problems:\n\n```\ninternal/cli/cli.go:12: typecheck: : # github.com/spacelions/zhongkui/internal/cli\n    internal/cli/cli.go:12:2: declared and not used: x\n    internal/cli/cli.go:13:2: declared and not used: y\ninternal/cli/verify.go:6:1: lll: The line is 89 characters long, which exceeds the maximum of 80 characters.\n```\n\ntest: failed\n\nThese commands failed:\n\n```\ngo test ./...\n```\n\nsecurity: failed\n\nThese commands failed:\n\n````\ngitleaks git --redact --no-banner\nprintf \"```\\n\" >&2; govulncheck ./...\n````\n\nNot verified yet:\n\n- coverage, which CI still checks in a step of its own\n- an end-to-end test for every acceptance criterion\n- a test that fails before a bug fix and passes after it",
+    "title": "Hard checks failed"
+  },
+  "status": "completed"
+}
