@@ -1,0 +1,67 @@
+# Posts the protected-files check on each pull request to main, once CI
+# has finished with it, as the zhongkui GitHub App. GitHub runs a
+# workflow_run workflow from the default branch's copy of its file, in the
+# default branch's context, so a pull request can change neither this job
+# nor the zk it builds. The job never checks out, builds or runs the pull
+# request's code: it builds zk from main, fetches the pull request's commit
+# as objects only, and zk verdict reads it with git. Only this job holds
+# the App's private key, as a secret of the verdict environment, which
+# deploys only from main.
+name: Verdict
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+# Only the default token, read-only. The Nix installer writes this token
+# into /etc/nix/nix.conf. Nothing from the pull request runs here, but
+# never give this workflow more permissions anyway.
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: nix develop -c bash -euo pipefail {0}
+
+jobs:
+  verdict:
+    # Not "protected files": this job's own status goes on main's latest
+    # commit, while the check run it posts goes on the pull request.
+    name: Post the verdict
+    # CI runs for pull requests only, so far. However CI ended, the check
+    # runs: judging protected files does not depend on CI's result.
+    if: github.event.workflow_run.event == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: verdict
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # zk verdict reads the settings on origin/main and finds where the
+          # pull request forked from it, so it needs main's history.
+          fetch-depth: 0
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+      - name: Build zk from main
+        run: go build -o "$RUNNER_TEMP/zk" ./cmd/zk
+      # Values from the event reach the shell through env, never through
+      # ${{ }} inside run, so they cannot inject commands.
+      - name: Fetch the pull request's commit
+        env:
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: git fetch --no-tags origin "$HEAD_SHA"
+      # The token is made last, after everything that could fail without
+      # it, and goes only to the step that posts. Its only permission is to
+      # write check runs; the action revokes it when the job ends.
+      - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        id: app-token
+        with:
+          client-id: ${{ vars.ZHONGKUI_APP_CLIENT_ID }}
+          private-key: ${{ secrets.ZHONGKUI_APP_PRIVATE_KEY }}
+          permission-checks: write
+      - name: Post the protected-files check
+        env:
+          GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: '"$RUNNER_TEMP/zk" verdict --head "$HEAD_SHA"'
