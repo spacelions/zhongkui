@@ -72,12 +72,13 @@ jobs:
             go-lint-${{ hashFiles('flake.lock', 'go.sum', '.golangci.yml') }}-
       # .golangci.yml also turns on gofumpt, so this checks formatting too.
       - run: golangci-lint run ./...
-      # Only on main, even after a failure: what was cached is still right.
-      # A cancelled run, stopped partway, saves nothing. A rerun restores
-      # its own key and has nothing new to save.
+      # Only on main, and only when every step before it passed: a run that
+      # failed partway may hold only part of the cache, and a rerun of the
+      # same commit would restore that exact key and never save it again.
+      # A rerun restores its own key and has nothing new to save.
       - name: Save the Go caches
         if: >-
-          github.event_name == 'push' && !cancelled() &&
+          github.event_name == 'push' &&
           steps.lint-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -169,7 +170,7 @@ jobs:
       # As in the Lint job.
       - name: Save the Go caches
         if: >-
-          github.event_name == 'push' && !cancelled() &&
+          github.event_name == 'push' &&
           steps.test-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
