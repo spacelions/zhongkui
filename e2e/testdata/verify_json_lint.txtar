@@ -1,0 +1,158 @@
+# SPA-154 AC3: zk verify --only lint --json writes only one JSON object to
+# stdout: "part", lint, then "findings", each issue that golangci-lint
+# found, in the format of SPA-153: "rule", the linter, "file", the path as
+# golangci-lint gave it, "line", "column", 0 when golangci-lint gave none,
+# and "message", in the report's order, or [] when there are none. The
+# exit code is 1 with findings and 0 without. As in AC2, the JSON is
+# indented by two spaces and ends with a newline, and the report goes to
+# stderr, which stays empty without findings.
+#
+# The fake nix fails unless it runs in the top directory, and runs the
+# command without Nix. The fake golangci-lint writes the results that
+# LINT_STDOUT names, cut from real ones down to the fields that zk reads,
+# and the stderr that LINT_STDERR names.
+
+chmod 755 bin/nix
+chmod 755 bin/golangci-lint
+env PATH=$WORK/bin${:}$PATH
+
+exec git init -q -b main
+mkdir .zhongkui
+cp settings.toml .zhongkui/config.toml
+cp golangci.yml .golangci.yml
+exec git add .zhongkui .golangci.yml
+exec git commit -q -m 'declare lint'
+
+# The issue's example, with two more findings: one without a column, and
+# one whose message holds a >, which stays as it is. They come in neither
+# golangci-lint's order nor the report's. What golangci-lint writes to
+# stderr shows nowhere.
+env LINT_STDOUT=example.json LINT_STDERR=warning.txt LINT_CODE=1
+exitcode 1 zk verify --base main --only lint
+cp stdout report.txt
+cmp report.txt want_report.txt
+! stderr .
+exitcode 1 zk verify --base main --only lint --json
+cmp stdout want_example.json
+cmp stderr report.txt
+
+# No findings: an empty list, and nothing on stderr.
+env LINT_STDOUT=clean.json LINT_CODE=0
+exitcode 0 zk verify --base main --only lint --json
+cmp stdout want_clean.json
+! stderr .
+
+-- bin/nix --
+#!/bin/sh
+# A fake nix: it notes its arguments in $WORK/nix.log, with the path of a
+# --config file replaced, and takes only
+# develop --no-update-lock-file -c <program> [<argument>...], run from the
+# top directory in $WORK. It runs the program without Nix, with
+# FAKE_NIX_SHELL set to 1.
+printf '%s\n' "$*" |
+	sed 's/--config=.*\.yml/--config=<copy>.yml/' >> "$WORK/nix.log"
+if [ "$1" != develop ] || [ "$2" != --no-update-lock-file ] ||
+	[ "$3" != -c ]; then
+	echo "fake nix: unexpected arguments: $*" >&2
+	exit 99
+fi
+if [ "$(pwd -P)" != "$(cd "$WORK" && pwd -P)" ]; then
+	echo "fake nix: not in the top directory: $(pwd -P)" >&2
+	exit 99
+fi
+shift 3
+export FAKE_NIX_SHELL=1
+exec "$@"
+-- bin/golangci-lint --
+#!/bin/sh
+# A fake golangci-lint. It fails unless the fake nix started it. It notes
+# its arguments in lint.log in the directory it runs in, with the path of
+# the --config file replaced, and keeps a copy of that file there, in
+# lint-config.yml, and its path, in lint-config-path.txt. Then it writes
+# the files that LINT_STDOUT and LINT_STDERR name, if any, to stdout and
+# stderr, and exits with LINT_CODE.
+if [ "$FAKE_NIX_SHELL" != 1 ]; then
+	echo 'fake golangci-lint: not started by the fake nix' >&2
+	exit 98
+fi
+for arg in "$@"; do
+	case $arg in
+	--config=*.yml)
+		cp "${arg#--config=}" lint-config.yml
+		printf '%s\n' "${arg#--config=}" > lint-config-path.txt
+		arg='--config=<copy>.yml'
+		;;
+	esac
+	printf '%s\n' "$arg" >> lint.log
+done
+if [ -n "$LINT_STDOUT" ]; then
+	cat "$WORK/$LINT_STDOUT"
+fi
+if [ -n "$LINT_STDERR" ]; then
+	cat "$WORK/$LINT_STDERR" >&2
+fi
+exit "$LINT_CODE"
+-- settings.toml --
+[commands]
+lint = "golangci-lint run ./..."
+-- golangci.yml --
+version: "2"
+linters:
+  enable:
+    - lll
+-- example.json --
+{"Issues":[
+{"FromLinter":"gosec","Text":"G115: integer overflow conversion int -> int32","Pos":{"Filename":"internal/report/json.go","Line":20,"Column":9}},
+{"FromLinter":"lll","Text":"The line is 89 characters long, which exceeds the maximum of 80 characters.","Pos":{"Filename":"internal/cli/verify.go","Line":6,"Column":1}},
+{"FromLinter":"revive","Text":"file-length-limit: file length is 301 lines, which exceeds the limit of 300","Pos":{"Filename":"internal/cli/verify.go","Line":301,"Column":0}},
+{"FromLinter":"revive","Text":"unused-parameter: parameter 'unused' seems to be unused, consider removing or renaming it as _","Pos":{"Filename":"internal/cli/verify.go","Line":7,"Column":25}}
+]}
+-- clean.json --
+{"Issues":[]}
+-- warning.txt --
+level=warning msg="[linters_context] copyloopvar: this linter is disabled because the Go version (1.21) of your project is lower than Go 1.22"
+-- want_report.txt --
+lint findings:
+  internal/cli/verify.go:6:1: lll: The line is 89 characters long, which exceeds the maximum of 80 characters.
+  internal/cli/verify.go:7:25: revive: unused-parameter: parameter 'unused' seems to be unused, consider removing or renaming it as _
+  internal/cli/verify.go:301: revive: file-length-limit: file length is 301 lines, which exceeds the limit of 300
+  internal/report/json.go:20:9: gosec: G115: integer overflow conversion int -> int32
+-- want_example.json --
+{
+  "part": "lint",
+  "findings": [
+    {
+      "rule": "lll",
+      "file": "internal/cli/verify.go",
+      "line": 6,
+      "column": 1,
+      "message": "The line is 89 characters long, which exceeds the maximum of 80 characters."
+    },
+    {
+      "rule": "revive",
+      "file": "internal/cli/verify.go",
+      "line": 7,
+      "column": 25,
+      "message": "unused-parameter: parameter 'unused' seems to be unused, consider removing or renaming it as _"
+    },
+    {
+      "rule": "revive",
+      "file": "internal/cli/verify.go",
+      "line": 301,
+      "column": 0,
+      "message": "file-length-limit: file length is 301 lines, which exceeds the limit of 300"
+    },
+    {
+      "rule": "gosec",
+      "file": "internal/report/json.go",
+      "line": 20,
+      "column": 9,
+      "message": "G115: integer overflow conversion int -> int32"
+    }
+  ]
+}
+-- want_clean.json --
+{
+  "part": "lint",
+  "findings": []
+}

@@ -1,0 +1,113 @@
+# SPA-154 AC2: with --only build, test or security and --json, zk verify
+# writes only one JSON object to stdout, not the report: "part", the part,
+# then "failed", the part's commands that failed, as declared, in the order
+# of the settings, or [] when every one passed. It is indented by two
+# spaces and ends with a newline. The exit code is 0 when "failed" is empty
+# and 1 when it is not, and the JSON is whole either way. The report that
+# stdout holds without --json, the failed commands' own output included,
+# goes to stderr instead, which stays empty when every command passed.
+# Nothing that a command prints reaches stdout.
+#
+# The fake nix notes its arguments in nix.log, fails unless it runs in the
+# top directory, and runs the command without Nix.
+
+chmod 755 bin/nix
+env PATH=$WORK/bin${:}$PATH
+
+exec git init -q -b main
+mkdir .zhongkui
+cp settings.toml .zhongkui/config.toml
+exec git add .zhongkui
+exec git commit -q -m 'declare the commands'
+
+# The issue's example for build: it passes, and what it prints shows
+# nowhere.
+exitcode 0 zk verify --base main --only build --json
+cmp stdout want_build.json
+! stderr .
+
+# security: the first and the last command fail, and the one between them
+# passes, printing on its stdout. The report without --json...
+exitcode 1 zk verify --base main --only security
+cp stdout security.txt
+cmp security.txt want_security.txt
+! stderr .
+
+# ...goes to stderr with --json. All three commands run, and the JSON
+# lists the two that failed in the settings' order, as declared: JSON
+# escapes the quotes, and nothing else.
+rm nix.log
+exitcode 1 zk verify --base main --only security --json
+cmp stdout want_security.json
+cmp stderr security.txt
+cmp nix.log want_security_nix.txt
+
+# test fails as well.
+exitcode 1 zk verify --base main --only test
+cp stdout test.txt
+exitcode 1 zk verify --base main --only test --json
+cmp stdout want_test.json
+cmp stderr test.txt
+cmp stderr want_test.txt
+
+-- bin/nix --
+#!/bin/sh
+# A fake nix: it notes its arguments in $WORK/nix.log and takes only
+# develop --no-update-lock-file -c <program> [<argument>...], run from the
+# top directory in $WORK, and runs the program without Nix.
+printf '%s\n' "$*" >> "$WORK/nix.log"
+if [ "$1" != develop ] || [ "$2" != --no-update-lock-file ] ||
+	[ "$3" != -c ]; then
+	echo "fake nix: unexpected arguments: $*" >&2
+	exit 99
+fi
+if [ "$(pwd -P)" != "$(cd "$WORK" && pwd -P)" ]; then
+	echo "fake nix: not in the top directory: $(pwd -P)" >&2
+	exit 99
+fi
+shift 3
+exec "$@"
+-- settings.toml --
+[commands]
+build = "echo 'built zk'"
+test = "echo 'verify_test.go:12: got 1, want 2'; exit 1"
+security = [
+  'echo "leaks found: 1 <redacted> & more" >&2; exit 1',
+  "echo 'no leaks found'",
+  "echo 'GO-2026-0001: found in example.com/dep'; exit 3",
+]
+-- want_build.json --
+{
+  "part": "build",
+  "failed": []
+}
+-- want_security.txt --
+commands failed:
+  security: echo "leaks found: 1 <redacted> & more" >&2; exit 1
+    leaks found: 1 <redacted> & more
+  security: echo 'GO-2026-0001: found in example.com/dep'; exit 3
+    GO-2026-0001: found in example.com/dep
+-- want_security.json --
+{
+  "part": "security",
+  "failed": [
+    "echo \"leaks found: 1 <redacted> & more\" >&2; exit 1",
+    "echo 'GO-2026-0001: found in example.com/dep'; exit 3"
+  ]
+}
+-- want_security_nix.txt --
+develop --no-update-lock-file -c true
+develop --no-update-lock-file -c sh -c -- echo "leaks found: 1 <redacted> & more" >&2; exit 1
+develop --no-update-lock-file -c sh -c -- echo 'no leaks found'
+develop --no-update-lock-file -c sh -c -- echo 'GO-2026-0001: found in example.com/dep'; exit 3
+-- want_test.txt --
+commands failed:
+  test: echo 'verify_test.go:12: got 1, want 2'; exit 1
+    verify_test.go:12: got 1, want 2
+-- want_test.json --
+{
+  "part": "test",
+  "failed": [
+    "echo 'verify_test.go:12: got 1, want 2'; exit 1"
+  ]
+}

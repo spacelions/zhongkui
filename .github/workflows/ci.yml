@@ -17,7 +17,8 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
-# Only the default token, read-only. CI holds no secrets and runs no agents.
+# Only the default token, read-only. This workflow holds no secrets; only
+# the verdict workflow holds the App's private key, and CI runs no agents.
 # The Nix installer writes this token into /etc/nix/nix.conf, where pull
 # request code can read it, so never give this workflow more permissions.
 permissions:
