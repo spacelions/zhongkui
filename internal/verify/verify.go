@@ -162,32 +162,39 @@ func (f Flow) lintCommand(
 	return lintRun{line: line, config: data}, nil
 }
 
+// declaredCommand is a command that the settings declare, before it runs:
+// its key in the settings and its command line.
+type declaredCommand struct {
+	key, line string
+}
+
 // declared returns the commands in cmds that pass or fail by their exit
 // code, in the order they run: build, test, then each security command in
 // the order listed. An empty command is not declared.
-func declared(cmds config.Commands) []report.Command {
-	list := []report.Command{
-		{Key: "build", Line: cmds.Build},
-		{Key: "test", Line: cmds.Test},
+func declared(cmds config.Commands) []declaredCommand {
+	list := []declaredCommand{
+		{key: "build", line: cmds.Build},
+		{key: "test", line: cmds.Test},
 	}
 	for _, line := range cmds.Security {
-		list = append(list, report.Command{Key: "security", Line: line})
+		list = append(list, declaredCommand{key: "security", line: line})
 	}
-	return slices.DeleteFunc(list, func(c report.Command) bool {
-		return c.Line == ""
+	return slices.DeleteFunc(list, func(c declaredCommand) bool {
+		return c.line == ""
 	})
 }
 
 // runCommands runs the declared commands inside the Nix dev shell, from
 // the repository's top directory, after checking once that nix can enter
-// the dev shell. It runs cmds in order, filling in each one's exit code and
-// output, then lint, when declared, and returns the findings in its
-// results. With no command declared it runs nothing, not even nix.
+// the dev shell: cmds in order, then lint, when declared. It returns what
+// each of cmds did and the findings in lint's results. A command joins the
+// result only once it ran, so one that did not run cannot count as
+// passing. With no command declared it runs nothing, not even nix.
 func (f Flow) runCommands(
-	ctx context.Context, cmds []report.Command, lint lintRun,
+	ctx context.Context, cmds []declaredCommand, lint lintRun,
 ) ([]report.Command, []report.Finding, error) {
 	if len(cmds) == 0 && lint.line == "" {
-		return cmds, nil, nil
+		return nil, nil, nil
 	}
 	root, err := f.repo.Root(ctx)
 	if err != nil {
@@ -196,22 +203,27 @@ func (f Flow) runCommands(
 	if err := f.shell.Enter(ctx, root); err != nil {
 		return nil, nil, err
 	}
-	for i, c := range cmds {
-		res, err := f.shell.Run(ctx, root, c.Line)
+	ran := make([]report.Command, 0, len(cmds))
+	for _, c := range cmds {
+		res, err := f.shell.Run(ctx, root, c.line)
 		if err != nil {
 			return nil, nil, err
 		}
-		cmds[i].ExitCode = res.ExitCode
-		cmds[i].Output = string(res.Output)
+		ran = append(ran, report.Command{
+			Key:      c.key,
+			Line:     c.line,
+			ExitCode: res.ExitCode,
+			Output:   string(res.Output),
+		})
 	}
 	if lint.line == "" {
-		return cmds, nil, nil
+		return ran, nil, nil
 	}
 	findings, err := f.lint(ctx, root, lint)
 	if err != nil {
 		return nil, nil, err
 	}
-	return cmds, findings, nil
+	return ran, findings, nil
 }
 
 // lint runs the lint command inside the Nix dev shell, from dir, with a

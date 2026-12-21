@@ -152,14 +152,14 @@ linters:
 level=warning msg="[linters_context] copyloopvar: this linter is disabled because the Go version (1.21) of your project is lower than Go 1.22"
 -- want_nix.txt --
 develop --no-update-lock-file -c true
-develop --no-update-lock-file -c sh -c go build ./...
+develop --no-update-lock-file -c sh -c -- go build ./...
 develop --no-update-lock-file -c sh -c golangci-lint run ./... "$@" sh --output.json.path=stdout --show-stats=false --config=<copy>.yml
 -- want_lll.txt --
 lint findings:
   a.go:12:1: lll: The line is 95 characters long, which exceeds the maximum of 80 characters.
 -- want_nolint_nix.txt --
 develop --no-update-lock-file -c true
-develop --no-update-lock-file -c sh -c go build ./...
+develop --no-update-lock-file -c sh -c -- go build ./...
 -- want_example.txt --
 protected files changed:
   .golangci.yml

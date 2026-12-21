@@ -6,8 +6,8 @@
 # empty and the exit code is 1. The protected-files check works as before:
 # when it fails too, its report comes first, then a blank line.
 #
-# The fake nix notes its arguments in nix.log and runs the command without
-# Nix.
+# The fake nix notes its arguments in nix.log, fails unless it runs in the
+# top directory, and runs the command without Nix.
 
 chmod 755 bin/nix
 chmod 755 bin/go
@@ -53,12 +53,16 @@ cmp stdout want_protected.txt
 -- bin/nix --
 #!/bin/sh
 # A fake nix: it notes its arguments in $WORK/nix.log and takes only
-# develop --no-update-lock-file -c <program> [<argument>...], running the
-# program without Nix.
+# develop --no-update-lock-file -c <program> [<argument>...], run from the
+# top directory in $WORK, and runs the program without Nix.
 printf '%s\n' "$*" >> "$WORK/nix.log"
 if [ "$1" != develop ] || [ "$2" != --no-update-lock-file ] ||
 	[ "$3" != -c ]; then
 	echo "fake nix: unexpected arguments: $*" >&2
+	exit 99
+fi
+if [ "$(pwd -P)" != "$(cd "$WORK" && pwd -P)" ]; then
+	echo "fake nix: not in the top directory: $(pwd -P)" >&2
 	exit 99
 fi
 shift 3
@@ -77,8 +81,8 @@ documents = ["AGENTS.md"]
 build = "go build ./..."
 -- many.toml --
 [commands]
-build = "exit 1"
-test = "echo 'FAIL: it only looks like a failure' >&2"
+build = "echo 'FAIL: it only looks like a failure' >&2"
+test = "exit 1"
 security = [
   "echo out 1; echo err 1 >&2; echo; echo out 2; printf 'err 2' >&2; exit 3",
   "echo passes",
@@ -96,7 +100,7 @@ text
 more text
 -- want_many.txt --
 commands failed:
-  build: exit 1
+  test: exit 1
   security: echo out 1; echo err 1 >&2; echo; echo out 2; printf 'err 2' >&2; exit 3
     out 1
     err 1
@@ -106,11 +110,11 @@ commands failed:
   security: exit 2
 -- want_many_nix.txt --
 develop --no-update-lock-file -c true
-develop --no-update-lock-file -c sh -c exit 1
-develop --no-update-lock-file -c sh -c echo 'FAIL: it only looks like a failure' >&2
-develop --no-update-lock-file -c sh -c echo out 1; echo err 1 >&2; echo; echo out 2; printf 'err 2' >&2; exit 3
-develop --no-update-lock-file -c sh -c echo passes
-develop --no-update-lock-file -c sh -c exit 2
+develop --no-update-lock-file -c sh -c -- echo 'FAIL: it only looks like a failure' >&2
+develop --no-update-lock-file -c sh -c -- exit 1
+develop --no-update-lock-file -c sh -c -- echo out 1; echo err 1 >&2; echo; echo out 2; printf 'err 2' >&2; exit 3
+develop --no-update-lock-file -c sh -c -- echo passes
+develop --no-update-lock-file -c sh -c -- exit 2
 -- want_example.txt --
 protected files changed:
   AGENTS.md
