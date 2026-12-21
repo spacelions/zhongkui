@@ -265,15 +265,17 @@ func TestChangedFiles(t *testing.T) {
 	}
 	// The head commit need not be the current one: with main checked out,
 	// topic's changes are the same, whatever names topic, even a tag that
-	// starts with a dash, or an untracked file named like it.
+	// starts with a dash, the tag --, which now names topic, or an
+	// untracked file named like it.
 	runGit(t, dir, "checkout", "-q", "main")
 	writeFile(t, dir, "topic", "untracked\n")
 	runGit(t, dir, "update-ref", "refs/tags/-topic", "topic")
+	runGit(t, dir, "update-ref", "refs/tags/--", "topic")
 	sha, _, err := repo.Commit(t.Context(), "topic")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, head := range []string{"topic", sha, "-topic"} {
+	for _, head := range []string{"topic", sha, "-topic", "--"} {
 		got, err = repo.ChangedFiles(t.Context(), "main", head)
 		if err != nil || !slices.Equal(got, want) {
 			t.Errorf("ChangedFiles(main, %s) = %q, %v; want %q",

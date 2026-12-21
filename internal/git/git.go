@@ -99,7 +99,7 @@ func (r Repo) ChangedFiles(
 	// revision for a file of the same name.
 	out, _, err := r.git(ctx, "diff-tree", "-r", "-z", "--name-only",
 		"--no-renames", "--merge-base", "--end-of-options",
-		base+"^{commit}", head, "--")
+		base+"^{commit}", head+"^{commit}", "--")
 	if err != nil {
 		return nil, err
 	}
