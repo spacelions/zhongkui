@@ -7,6 +7,10 @@
 // "# SPA-<number> AC<n>: <text>". testscript has no check for an exact exit
 // code, so the exitcode command adds one: exitcode 2 zk nosuch.
 //
+// zk verify runs the declared commands through nix, so every script that
+// declares a command puts a fake nix of its own first on PATH, and no
+// script runs the real one.
+//
 // No script reaches GitHub. Each gets a fake GitHub of its own, at
 // GITHUB_API_URL, which records every request and answers each with 201
 // Created until the github command says otherwise:

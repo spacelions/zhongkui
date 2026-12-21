@@ -3,6 +3,7 @@
 // main builds the flows each command runs, on the repository in the
 // current directory, and runs internal/cli with them and the process's
 // arguments and output streams, under a context that Ctrl-C cancels. zk
+// verify's flow runs its declared commands in the Nix dev shell. zk
 // verdict's flow posts through a GitHub client for the API at
 // GITHUB_API_URL, on the repository that GITHUB_REPOSITORY names, as GitHub
 // Actions sets them; main only passes them on, so no other command needs
@@ -26,6 +27,7 @@ import (
 	"github.com/spacelions/zhongkui/internal/cli"
 	"github.com/spacelions/zhongkui/internal/git"
 	"github.com/spacelions/zhongkui/internal/github"
+	"github.com/spacelions/zhongkui/internal/nix"
 	"github.com/spacelions/zhongkui/internal/verdict"
 	"github.com/spacelions/zhongkui/internal/verify"
 )
@@ -40,7 +42,7 @@ func main() {
 		Args:    os.Args[1:],
 		Stdout:  os.Stdout,
 		Stderr:  os.Stderr,
-		Verify:  verify.New(git.Repo{Dir: "."}),
+		Verify:  verify.New(git.Repo{Dir: "."}, nix.Shell{}),
 		Verdict: verdict.New(git.Repo{Dir: "."},
 			github.New(os.Getenv("GITHUB_API_URL")),
 			os.Getenv("GITHUB_REPOSITORY")),

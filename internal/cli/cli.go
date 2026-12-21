@@ -12,7 +12,8 @@
 // generated completion command is turned off.
 //
 // Each command gets the flow it runs from cmd/zk through Options, so this
-// package reaches git, GitHub and the settings only through those flows.
+// package reaches git, nix, GitHub and the settings only through those
+// flows.
 //
 // Logs go to the standard error stream through log/slog, as text: warnings
 // and errors only, or debug detail as well with the global --verbose flag.

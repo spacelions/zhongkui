@@ -51,7 +51,7 @@ In CI's verdict job, `internal/verdict` takes the place of `internal/verify`. It
 | Outside world | `internal/claude` | The only place that runs `claude`. Implements the agent contract. |
 | Outside world | `internal/agy` | The only place that runs `agy`, Antigravity's command line for Gemini. Implements the agent contract. |
 | Outside world | `internal/git` | Local git: worktrees, fetch, merge, diffs, file contents at a given commit. |
-| Outside world | `internal/nix` | Runs the project's declared commands inside its Nix dev shell (`nix develop -c`), and checks that the flake and its lock file are there. |
+| Outside world | `internal/nix` | Runs the project's declared commands inside its Nix dev shell (`nix develop --no-update-lock-file -c`), and checks that nix can enter it. |
 | Contract | `internal/agent` | The agent contract: the types and the one interface that `internal/claude` and `internal/agy` implement and that flows call. Nothing else. |
 | Support | `internal/testutil` | Shared test helpers. |
 | Support | `analyzers/` | Custom go/analysis checkers, built into one multichecker binary that `zk verify` runs through `internal/nix`. Its `main` sits under `analyzers/cmd/`. Protected. |

@@ -1,9 +1,3 @@
-// Package testutil holds helpers that tests in more than one package share.
-//
-// FakeAPI stands in for an HTTP API, such as GitHub's: a test wraps it in
-// httptest.NewServer, points the real client at the server's URL, and reads
-// back the requests it received. It needs no *testing.T, so testscript
-// commands, which get none, use it as well as Go tests.
 package testutil
 
 import (
@@ -17,9 +11,12 @@ import (
 	"sync"
 )
 
-// FakeAPI is an http.Handler that records every request it receives and
+// FakeAPI is an http.Handler that stands in for an HTTP API: a test wraps
+// it in httptest.NewServer, points the real client at the server's URL,
+// and reads back the requests it received. It records every request and
 // answers each with the same status and body, until Respond changes them.
-// It is safe for concurrent use.
+// It needs no *testing.T, so testscript commands, which get none, use it
+// as well as Go tests. It is safe for concurrent use.
 type FakeAPI struct {
 	mu       sync.Mutex
 	status   int
