@@ -149,13 +149,13 @@ linters:
               desc: judging code never reads files; the caller hands it content
             - pkg: "io/ioutil"
               desc: judging code never reads files; the caller hands it content
+        # Outside internal/config, a package could read .zhongkui/config.toml
+        # on its own, from the working tree instead of the base branch.
         only-config-parses-toml:
           list-mode: lax
           files:
-            - "${base-path}/internal/check/**"
-            - "${base-path}/internal/accept/**"
-            - "${base-path}/internal/report/**"
-            - "${base-path}/internal/lang/**"
+            - "$all"
+            - "!${base-path}/internal/config/**"
           deny:
             - pkg: "github.com/pelletier/go-toml"
               desc: only internal/config parses TOML
@@ -625,6 +625,10 @@ linters:
             - pkg: "github.com/spacelions/zhongkui/internal/accept"
               desc: cli reaches judging only through flows
             - pkg: "github.com/spacelions/zhongkui/internal/lang"
+              desc: cli reaches judging only through flows
+            - pkg: "github.com/spacelions/zhongkui/internal/report"
+              desc: cli reaches judging only through flows
+            - pkg: "github.com/spacelions/zhongkui/internal/config"
               desc: cli reaches judging only through flows
         # Every Go package sits in a module directory that
         # docs/architecture.md lists, or below one; cmd/zk alone has no
