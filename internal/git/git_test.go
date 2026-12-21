@@ -76,28 +76,6 @@ func clearRepoEnv(t *testing.T) {
 	}
 }
 
-func TestHasCommit(t *testing.T) {
-	repo := newRepo(t)
-	for rev, want := range map[string]bool{"main": true, "nosuch": false} {
-		got, err := repo.HasCommit(t.Context(), rev)
-		if err != nil || got != want {
-			t.Errorf("HasCommit(%q) = %v, %v; want %v", rev, got, err, want)
-		}
-	}
-	outside := Repo{Dir: t.TempDir()}
-	_, err := outside.HasCommit(t.Context(), "main")
-	if err == nil || !strings.Contains(err.Error(), "not a git repository") {
-		t.Errorf("HasCommit outside a repository: %v", err)
-	}
-	// When git cannot even start, the error keeps the cause.
-	missing := Repo{Dir: filepath.Join(t.TempDir(), "missing")}
-	if _, err := missing.HasCommit(t.Context(), "main"); !errors.Is(
-		err, fs.ErrNotExist,
-	) {
-		t.Errorf("HasCommit in a missing directory: %v", err)
-	}
-}
-
 // revParse returns the full name of the object that rev names in dir.
 func revParse(t *testing.T, dir, rev string) string {
 	t.Helper()
@@ -139,6 +117,13 @@ func TestCommit(t *testing.T) {
 	_, _, err := outside.Commit(t.Context(), "main")
 	if err == nil || !strings.Contains(err.Error(), "not a git repository") {
 		t.Errorf("Commit outside a repository: %v", err)
+	}
+	// When git cannot even start, the error keeps the cause.
+	missing := Repo{Dir: filepath.Join(t.TempDir(), "missing")}
+	if _, _, err := missing.Commit(t.Context(), "main"); !errors.Is(
+		err, fs.ErrNotExist,
+	) {
+		t.Errorf("Commit in a missing directory: %v", err)
 	}
 }
 

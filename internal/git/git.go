@@ -44,12 +44,6 @@ type Repo struct {
 	Dir string
 }
 
-// HasCommit reports whether rev names a commit.
-func (r Repo) HasCommit(ctx context.Context, rev string) (bool, error) {
-	_, found, err := r.Commit(ctx, rev)
-	return found, err
-}
-
 // Commit returns the full SHA of the commit that rev names, and whether rev
 // names a commit.
 func (r Repo) Commit(ctx context.Context, rev string) (string, bool, error) {
