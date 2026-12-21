@@ -38,7 +38,7 @@ var runCommand = exec.CommandContext
 
 **Applies to:** `internal/check`, `internal/accept`, `internal/report`, `internal/config` and `internal/lang/`.
 
-Judging functions take the data they judge, such as file contents, changed paths, parsed configuration or issue text. They return findings. They never take something that fetches data for them. depguard catches forbidden imports. This rule catches the rest: for example, a callback that reads files or calls an API, or a call that reads the working tree, such as `template.ParseFiles`, `filepath.Glob` or `filepath.WalkDir`.
+Judging functions take the data they judge, such as file contents, changed paths, parsed configuration or issue text, and return findings. They never take something that fetches data for them. depguard catches forbidden imports. This rule catches the rest: for example, a callback that reads files or calls an API, or a call that reads the working tree, such as `template.ParseFiles`, `filepath.Glob` or `filepath.WalkDir`.
 
 Good: the caller collects the changed paths and hands them over, as the protected-files check does.
 
