@@ -13,7 +13,7 @@ CI runs these on every push and never waits for anything that runs locally. Two 
 1. **Every acceptance criterion has an end-to-end test.** Each test names the criterion it proves, and the results belong to the latest commit. Unit tests count toward coverage but are not evidence for a criterion.
 2. **A bug fix proves the bug.** When the linked Linear issue has the Bug label, its tests must fail on the old program and pass on the new one (see "Bug-fix tests").
 3. **No new rule violations.** golangci-lint and the custom analyzers report nothing beyond the baseline.
-4. **Coverage stays at or above the threshold.** Coverage counts statements run by `go test` and by the end-to-end tests: CI builds `zk` with coverage turned on for the end-to-end runs and merges the results. Two numbers must meet the threshold: the whole repository's, and that of the code this pull request adds or changes, so untested new code cannot hide behind the total. Lines that are not statements, such as comments and type declarations, do not count. `cmd/zk`, `internal/testutil` and the small `main` that builds the analyzers into one program are left out.
+4. **Coverage stays at or above the threshold.** Coverage counts statements run by `go test` and by the end-to-end tests: CI builds `zk` with coverage turned on for the end-to-end runs and merges the results. Two numbers must meet the threshold: the whole repository's, and that of the code this pull request adds or changes, so untested new code cannot hide behind the total. Lines that are not statements, such as comments and type declarations, do not count. A few packages that only wire things together or only help tests are left out; `.zhongkui/config.toml` lists them.
 5. **The security scanners pass.** Secrets scanning and dependency vulnerability checks are declared commands like any other. New dependencies are listed in the report.
 6. **No protected file changed** (see "Protected files").
 
@@ -30,7 +30,7 @@ Documentation-only changes change no behavior, so they skip checks 1 and 2, just
 
 CI never checks these, so it never waits for the maintainer's machine. The exception: a failing protected-files check never holds up a code pull request whose only protected changes are to protected documents (see "Keeping documents current").
 
-The acceptance report answers two kinds of question: whether the tests fully check each acceptance criterion, and whether the structure holds. The structure questions include the soft rules in `docs/rules/soft.md`, whether the change made any statement in the protected documents out of date, and whether its edits to those documents only bring statements up to date without changing a rule.
+The acceptance report answers two kinds of question: whether the tests fully check each acceptance criterion, and whether the structure holds. Both kinds draw on the soft rules in `docs/rules/soft.md`. The structure questions also ask whether the change made any statement in the protected documents out of date, and whether its edits to those documents only bring statements up to date without changing a rule.
 
 A pull request without a linked issue gets every check except behavior: its report says behavior was not verified. Acceptance criteria written in a pull request description do not count, because the coding agent wrote them.
 
@@ -38,12 +38,13 @@ A pull request without a linked issue gets every check except behavior: its repo
 
 A pull request that changes a protected document goes through rounds of AI review before the maintainer looks at it. These documents set the rules for every later pull request, so a mistake in them spreads. A code pull request that only fixes a statement it made out of date (see "Keeping documents current") needs no extra rounds: its own review covers the fix.
 
-In v1 this is done by hand: the maintainer asks the other vendor's AI to review, and `zk` does not run it. Few protected-document pull requests are left after the first documents, and doing it by hand lets the maintainer see every reply, including what each side gave up.
+In v1 this is done by hand, and `zk` does not run it: the maintainer, or the writer at the maintainer's request, starts the other vendor's AI as the reviewer. Few protected-document pull requests are left after the first documents, and doing it by hand lets the maintainer see every reply, including what each side gave up.
 
 - **Each round:** the reviewer comments; the writer handles every comment by changing the document, answering, declining with a reason, or passing it to the maintainer, and replies; the reviewer then checks the changes and the replies.
 - **Stop** after 3 rounds, or when the reviewer has nothing left that must change.
 - **The reviewer comes from a different vendor than the writer.** A fresh session of the same model brings a new view but the same blind spots.
 - **The reviewer's brief** says what to review and gives the background. It never lists what the writer is worried about, so it does not steer the review.
+- **The reviewer posts its own review** on the pull request, so the writer cannot change or leave out what it found.
 - **The maintainer gets a summary:** what changed, what did not and why, and what is left to decide.
 
 ## Highlighted, not failed
@@ -56,7 +57,7 @@ The CI verdict comment lists:
 - edits to existing end-to-end tests;
 - skips, sleeps and retries newly added to tests, and deleted tests;
 - new `//nolint` comments and similar suppressions, always with their reason;
-- Go files containing the text `DO NOT EDIT`, new or changed. Every generated-code marker contains it, and tools skip checks on a file with a marker by rules of their own: golangci-lint by Go's rule for a `// Code generated ... DO NOT EDIT.` comment before the package clause, even an indented one; revive and staticcheck for a marker line anywhere, even inside a string, including cgo's old `// Created by cgo - DO NOT EDIT`. The maintainer confirms that each file really is generated, or only mentions the text, before merging;
+- Go files containing the text `DO NOT EDIT`, new or changed: every generated-code marker contains it, and tools skip checks on a file with a marker (see `docs/rules/README.md`). The maintainer confirms that each file really is generated, or only mentions the text, before merging;
 - acceptance criteria edited in Linear after the issue was picked.
 
 The local acceptance report lists:
@@ -85,13 +86,13 @@ Checks always read rules, configuration and the baseline from the base branch, s
 
 ## Keeping documents current
 
-The protected documents are the design documents listed under "Protected files": the brief, the architecture, this document, the rules and `AGENTS.md`. They hold rules and the map: which modules exist, what each one owns and where the reference implementations are. Details that change with the code live in package doc comments (see `docs/architecture.md`), so the pull request that changes the code updates them too.
+The protected documents are the design documents listed under "Protected files". They hold rules and the map: which modules exist, what each one owns and where the reference implementations are. Details that change with the code live in package doc comments (see `docs/architecture.md`), so the pull request that changes the code updates them too.
 
 When a pull request makes a statement in a protected document out of date, the same pull request fixes it, whether its author or a review noticed. The document is fixed only when the code is right. Any statement that limits what code may or must do is a rule: words such as never, only, must, always, do not, no and nothing mark one, and everything in `docs/rules/` is one. Code that breaks a rule is changed instead, or its author stops and asks; changing a rule needs its own documentation or rules pull request first.
 
 The protected-files check fails as usual, and no agent is ever asked to fix that failure. When the only protected files a code pull request changed are protected documents, `zk patrol` carries on as usual: acceptance runs, other problems get fixed, and once everything else is ready the issue moves to In Review. The CI verdict comment shows the failed check and the documents it changed, and the acceptance report says whether those edits only bring statements up to date. The maintainer reads them and admin-merges. A change to any other protected file goes to the maintainer straight away, as a clarification.
 
-Until `zk patrol` runs acceptance, the maintainer asks the other vendor's AI to review each pull request. That review asks whether the pull request made any statement in these documents out of date, and whether its edits to them only bring statements up to date. After that, the acceptance report asks.
+Until `zk patrol` runs acceptance, the other vendor's AI reviews each pull request, started by hand as in "Protected-document review". That review asks whether the pull request made any statement in these documents out of date, and whether its edits to them only bring statements up to date. After that, the acceptance report asks.
 
 ## Baseline
 
@@ -112,7 +113,7 @@ Offline and live tests do this in CI. Local-only tests do it in `zk patrol`, and
 zhongkui is a command-line program, so its evidence is testscript files in `e2e/`. Each one runs the compiled `zk` in a temporary directory and records the commands, their output and their exit codes. That transcript is the evidence, and the same file runs in CI.
 
 - **Offline** tests are the default and involve nothing outside the machine.
-- **Live** tests, behind the `live` build tag, cover everything that talks to GitHub or Linear. They run against a real test GitHub organization and a real test Linear workspace, never against fakes. Their credentials reach only that organization and workspace, never a real repository or issue. A scheduled job deletes anything left behind by a run that died before cleaning up. CI runs them on every pull request from this repository. It skips them, and lists them as not verified, on pull requests from forks, which get no test credentials, and on documentation-only changes.
+- **Live** tests, behind the `live` build tag, cover everything that talks to GitHub or Linear. They run against a real test GitHub organization and a real test Linear workspace, never against fakes. Their credentials reach only that organization and workspace, never a real repository or issue. Each run uses names with a random prefix and cleans up after itself, and a scheduled job deletes anything left behind by a run that died before cleaning up. CI runs them on every pull request from this repository. It skips them, and lists them as not verified, on pull requests from forks, which get no test credentials, and on documentation-only changes.
 - **Local-only** tests are tagged and run only on the maintainer's machine. The report marks them "verified locally only".
 
 Real `claude` and `agy` calls happen only in smoke tests behind a manual tag. Every other test uses fake `claude` and `agy` binaries on `PATH`.
@@ -137,6 +138,8 @@ Until the smallest hard checks are on main (reading `.zhongkui/config.toml`, run
 - Agents never delete a failing or flaky test to get green. When they cannot find the root cause, they stop and ask. Only the maintainer decides to delete a test, for example when an acceptance criterion changed.
 
 Both show up as highlights, so the maintainer sees them.
+
+A test that runs git must not inherit the variables that `git rev-parse --local-env-vars` lists. A git hook exports some of them, such as `GIT_DIR`, and they would point the test's git at the repository being pushed. Go tests unset them first; testscript scripts never inherit them.
 
 ## Fixing
 
