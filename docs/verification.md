@@ -1,6 +1,6 @@
 # zhongkui verification
 
-This document says what "done" means for a pull request to zhongkui, and why. The commands, thresholds and path lists that a program reads are in `.zhongkui/config.toml`. This document explains them but does not repeat them. Where a check is not built yet, this document describes the plan; "Which `zk` does the judging" says what CI runs today.
+This document says what "done" means for a pull request to zhongkui, and why. The commands, thresholds and path lists that a program reads are in `.zhongkui/config.toml`. This document explains them but does not repeat them. Where a check or command is not built yet, this document describes the plan. The workflows in `.github/workflows/` show what CI runs today, and "Which `zk` does the judging" explains how CI moves to `zk`.
 
 ## Done
 
@@ -24,9 +24,9 @@ A documentation-only change changes no behavior. So it skips checks 1 and 2, jus
 `zk patrol` moves an issue to In Review only when the hard checks pass (with one exception for the protected-files check, described below), and also:
 
 - the local-only end-to-end tests pass (see "Evidence");
-- the acceptance report and the terminal recording for the latest commit are posted (see "Terminal recording"), and every finding in the report is handled. Documentation-only changes skip this, because they skip acceptance;
+- the acceptance report and the terminal recording for the latest commit are posted (see "Terminal recording"), and every finding in the report is handled. Documentation-only changes skip all of this, because they skip acceptance;
 - no clarification is waiting for an answer;
-- every comment from a member has been handled.
+- every comment from a member (anyone with write access to the repository) has been handled.
 
 CI never checks these, so it never waits for the maintainer's machine.
 
@@ -112,11 +112,11 @@ Until `zk patrol` runs acceptance, the other vendor's AI reviews each pull reque
 
 ## Baseline
 
-The baseline, `.zhongkui/baseline.toml`, lists the violations that already existed when a rule was added. Each entry records a file, a rule, and how many violations of that rule the file has. An entry never records line numbers. A check fails when a file has more violations of a rule than its entry allows. So moving code around inside a file breaks nothing.
+The baseline, `.zhongkui/baseline.toml`, lists the violations that already existed when a hard rule was added. Each entry records a file, a rule, and how many violations of that rule the file has. An entry never records line numbers. A check fails when a file has more violations of a rule than its entry allows. So moving code around inside a file breaks nothing.
 
 - A rules pull request that adds a hard rule includes that rule's baseline entries in the same pull request. So the main branch keeps passing its checks after the merge.
 - Other pull requests never edit the baseline. When one of them fixes listed violations, an entry then allows more violations than the file still has. The next rules pull request lowers that entry.
-- So the baseline grows only together with a new rule.
+- So the baseline grows only together with a new hard rule.
 
 ## Bug-fix tests
 

@@ -22,10 +22,10 @@ Test code, `e2e/` and `internal/testutil` follow every rule, with three exceptio
 - Test files are exempt from the size and complexity limits: file length, function length, gocyclo, nestif, dupl and goconst. Line length still applies.
 - Some import rules apply only outside tests, as the table below says. This is because tests read files, use `internal/testutil`, start programs such as the `zk` they build, and run local HTTP servers, and because `internal/cli`'s tests build real flows.
 
-Outside tests, gosec has three more exceptions, each for packages whose job needs it:
+Outside test code, `e2e/` and `internal/testutil`, gosec has three more exceptions, each for packages whose job needs it:
 
 - G204 (running a program with arguments from variables) in `internal/claude`, `internal/agy`, `internal/git` and `internal/nix`.
-- G304 and G703 (opening a file at a path from a variable) in the flow and outside-world packages, which read files at paths they are given.
+- G304 and G703 (reading or writing a file at a path from a variable) in the flow and outside-world packages, which work with files at paths they are given.
 - G301 and G306 (directory and file permissions) in `internal/setup`, which creates the workflow directory and writes the workflow files.
 
 ## Hard rules
@@ -47,10 +47,10 @@ Outside tests, gosec has three more exceptions, each for packages whose job need
 | Outside tests, `internal/cli` reaches the outside world and judging only through flow packages. `cmd/zk` builds the clients and flows and hands them to `internal/cli` | `depguard` | `docs/architecture.md` |
 | Outside tests, only the outside-world packages and `internal/testutil` import `os/exec`, `golang.org/x/sys/execabs` or `net/http` | `depguard` | `docs/architecture.md` |
 | Only test files and `internal/testutil` itself import `internal/testutil`. `internal/testutil` imports no product package except `internal/report` and `internal/config` | `depguard` | `docs/architecture.md` |
-| `internal/agent` holds only the agent contract and imports only the standard library. Only flows, `internal/claude`, `internal/agy`, `cmd/zk` and `internal/agent` itself import it | `depguard` | `docs/architecture.md` |
+| `internal/agent` holds only the agent contract and imports only the standard library and its own packages. Only flows, `internal/claude`, `internal/agy`, `cmd/zk` and `internal/agent` itself import it | `depguard` | `docs/architecture.md` |
 | `analyzers/` imports only the standard library, `golang.org/x/tools` and its own packages. Nothing outside `analyzers/` imports it | `depguard` | `docs/architecture.md` |
 | Nothing outside `e2e/` imports a package in `e2e/` | `depguard` | `docs/architecture.md` |
-| A `context.Context` parameter comes first. In test helpers, it comes after `*testing.T` and its relatives | revive `context-as-argument` | `docs/architecture.md` |
+| A `context.Context` parameter comes first. In test helpers, it comes after `*testing.T`, `*testing.B`, `*testing.F` or `testing.TB` | revive `context-as-argument` | `docs/architecture.md` |
 | `fmt.Errorf` wraps errors with `%w` | `errorlint`, which also requires `errors.Is` and `errors.As` for comparisons | `docs/architecture.md` |
 | Every `//nolint` names its linter and gives a reason | `nolintlint` | `docs/verification.md` |
 | golangci-lint's own filters skip only files with Go's official generated-code header. They never skip a file just because it says "do not edit" | `linters.exclusions.generated` and `formatters.exclusions.generated` set to `strict` | `docs/verification.md` |
@@ -61,7 +61,7 @@ The import rules check imports, not calls. In judging code, the soft rule "Judgi
 Tools skip checks on a generated file, and each tool has its own rule for what counts as generated:
 
 - golangci-lint uses Go's rule: a `// Code generated ... DO NOT EDIT.` header before the package clause, even an indented one.
-- revive and staticcheck look for a marker line anywhere in the file, even inside a string, in the golangci-lint version that the flake pins. staticcheck also accepts cgo's old `// Created by cgo - DO NOT EDIT`.
+- revive and staticcheck look for a `// Code generated ... DO NOT EDIT.` marker line anywhere in the file, even inside a string, in the golangci-lint version that the flake pins. staticcheck also accepts cgo's old `// Created by cgo - DO NOT EDIT`.
 
 The configuration cannot turn off the rules of revive and staticcheck. The linter unused also has its own rule, but the configuration turns it off, so unused follows golangci-lint's rule. Every marker contains `DO NOT EDIT`. So instead, zk highlights for the maintainer every new or changed Go file that contains that text (see `docs/verification.md`).
 

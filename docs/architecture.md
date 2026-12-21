@@ -29,7 +29,7 @@ zk verify              entry: takes the command
    └─ internal/report  judging: writes the report for cli to print
 ```
 
-In CI's verdict job, `internal/verdict` takes the place of `internal/verify`. It gets its data from `internal/git`, from the results of the parallel jobs and from the GitHub API. It calls the same judging code, and posts the result through `internal/github`.
+In CI's verdict job, `internal/verdict` takes the place of `internal/verify`. It gets its data from `internal/git`, from the results of the parallel jobs, from `internal/github` and from `internal/linear`. It calls the same judging code, and posts the result through `internal/github`.
 
 ## Modules
 
@@ -44,7 +44,7 @@ In CI's verdict job, `internal/verdict` takes the place of `internal/verify`. It
 | Flow | `internal/rules` | `zk rules`. |
 | Flow | `internal/setup` | `zk init`. It generates the CI workflows. It does not install git hooks. Instead, it tells the maintainer to call `zk verify` from the project's own pre-push hook. |
 | Judging | `internal/check` | The hard checks (see `docs/verification.md`): protected files, scope, baseline, acceptance criteria compared with end-to-end tests, and the rest. |
-| Judging | `internal/lang/` | Language packs, one directory per language. The Go pack, `internal/lang/golang`, parses the Go source it is handed, using `go/parser`. It never uses `go/packages`, which starts `go list`. It builds the list of functions and types. It finds `//nolint` comments, generated-code markers, and newly added skips, sleeps and retries. It also normalizes golangci-lint output. |
+| Judging | `internal/lang/` | Language packs, one directory per language. The Go pack, `internal/lang/golang`, parses the Go source it is handed, using `go/parser`. It never uses `go/packages`, which starts `go list`. It builds the list of functions and types. It finds `//nolint` comments, the text `DO NOT EDIT`, and newly added skips, sleeps and retries. It also normalizes golangci-lint output. |
 | Judging | `internal/accept` | Builds the list of acceptance questions, and verifies the code quoted in the answers. |
 | Judging | `internal/report` | The one format for all findings. It renders the report (verdict first), its JSON and zhongkui's comments. It also parses them back, so `internal/patrol` reads earlier comments through it. It keeps output within GitHub's size limits. |
 | Judging | `internal/config` | Parses and validates zk's files in `.zhongkui/`: the configuration and the baseline. It works from the bytes it is given, and never opens files. |
@@ -71,7 +71,7 @@ Dependencies only point down: entry, then flow, then judging and outside world. 
 - Inside judging, `internal/report` and `internal/config` sit at the bottom. The language packs under `internal/lang/` may import them. `internal/check` and `internal/accept` may import all three (`internal/report`, `internal/config` and the language packs), but not each other. Only `internal/config` parses TOML.
 - Except in tests, `internal/cli` reaches the outside world and judging only through flow packages.
 - Except in tests, only outside-world packages and `internal/testutil` start processes or make HTTP calls.
-- `internal/agent` imports only the standard library. Only flows, `internal/claude`, `internal/agy`, `cmd/zk` and `internal/agent` itself may import it.
+- `internal/agent` imports only the standard library and its own packages. Only flows, `internal/claude`, `internal/agy`, `cmd/zk` and `internal/agent` itself may import it.
 - `analyzers/` imports only the standard library, `golang.org/x/tools` and its own packages. It never imports `internal/`, so the analyzers on the base branch keep working, whatever a pull request changes in `internal/`. Nothing outside `analyzers/` imports it.
 - Only `_test.go` files and `internal/testutil` itself may import `internal/testutil`. `internal/testutil` imports no product package except `internal/report` and `internal/config`.
 - Nothing outside `e2e/` imports a package in `e2e/`.
@@ -128,7 +128,7 @@ Secrets never go in `.zhongkui/`. They come from the environment, or from logins
 
 What blocks the merge is a check result that fails, or one that is missing when `zk verdict` cannot finish. This is because the ruleset for the default branch requires the check results from the zhongkui GitHub App. CI's verdict job is triggered by `workflow_run` and runs on the default branch. So GitHub shows the job's own status on the latest commit of the default branch, not on the pull request. Exiting `1` would mark that commit as failing and block nothing.
 
-**Context.** Any function that does I/O takes a `context.Context` as its first parameter. In test helpers, it comes right after `*testing.T` or one of its relatives, such as `*testing.B` or `testing.TB`.
+**Context.** Any function that does I/O takes a `context.Context` as its first parameter. In test helpers, it comes right after `*testing.T`, `*testing.B`, `*testing.F` or `testing.TB`.
 
 **Package comments.** Each package's doc comment says what the package does and how. It gives more detail than the module table above, which aims for one line per module. The comment changes with the code, in the same pull request. Once a package is written, its comment takes over the details that this document gives about it. The maintainer then trims those details from this document in the next documentation pull request.
 
