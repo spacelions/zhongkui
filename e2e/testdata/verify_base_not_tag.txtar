@@ -1,53 +1,96 @@
 # SPA-163 AC1: zk verify --base <name> takes <name> as a branch only: the
 # local branch of that name or, when there is none, the remote-tracking
 # branch, never a tag of the same name, though git itself looks for the tag
-# first. The settings and the changes both come from the branch.
+# first. The settings, the .golangci.yml that lint runs with and the
+# changes all come from the branch.
+#
+# The fake nix runs the command without Nix. The fake golangci-lint keeps a
+# copy of its --config file in lint-config.yml and finds nothing.
+
+chmod 755 bin/nix
+chmod 755 bin/golangci-lint
+env PATH=$WORK/bin${:}$PATH
 
 exec git init -q -b main
 mkdir .zhongkui
 cp settings.toml .zhongkui/config.toml
+cp main.yml .golangci.yml
 cp text AGENTS.md
-exec git add .zhongkui AGENTS.md
+exec git add .zhongkui .golangci.yml AGENTS.md
 exec git commit -q -m 'first'
 
-# The current branch stops protecting AGENTS.md in its own settings, and
-# changes it.
+# The current branch stops protecting AGENTS.md in its own settings,
+# changes its .golangci.yml, and changes AGENTS.md.
 exec git checkout -q -b topic
 cp loose.toml .zhongkui/config.toml
+cp topic.yml .golangci.yml
 cp more AGENTS.md
 exec git commit -q -am 'stop protecting AGENTS.md, and change it'
 
 # A tag named main points at the current commit. Taken for the base
-# branch, it would give settings that protect nothing, and no changes. The
-# branch main still counts.
+# branch, it would give settings that protect nothing, topic's
+# .golangci.yml, and no changes. The branch main still counts.
 exec git tag main
 exitcode 1 zk verify --base main
 cmp stdout want.txt
 ! stderr .
+cmp lint-config.yml main.yml
 
 # The same for the default base, origin/main, here only a remote-tracking
 # branch, with a tag of that name at the current commit.
+rm lint-config.yml
 exec git update-ref refs/remotes/origin/main refs/heads/main
 exec git tag origin/main
 exitcode 1 zk verify
 cmp stdout want.txt
 ! stderr .
+cmp lint-config.yml main.yml
 
 # The local branch comes before the remote-tracking one: a local branch
 # named origin/main, at main, counts, though the remote-tracking
 # origin/main moved to the current commit.
+rm lint-config.yml
 exec git branch origin/main refs/heads/main
 exec git update-ref refs/remotes/origin/main topic
 exitcode 1 zk verify
 cmp stdout want.txt
 ! stderr .
+cmp lint-config.yml main.yml
 
+-- bin/nix --
+#!/bin/sh
+# A fake nix: it takes develop --no-update-lock-file -c <program>
+# [<argument>...] and runs the program without Nix.
+shift 3
+exec "$@"
+-- bin/golangci-lint --
+#!/bin/sh
+# A fake golangci-lint: it keeps a copy of its --config file in
+# $WORK/lint-config.yml, and finds nothing.
+for arg in "$@"; do
+	case $arg in
+	--config=*) cp "${arg#--config=}" "$WORK/lint-config.yml" ;;
+	esac
+done
+echo '{"Issues":[]}'
 -- settings.toml --
 [protected]
 documents = ["AGENTS.md"]
+
+[commands]
+lint = "golangci-lint run ./..."
 -- loose.toml --
 [coverage]
 threshold = 100
+-- main.yml --
+version: "2"
+linters:
+  enable:
+    - lll
+-- topic.yml --
+version: "2"
+linters:
+  default: none
 -- text --
 text
 -- more --
