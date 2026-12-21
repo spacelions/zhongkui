@@ -10,16 +10,16 @@ import (
 type Finding struct {
 	// Rule names the rule that the problem breaks, such as the linter that
 	// reported it.
-	Rule string
+	Rule string `json:"rule"`
 	// File is the file's path, as the tool that found the problem gave it.
-	File string
+	File string `json:"file"`
 	// Line is the line number, counting from 1.
-	Line int
+	Line int `json:"line"`
 	// Column is the column number, counting from 1, or 0 when the tool gave
 	// none.
-	Column int
+	Column int `json:"column"`
 	// Message says what is wrong. It may run over several lines.
-	Message string
+	Message string `json:"message"`
 }
 
 // sorted returns a copy of findings in the order that reports list them:
