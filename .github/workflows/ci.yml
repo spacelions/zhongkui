@@ -4,7 +4,7 @@
 # pins, the same as a laptop. The commands, the coverage threshold and the
 # packages left out of coverage are copied from .zhongkui/config.toml, with
 # gitleaks limited to the pull request's history; in M2 zk reads that file
-# instead.
+# instead, except for coverage, which stays here until M4.
 name: CI
 
 on:
@@ -69,7 +69,7 @@ jobs:
           go tool covdata textfmt -i="$RUNNER_TEMP/e2e" -o="$RUNNER_TEMP/e2e.out"
       - name: Coverage
         # The whole repository's coverage, unit and end-to-end tests
-        # together. Coverage of the changed code waits for zk in M2; with the
+        # together. Coverage of the changed code waits for zk in M4; with the
         # threshold at 100%, the whole repository reaching it covers the
         # changed code too.
         run: |
