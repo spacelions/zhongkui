@@ -1,0 +1,7 @@
+internal/check/zzz.go:4:8: import 'os/exec' is not allowed from list 'judging-stays-pure': judging code never starts a process (depguard)
+import "os/exec"
+       ^
+internal/check/zzz.go:4:8: import 'os/exec' is not allowed from list 'processes-and-http-stay-outside': only the outside-world packages start processes (depguard)
+import "os/exec"
+       ^
+{"Issues":[{"FromLinter":"depguard","Text":"import 'os/exec' is not allowed from list 'judging-stays-pure': judging code never starts a process","Severity":"","SourceLines":["import \"os/exec\""],"Pos":{"Filename":"internal/check/zzz.go","Offset":47,"Line":4,"Column":8},"SuggestedFixes":[{"Message":"judging code never starts a process","TextEdits":null}],"ExpectNoLint":false,"ExpectedNoLintLinter":""},{"FromLinter":"depguard","Text":"import 'os/exec' is not allowed from list 'processes-and-http-stay-outside': only the outside-world packages start processes","Severity":"","SourceLines":["import \"os/exec\""],"Pos":{"Filename":"internal/check/zzz.go","Offset":47,"Line":4,"Column":8},"SuggestedFixes":[{"Message":"only the outside-world packages start processes","TextEdits":null}],"ExpectNoLint":false,"ExpectedNoLintLinter":""}],"Report":{"Linters":[{"Name":"arangolint"},{"Name":"asasalint"},{"Name":"depguard","Enabled":true}]}}

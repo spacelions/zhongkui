@@ -1,0 +1,1 @@
+{"Issues":[],"Report":{"Linters":[{"Name":"arangolint"},{"Name":"asasalint"},{"Name":"govet","Enabled":true},{"Name":"lll","Enabled":true},{"Name":"revive","Enabled":true}],"Error":"typechecking error: pattern ./nosuch/...: lstat ./nosuch/: no such file or directory"}}
