@@ -1,11 +1,11 @@
 # SPA-153 AC3: zk verify lints with the .golangci.yml on the base branch's
-# latest commit, never with the one in the working tree or on the current
-# branch. It runs the declared lint command as it runs the other commands,
-# inside the Nix dev shell and from the repository's top directory, with
-# three arguments after it: --output.json.path=stdout, --show-stats=false
-# and --config with a temporary copy of the base branch's .golangci.yml,
-# whose name ends with .yml. The copy is gone afterwards. The results count
-# as in AC1 and AC2.
+# latest commit, never with the one in the working tree, on the current
+# branch or where the current branch forked from the base branch. It runs
+# the declared lint command as it runs the other commands, inside the Nix
+# dev shell and from the repository's top directory, with three arguments
+# after it: --output.json.path=stdout, --show-stats=false and --config with
+# a temporary copy of the base branch's .golangci.yml, whose name ends with
+# .yml. The copy is gone afterwards. The results count as in AC1 and AC2.
 #
 # The fake nix notes its arguments in nix.log, fails unless it runs in the
 # top directory, and runs the command without Nix, with FAKE_NIX_SHELL set;
@@ -20,21 +20,27 @@ env PATH=$WORK/bin${:}$PATH
 exec git init -q -b main
 mkdir .zhongkui sub
 cp settings.toml .zhongkui/config.toml
-cp base.yml .golangci.yml
+cp forked.yml .golangci.yml
 cp text sub/notes.md
 exec git add .zhongkui .golangci.yml sub
 exec git commit -q -m 'declare lint'
 
 # The current branch turns lll off in a commit, and the working tree turns
-# every linter off.
+# every linter off. After the current branch forked, the base branch moved
+# on with a newer .golangci.yml.
 exec git checkout -q -b topic
 cp topic.yml .golangci.yml
 exec git commit -q -am 'turn lll off'
+exec git checkout -q main
+cp latest.yml .golangci.yml
+exec git commit -q -am 'turn misspell on'
+exec git checkout -q topic
 cp worktree.yml .golangci.yml
 
 # Started in a subdirectory, lint runs in the top directory, inside the
 # Nix dev shell after one check that nix can enter it, as declared with
-# three arguments added, and with the base branch's .golangci.yml.
+# three arguments added, and with the .golangci.yml on the base branch's
+# latest commit.
 env LINT_STDOUT=lll.json LINT_STDERR= LINT_CODE=1
 cd sub
 exitcode 1 zk verify --base main
@@ -43,7 +49,7 @@ cmp stdout $WORK/want_lll.txt
 ! exists lint.log
 cd $WORK
 cmp lint.log want_lint.txt
-cmp lint-config.yml base.yml
+cmp lint-config.yml latest.yml
 cmp nix.log want_nix.txt
 
 # The temporary copy is gone.
@@ -102,13 +108,21 @@ exit "$LINT_CODE"
 -- settings.toml --
 [commands]
 lint = "golangci-lint run ./..."
--- base.yml --
+-- forked.yml --
 version: "2"
 run:
   relative-path-mode: gomod
 linters:
   enable:
     - lll
+-- latest.yml --
+version: "2"
+run:
+  relative-path-mode: gomod
+linters:
+  enable:
+    - lll
+    - misspell
 -- topic.yml --
 version: "2"
 run:

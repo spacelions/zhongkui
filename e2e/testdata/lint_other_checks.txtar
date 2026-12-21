@@ -1,12 +1,12 @@
 # SPA-153 AC2: zk verify judges lint by golangci-lint's findings, not by
 # its exit code, and lint and the other checks leave each other alone.
 # With no findings and every other check passing, it prints nothing and
-# exits 0; findings fail even when golangci-lint exits with 0. Without a
-# declared lint command, golangci-lint does not run. Lint runs even when a
-# protected file changed and a declared command failed: the report then
-# has a section for each, protected files, failed commands and lint
-# findings in that order, with a blank line between them, stderr stays
-# empty and the exit code is 1.
+# exits 0, even when golangci-lint exits with 1; findings fail even when
+# golangci-lint exits with 0. Without a declared lint command,
+# golangci-lint does not run. Lint runs even when a protected file changed
+# and a declared command failed: the report then has a section for each,
+# protected files, failed commands and lint findings in that order, with a
+# blank line between them, stderr stays empty and the exit code is 1.
 #
 # The fake nix notes its arguments in nix.log, fails unless it runs in the
 # top directory, and runs the command without Nix. The fake golangci-lint
@@ -34,6 +34,12 @@ exitcode 0 zk verify --base main
 ! stdout .
 ! stderr .
 cmp nix.log want_nix.txt
+
+# No findings pass even with exit code 1.
+env LINT_STDOUT=clean.json LINT_STDERR= LINT_CODE=1
+exitcode 0 zk verify --base main
+! stdout .
+! stderr .
 
 # Findings fail even with exit code 0, as when the configuration sets
 # run.issues-exit-code to 0.
