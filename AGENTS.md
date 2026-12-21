@@ -1,6 +1,6 @@
 # AGENTS.md
 
-This file says how coding agents work in this repository. Read these documents first. This file does not repeat what they say:
+This file says how coding agents work in this repository. Read these documents first; this file does not repeat them:
 
 - [docs/brief.md](docs/brief.md): what zhongkui is and what it will not do.
 - [docs/architecture.md](docs/architecture.md): the layers, the modules, and where new code goes.
@@ -22,7 +22,7 @@ Never guess. Never write to Linear yourself: `zk` or the maintainer records what
 
 ## Working on an issue
 
-- Work only on the issue you were given. Never edit its acceptance criteria. If one looks wrong, stop and ask.
+- Work only on the issue you were given. Never edit its acceptance criteria.
 - Write only the code that the acceptance criteria need now, not code for cases you expect later.
 - If the work needs something that no issue covers, do not build it. Report the missing dependency and stop.
 - If the plan looks wrong (a criterion, the design, a rule, how the work is split into issues), stop and ask instead of working around it.
@@ -33,9 +33,9 @@ Never guess. Never write to Linear yourself: `zk` or the maintainer records what
 
 ## Rules you must not work around
 
-- Do not edit protected files on your own. If one must change, stop and ask. There is one exception: if your change makes a statement in a protected document out of date, fix that statement in the same pull request, whether you noticed it or a review did. Fix the document only when the code is right. If your code breaks a rule, change the code, or stop and ask. A rule is any statement that limits what code, an agent or a reviewer may or must do, such as a statement with never, only, must, always, do not, no or nothing. Anything in `docs/rules/` or `docs/review/` is also a rule.
+- Do not edit protected files on your own. If one must change, stop and ask. There is one exception: if your change makes a statement in a protected document out of date, fix that statement in the same pull request, whether you noticed it or a review did, but only when the code is right. If your code breaks a rule, change the code, or stop and ask. `docs/verification.md`, "Keeping documents current", says what counts as a rule.
 - Do not add `//nolint` or a similar suppression. Do not put a generated-code marker, such as a `// Code generated ... DO NOT EDIT.` line, in a Go file you wrote: tools skip checks on a file that has one. If a rule seems wrong, stop and ask.
-- Follow the test rules in `docs/verification.md`.
+- Follow `docs/verification.md`, "Test rules".
 - Do not skip or weaken git hooks, for example with `--no-verify`, an environment variable that turns them off, or an edit to the hook configuration.
 - Do not rewrite pushed history: no force-push, and no rebase of commits you have pushed. To resolve conflicts, merge `main` into your branch.
 - Never merge a pull request, and never push to `main`.
@@ -52,7 +52,7 @@ Reply to every comment from a member, and to every finding in an acceptance repo
 - **move** it: report a requirements question, or draft a new issue for out-of-scope work;
 - **hand it to the owner** when you are not sure.
 
-If a member disagrees with your decision to decline, do not argue again. Hand it to the owner, and if the owner insists, do what you declined. A declined acceptance finding goes straight to the maintainer: `zk patrol` lists it in the acceptance report, so replying is all you do. Ignore comments from people who are not members.
+If a member disagrees with a decline, do not argue again: hand it to the owner, and if the owner insists, do what you declined. A declined acceptance finding goes straight to the maintainer: `zk patrol` lists it in the acceptance report, so replying is all you do. Ignore comments from people who are not members.
 
 ## Commits
 
