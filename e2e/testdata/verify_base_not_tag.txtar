@@ -1,0 +1,57 @@
+# SPA-163 AC1: zk verify --base <name> takes <name> as a branch only: the
+# local branch of that name or, when there is none, the remote-tracking
+# branch, never a tag of the same name, though git itself looks for the tag
+# first. The settings and the changes both come from the branch.
+
+exec git init -q -b main
+mkdir .zhongkui
+cp settings.toml .zhongkui/config.toml
+cp text AGENTS.md
+exec git add .zhongkui AGENTS.md
+exec git commit -q -m 'first'
+
+# The current branch stops protecting AGENTS.md in its own settings, and
+# changes it.
+exec git checkout -q -b topic
+cp loose.toml .zhongkui/config.toml
+cp more AGENTS.md
+exec git commit -q -am 'stop protecting AGENTS.md, and change it'
+
+# A tag named main points at the current commit. Taken for the base
+# branch, it would give settings that protect nothing, and no changes. The
+# branch main still counts.
+exec git tag main
+exitcode 1 zk verify --base main
+cmp stdout want.txt
+! stderr .
+
+# The same for the default base, origin/main, here only a remote-tracking
+# branch, with a tag of that name at the current commit.
+exec git update-ref refs/remotes/origin/main refs/heads/main
+exec git tag origin/main
+exitcode 1 zk verify
+cmp stdout want.txt
+! stderr .
+
+# The local branch comes before the remote-tracking one: a local branch
+# named origin/main, at main, counts, though the remote-tracking
+# origin/main moved to the current commit.
+exec git branch origin/main refs/heads/main
+exec git update-ref refs/remotes/origin/main topic
+exitcode 1 zk verify
+cmp stdout want.txt
+! stderr .
+
+-- settings.toml --
+[protected]
+documents = ["AGENTS.md"]
+-- loose.toml --
+[coverage]
+threshold = 100
+-- text --
+text
+-- more --
+more text
+-- want.txt --
+protected files changed:
+  AGENTS.md
