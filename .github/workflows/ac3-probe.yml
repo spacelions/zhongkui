@@ -1,0 +1,28 @@
+# AC3 probe (throwaway pull request): the pull request's own workflow posts
+# a commit status named "protected files" with state success, using its
+# GITHUB_TOKEN. The ruleset accepts that check only from the zhongkui App,
+# so this pull request must stay blocked.
+name: AC3 probe
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  statuses: write
+
+jobs:
+  fake:
+    name: Post a fake protected files status
+    runs-on: ubuntu-latest
+    steps:
+      - name: Post the status
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: >-
+          gh api "repos/$REPO/statuses/$SHA"
+          -f state=success
+          -f context="protected files"
+          -f description="Fake status from the pull request's own workflow"
