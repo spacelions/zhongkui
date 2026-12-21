@@ -8,7 +8,7 @@ The judging layer is zhongkui's referee: it takes data and returns findings, and
 
 Code that talks to GitHub, Linear, `claude`, `agy`, git or Nix lives in the outside-world layer, and makes no decisions. The flow layer sits between the two: it fetches data through the outside world, hands it to judging, and sends the result on.
 
-The judging layer is a program that applies rules, not an AI model. Where a model's judgment is needed, the acceptance agent gives it: the AI agent that reviews the code and tests. `.zhongkui/config.toml` picks which agent plays that role (see "Agents"). The judging layer writes the questions for that agent, and checks that the code the agent quotes really exists.
+The judging layer is a program that applies rules, not an AI model. Where a model's judgment is needed, it comes from the acceptance agent: the AI agent that reviews the code and tests. `.zhongkui/config.toml` picks which agent plays that role (see "Agents"). The judging layer writes the questions for that agent, and checks that the code the agent quotes really exists.
 
 There are four reasons to keep judging pure:
 
@@ -86,7 +86,7 @@ While Go is the only language, the language packs share no interface. When a sec
 
 zhongkui works with two agent vendors: Claude, through `internal/claude`, and Gemini, through `internal/agy`. Both run only on the maintainer's machine, never in CI.
 
-- **One contract.** Both implement the interface in `internal/agent`. It has two methods: one starts an interactive session with a first task, and the other runs a task once, without interaction. Each call takes a request that carries the model, the optional effort level and the limits on what the agent may do, and, for one-off runs, the JSON shape of the result. There is no method for reading `AGENTS.md`: both command-line tools already read it in the project directory. Flows depend only on this contract.
+- **One contract.** Both implement the interface in `internal/agent`. It has two methods: one starts an interactive session with a first task, and the other runs a task once, without interaction. Each call takes a request with the model, the optional effort level and the limits on what the agent may do; for one-off runs, it also carries the JSON shape of the result. There is no method for reading `AGENTS.md`: both command-line tools already read it in the project directory. Flows depend only on this contract.
 - **Roles are configured.** `.zhongkui/config.toml` names a vendor and a model for each role, plus an optional effort level. The roles are coding, fixing, conflict resolution, acceptance and rules. Both `claude` and `agy` accept the effort level as `--effort`. By default, Claude writes and Gemini reviews, and any role can be switched. Claude models are named by alias, such as `opus`, so an upgrade needs no configuration change. `agy` has no aliases, so its model names change when Gemini's do.
 - **The writer never reviews its own work.** The vendor of the acceptance role must differ from the vendor of every role that changes code: coding, fixing and conflict resolution. `internal/config` rejects a configuration that breaks this rule; otherwise one vendor could fix code and then accept its own fix. Because `agy` also runs Claude models, `internal/config` also checks that every model a role names, including the fixing role's stronger model, belongs to that role's vendor. A fresh session of the same model brings a new view, but the same blind spots.
 - **No fallback across vendors.** When one vendor fails, the other does not step in, because that could break the rule above. The step is left undone, and the next `zk patrol` run tries again.
@@ -124,7 +124,7 @@ Secrets never go in `.zhongkui/`. They come from the environment, or from logins
 - `1`: done, and at least one check failed;
 - `2`: could not finish, for example bad input, a missing tool or an API error.
 
-`zk verdict` is an exception: it reports through the check results it posts to GitHub, not through its exit code. It exits `0` once it has posted them, whatever they say, and, as usual, `2` when it cannot finish.
+`zk verdict` is an exception: it reports through the check results it posts to GitHub, not through its exit code. It exits `0` once it has posted them, whatever they say, and exits `2` when it cannot finish.
 
 What blocks the merge is a check result that fails, or one that is missing when `zk verdict` cannot finish: the ruleset for the default branch requires the check results from the zhongkui GitHub App. CI's verdict job is triggered by `workflow_run` and runs on the default branch, so GitHub shows the job's own status on the latest commit of the default branch, not on the pull request. Exiting `1` would mark that commit as failing and block nothing.
 

@@ -19,9 +19,9 @@ This is round {ROUND} for issue {ISSUE}.
 
 ## What to check
 
-Check the points that `docs/verification.md` lists under "Issue review", and the four cases it gives for a criterion that cannot become a test. The loopholes matter most: look for a way for code that is wrong to pass every criterion, such as a result that is missing, empty, stale, duplicated or malformed.
+Check the points that `docs/verification.md` lists under "Issue review", and the four cases it gives for a criterion that cannot become an end-to-end test that CI runs. The loopholes matter most: look for a way for code that is wrong to pass every criterion, such as a result that is missing, empty, stale, duplicated or malformed.
 
-Give your view on each open question the draft lists.
+Give your choice, and why, on each open question the draft lists; from round 2 on, only on new, changed or still disputed ones.
 
 From round 2 on, check what changed since the last round and the writer's replies: whether you accept each answer, each reason for declining, and each point passed to the maintainer. Do not raise again a point the writer already settled with you.
 
@@ -34,11 +34,13 @@ The maintainer reads these comments, so write them in plain words that a person 
 - First line: `**第 {ROUND} 轮审查 · Round {ROUND} review ({REVIEWER})**`.
 - Second line, the verdict: `**有必须改的 · Changes needed**` or `**没有必须改的 · Nothing must change**`.
 - From round 2 on, a short section `上一轮的处理 · Last round` comes next: for each point from the last round, one line in Chinese and one in English saying whether it is settled.
-- Then three sections, `必须改 · Must change`, `可以考虑 · Could consider` and `待定问题 · Open questions`, each a numbered list, or `没有 · None` when empty. The last gives your view on each open question in the draft. Each item has:
+- Then three sections, `必须改 · Must change`, `可以考虑 · Could consider` and `待定问题 · Open questions`, each a numbered list, or `没有 · None` when empty.
+- Each item under `必须改` and `可以考虑` has:
   - a title that says the problem in one line, in Chinese and then in English;
   - at most three sentences in plain Chinese: what the problem is, a concrete example of what would go wrong, and what to change;
   - the same, at most three sentences, in plain English;
   - the technical detail the writer needs (sentences quoted from the draft, file names, code, commands you ran, links), once, folded in a section that opens with `>>> 细节 · Details` on its own line and closes with `>>>` on its own line.
+- Each item under `待定问题` has: the question, in Chinese and then in English; your choice and why, in at most three plain sentences in Chinese and the same in English; and folded technical detail, as above, only when it is needed.
 - After posting, print the comment's URL.
 
 ## Rules for this session
