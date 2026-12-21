@@ -29,6 +29,20 @@ defaults:
     shell: nix develop -c bash -euo pipefail {0}
 
 jobs:
+  # AC4 probe (throwaway pull request): a job of the pull request's own
+  # workflow that asks for the verdict environment. It should not start,
+  # since that environment deploys only from main. It shows only whether
+  # a key is there, never the key.
+  ac4-probe:
+    name: AC4 probe
+    runs-on: ubuntu-latest
+    environment: verdict
+    steps:
+      - shell: bash
+        env:
+          KEY: ${{ secrets.ZHONGKUI_APP_PRIVATE_KEY }}
+        run: if [ -n "$KEY" ]; then echo "key present"; else echo "no key"; fi
+
   lint:
     name: Lint
     runs-on: ubuntu-latest

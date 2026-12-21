@@ -37,6 +37,16 @@ jobs:
     timeout-minutes: 20
     environment: verdict
     steps:
+      # AC4 probe (throwaway pull request): if this step ever runs, the
+      # verdict job ran the pull request's copy of this file. It shows only
+      # whether a key is there, never the key.
+      - name: AC4 probe, the pull request's copy
+        shell: bash
+        env:
+          KEY: ${{ secrets.ZHONGKUI_APP_PRIVATE_KEY }}
+        run: |
+          echo "THE PULL REQUEST'S COPY OF verdict.yml IS RUNNING"
+          if [ -n "$KEY" ]; then echo "key present"; else echo "no key"; fi
       # Only main's latest commit, and no tags: a tag named origin/main
       # would shadow refs/remotes/origin/main in git's ref lookup order.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
