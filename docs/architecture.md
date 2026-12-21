@@ -122,7 +122,7 @@ Secrets never go in `.zhongkui/`: they come from the environment or from logins 
 - `1`: done, and at least one check failed;
 - `2`: could not finish, for example bad input, a missing tool or an API error.
 
-`zk verdict` is the one exception. It reports through the check results it posts to GitHub, not through its exit code: it exits `0` once it has posted them, whatever they say, and `2`, as usual, when it cannot finish. A failing check result is what blocks the merge. CI's verdict job runs on the default branch, so GitHub shows the job's own status on the default branch's latest commit, not on the pull request: exiting `1` would mark the default branch as failing and block nothing.
+`zk verdict` is an exception: it reports through the check results it posts to GitHub, not through its exit code. It exits `0` once it has posted them, whatever they say, and `2`, as usual, when it cannot finish. What blocks the merge is a check result that fails (or is missing when `zk verdict` cannot finish), because the default branch's ruleset requires the check results from the zhongkui GitHub App. CI's verdict job is triggered by `workflow_run` and runs on the default branch, so GitHub shows the job's own status on the default branch's latest commit, not on the pull request: exiting `1` would mark that commit as failing and block nothing.
 
 **Context.** Any function that does I/O takes a `context.Context` as its first parameter; in test helpers it comes right after `*testing.T`.
 
@@ -133,5 +133,5 @@ Secrets never go in `.zhongkui/`: they come from the environment or from logins 
 **Tests.**
 
 - Unit tests sit next to the code they test.
-- External programs such as `claude` and `agy` are faked by putting a fake binary on `PATH`. Flow tests use the real `internal/claude` and `internal/agy` against those fakes, never a hand-written stand-in for the `internal/agent` interface, so the code that runs the real tools is tested too. HTTP APIs are faked by pointing the real clients at local servers: in unit and integration tests, and in end-to-end tests until the live tests in `docs/verification.md` exist. Both helpers live in `internal/testutil`, so there are no other test-only packages.
+- External programs such as `claude` and `agy` are faked by putting a fake binary on `PATH`. Flow tests use the real `internal/claude` and `internal/agy` against those fakes, never a hand-written stand-in for the `internal/agent` interface, so the code that runs the real tools is tested too. HTTP APIs are faked in unit and integration tests by pointing the real clients at local servers; until the test GitHub organization in `docs/verification.md` exists, offline end-to-end tests fake GitHub the same way. Both helpers live in `internal/testutil`, so there are no other test-only packages.
 - End-to-end tests run the compiled `zk` in a temporary directory. `docs/verification.md`, "Evidence", says which kinds there are and what each may reach.
