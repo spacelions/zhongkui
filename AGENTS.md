@@ -1,6 +1,6 @@
 # AGENTS.md
 
-This file says how coding agents work in this repository. Read these documents first. This file does not repeat what they say:
+This file says how coding agents work in this very repository. Read these documents first. This file does not repeat what they say:
 
 - [docs/brief.md](docs/brief.md): what zhongkui is and what it will not do.
 - [docs/architecture.md](docs/architecture.md): the layers, the modules, and where new code goes.
