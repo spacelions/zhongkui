@@ -14,8 +14,8 @@
 // success or a failure.
 //
 // A failed check is a result to post, not an error. Run returns an error
-// only when it cannot judge the commit or post the result, and then
-// nothing has been posted.
+// only when it cannot judge the commit, so it posts nothing, or when
+// GitHub does not take the result.
 package verdict
 
 import (

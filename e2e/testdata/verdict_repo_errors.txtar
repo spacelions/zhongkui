@@ -1,9 +1,9 @@
 # SPA-155 AC4: when zk verdict cannot read what it judges, it says why in
 # the same words as zk verify (SPA-150 AC3 and AC4): outside a git
 # repository, without origin/main, without settings on it, or with broken
-# settings. So it does when the --head commit has no common commit with
-# origin/main. Each time it exits 2, prints nothing on stdout, and sends
-# GitHub nothing.
+# settings. Nor can it finish when the --head commit has no common commit
+# with origin/main. Each time it exits 2, prints nothing on stdout, and
+# sends GitHub nothing.
 
 env GITHUB_TOKEN=token-for-tests
 env GITHUB_REPOSITORY=owner/name
