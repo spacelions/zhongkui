@@ -12,9 +12,10 @@
 // error.
 //
 // Every request asks for API version 2026-03-10 and sends its body as
-// JSON. When GitHub answers with a status other than the one the call
-// expects, the error gives the status and the message from GitHub's JSON
-// reply, if it has one.
+// JSON. Each call reads GitHub's whole answer, so the next call through
+// the same Client can reuse the connection. When GitHub answers with a
+// status other than the one the call expects, the error gives the status
+// and the message from GitHub's JSON reply, if it has one.
 package github
 
 import (
@@ -23,6 +24,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 )
@@ -69,9 +71,12 @@ func (c Client) post(
 	if err != nil {
 		return err
 	}
-	// The answer is in by now: an error from closing the body changes
-	// nothing.
-	defer func() { _ = resp.Body.Close() }()
+	defer func() {
+		// Read the rest of the answer, so that the next call can reuse the
+		// connection. The answer is in by now: errors here change nothing.
+		_, _ = io.Copy(io.Discard, resp.Body)
+		_ = resp.Body.Close()
+	}()
 	if resp.StatusCode != http.StatusCreated {
 		return failure(resp)
 	}

@@ -2,10 +2,12 @@ package github
 
 import (
 	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 
@@ -77,6 +79,37 @@ Authorization: Bearer token-for-tests
 		if got.Header.Get(name) != value {
 			t.Errorf("header %s = %q, want %q", name, got.Header.Get(name), value)
 		}
+	}
+}
+
+// TestCreateCheckRunReusesConnection checks that a call reads GitHub's
+// whole answer, so the next call through the same client reuses the
+// connection instead of opening another. Go's transport itself reads up to
+// 256 KiB of an answer left unread, in the background, so this answer is
+// longer: only the call's own reading lets the connection be reused.
+func TestCreateCheckRunReusesConnection(t *testing.T) {
+	t.Setenv("GITHUB_TOKEN", testToken)
+	long := `{"padding": "` + strings.Repeat("x", 512<<10) + `"}`
+	server := httptest.NewUnstartedServer(
+		testutil.NewFakeAPI(http.StatusCreated, long),
+	)
+	var conns atomic.Int32
+	server.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+		if state == http.StateNew {
+			conns.Add(1)
+		}
+	}
+	server.Start()
+	t.Cleanup(server.Close)
+	client := New(server.URL)
+	for range 2 {
+		err := client.CreateCheckRun(t.Context(), "owner/name", failed)
+		if err != nil {
+			t.Fatalf("CreateCheckRun: %v", err)
+		}
+	}
+	if n := conns.Load(); n != 1 {
+		t.Errorf("two calls opened %d connections, want 1", n)
 	}
 }
 
