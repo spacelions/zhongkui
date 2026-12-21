@@ -172,7 +172,7 @@ Authorization: Bearer token-for-tests
   "head_sha": "cd5e6903ddd93793e5c8fe991c284b3c8e275632",
   "name": "hard checks",
   "output": {
-    "summary": "build: failed\n\nNo result was handed in.\n\nlint: passed\n\ntest: passed\n\nsecurity: failed\n\nNo result was handed in.\n\nThese files hold no result that zk can read:\n\n```\nbuild.json: the file is empty\nbuild/result.json: not JSON: unexpected EOF\nsecurity/deep/er/result.json: security: no \"ran\" list\n```\n\nNot verified yet:\n\n- coverage, which CI still checks in a step of its own\n- an end-to-end test for every acceptance criterion\n- a test that fails before a bug fix and passes after it",
+    "summary": "build: failed\n\nNo result was handed in.\n\nlint: passed\n\ntest: passed\n\nsecurity: failed\n\nNo result was handed in.\n\nThese files hold no result that zk can read:\n\n```\nbuild.json: the file is empty\nbuild/result.json: not JSON: unexpected end of JSON input\nsecurity/deep/er/result.json: security: no \"ran\" list\n```\n\nNot verified yet:\n\n- coverage, which CI still checks in a step of its own\n- an end-to-end test for every acceptance criterion\n- a test that fails before a bug fix and passes after it",
     "title": "Hard checks failed"
   },
   "status": "completed"

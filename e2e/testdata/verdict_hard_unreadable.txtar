@@ -3,7 +3,11 @@
 # JSON, an unknown part, an extra field, a missing or null "failed", a
 # missing or null lint "findings", a missing or null "ran" (as in SPA-154's
 # results, for build and for lint alike), a second result after a valid
-# one, and a lint result with "failed". The summary lists each file by its
+# one, and a lint result with "failed". So does a key that comes twice,
+# where encoding/json would let the last value win, at the top or inside
+# a finding; a null item in "ran", "failed" or "findings", which
+# encoding/json would read as an empty one; and a finding key in another
+# case, which encoding/json would match. The summary lists each file by its
 # path from the results directory, sorted, with the part when the file
 # names a known one, and the reason; the checks not verified are still
 # listed. Every part also has a valid result that passed, so each file is
@@ -119,6 +123,24 @@ build passed
 {"part": "build", "ran": ["go build ./..."], "failed": []}
 -- results/bad/lint-failed.json --
 {"part": "lint", "ran": ["golangci-lint run ./..."], "failed": []}
+-- results/bad/twice-failed.json --
+{"part": "build", "ran": ["go build ./..."], "failed": ["go build ./..."], "failed": []}
+-- results/bad/twice-ran.json --
+{"part": "build", "ran": [], "ran": ["go build ./..."], "failed": []}
+-- results/bad/twice-part.json --
+{"part": "test", "part": "build", "ran": ["go build ./..."], "failed": []}
+-- results/bad/twice-findings.json --
+{"part": "lint", "ran": ["golangci-lint run ./..."], "findings": [{"rule": "lll", "file": "a.go", "line": 3, "column": 1, "message": "long"}], "findings": []}
+-- results/bad/twice-in-finding.json --
+{"part": "lint", "ran": ["golangci-lint run ./..."], "findings": [{"rule": "lll", "file": "a.go", "line": 3, "column": 1, "message": "long", "message": ""}]}
+-- results/bad/null-in-ran.json --
+{"part": "build", "ran": ["go build ./...", null], "failed": []}
+-- results/bad/null-in-failed.json --
+{"part": "test", "ran": ["go test ./..."], "failed": [null]}
+-- results/bad/null-in-findings.json --
+{"part": "lint", "ran": ["golangci-lint run ./..."], "findings": [null]}
+-- results/bad/finding-key-case.json --
+{"part": "lint", "ran": ["golangci-lint run ./..."], "findings": [{"Rule": "lll", "file": "a.go", "line": 3, "column": 1, "message": "long"}]}
 -- want.txt --
 POST /repos/owner/name/check-runs
 Authorization: Bearer token-for-tests
@@ -139,7 +161,7 @@ Authorization: Bearer token-for-tests
   "head_sha": "cd5e6903ddd93793e5c8fe991c284b3c8e275632",
   "name": "hard checks",
   "output": {
-    "summary": "build: passed\n\nlint: passed\n\ntest: passed\n\nsecurity: passed\n\nThese files hold no result that zk can read:\n\n```\nbad/empty.json: the file is empty\nbad/extra-field.json: build: unknown field \"passed\"\nbad/lint-failed.json: lint: unknown field \"failed\"\nbad/no-failed.json: test: no \"failed\" list\nbad/no-findings.json: lint: no \"findings\" list\nbad/not-json.json: not JSON: invalid character 'b' looking for beginning of value\nbad/null-failed.json: test: no \"failed\" list\nbad/null-findings.json: lint: no \"findings\" list\nbad/null-ran-lint.json: lint: no \"ran\" list\nbad/null-ran.json: security: no \"ran\" list\nbad/old-build.json: build: no \"ran\" list\nbad/old-lint.json: lint: no \"ran\" list\nbad/two-results.json: something follows the result\nbad/unknown-part.json: unknown part \"deploy\"\n```\n\nNot verified yet:\n\n- coverage, which CI still checks in a step of its own\n- an end-to-end test for every acceptance criterion\n- a test that fails before a bug fix and passes after it",
+    "summary": "build: passed\n\nlint: passed\n\ntest: passed\n\nsecurity: passed\n\nThese files hold no result that zk can read:\n\n```\nbad/empty.json: the file is empty\nbad/extra-field.json: build: unknown field \"passed\"\nbad/finding-key-case.json: lint: finding 1: unknown field \"Rule\"\nbad/lint-failed.json: lint: unknown field \"failed\"\nbad/no-failed.json: test: no \"failed\" list\nbad/no-findings.json: lint: no \"findings\" list\nbad/not-json.json: not JSON: invalid character 'b' looking for beginning of value\nbad/null-failed.json: test: no \"failed\" list\nbad/null-findings.json: lint: no \"findings\" list\nbad/null-in-failed.json: test: item 1 of \"failed\" is null\nbad/null-in-findings.json: lint: item 1 of \"findings\" is null\nbad/null-in-ran.json: build: item 2 of \"ran\" is null\nbad/null-ran-lint.json: lint: no \"ran\" list\nbad/null-ran.json: security: no \"ran\" list\nbad/old-build.json: build: no \"ran\" list\nbad/old-lint.json: lint: no \"ran\" list\nbad/twice-failed.json: duplicate field \"failed\"\nbad/twice-findings.json: duplicate field \"findings\"\nbad/twice-in-finding.json: lint: finding 1: duplicate field \"message\"\nbad/twice-part.json: duplicate field \"part\"\nbad/twice-ran.json: duplicate field \"ran\"\nbad/two-results.json: something follows the result\nbad/unknown-part.json: unknown part \"deploy\"\n```\n\nNot verified yet:\n\n- coverage, which CI still checks in a step of its own\n- an end-to-end test for every acceptance criterion\n- a test that fails before a bug fix and passes after it",
     "title": "Hard checks failed"
   },
   "status": "completed"

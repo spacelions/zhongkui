@@ -13,8 +13,11 @@
 // null, and <, > and & stay as they are. ReadResult reads such a file back
 // from the bytes it is handed, strictly: anything but exactly one result
 // of a part that internal/config lists, with exactly that part's keys,
-// spelled as they are, and its lists present, holds no result, and
-// ReadResult says why.
+// each once and spelled as it is, its lists present and holding no null,
+// and findings that are objects with exactly a finding's keys, holds no
+// result, and ReadResult says why. It reads each object token by token,
+// because encoding/json alone would let the last of two values under one
+// key win, match keys in any case, and read a null item as an empty one.
 //
 // zk verdict posts two check results on GitHub, named ProtectedFilesCheck
 // and HardChecksCheck. ProtectedCheckRun and HardChecksCheckRun write

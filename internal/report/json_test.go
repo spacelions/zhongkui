@@ -166,6 +166,10 @@ func TestReadResult(t *testing.T) {
 	}
 }
 
+// finding is a finding as LintJSON writes it.
+const finding = `{"rule": "lll", "file": "a.go", "line": 3, "column": 0,` +
+	` "message": "long"}`
+
 func TestReadResultProblems(t *testing.T) {
 	tests := []struct {
 		name, data, want string
@@ -176,7 +180,16 @@ func TestReadResultProblems(t *testing.T) {
 			"not JSON", "build passed",
 			"not JSON: invalid character 'b' looking for beginning of value",
 		},
-		{"cut short", `{"part": "build"`, "not JSON: unexpected EOF"},
+		{"cut short", `{"part": "build"`, "not JSON: unexpected end of JSON input"},
+		{"cut after a key", `{"part":`, "not JSON: unexpected end of JSON input"},
+		{
+			"closed with a bracket", `{"part": "build"]`,
+			"not JSON: invalid character ']' after object key:value pair",
+		},
+		{
+			"key not a string", `{1: "build"}`,
+			"not JSON: object member name must be a string",
+		},
 		{
 			"a list", `[{"part": "build", "ran": [], "failed": []}]`,
 			"not a JSON object",
@@ -265,21 +278,100 @@ func TestReadResultProblems(t *testing.T) {
 		{
 			"ran not a list",
 			`{"part": "build", "ran": "go build ./...", "failed": []}`,
-			`build: "ran" is a JSON string, the wrong type`,
+			`build: "ran" is not a list`,
 		},
 		{
 			"finding line not a number",
 			`{"part": "lint", "ran": [], "findings": [` +
 				`{"rule": "lll", "file": "a.go", "line": "3", "column": 0,` +
 				` "message": "long"}]}`,
-			`lint: "findings.0.line" is a JSON string, the wrong type`,
+			`lint: finding 1: "line" is not a whole number`,
 		},
 		{
 			"finding with an extra field",
 			`{"part": "lint", "ran": [], "findings": [` +
 				`{"rule": "lll", "file": "a.go", "line": 3, "column": 0,` +
 				` "message": "long", "severity": "error"}]}`,
-			`lint: unknown field "severity"`,
+			`lint: finding 1: unknown field "severity"`,
+		},
+		// encoding/json would let the last value under a key win.
+		{
+			"failed twice",
+			`{"part": "build", "ran": ["go build ./..."],` +
+				` "failed": ["go build ./..."], "failed": []}`,
+			`duplicate field "failed"`,
+		},
+		{
+			"ran twice",
+			`{"part": "build", "ran": [], "ran": ["go build ./..."],` +
+				` "failed": []}`,
+			`duplicate field "ran"`,
+		},
+		{
+			"part twice",
+			`{"part": "test", "part": "build", "ran": ["go build ./..."],` +
+				` "failed": []}`,
+			`duplicate field "part"`,
+		},
+		{
+			"findings twice",
+			`{"part": "lint", "ran": ["golangci-lint run ./..."],` +
+				` "findings": [` + finding + `], "findings": []}`,
+			`duplicate field "findings"`,
+		},
+		{
+			"a finding's key twice",
+			`{"part": "lint", "ran": [], "findings": [{"rule": "lll",` +
+				` "rule": "", "file": "a.go", "line": 3, "column": 0,` +
+				` "message": "long"}]}`,
+			`lint: finding 1: duplicate field "rule"`,
+		},
+		// encoding/json would decode a null item as a zero value.
+		{
+			"null in ran",
+			`{"part": "build", "ran": ["go build ./...", null], "failed": []}`,
+			`build: item 2 of "ran" is null`,
+		},
+		{
+			"null in failed", `{"part": "test", "ran": [], "failed": [null]}`,
+			`test: item 1 of "failed" is null`,
+		},
+		{
+			"null in findings",
+			`{"part": "lint", "ran": [], "findings": [null]}`,
+			`lint: item 1 of "findings" is null`,
+		},
+		{
+			"ran item not a string",
+			`{"part": "build", "ran": [1], "failed": []}`,
+			`build: item 1 of "ran" is not a string`,
+		},
+		{
+			"failed not a list", `{"part": "test", "ran": [], "failed": {}}`,
+			`test: "failed" is not a list`,
+		},
+		{
+			"finding key in another case",
+			`{"part": "lint", "ran": [], "findings": [{"Rule": "lll",` +
+				` "file": "a.go", "line": 3, "column": 0, "message": "long"}]}`,
+			`lint: finding 1: unknown field "Rule"`,
+		},
+		{
+			"finding without a key",
+			`{"part": "lint", "ran": [], "findings": [{"rule": "lll",` +
+				` "file": "a.go", "line": 3, "message": "long"}]}`,
+			`lint: finding 1: no "column"`,
+		},
+		{
+			"finding with a null value",
+			`{"part": "lint", "ran": [], "findings": [{"rule": "lll",` +
+				` "file": "a.go", "line": 3, "column": 0, "message": null}]}`,
+			`lint: finding 1: "message" is null`,
+		},
+		{
+			"finding not an object",
+			`{"part": "lint", "ran": [], "findings": [` + finding + `, 3]}`,
+			`lint: finding 2: not a JSON object`,
 		},
 	}
 	for _, tt := range tests {
