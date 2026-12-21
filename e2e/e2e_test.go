@@ -7,6 +7,10 @@
 // "# SPA-<number> AC<n>: <text>". testscript has no check for an exact exit
 // code, so the exitcode command adds one: exitcode 2 zk nosuch.
 //
+// zk verify runs the declared commands through nix, so every script that
+// declares a command puts a fake nix of its own first on PATH, and no
+// script runs the real one.
+//
 // When GOCOVERDIR is set, as in CI, zk is built with coverage. testscript
 // runs the scripts in parallel, and parallel processes writing coverage to
 // one directory can collide, so each script gets a directory of its own.

@@ -1,0 +1,124 @@
+# SPA-152 AC2: zk verify judges each declared command by its exit code
+# alone, and still runs the rest after one fails. On stdout it lists the
+# failed commands under "commands failed:", in the order they ran, each as
+# its key and command line, followed by its output, stdout and stderr in
+# the order written, every line indented by four spaces. stderr stays
+# empty and the exit code is 1. The protected-files check works as before:
+# when it fails too, its report comes first, then a blank line.
+#
+# The fake nix notes its arguments in nix.log and runs the command without
+# Nix.
+
+chmod 755 bin/nix
+chmod 755 bin/go
+env PATH=$WORK/bin${:}$PATH
+
+exec git init -q -b main
+mkdir .zhongkui
+cp example.toml .zhongkui/config.toml
+cp text AGENTS.md
+exec git add .zhongkui AGENTS.md
+exec git commit -q -m 'first'
+
+# Printing an error does not fail a command, and printing nothing does not
+# pass one. Every command runs, and each security command counts on its
+# own. The empty line in the output is indented too: in want_many.txt it
+# holds four spaces.
+exec git checkout -q -b many
+cp many.toml .zhongkui/config.toml
+exec git commit -q -am 'declare many commands'
+exitcode 1 zk verify --base many
+cmp stdout want_many.txt
+! stderr .
+cmp nix.log want_many_nix.txt
+
+# The issue's example: the current commit changed AGENTS.md, and go build
+# fails. The protected files come first, then a blank line.
+exec git checkout -q -b change main
+cp more AGENTS.md
+exec git commit -q -am 'change AGENTS.md'
+exitcode 1 zk verify --base main
+cmp stdout want_example.txt
+! stderr .
+
+# When every command passes, only the protected files show.
+exec git checkout -q -b passing main
+cp passing.toml .zhongkui/config.toml
+exec git commit -q -am 'declare a command that passes'
+exec git checkout -q change
+exitcode 1 zk verify --base passing
+cmp stdout want_protected.txt
+! stderr .
+
+-- bin/nix --
+#!/bin/sh
+# A fake nix: it notes its arguments in $WORK/nix.log and takes only
+# develop --no-update-lock-file -c <program> [<argument>...], running the
+# program without Nix.
+printf '%s\n' "$*" >> "$WORK/nix.log"
+if [ "$1" != develop ] || [ "$2" != --no-update-lock-file ] ||
+	[ "$3" != -c ]; then
+	echo "fake nix: unexpected arguments: $*" >&2
+	exit 99
+fi
+shift 3
+exec "$@"
+-- bin/go --
+#!/bin/sh
+# A fake go whose build fails as in the issue's example.
+echo '# github.com/spacelions/zhongkui/internal/check'
+echo 'internal/check/protected.go:12:2: undefined: foo' >&2
+exit 1
+-- example.toml --
+[protected]
+documents = ["AGENTS.md"]
+
+[commands]
+build = "go build ./..."
+-- many.toml --
+[commands]
+build = "exit 1"
+test = "echo 'FAIL: it only looks like a failure' >&2"
+security = [
+  "echo out 1; echo err 1 >&2; echo; echo out 2; printf 'err 2' >&2; exit 3",
+  "echo passes",
+  "exit 2",
+]
+-- passing.toml --
+[protected]
+documents = ["AGENTS.md"]
+
+[commands]
+build = "echo built"
+-- text --
+text
+-- more --
+more text
+-- want_many.txt --
+commands failed:
+  build: exit 1
+  security: echo out 1; echo err 1 >&2; echo; echo out 2; printf 'err 2' >&2; exit 3
+    out 1
+    err 1
+    
+    out 2
+    err 2
+  security: exit 2
+-- want_many_nix.txt --
+develop --no-update-lock-file -c true
+develop --no-update-lock-file -c sh -c exit 1
+develop --no-update-lock-file -c sh -c echo 'FAIL: it only looks like a failure' >&2
+develop --no-update-lock-file -c sh -c echo out 1; echo err 1 >&2; echo; echo out 2; printf 'err 2' >&2; exit 3
+develop --no-update-lock-file -c sh -c echo passes
+develop --no-update-lock-file -c sh -c exit 2
+-- want_example.txt --
+protected files changed:
+  AGENTS.md
+
+commands failed:
+  build: go build ./...
+    # github.com/spacelions/zhongkui/internal/check
+    internal/check/protected.go:12:2: undefined: foo
+-- want_protected.txt --
+protected files changed:
+  AGENTS.md

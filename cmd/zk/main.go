@@ -1,9 +1,10 @@
 // Command zk verifies code that coding agents write.
 //
 // main builds the flows each command runs, here zk verify's on the
-// repository in the current directory, and runs internal/cli with them and
-// the process's arguments and output streams, under a context that Ctrl-C
-// cancels. When a check fails, the command has already written its report,
+// repository in the current directory, with the Nix dev shell for its
+// declared commands, and runs internal/cli with them and the process's
+// arguments and output streams, under a context that Ctrl-C cancels.
+// When a check fails, the command has already written its report,
 // and main exits with code 1. When the command fails in any other way, main
 // prints its error to the standard error stream after "zk: " and exits with
 // code 2: zk could not finish.
@@ -21,6 +22,7 @@ import (
 
 	"github.com/spacelions/zhongkui/internal/cli"
 	"github.com/spacelions/zhongkui/internal/git"
+	"github.com/spacelions/zhongkui/internal/nix"
 	"github.com/spacelions/zhongkui/internal/verify"
 )
 
@@ -34,7 +36,7 @@ func main() {
 		Args:    os.Args[1:],
 		Stdout:  os.Stdout,
 		Stderr:  os.Stderr,
-		Verify:  verify.New(git.Repo{Dir: "."}),
+		Verify:  verify.New(git.Repo{Dir: "."}, nix.Shell{}),
 	})
 	stop()
 	if errors.Is(err, cli.ErrChecksFailed) {
