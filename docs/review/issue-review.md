@@ -26,15 +26,16 @@ From round 2 on, check only what changed since the last round, and whether you a
 
 Post exactly one new comment on {ISSUE}. Do not reply inside another comment's thread, and post nothing else.
 
-The maintainer reads these comments, so write them in plain Chinese that a person who does not read code can follow.
+The maintainer reads these comments, so write them in plain words that a person who does not read code can follow. Write everything once in Chinese and once in English, with the same meaning; the technical detail appears only once.
 
-- First line: `**第 {ROUND} 轮审查（{REVIEWER}）**`.
-- Second line, the verdict: `**有必须改的**` or `**没有必须改的**`.
-- From round 2 on, a short section `上一轮的处理` comes next: for each point from the last round, one line saying whether it is settled.
-- Then two sections, `必须改` and `可以考虑`, each a numbered list, or `没有` when empty. Each item has:
-  - a title that says the problem in one line;
+- First line: `**第 {ROUND} 轮审查 · Round {ROUND} review ({REVIEWER})**`.
+- Second line, the verdict: `**有必须改的 · Changes needed**` or `**没有必须改的 · Nothing must change**`.
+- From round 2 on, a short section `上一轮的处理 · Last round` comes next: for each point from the last round, one line in Chinese and one in English saying whether it is settled.
+- Then two sections, `必须改 · Must change` and `可以考虑 · Could consider`, each a numbered list, or `没有 · None` when empty. Each item has:
+  - a title that says the problem in one line, in Chinese and then in English;
   - at most three sentences in plain Chinese: what the problem is, a concrete example of what would go wrong, and what to change;
-  - the technical detail the writer needs (sentences quoted from the draft, file names, code, commands you ran, links), folded in a section that opens with `>>> 细节` on its own line and closes with `>>>` on its own line.
+  - the same, at most three sentences, in plain English;
+  - the technical detail the writer needs (sentences quoted from the draft, file names, code, commands you ran, links), once, folded in a section that opens with `>>> 细节 · Details` on its own line and closes with `>>>` on its own line.
 - After posting, print the comment's URL.
 
 ## Rules for this session

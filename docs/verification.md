@@ -57,8 +57,8 @@ The review happens on the Linear issue, where the maintainer can read it:
 
 - **Each round:** the reviewer posts one new comment on the issue. It starts with a verdict, then lists what must change and what could. Each item says, in plain language, what the problem is, an example of what would go wrong, and what to change; the technical detail follows, folded away. The writer replies in that comment's thread, handles every item in one of the four ways that "Protected-document review" lists, and puts the new draft in the issue description. The next round checks only what changed, and whether the reasons for declining hold.
 - **Stop** after 3 rounds, or when the reviewer has nothing left that must change. Points still in dispute go into the summary, with each side's reasons.
-- **Plain language both ways.** The comments are written for the maintainer, who should not need the code to follow them.
-- **The maintainer gets a summary:** one screen in plain language, posted by the writer, saying what the issue does, what the review changed, what it did not change and why, and what is left to decide, each with a recommendation.
+- **Plain language both ways.** The comments are written for the maintainer, who should not need the code to follow them. Each comment says everything once in Chinese and once in English, and gives the technical detail only once.
+- **The maintainer gets a summary:** one screen in plain language, in Chinese and in English, posted by the writer, saying what the issue does, what the review changed, what it did not change and why, and what is left to decide, each with a recommendation.
 
 The issue's status shows who has to act. It is Spec Review while the writer and the reviewer go back and forth, and Awaiting Approval once the summary is posted. When they cannot go on without the maintainer's answer, it is Needs Clarification until the maintainer answers, and then goes back to Spec Review. The maintainer approves an issue by moving it to Todo; no agent ever does. After approval, the writer only removes the draft notice and writes in the options the maintainer chose. Any later change to the criteria goes through review again.
 
