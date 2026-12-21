@@ -100,31 +100,38 @@ func (f Flow) settings(
 	return settings, nil
 }
 
+// declaredCommand is a command that the settings declare, before it runs:
+// its key in the settings and its command line.
+type declaredCommand struct {
+	key, line string
+}
+
 // declared returns the commands in cmds that pass or fail by their exit
 // code, in the order they run: build, test, then each security command in
 // the order listed. An empty command is not declared.
-func declared(cmds config.Commands) []report.Command {
-	list := []report.Command{
-		{Key: "build", Line: cmds.Build},
-		{Key: "test", Line: cmds.Test},
+func declared(cmds config.Commands) []declaredCommand {
+	list := []declaredCommand{
+		{key: "build", line: cmds.Build},
+		{key: "test", line: cmds.Test},
 	}
 	for _, line := range cmds.Security {
-		list = append(list, report.Command{Key: "security", Line: line})
+		list = append(list, declaredCommand{key: "security", line: line})
 	}
-	return slices.DeleteFunc(list, func(c report.Command) bool {
-		return c.Line == ""
+	return slices.DeleteFunc(list, func(c declaredCommand) bool {
+		return c.line == ""
 	})
 }
 
 // runCommands runs cmds in order inside the Nix dev shell, from the
 // repository's top directory, after checking that nix can enter the dev
-// shell, and fills in each one's exit code and output. With no commands it
-// runs nothing, not even nix.
+// shell, and returns what each one did. A command joins the result only
+// once it ran, so one that did not run cannot count as passing. With no
+// commands it runs nothing, not even nix.
 func (f Flow) runCommands(
-	ctx context.Context, cmds []report.Command,
+	ctx context.Context, cmds []declaredCommand,
 ) ([]report.Command, error) {
 	if len(cmds) == 0 {
-		return cmds, nil
+		return nil, nil
 	}
 	root, err := f.repo.Root(ctx)
 	if err != nil {
@@ -133,13 +140,18 @@ func (f Flow) runCommands(
 	if err := f.shell.Enter(ctx, root); err != nil {
 		return nil, err
 	}
-	for i, c := range cmds {
-		res, err := f.shell.Run(ctx, root, c.Line)
+	ran := make([]report.Command, 0, len(cmds))
+	for _, c := range cmds {
+		res, err := f.shell.Run(ctx, root, c.line)
 		if err != nil {
 			return nil, err
 		}
-		cmds[i].ExitCode = res.ExitCode
-		cmds[i].Output = string(res.Output)
+		ran = append(ran, report.Command{
+			Key:      c.key,
+			Line:     c.line,
+			ExitCode: res.ExitCode,
+			Output:   string(res.Output),
+		})
 	}
-	return cmds, nil
+	return ran, nil
 }
