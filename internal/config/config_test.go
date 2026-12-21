@@ -2,6 +2,7 @@ package config
 
 import (
 	"os"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -59,5 +60,48 @@ func TestParseErrors(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestParts(t *testing.T) {
+	want := []string{"build", "lint", "test", "security"}
+	if got := Parts(); !slices.Equal(got, want) {
+		t.Errorf("Parts = %q, want %q", got, want)
+	}
+}
+
+func TestDeclared(t *testing.T) {
+	cmds := Commands{
+		Build:    "go build ./...",
+		Lint:     "golangci-lint run ./...",
+		Test:     "go test ./...",
+		Security: []string{"gitleaks git", "", "govulncheck ./..."},
+	}
+	tests := []struct {
+		cmds Commands
+		part string
+		want []string
+	}{
+		{cmds, "build", []string{"go build ./..."}},
+		{cmds, "lint", []string{"golangci-lint run ./..."}},
+		{cmds, "test", []string{"go test ./..."}},
+		// In the order listed, without the empty one.
+		{cmds, "security", []string{"gitleaks git", "govulncheck ./..."}},
+		{cmds, "deploy", nil},
+		{cmds, "", nil},
+		// Missing or empty declares nothing.
+		{Commands{}, "build", nil},
+		{Commands{Lint: ""}, "lint", nil},
+		{Commands{Security: []string{"", ""}}, "security", nil},
+	}
+	for _, tt := range tests {
+		if got := tt.cmds.Declared(tt.part); !slices.Equal(got, tt.want) {
+			t.Errorf("Declared(%q) = %q, want %q", tt.part, got, tt.want)
+		}
+	}
+	// Declared leaves the settings as they were.
+	want := []string{"gitleaks git", "", "govulncheck ./..."}
+	if !slices.Equal(cmds.Security, want) {
+		t.Errorf("Declared changed Security to %q", cmds.Security)
 	}
 }

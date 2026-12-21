@@ -32,12 +32,16 @@
 //
 // A run can also take one part alone, as CI's parallel jobs do: one of
 // Parts, the commands declared under that key of the settings' [commands]
-// table. It runs them as above and nothing else: it neither gets the
+// table. internal/config lists the parts and gives the commands that each
+// declares; Parts only passes its list on, for internal/cli. A run of one
+// part runs its commands as above and nothing else: it neither gets the
 // changed files nor runs the protected-files check, so it needs no commit
 // that the current commit shares with the base branch, which a shallow
 // clone lacks. Its report holds that part's section alone, and
 // internal/report also writes the part's result as JSON, for CI's verdict
-// job to read.
+// job to read. The flow notes each command once it ran, lint's too, and
+// the JSON lists them as declared, in the order they ran, so a command
+// that did not run never looks like one that passed.
 package verify
 
 import (
@@ -64,9 +68,10 @@ func New(repo git.Repo, shell nix.Shell) Flow {
 }
 
 // Parts returns the names of the parts that Run runs alone: the keys of
-// the settings' [commands] table, in the table's order.
+// the settings' [commands] table, in the table's order, as config.Parts
+// lists them.
 func Parts() []string {
-	return []string{"build", "lint", "test", "security"}
+	return config.Parts()
 }
 
 // Result is what Run found.
@@ -94,8 +99,8 @@ func (f Flow) Run(ctx context.Context, base, part string) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	cmds := pick(settings.Commands, part)
-	lint, err := f.lintCommand(ctx, branch, cmds.Lint)
+	cmds := settings.Commands
+	lint, err := f.lintCommand(ctx, branch, lintLine(cmds, part))
 	if err != nil {
 		return Result{}, err
 	}
@@ -103,27 +108,11 @@ func (f Flow) Run(ctx context.Context, base, part string) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	ran, findings, err := f.runCommands(ctx, declared(cmds), lint)
+	ran, err := f.runCommands(ctx, declared(cmds, part), lint)
 	if err != nil {
 		return Result{}, err
 	}
-	return result(part, touched, check.Commands(ran), findings), nil
-}
-
-// pick returns the commands in cmds that part runs: for one of Parts, only
-// those under its key; for "", every one.
-func pick(cmds config.Commands, part string) config.Commands {
-	switch part {
-	case "build":
-		return config.Commands{Build: cmds.Build}
-	case "lint":
-		return config.Commands{Lint: cmds.Lint}
-	case "test":
-		return config.Commands{Test: cmds.Test}
-	case "security":
-		return config.Commands{Security: cmds.Security}
-	}
-	return cmds
+	return result(part, touched, ran), nil
 }
 
 // protected runs the protected-files check when part is "", for a run of
@@ -144,13 +133,11 @@ func (f Flow) protected(
 }
 
 // result returns what the checks found, given touched, the protected files
-// changed, failed, the commands that failed, and findings, lint's. The
-// report has a section for each check that failed, in that order, and when
-// part is not "", JSON holds the part's result.
-func result(
-	part string,
-	touched []string, failed []report.Command, findings []report.Finding,
-) Result {
+// changed, and ran, what the declared commands did. The report has a
+// section for each check that failed, in that order, and when part is not
+// "", JSON holds the part's result.
+func result(part string, touched []string, ran ranCommands) Result {
+	failed := check.Commands(ran.commands)
 	var sections []string
 	if len(touched) > 0 {
 		sections = append(sections, report.Protected(touched))
@@ -158,8 +145,8 @@ func result(
 	if len(failed) > 0 {
 		sections = append(sections, report.Commands(failed))
 	}
-	if len(findings) > 0 {
-		sections = append(sections, report.Lint(findings))
+	if len(ran.findings) > 0 {
+		sections = append(sections, report.Lint(ran.findings))
 	}
 	res := Result{
 		Passed: len(sections) == 0,
@@ -170,10 +157,10 @@ func result(
 	switch part {
 	case "":
 		// A run of every check has no JSON.
-	case "lint":
-		res.JSON = report.LintJSON(findings)
+	case lintPart:
+		res.JSON = report.LintJSON(ran.lint, ran.findings)
 	default:
-		res.JSON = report.CommandsJSON(part, failed)
+		res.JSON = report.CommandsJSON(part, ran.commands, failed)
 	}
 	return res
 }

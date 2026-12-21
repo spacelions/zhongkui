@@ -1,0 +1,172 @@
+# SPA-156 AC1: zk verify --only <part> --json writes "ran", the part's
+# commands that actually ran, each as declared and in the order they ran,
+# between "part" and "failed", or for lint between "part" and "findings".
+# With no command declared, "ran" is an empty list, not null, for build as
+# for lint. zk verify --help says which fields the JSON has.
+#
+# The fake nix notes its arguments in nix.log, fails unless it runs in the
+# top directory, and runs the command without Nix. The fake golangci-lint
+# notes its arguments in lint.log and writes clean.json, results with no
+# issues.
+
+chmod 755 bin/nix
+chmod 755 bin/golangci-lint
+env PATH=$WORK/bin${:}$PATH
+
+exec git init -q -b main
+mkdir .zhongkui
+cp settings.toml .zhongkui/config.toml
+cp golangci.yml .golangci.yml
+exec git add .zhongkui .golangci.yml
+exec git commit -q -m 'declare every part'
+
+# security: the empty command is not declared and does not run; the
+# others run in the order listed, the second fails, and "ran" lists all
+# three as declared, spaces and quotes included, in that order.
+exitcode 1 zk verify --base main --only security --json
+cmp stdout want_security.json
+cmp nix.log want_security_nix.txt
+
+# build passes: "ran" holds its one command.
+exitcode 0 zk verify --base main --only build --json
+cmp stdout want_build.json
+! stderr .
+
+# lint: "ran" holds the command as declared, without the arguments that zk
+# adds to it, which golangci-lint still got.
+rm nix.log
+exitcode 0 zk verify --base main --only lint --json
+cmp stdout want_lint.json
+! stderr .
+cmp nix.log want_lint_nix.txt
+cmp lint.log want_lint_args.txt
+
+# With no command declared, build and lint run nothing, and "ran" is an
+# empty list for each.
+exec git checkout -q -b none
+cp none.toml .zhongkui/config.toml
+exec git commit -q -am 'declare no command'
+rm nix.log
+exitcode 0 zk verify --base none --only build --json
+cmp stdout want_build_none.json
+! stderr .
+exitcode 0 zk verify --base none --only lint --json
+cmp stdout want_lint_none.json
+! stderr .
+! exists nix.log
+
+# The help says which fields the JSON has.
+exitcode 0 zk verify --help
+stdout 'The JSON names the part, lists the commands that ran, as declared and in the order they ran, and then lists those that failed, as declared, or for lint the findings, each with its rule, file, line, column \(0 when golangci-lint gave none\) and message\.'
+! stderr .
+
+-- bin/nix --
+#!/bin/sh
+# A fake nix: it notes its arguments in $WORK/nix.log, with the path of a
+# --config file replaced, and takes only
+# develop --no-update-lock-file -c <program> [<argument>...], run from the
+# top directory in $WORK. It runs the program without Nix, with
+# FAKE_NIX_SHELL set to 1.
+printf '%s\n' "$*" |
+	sed 's/--config=.*\.yml/--config=<copy>.yml/' >> "$WORK/nix.log"
+if [ "$1" != develop ] || [ "$2" != --no-update-lock-file ] ||
+	[ "$3" != -c ]; then
+	echo "fake nix: unexpected arguments: $*" >&2
+	exit 99
+fi
+if [ "$(pwd -P)" != "$(cd "$WORK" && pwd -P)" ]; then
+	echo "fake nix: not in the top directory: $(pwd -P)" >&2
+	exit 99
+fi
+shift 3
+export FAKE_NIX_SHELL=1
+exec "$@"
+-- bin/golangci-lint --
+#!/bin/sh
+# A fake golangci-lint. It fails unless the fake nix started it. It notes
+# its arguments in lint.log in the directory it runs in, with the path of
+# the --config file replaced, then writes results with no issues and exits
+# with 0.
+if [ "$FAKE_NIX_SHELL" != 1 ]; then
+	echo 'fake golangci-lint: not started by the fake nix' >&2
+	exit 98
+fi
+for arg in "$@"; do
+	case $arg in
+	--config=*.yml) arg='--config=<copy>.yml' ;;
+	esac
+	printf '%s\n' "$arg" >> lint.log
+done
+cat "$WORK/clean.json"
+-- settings.toml --
+[commands]
+build = "echo built"
+lint = "golangci-lint run ./..."
+security = [
+  "echo  'no leaks found'",
+  "",
+  'echo "GO-2026-0001" >&2; exit 3',
+  "echo 'No vulnerabilities found.'",
+]
+-- none.toml --
+[commands]
+build = ""
+lint = ""
+-- golangci.yml --
+version: "2"
+-- clean.json --
+{"Issues":[]}
+-- want_security.json --
+{
+  "part": "security",
+  "ran": [
+    "echo  'no leaks found'",
+    "echo \"GO-2026-0001\" >&2; exit 3",
+    "echo 'No vulnerabilities found.'"
+  ],
+  "failed": [
+    "echo \"GO-2026-0001\" >&2; exit 3"
+  ]
+}
+-- want_security_nix.txt --
+develop --no-update-lock-file -c true
+develop --no-update-lock-file -c sh -c -- echo  'no leaks found'
+develop --no-update-lock-file -c sh -c -- echo "GO-2026-0001" >&2; exit 3
+develop --no-update-lock-file -c sh -c -- echo 'No vulnerabilities found.'
+-- want_build.json --
+{
+  "part": "build",
+  "ran": [
+    "echo built"
+  ],
+  "failed": []
+}
+-- want_lint.json --
+{
+  "part": "lint",
+  "ran": [
+    "golangci-lint run ./..."
+  ],
+  "findings": []
+}
+-- want_lint_nix.txt --
+develop --no-update-lock-file -c true
+develop --no-update-lock-file -c sh -c -- golangci-lint run ./... "$@" sh --output.json.path=stdout --show-stats=false --config=<copy>.yml
+-- want_lint_args.txt --
+run
+./...
+--output.json.path=stdout
+--show-stats=false
+--config=<copy>.yml
+-- want_build_none.json --
+{
+  "part": "build",
+  "ran": [],
+  "failed": []
+}
+-- want_lint_none.json --
+{
+  "part": "lint",
+  "ran": [],
+  "findings": []
+}

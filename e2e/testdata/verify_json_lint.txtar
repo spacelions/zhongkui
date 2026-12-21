@@ -5,7 +5,8 @@
 # and "message", in the report's order, or [] when there are none. The
 # exit code is 1 with findings and 0 without. As in AC2, the JSON is
 # indented by two spaces and ends with a newline, and the report goes to
-# stderr, which stays empty without findings.
+# stderr, which stays empty without findings. Since SPA-156 AC1, "ran",
+# the lint command once it ran, comes between "part" and "findings".
 #
 # The fake nix fails unless it runs in the top directory, and runs the
 # command without Nix. The fake golangci-lint writes the results that
@@ -120,6 +121,9 @@ lint findings:
 -- want_example.json --
 {
   "part": "lint",
+  "ran": [
+    "golangci-lint run ./..."
+  ],
   "findings": [
     {
       "rule": "lll",
@@ -154,5 +158,8 @@ lint findings:
 -- want_clean.json --
 {
   "part": "lint",
+  "ran": [
+    "golangci-lint run ./..."
+  ],
   "findings": []
 }

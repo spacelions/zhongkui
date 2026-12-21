@@ -6,7 +6,8 @@
 # and 1 when it is not, and the JSON is whole either way. The report that
 # stdout holds without --json, the failed commands' own output included,
 # goes to stderr instead, which stays empty when every command passed.
-# Nothing that a command prints reaches stdout.
+# Nothing that a command prints reaches stdout. Since SPA-156 AC1,
+# "ran", the part's commands that ran, comes between "part" and "failed".
 #
 # The fake nix notes its arguments in nix.log, fails unless it runs in the
 # top directory, and runs the command without Nix.
@@ -79,6 +80,9 @@ security = [
 -- want_build.json --
 {
   "part": "build",
+  "ran": [
+    "echo 'built zk'"
+  ],
   "failed": []
 }
 -- want_security.txt --
@@ -90,6 +94,11 @@ commands failed:
 -- want_security.json --
 {
   "part": "security",
+  "ran": [
+    "echo \"leaks found: 1 <redacted> & more\" >&2; exit 1",
+    "echo 'no leaks found'",
+    "echo 'GO-2026-0001: found in example.com/dep'; exit 3"
+  ],
   "failed": [
     "echo \"leaks found: 1 <redacted> & more\" >&2; exit 1",
     "echo 'GO-2026-0001: found in example.com/dep'; exit 3"
@@ -107,6 +116,9 @@ commands failed:
 -- want_test.json --
 {
   "part": "test",
+  "ran": [
+    "echo 'verify_test.go:12: got 1, want 2'; exit 1"
+  ],
   "failed": [
     "echo 'verify_test.go:12: got 1, want 2'; exit 1"
   ]

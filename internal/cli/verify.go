@@ -52,11 +52,12 @@ func newVerify(flow verify.Flow) *cobra.Command {
 			"that part's alone.\n\n" +
 			"With --json as well, it writes the part's result to standard " +
 			"output as JSON, whether the part passed or not, and its report " +
-			"to standard error. The JSON names the part and lists the " +
-			"commands that failed, as declared, or for lint the findings, " +
-			"each with its rule, file, line, column (0 when golangci-lint " +
-			"gave none) and message. When zk verify cannot finish, it " +
-			"writes no JSON.",
+			"to standard error. The JSON names the part, lists the " +
+			"commands that ran, as declared and in the order they ran, " +
+			"and then lists those that failed, as declared, or for lint " +
+			"the findings, each with its rule, file, line, column (0 when " +
+			"golangci-lint gave none) and message. When zk verify cannot " +
+			"finish, it writes no JSON.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if asJSON && only == "" {
