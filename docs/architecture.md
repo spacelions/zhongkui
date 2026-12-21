@@ -4,16 +4,16 @@ Where the code does not exist yet, this document describes the plan. Each packag
 
 ## Principle: judging is separate from doing
 
-The judging layer is zhongkui's referee. In this layer, every decision about whether something is right is pure logic. The layer takes data and returns findings. It never touches the network, never starts a process and never reads the working tree. Instead, its callers hand it file contents and diffs.
+The judging layer is zhongkui's referee: it takes data and returns findings, and every decision in it about whether something is right is pure logic. It never touches the network, never starts a process and never reads the working tree; its callers hand it file contents and diffs.
 
-Code that talks to GitHub, Linear, `claude`, `agy`, git or Nix lives in the outside-world layer. That code makes no decisions. The flow layer sits between the two layers. It fetches data through the outside world, hands the data to judging, and sends the result on.
+Code that talks to GitHub, Linear, `claude`, `agy`, git or Nix lives in the outside-world layer, and makes no decisions. The flow layer sits between the two: it fetches data through the outside world, hands it to judging, and sends the result on.
 
-The judging layer is a program that applies rules, not an AI model. Where a model's judgment is needed, the acceptance agent gives it. The acceptance agent is the AI agent that reviews the code and tests. The configuration in `.zhongkui/config.toml` picks which agent plays that role (see "Agents"). The judging layer writes the questions for that agent, and checks that the code the agent quotes really exists.
+The judging layer is a program that applies rules, not an AI model. Where a model's judgment is needed, it comes from the acceptance agent: the AI agent that reviews the code and tests. `.zhongkui/config.toml` picks which agent plays that role (see "Agents"). The judging layer writes the questions for that agent, and checks that the code the agent quotes really exists.
 
 There are four reasons to keep judging pure:
 
 1. **The same data always gives the same verdict.** A check that fetched the changed files itself could answer differently in two runs, after a network error or a new push. When a check is handed its data, its verdict depends on that data alone, and the report can say exactly what was judged.
-2. **It cannot read the wrong rules.** Rules always come from the base branch: the branch that the pull request will merge into. A check that read `.zhongkui/config.toml` from disk could pick up the copy that the pull request edited. So a pull request could loosen the rules it is judged by.
+2. **It cannot read the wrong rules.** Rules always come from the base branch: the branch that the pull request will merge into. A check that read `.zhongkui/config.toml` from disk could pick up the copy that the pull request edited, so a pull request could loosen the rules it is judged by.
 3. **The same judging runs in three places:** `zk verify` locally, CI's parallel jobs, and CI's verdict job. The parallel jobs run the pull request's code, and the verdict job collects their results and posts the verdict. Each place gets its data in its own way, and judging does not need to know where it runs.
 4. **It is easy to test.** Tests hand it data and read the findings. They use no fake servers or fake programs, and no code exists only to make tests possible.
 
@@ -29,7 +29,7 @@ zk verify              entry: takes the command
    └─ internal/report  judging: writes the report for cli to print
 ```
 
-In CI's verdict job, `internal/verdict` takes the place of `internal/verify`. It gets its data from `internal/git`, from the results of the parallel jobs, from `internal/github` and from `internal/linear`. It calls the same judging code, and posts the result through `internal/github`.
+In CI's verdict job, `internal/verdict` takes the place of `internal/verify`. It gets its data from `internal/git`, the parallel jobs' results, `internal/github` and `internal/linear`. It calls the same judging code, and posts the result through `internal/github`.
 
 ## Modules
 
@@ -42,13 +42,13 @@ In CI's verdict job, `internal/verdict` takes the place of `internal/verify`. It
 | Flow | `internal/pick` | `zk pick` and `zk release`. |
 | Flow | `internal/patrol` | `zk patrol`, one pull request at a time. |
 | Flow | `internal/rules` | `zk rules`. |
-| Flow | `internal/setup` | `zk init`. It generates the CI workflows. It does not install git hooks. Instead, it tells the maintainer to call `zk verify` from the project's own pre-push hook. |
+| Flow | `internal/setup` | `zk init`. It generates the CI workflows. It does not install git hooks; it tells the maintainer to call `zk verify` from the project's own pre-push hook. |
 | Judging | `internal/check` | The hard checks (see `docs/verification.md`): protected files, scope, baseline, acceptance criteria compared with end-to-end tests, and the rest. |
 | Judging | `internal/lang/` | Language packs, one directory per language. The Go pack, `internal/lang/golang`, parses the Go source it is handed, using `go/parser`. It never uses `go/packages`, which starts `go list`. It builds the list of functions and types. It finds `//nolint` comments, the text `DO NOT EDIT`, and newly added skips, sleeps and retries. It also normalizes golangci-lint output. |
 | Judging | `internal/accept` | Builds the list of acceptance questions, and verifies the code quoted in the answers. |
 | Judging | `internal/report` | The one format for all findings. It renders the report (verdict first), its JSON and zhongkui's comments. It also parses them back, so `internal/patrol` reads earlier comments through it. It keeps output within GitHub's size limits. |
 | Judging | `internal/config` | Parses and validates zk's files in `.zhongkui/`: the configuration and the baseline. It works from the bytes it is given, and never opens files. |
-| Outside world | `internal/github` | GitHub, over its HTTP API: pull requests, comments, check runs, workflow artifacts. It takes its token from `GITHUB_TOKEN`, or gets it once from `gh auth token`. It never runs other `gh` commands. In CI, the workflow creates a short-lived GitHub App token with `actions/create-github-app-token`, and passes it in `GITHUB_TOKEN`. So zk never signs App JWTs and never handles the App's private key. |
+| Outside world | `internal/github` | GitHub, over its HTTP API: pull requests, comments, check runs, workflow artifacts. It takes its token from `GITHUB_TOKEN`, or gets it once from `gh auth token`. It never runs other `gh` commands. In CI, the workflow creates a short-lived GitHub App token with `actions/create-github-app-token` and passes it in `GITHUB_TOKEN`, so zk never signs App JWTs and never handles the App's private key. |
 | Outside world | `internal/linear` | Linear: issues, acceptance criteria, history, comments, states. |
 | Outside world | `internal/claude` | The only place that runs `claude`. It implements the agent contract. |
 | Outside world | `internal/agy` | The only place that runs `agy`, Antigravity's command-line tool for Gemini. It implements the agent contract. |
@@ -66,7 +66,7 @@ Each outside-world package is named after the one system it talks to, so its nam
 Dependencies only point down: entry, then flow, then judging and outside world. In addition:
 
 - Flow packages never import each other. Code that two commands both need moves down into the judging or outside-world layer.
-- A judging package never imports an outside-world package, and an outside-world package never imports a judging package. Instead, a flow package fetches data through the outside world and hands it to judging.
+- A judging package never imports an outside-world package, and an outside-world package never imports a judging package. A flow package fetches data through the outside world and hands it to judging.
 - Outside-world packages never import each other.
 - Inside judging, `internal/report` and `internal/config` sit at the bottom. The language packs under `internal/lang/` may import them. `internal/check` and `internal/accept` may import all three (`internal/report`, `internal/config` and the language packs), but not each other. Only `internal/config` parses TOML.
 - Except in tests, `internal/cli` reaches the outside world and judging only through flow packages.
@@ -75,20 +75,20 @@ Dependencies only point down: entry, then flow, then judging and outside world. 
 - `analyzers/` imports only the standard library, `golang.org/x/tools` and its own packages. It never imports `internal/`, so the analyzers on the base branch keep working, whatever a pull request changes in `internal/`. Nothing outside `analyzers/` imports it.
 - Only `_test.go` files and `internal/testutil` itself may import `internal/testutil`. `internal/testutil` imports no product package except `internal/report` and `internal/config`.
 - Nothing outside `e2e/` imports a package in `e2e/`.
-- Every Go package sits in a directory in the module table, or below one. But `cmd/zk` has no subdirectories. depguard checks this both ways: code in any other directory may import nothing, and no package may import that code. So a new module needs changes to this document and to the depguard settings first. A new directory inside a module, such as a language pack under `internal/lang/`, needs neither.
+- Every Go package sits in a directory in the module table, or below one; `cmd/zk` has no subdirectories. depguard checks this both ways: code in any other directory may import nothing, and no package may import that code. So a new module needs changes to this document and to the depguard settings first. A new directory inside a module, such as a language pack under `internal/lang/`, needs neither.
 - No package imports a directory that `./...` skips, since no linter reads such a directory. `./...` skips a directory whose name starts with `_` or `.`, or is `testdata`.
 
 The exact import rules live in `.golangci.yml`: in the depguard settings and in revive's `imports-blocklist`. The linter enforces them.
 
-Language packs sit under `internal/lang/`, one directory per language. While Go is the only language, there is no shared interface. When a second language arrives, the functions that both packs provide become a small interface in `internal/lang`.
+While Go is the only language, the language packs share no interface. When a second language arrives, the functions that both packs provide become a small interface in `internal/lang`.
 
 ## Agents
 
 zhongkui works with two agent vendors: Claude, through `internal/claude`, and Gemini, through `internal/agy`. Both run only on the maintainer's machine, never in CI.
 
-- **One contract.** Both implement the interface in `internal/agent`. It has two methods: one starts an interactive session with a first task, and the other runs a task once, without interaction. Each call takes a request. The request carries the model, the optional effort level and the limits on what the agent may do. For one-off runs, it also carries the JSON shape of the result. There is no method for reading `AGENTS.md`: both command-line tools already read it in the project directory. Flows depend only on this contract.
+- **One contract.** Both implement the interface in `internal/agent`. It has two methods: one starts an interactive session with a first task, and the other runs a task once, without interaction. Each call takes a request with the model, the optional effort level and the limits on what the agent may do; for one-off runs, it also carries the JSON shape of the result. There is no method for reading `AGENTS.md`: both command-line tools already read it in the project directory. Flows depend only on this contract.
 - **Roles are configured.** `.zhongkui/config.toml` names a vendor and a model for each role, plus an optional effort level. The roles are coding, fixing, conflict resolution, acceptance and rules. Both `claude` and `agy` accept the effort level as `--effort`. By default, Claude writes and Gemini reviews, and any role can be switched. Claude models are named by alias, such as `opus`, so an upgrade needs no configuration change. `agy` has no aliases, so its model names change when Gemini's do.
-- **The writer never reviews its own work.** The vendor of the acceptance role must differ from the vendor of every role that changes code: coding, fixing and conflict resolution. `internal/config` rejects a configuration that breaks this rule. Otherwise, one vendor could fix code and then accept its own fix. `agy` also runs Claude models. So `internal/config` also checks that every model a role names belongs to that role's vendor. This includes the stronger model that the fixing role names. A fresh session of the same model brings a new view, but the same blind spots.
+- **The writer never reviews its own work.** The vendor of the acceptance role must differ from the vendor of every role that changes code: coding, fixing and conflict resolution. `internal/config` rejects a configuration that breaks this rule; otherwise one vendor could fix code and then accept its own fix. Because `agy` also runs Claude models, `internal/config` also checks that every model a role names, including the fixing role's stronger model, belongs to that role's vendor. A fresh session of the same model brings a new view, but the same blind spots.
 - **No fallback across vendors.** When one vendor fails, the other does not step in, because that could break the rule above. The step is left undone, and the next `zk patrol` run tries again.
 - **Adding a vendor** means adding one more outside-world package that implements the same contract.
 
@@ -124,13 +124,13 @@ Secrets never go in `.zhongkui/`. They come from the environment, or from logins
 - `1`: done, and at least one check failed;
 - `2`: could not finish, for example bad input, a missing tool or an API error.
 
-`zk verdict` is an exception. It reports through the check results it posts to GitHub, not through its exit code. It exits `0` once it has posted them, whatever they say. As usual, it exits `2` when it cannot finish.
+`zk verdict` is an exception: it reports through the check results it posts to GitHub, not through its exit code. It exits `0` once it has posted them, whatever they say, and exits `2` when it cannot finish.
 
-What blocks the merge is a check result that fails, or one that is missing when `zk verdict` cannot finish. This is because the ruleset for the default branch requires the check results from the zhongkui GitHub App. CI's verdict job is triggered by `workflow_run` and runs on the default branch. So GitHub shows the job's own status on the latest commit of the default branch, not on the pull request. Exiting `1` would mark that commit as failing and block nothing.
+What blocks the merge is a check result that fails, or one that is missing when `zk verdict` cannot finish: the ruleset for the default branch requires the check results from the zhongkui GitHub App. CI's verdict job is triggered by `workflow_run` and runs on the default branch, so GitHub shows the job's own status on the latest commit of the default branch, not on the pull request. Exiting `1` would mark that commit as failing and block nothing.
 
 **Context.** Any function that does I/O takes a `context.Context` as its first parameter. In test helpers, it comes right after `*testing.T`, `*testing.B`, `*testing.F` or `testing.TB`.
 
-**Package comments.** Each package's doc comment says what the package does and how. It gives more detail than the module table above, which aims for one line per module. The comment changes with the code, in the same pull request. Once a package is written, its comment takes over the details that this document gives about it. The maintainer then trims those details from this document in the next documentation pull request.
+**Package comments.** Each package's doc comment says what the package does and how. It gives more detail than the module table above, which aims for one line per module. The comment changes with the code, in the same pull request. Once a package is written, its comment takes over the details that this document gives about it, and the maintainer trims them from this document in the next documentation pull request.
 
 **Wiring.** An outside-world client that calls an HTTP API takes the API's base URL in its constructor. Flow packages take concrete outside-world clients as constructor arguments. They take agents through the `internal/agent` interface, which has two real implementations. No interface exists only so that tests can swap in mocks.
 

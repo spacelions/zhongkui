@@ -9,10 +9,10 @@ It comes as one command, `zk`, plus the instructions that coding agents follow.
 
 ## Who it is for
 
-zhongkui is for a maintainer who lets coding agents implement well-specified issues. The maintainer wants to merge the agents' pull requests by reading a short report instead of every line.
+zhongkui is for a maintainer who lets coding agents implement well-specified issues, and wants to merge their pull requests by reading a short report instead of every line.
 
 - v1 has one user: zhongkui's own development. It verifies Go command-line programs.
-- Next: a new project whose backend calls AI agents while it runs. That project brings backend services into scope.
+- Next: a new project whose backend calls AI agents while it runs, which brings backend services into scope.
 - Later: other teams, and existing codebases.
 
 ## What it does
@@ -36,7 +36,7 @@ zhongkui is for a maintainer who lets coding agents implement well-specified iss
 On its own repository, zhongkui goes through two phases:
 
 1. **Stabilization.** The maintainer still reads the code and compares it with the report. Every difference becomes a rule or a better check. This phase ends when the maintainer says it is stable.
-2. **Blind review.** For about 20 pull requests, the maintainer decides on each one from the report alone, and then reads the code. Success means two things. First, the maintainer finds no problem that the report should have caught. Second, there are few pull requests (about 2 in 20) where the report was not enough to decide.
+2. **Blind review.** For about 20 pull requests, the maintainer decides on each one from the report alone, and then reads the code. Success means that the maintainer finds no problem that the report should have caught, and that for only a few pull requests (about 2 in 20) the report was not enough to decide.
 
 ## What it will not do
 
