@@ -5,8 +5,9 @@
 # not even what they printed, and exits 0. It runs no command that is not
 # declared, and with none declared it does not run nix at all.
 #
-# The fake nix notes its arguments in nix.log and runs the command without
-# Nix. Each command writes its name to ran.txt in the current directory.
+# The fake nix notes its arguments in nix.log, fails unless it runs in the
+# top directory, and runs the command without Nix. Each command writes its
+# name to ran.txt in the current directory.
 
 chmod 755 bin/nix
 env PATH=$WORK/bin${:}$PATH
@@ -77,12 +78,16 @@ stderr '^zk: git rev-parse: this operation must be run in a work tree$'
 -- bin/nix --
 #!/bin/sh
 # A fake nix: it notes its arguments in $WORK/nix.log and takes only
-# develop --no-update-lock-file -c <program> [<argument>...], running the
-# program without Nix.
+# develop --no-update-lock-file -c <program> [<argument>...], run from the
+# top directory in $WORK, and runs the program without Nix.
 printf '%s\n' "$*" >> "$WORK/nix.log"
 if [ "$1" != develop ] || [ "$2" != --no-update-lock-file ] ||
 	[ "$3" != -c ]; then
 	echo "fake nix: unexpected arguments: $*" >&2
+	exit 99
+fi
+if [ "$(pwd -P)" != "$(cd "$WORK" && pwd -P)" ]; then
+	echo "fake nix: not in the top directory: $(pwd -P)" >&2
 	exit 99
 fi
 shift 3
