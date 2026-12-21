@@ -1,6 +1,9 @@
 package report
 
-import "testing"
+import (
+	"reflect"
+	"testing"
+)
 
 func TestCommandsJSON(t *testing.T) {
 	ran := []Command{
@@ -116,5 +119,176 @@ func TestLintJSONNoFindings(t *testing.T) {
 					want)
 			}
 		}
+	}
+}
+
+func TestReadResult(t *testing.T) {
+	tests := []struct {
+		data string
+		want Result
+	}{
+		{
+			`{"part": "build", "ran": ["go build ./..."], "failed": []}`,
+			Result{Part: "build", Ran: []string{"go build ./..."}, Failed: []string{}},
+		},
+		// White space around it is fine, and so is a result that zk verify
+		// wrote.
+		{
+			"\n " + CommandsJSON("security",
+				[]Command{{Line: "a"}, {Line: "b", ExitCode: 1}},
+				[]Command{{Line: "b", ExitCode: 1}}) + "\n",
+			Result{
+				Part: "security", Ran: []string{"a", "b"}, Failed: []string{"b"},
+			},
+		},
+		{
+			`{"part": "test", "ran": [], "failed": ["go test ./..."]}`,
+			Result{Part: "test", Ran: []string{}, Failed: []string{"go test ./..."}},
+		},
+		{
+			LintJSON([]string{"golangci-lint run ./..."}, []Finding{
+				{Rule: "lll", File: "a.go", Line: 3, Message: "long"},
+			}),
+			Result{
+				Part: "lint", Ran: []string{"golangci-lint run ./..."},
+				Findings: []Finding{
+					{Rule: "lll", File: "a.go", Line: 3, Message: "long"},
+				},
+			},
+		},
+	}
+	for _, tt := range tests {
+		got := ReadResult("dir/r.json", []byte(tt.data))
+		want := ResultFile{Path: "dir/r.json", Result: tt.want}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("ReadResult(%q) = %#v, want %#v", tt.data, got, want)
+		}
+	}
+}
+
+func TestReadResultProblems(t *testing.T) {
+	tests := []struct {
+		name, data, want string
+	}{
+		{"empty", "", "the file is empty"},
+		{"white space", " \n\t", "the file is empty"},
+		{
+			"not JSON", "build passed",
+			"not JSON: invalid character 'b' looking for beginning of value",
+		},
+		{"cut short", `{"part": "build"`, "not JSON: unexpected EOF"},
+		{
+			"a list", `[{"part": "build", "ran": [], "failed": []}]`,
+			"not a JSON object",
+		},
+		{"a string", `"build"`, "not a JSON object"},
+		{"null", "null", "not a JSON object"},
+		{"no part", `{"ran": [], "failed": []}`, `no "part"`},
+		{"null part", `{"part": null, "ran": [], "failed": []}`, `no "part"`},
+		{
+			"part not a string", `{"part": 1, "ran": [], "failed": []}`,
+			`"part" is not a string`,
+		},
+		{
+			"unknown part", `{"part": "deploy", "ran": [], "failed": []}`,
+			`unknown part "deploy"`,
+		},
+		{
+			"part in another case", `{"part": "Build", "ran": [], "failed": []}`,
+			`unknown part "Build"`,
+		},
+		{
+			"extra field",
+			`{"part": "build", "ran": [], "failed": [], "passed": true}`,
+			`unknown field "passed"`,
+		},
+		// encoding/json would take a key in another case for the field.
+		{
+			"field in another case",
+			`{"part": "build", "ran": [], "Failed": ["go build ./..."]}`,
+			`unknown field "Failed"`,
+		},
+		{
+			"two extra fields, first by name",
+			`{"part": "build", "ran": [], "failed": [], "z": 1, "a": 1}`,
+			`unknown field "a"`,
+		},
+		{"no failed", `{"part": "build", "ran": []}`, `no "failed" list`},
+		{
+			"null failed", `{"part": "test", "ran": [], "failed": null}`,
+			`no "failed" list`,
+		},
+		// SPA-154's results had no "ran".
+		{"no ran", `{"part": "build", "failed": []}`, `no "ran" list`},
+		{
+			"null ran", `{"part": "security", "ran": null, "failed": []}`,
+			`no "ran" list`,
+		},
+		{
+			"lint without ran", `{"part": "lint", "findings": []}`,
+			`no "ran" list`,
+		},
+		{
+			"lint with null ran", `{"part": "lint", "ran": null, "findings": []}`,
+			`no "ran" list`,
+		},
+		{
+			"lint without findings", `{"part": "lint", "ran": []}`,
+			`no "findings" list`,
+		},
+		{
+			"lint with null findings",
+			`{"part": "lint", "ran": [], "findings": null}`,
+			`no "findings" list`,
+		},
+		{
+			"lint with failed",
+			`{"part": "lint", "ran": [], "failed": []}`,
+			`unknown field "failed"`,
+		},
+		{
+			"build with findings",
+			`{"part": "build", "ran": [], "findings": []}`,
+			`unknown field "findings"`,
+		},
+		{
+			"two results",
+			`{"part": "build", "ran": [], "failed": []}` +
+				`{"part": "build", "ran": [], "failed": []}`,
+			"something follows the result",
+		},
+		{
+			"text after it",
+			`{"part": "build", "ran": [], "failed": []} ok`,
+			"something follows the result",
+		},
+		{
+			"ran not a list",
+			`{"part": "build", "ran": "go build ./...", "failed": []}`,
+			`"ran" is a JSON string, the wrong type`,
+		},
+		{
+			"finding line not a number",
+			`{"part": "lint", "ran": [], "findings": [` +
+				`{"rule": "lll", "file": "a.go", "line": "3", "column": 0,` +
+				` "message": "long"}]}`,
+			`"findings.0.line" is a JSON string, the wrong type`,
+		},
+		{
+			"finding with an extra field",
+			`{"part": "lint", "ran": [], "findings": [` +
+				`{"rule": "lll", "file": "a.go", "line": 3, "column": 0,` +
+				` "message": "long", "severity": "error"}]}`,
+			`unknown field "severity"`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := ReadResult("r.json", []byte(tt.data))
+			want := ResultFile{Path: "r.json", Problem: tt.want}
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("ReadResult(%q) = %#v, want %#v", tt.data, got, want)
+			}
+		})
 	}
 }
