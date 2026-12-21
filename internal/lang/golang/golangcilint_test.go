@@ -252,3 +252,15 @@ func TestLintFindingsNoPosition(t *testing.T) {
 		t.Errorf("LintFindings = %v, %v; want %v", got, err, want)
 	}
 }
+
+func TestLintArgs(t *testing.T) {
+	got := LintArgs("/tmp/zk-lint-1.yml")
+	want := []string{
+		"--output.json.path=stdout",
+		"--show-stats=false",
+		"--config=/tmp/zk-lint-1.yml",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("LintArgs = %q, want %q", got, want)
+	}
+}

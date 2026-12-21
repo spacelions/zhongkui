@@ -15,15 +15,9 @@
 // declared, it does not run nix at all. The commands work on the files in
 // the working tree, not on the commit.
 //
-// The lint command runs as declared, with three arguments after it:
-// --output.json.path=stdout and --show-stats=false, so golangci-lint
-// writes its results as JSON to stdout and nothing else there, and
-// --config with a temporary copy of the base branch's .golangci.yml, which
-// is removed afterwards. golangci-lint picks a parser by the file's
-// extension, so the copy's name ends with .yml. A copy outside the
-// repository works because zhongkui's .golangci.yml sets
-// run.relative-path-mode to gomod, so paths count from go.mod; with the
-// default, they would count from the copy's directory. internal/lang/golang
+// The lint command runs as declared, with the arguments that
+// internal/lang/golang gives for a temporary copy of the base branch's
+// .golangci.yml, which is removed afterwards. internal/lang/golang also
 // turns what golangci-lint wrote, and its exit code, into findings; its
 // stderr shows only when it could not lint.
 //
@@ -40,6 +34,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -50,10 +45,6 @@ import (
 	"github.com/spacelions/zhongkui/internal/nix"
 	"github.com/spacelions/zhongkui/internal/report"
 )
-
-// lintConfig is where golangci-lint's configuration lives, from the
-// repository's top directory.
-const lintConfig = ".golangci.yml"
 
 // Flow runs zk verify in one repository.
 type Flow struct {
@@ -155,7 +146,7 @@ func (f Flow) lintCommand(
 	if line == "" {
 		return lintRun{}, nil
 	}
-	data, err := f.fileAt(ctx, base, lintConfig)
+	data, err := f.fileAt(ctx, base, golang.LintConfig)
 	if err != nil {
 		return lintRun{}, err
 	}
@@ -240,24 +231,21 @@ func (f Flow) lint(
 	}
 	if err != nil {
 		return nil, fmt.Errorf("cannot copy %s to a temporary file: %w",
-			lintConfig, err)
+			golang.LintConfig, err)
 	}
-	// Without --show-stats=false, golangci-lint writes a line of statistics
-	// to stdout after the JSON.
-	res, err := f.shell.RunApart(ctx, dir, cmd.line,
-		"--output.json.path=stdout", "--show-stats=false", "--config="+path)
+	res, err := f.shell.RunApart(ctx, dir, cmd.line, golang.LintArgs(path)...)
 	if err != nil {
 		return nil, err
 	}
 	return golang.LintFindings(res.Stdout, res.Stderr, res.ExitCode)
 }
 
-// tempCopy writes data to a new temporary file whose name ends with .yml,
-// and returns its path, or "" when it could not create one. When it created
-// the file but could not write it, it returns the path with the error, so
-// the file can be removed.
+// tempCopy writes data to a new temporary file whose name ends with the
+// extension of golang.LintConfig, and returns its path, or "" when it could
+// not create one. When it created the file but could not write it, it
+// returns the path with the error, so the file can be removed.
 func tempCopy(data []byte) (string, error) {
-	file, err := os.CreateTemp("", "zk-golangci-*.yml")
+	file, err := os.CreateTemp("", "zk-lint-*"+filepath.Ext(golang.LintConfig))
 	if err != nil {
 		return "", err
 	}

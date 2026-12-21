@@ -74,7 +74,7 @@ cmp stderr want_not_golangci.txt
 env TMPDIR=$WORK/nosuch LINT_STDOUT=no-issues.json LINT_STDERR= LINT_CODE=0
 exitcode 2 zk verify --base main
 ! stdout .
-stderr '\Azk: cannot copy \.golangci\.yml to a temporary file: open \S*/nosuch/zk-golangci-\d+\.yml: no such file or directory\n\z'
+stderr '\Azk: cannot copy \.golangci\.yml to a temporary file: open \S*/nosuch/zk-lint-\d+\.yml: no such file or directory\n\z'
 env TMPDIR=$WORK/.tmp
 
 # With only lint declared, zk verify still checks once that nix can enter
