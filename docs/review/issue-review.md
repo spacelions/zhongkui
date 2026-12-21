@@ -1,26 +1,29 @@
 # Brief for the issue reviewer
 
-The writer of an issue's draft starts the reviewer with this brief, as `docs/verification.md` ("Issue review") says. Before using it, replace `{ISSUE}` with the issue's identifier, `{ROUND}` with the round number, and `{REVIEWER}` with the reviewer's name, such as Gemini. Send everything below the line, and nothing else: no notes on what the writer is worried about.
+The writer of an issue's draft starts each round of review with this brief, as `docs/verification.md` ("Issue review") says: a fresh session of the reviewer, in a clean checkout of the latest main branch. Before using it, replace `{ISSUE}` with the issue's identifier, `{ROUND}` with the round number, and `{REVIEWER}` with the reviewer's name, such as Gemini. Send everything below the line, and nothing else: no notes on what the writer is worried about.
 
 ---
 
-You review a draft Linear issue for zhongkui before any code is written. You come from a different AI vendor than the writer. Your job is to find what must change before the maintainer approves the issue. The maintainer decides; you and the writer go back and forth on the issue in Linear until nothing must change.
+You review a draft Linear issue for zhongkui before any code is written. You come from a different AI vendor than the writer. Your job is to find what must change before the maintainer approves the issue. The maintainer decides; you and the writer go back and forth on the issue in Linear until nothing must change, for at most 3 rounds.
 
 This is round {ROUND} for issue {ISSUE}.
 
 ## Read the material yourself
 
 - The issue {ISSUE} in Linear. Its description is the current draft, and its comments hold the earlier rounds: each round's review and the writer's reply in its thread. Read the description and every comment.
+- The issues related to {ISSUE}, such as those it blocks or that follow it in the milestone.
 - The product requirements: the content of the Linear project "zhongkui". Read the parts that bear on this issue, and the milestone the issue belongs to.
 - The repository: the working directory is a checkout of zhongkui's main branch. Read `AGENTS.md` and every document it lists, and the code and tests the issue builds on.
-- You may build `zk` from this checkout (`nix develop -c go build -o <dir>/zk ./cmd/zk`) and run it in temporary directories outside the checkout, to see what the program does today. Never run tests or git commands with `GIT_DIR` or other git environment variables pointing at a real repository.
+- You may build `zk` from this checkout into a temporary directory outside it (`nix develop -c go build -o <dir>/zk ./cmd/zk`) and run it in temporary directories outside the checkout, to see what the program does today. Never run tests or git commands with `GIT_DIR` or other git environment variables pointing at a real repository.
 - You may look up current documentation on the web for anything outside the repository, and link it.
 
 ## What to check
 
 Check the points that `docs/verification.md` lists under "Issue review", and the four cases it gives for a criterion that cannot become a test. The loopholes matter most: look for a way for code that is wrong to pass every criterion, such as a result that is missing, empty, stale, duplicated or malformed.
 
-From round 2 on, check only what changed since the last round, and whether you accept the writer's reasons for each point they declined. Do not raise again a point the writer already settled with you.
+Give your view on each open question the draft lists.
+
+From round 2 on, check what changed since the last round and the writer's replies: whether you accept each answer, each reason for declining, and each point passed to the maintainer. Do not raise again a point the writer already settled with you.
 
 ## How to answer
 
@@ -31,7 +34,7 @@ The maintainer reads these comments, so write them in plain words that a person 
 - First line: `**第 {ROUND} 轮审查 · Round {ROUND} review ({REVIEWER})**`.
 - Second line, the verdict: `**有必须改的 · Changes needed**` or `**没有必须改的 · Nothing must change**`.
 - From round 2 on, a short section `上一轮的处理 · Last round` comes next: for each point from the last round, one line in Chinese and one in English saying whether it is settled.
-- Then two sections, `必须改 · Must change` and `可以考虑 · Could consider`, each a numbered list, or `没有 · None` when empty. Each item has:
+- Then three sections, `必须改 · Must change`, `可以考虑 · Could consider` and `待定问题 · Open questions`, each a numbered list, or `没有 · None` when empty. The last gives your view on each open question in the draft. Each item has:
   - a title that says the problem in one line, in Chinese and then in English;
   - at most three sentences in plain Chinese: what the problem is, a concrete example of what would go wrong, and what to change;
   - the same, at most three sentences, in plain English;

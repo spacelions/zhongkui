@@ -1,6 +1,6 @@
 # zhongkui verification
 
-This document says what "done" means for a pull request to zhongkui, and why. The commands, thresholds and path lists that a program reads are in `.zhongkui/config.toml`. This document explains them but does not repeat them. Where a check or command is not built yet, this document describes the plan. The workflows in `.github/workflows/` show what CI runs today, and "Which `zk` does the judging" explains how CI moves to `zk`.
+This document says what "done" means for a pull request to zhongkui, how an issue is reviewed before work on it starts, and why. The commands, thresholds and path lists that a program reads are in `.zhongkui/config.toml`. This document explains them but does not repeat them. Where a check or command is not built yet, this document describes the plan. The workflows in `.github/workflows/` show what CI runs today, and "Which `zk` does the judging" explains how CI moves to `zk`.
 
 ## Done
 
@@ -40,27 +40,27 @@ A pull request without a linked issue gets every check except the ones about beh
 
 Before the maintainer approves an issue, the other vendor's AI reviews it. A mistake in an acceptance criterion carries into the code, the tests and every review after them, so the issue is the cheapest place to catch it. Every issue is reviewed, whatever its size: size does not show risk, and a small issue takes one short round.
 
-In v1 the agent that wrote the draft starts the reviewer by hand, with the brief in `docs/review/issue-review.md`, and `zk` does not run it. As in "Protected-document review", the reviewer comes from a different vendor than the writer, and its brief never lists what the writer is worried about. The reviewer reads the issue, its comments, the PRD, the repository's documents and the code itself; nobody hands it excerpts. Doubts the writer has go into the draft itself, as open questions that everyone can see.
+In v1 the review is started by hand, and `zk` does not run it. The writer, who wrote the draft, starts each round as a fresh session of the reviewer, in a clean checkout of the latest main branch, with the brief in `docs/review/issue-review.md`. As in "Protected-document review", the reviewer comes from a different vendor than the writer, and its brief never lists what the writer is worried about. The reviewer reads the issue, its comments, the issues related to it (such as those it blocks), the PRD, the repository's documents and the code itself; nobody hands it excerpts. The writer's doubts go into the draft itself, as open questions that everyone can see, and the reviewer gives its view on each. The draft starts with a notice that says it is a draft, and which version.
 
 The reviewer checks that:
 
 1. the draft agrees with the PRD, the milestone and the repository's documents;
 2. each acceptance criterion is exact enough to become a test, and what the draft says matches what the program really does, such as its output, order and exit codes;
 3. no code that is wrong can pass every criterion. This matters most;
-4. every behavior the draft describes has a criterion, and the draft asks for nothing that no criterion needs;
-5. the design fits the architecture, and the agent notes point the coding agent the right way;
+4. every behavior the draft describes has a criterion, and the draft asks for no behavior, and no code for later issues, that no criterion needs;
+5. the design fits the architecture, and any notes for the coding agent point it the right way;
 6. the issues that come after it get what they need from it.
 
-A criterion that cannot become a test is one of four cases. A vague one is rewritten as something you can observe, such as an output or an exit code. A change that only GitHub can run is checked after it takes effect (see "Evidence"). A behavior that only runs on the maintainer's machine gets a local-only end-to-end test. A judgment call is not a criterion: it becomes a soft rule, or an item under "needs your eyes".
+When a criterion cannot become an end-to-end test that CI runs, it is one of four cases. A vague one is rewritten as something you can observe, such as an output or an exit code, and then becomes such a test. A change that only GitHub can run or enforce is checked after it takes effect (see "Evidence"). A behavior that only runs on the maintainer's machine gets a local-only end-to-end test. A judgment call is not a criterion: it becomes a soft rule, or an item under "needs your eyes".
 
-The review happens on the Linear issue, where the maintainer can read it:
+The review happens on the Linear issue, where the maintainer can read it. In v1 the writer, the reviewer and the maintainer all post under the same Linear account, so every comment from the writer or the reviewer opens with a line that says who wrote it and for which round.
 
-- **Each round:** the reviewer posts one new comment on the issue. It starts with a verdict, then lists what must change and what could. Each item says, in plain language, what the problem is, an example of what would go wrong, and what to change; the technical detail follows, folded away. The writer replies in that comment's thread, handles every item in one of the four ways that "Protected-document review" lists, and puts the new draft in the issue description. The next round checks only what changed, and whether the reasons for declining hold.
-- **Stop** after 3 rounds, or when the reviewer has nothing left that must change. Points still in dispute go into the summary, with each side's reasons.
-- **Plain language both ways.** The comments are written for the maintainer, who should not need the code to follow them. Each comment says everything once in Chinese and once in English, and gives the technical detail only once.
-- **The maintainer gets a summary:** one screen in plain language, in Chinese and in English, posted by the writer, saying what the issue does, what the review changed, what it did not change and why, and what is left to decide, each with a recommendation.
+- **Each round:** the reviewer posts one new comment on the issue. It opens with the round and the verdict, then lists what must change and what could, and its view on the draft's open questions. Each item says, in plain language, what the problem is, an example of what would go wrong, and what to change; the technical detail follows, folded away. The writer replies in that comment's thread, handles every item in one of the four ways that "Protected-document review" lists, and puts the new draft in the issue description. The next round checks what changed and the writer's replies.
+- **Stop** after 3 rounds, or when the reviewer has nothing left that must change. The writer still replies to the last round and applies what it accepts, then starts no new round. Points still in dispute go into the summary, with each side's reasons.
+- **Plain language both ways.** The comments are written for the maintainer, who should not need the code to follow them. Every comment, the writer's as well as the reviewer's, says everything once in Chinese and once in English, and gives the technical detail only once.
+- **The maintainer gets a summary:** a new comment on the issue from the writer, in plain language, about one screen in Chinese and one in English. It says what the issue does, what the review changed, what it did not change and why, and what is left to decide, each with a recommendation.
 
-The issue's status shows who has to act. It is Spec Review while the writer and the reviewer go back and forth, and Awaiting Approval once the summary is posted. When they cannot go on without the maintainer's answer, it is Needs Clarification until the maintainer answers, and then goes back to Spec Review. The maintainer approves an issue by moving it to Todo; no agent ever does. After approval, the writer only removes the draft notice and writes in the options the maintainer chose. Any later change to the criteria goes through review again.
+The issue's status shows who has to act, and the writer moves it until the maintainer approves. It is Spec Review while the writer and the reviewer go back and forth, and Awaiting Approval once the summary is posted. When they cannot go on without the maintainer's answer, it is Needs Clarification until the maintainer answers, and then goes back to Spec Review. The maintainer approves an issue by moving it to Todo; no agent ever does. After approval, the writer removes the draft notice and writes in the options the maintainer chose, and changes nothing else. If a chosen option changes a criterion in a way the review did not cover, the issue goes back to Spec Review instead. So does any later change to the criteria; once the issue has been picked, such a change is also highlighted (see "Highlighted, not failed").
 
 ## Protected-document review
 
@@ -124,7 +124,7 @@ Checks always read the rules, the configuration and the baseline from the base b
 
 The protected documents are the design documents listed under "Protected files". They hold rules, and the map of the code: which modules exist, what each module owns, and where the reference implementations are. Details that change with the code live in package doc comments (see `docs/architecture.md`). So the pull request that changes the code updates those comments too.
 
-When a pull request makes a statement in a protected document out of date, the same pull request fixes that statement. This applies whether the author of the pull request noticed it or a review did. The pull request fixes the document only when the code is right. Any statement that limits what code may or must do is a rule. Words such as never, only, must, always, do not, no and nothing mark a rule, and everything in `docs/rules/` is a rule. When code breaks a rule, its author changes the code instead of the document, or stops and asks. Changing a rule needs its own documentation or rules pull request first.
+When a pull request makes a statement in a protected document out of date, the same pull request fixes that statement. This applies whether the author of the pull request noticed it or a review did. The pull request fixes the document only when the code is right. Any statement that limits what code, an agent or a reviewer may or must do is a rule. Words such as never, only, must, always, do not, no and nothing mark a rule, and everything in `docs/rules/` and `docs/review/` is a rule. When code breaks a rule, its author changes the code instead of the document, or stops and asks. Changing a rule needs its own documentation or rules pull request first.
 
 The protected-files check fails as usual, and no agent is ever asked to fix that failure. When the only protected files that a code pull request changed are protected documents, `zk patrol` carries on as usual:
 

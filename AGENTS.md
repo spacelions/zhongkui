@@ -4,10 +4,10 @@ This file says how coding agents work in this repository. Read these documents f
 
 - [docs/brief.md](docs/brief.md): what zhongkui is and what it will not do.
 - [docs/architecture.md](docs/architecture.md): the layers, the modules, and where new code goes.
-- [docs/verification.md](docs/verification.md): what "done" means for a pull request, including the test rules and the protected files.
+- [docs/verification.md](docs/verification.md): what "done" means for a pull request, how an issue is reviewed before work starts, the test rules and the protected files.
 - [docs/rules/README.md](docs/rules/README.md) and [docs/rules/soft.md](docs/rules/soft.md): the hard and the soft rules.
 
-The rest of this file is for agents that change code. An agent in a read-only role, such as acceptance, follows its prompt instead.
+The rest of this file is for agents that change code. An agent in a role that changes no code, such as acceptance or writing or reviewing an issue, follows its prompt and `docs/verification.md` instead.
 
 ## Asking and reporting
 
@@ -31,7 +31,7 @@ Never guess. Never write to Linear yourself: `zk` or the maintainer records what
 
 ## Rules you must not work around
 
-- Do not edit protected files on your own. If one must change, stop and ask. There is one exception: if your change makes a statement in a protected document out of date, fix that statement in the same pull request, whether you noticed it or a review did. Fix the document only when the code is right. If your code breaks a rule, change the code, or stop and ask. A rule is any statement that limits what code may or must do, such as a statement with never, only, must, always, do not, no or nothing. Anything in `docs/rules/` is also a rule.
+- Do not edit protected files on your own. If one must change, stop and ask. There is one exception: if your change makes a statement in a protected document out of date, fix that statement in the same pull request, whether you noticed it or a review did. Fix the document only when the code is right. If your code breaks a rule, change the code, or stop and ask. A rule is any statement that limits what code, an agent or a reviewer may or must do, such as a statement with never, only, must, always, do not, no or nothing. Anything in `docs/rules/` or `docs/review/` is also a rule.
 - Do not add `//nolint` or a similar suppression. Do not put a generated-code marker, such as a `// Code generated ... DO NOT EDIT.` line, in a Go file you wrote: tools skip checks on a file that has one. If a rule seems wrong, stop and ask.
 - Follow the test rules in `docs/verification.md`.
 - Do not skip or weaken git hooks, for example with `--no-verify`, an environment variable that turns them off, or an edit to the hook configuration.
