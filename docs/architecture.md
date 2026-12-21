@@ -133,5 +133,5 @@ Secrets never go in `.zhongkui/`: they come from the environment or from logins 
 **Tests.**
 
 - Unit tests sit next to the code they test.
-- External programs such as `claude` and `agy` are faked by putting a fake binary on `PATH`. Flow tests use the real `internal/claude` and `internal/agy` against those fakes, never a hand-written stand-in for the `internal/agent` interface, so the code that runs the real tools is tested too. HTTP APIs are faked in unit and integration tests by pointing the real clients at local servers. Both helpers live in `internal/testutil`, so there are no other test-only packages.
+- External programs such as `claude` and `agy` are faked by putting a fake binary on `PATH`. Flow tests use the real `internal/claude` and `internal/agy` against those fakes, never a hand-written stand-in for the `internal/agent` interface, so the code that runs the real tools is tested too. HTTP APIs are faked by pointing the real clients at local servers: in unit and integration tests, and in end-to-end tests until the live tests in `docs/verification.md` exist. Both helpers live in `internal/testutil`, so there are no other test-only packages.
 - End-to-end tests run the compiled `zk` in a temporary directory. `docs/verification.md`, "Evidence", says which kinds there are and what each may reach.
