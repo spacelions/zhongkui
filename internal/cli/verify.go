@@ -50,6 +50,8 @@ func newVerify(flow verify.Flow) *cobra.Command {
 	}
 	cmd.Flags().StringVar(&base, "base", "origin/main",
 		"the base branch: its latest commit holds the settings, and changes "+
-			"count from where the current commit forked from it")
+			"count from where the current commit forked from it. Only a "+
+			"branch counts: the local branch of that name, or else the "+
+			"remote-tracking branch, never a tag")
 	return cmd
 }
