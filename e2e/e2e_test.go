@@ -11,6 +11,19 @@
 // declares a command puts a fake nix of its own first on PATH, and no
 // script runs the real one.
 //
+// No script reaches GitHub. Each gets a fake GitHub of its own, at
+// GITHUB_API_URL, which records every request and answers each with 201
+// Created until the github command says otherwise:
+//
+//	github respond 403 '{"message": "..."}'  answer so from now on
+//	github requests  print the requests received since the last time
+//	github stop      shut the fake down, so connecting to it fails
+//
+// github requests prints each request's method, path and Authorization
+// header and its JSON body, indented with the keys sorted, for cmp to
+// compare whole. testscript passes no outside variables to the scripts, so
+// CI's own GITHUB_* variables never reach them.
+//
 // When GOCOVERDIR is set, as in CI, zk is built with coverage. testscript
 // runs the scripts in parallel, and parallel processes writing coverage to
 // one directory can collide, so each script gets a directory of its own.
@@ -24,6 +37,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -32,6 +48,8 @@ import (
 	"testing"
 
 	"github.com/rogpeppe/go-internal/testscript"
+
+	"github.com/spacelions/zhongkui/internal/testutil"
 )
 
 var (
@@ -149,12 +167,13 @@ func TestScripts(t *testing.T) {
 		Setup: setup,
 		Cmds: map[string]func(*testscript.TestScript, bool, []string){
 			"exitcode": exitCode,
+			"github":   github,
 		},
 	})
 }
 
-// setup puts zk first on PATH and, when coverage is on, gives the script a
-// coverage directory of its own.
+// setup puts zk first on PATH, starts the script's fake GitHub and, when
+// coverage is on, gives the script a coverage directory of its own.
 func setup(env *testscript.Env) error {
 	env.Setenv("PATH",
 		binDir+string(os.PathListSeparator)+env.Getenv("PATH"))
@@ -171,6 +190,7 @@ func setup(env *testscript.Env) error {
 	} {
 		env.Setenv(name, value)
 	}
+	startGitHub(env)
 	if coverStage == "" {
 		return nil
 	}
@@ -203,5 +223,54 @@ func exitCode(ts *testscript.TestScript, neg bool, args []string) {
 	}
 	if got != want {
 		ts.Fatalf("%s exited with %d, want %d", args[1], got, want)
+	}
+}
+
+// fakeGitHub is a script's fake GitHub.
+type fakeGitHub struct {
+	api    *testutil.FakeAPI
+	server *httptest.Server
+}
+
+// fakeGitHubKey is the key of the script's fakeGitHub in its values.
+type fakeGitHubKey struct{}
+
+// startGitHub starts a fake GitHub for the script, at GITHUB_API_URL, and
+// keeps it for the github command.
+func startGitHub(env *testscript.Env) {
+	api := testutil.NewFakeAPI(http.StatusCreated, "{}")
+	server := httptest.NewServer(api)
+	env.Defer(server.Close)
+	env.Setenv("GITHUB_API_URL", server.URL)
+	env.Values[fakeGitHubKey{}] = fakeGitHub{api: api, server: server}
+}
+
+// github controls the script's fake GitHub: github respond, github
+// requests or github stop.
+func github(ts *testscript.TestScript, neg bool, args []string) {
+	if neg {
+		ts.Fatalf("github does not support !")
+	}
+	fake, ok := ts.Value(fakeGitHubKey{}).(fakeGitHub)
+	if !ok {
+		ts.Fatalf("the script has no fake GitHub")
+	}
+	switch {
+	case len(args) == 3 && args[0] == "respond":
+		status, err := strconv.Atoi(args[1])
+		ts.Check(err)
+		fake.api.Respond(status, args[2])
+	case len(args) == 1 && args[0] == "requests":
+		// Always set stdout, even to nothing.
+		out := ts.Stdout()
+		for _, r := range fake.api.Take() {
+			_, err := io.WriteString(out, r.String())
+			ts.Check(err)
+		}
+	case len(args) == 1 && args[0] == "stop":
+		fake.server.Close()
+	default:
+		ts.Fatalf("usage: github respond status body | github requests | " +
+			"github stop")
 	}
 }

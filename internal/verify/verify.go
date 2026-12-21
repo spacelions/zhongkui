@@ -22,7 +22,6 @@ package verify
 
 import (
 	"context"
-	"fmt"
 	"slices"
 	"strings"
 
@@ -53,7 +52,7 @@ func (f Flow) Run(ctx context.Context, base string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	changed, err := f.repo.ChangedFiles(ctx, base)
+	changed, err := f.repo.ChangedFiles(ctx, base, "HEAD")
 	if err != nil {
 		return "", err
 	}
@@ -79,25 +78,11 @@ func (f Flow) Run(ctx context.Context, base string) (string, error) {
 func (f Flow) settings(
 	ctx context.Context, base string,
 ) (config.Config, error) {
-	ok, err := f.repo.HasCommit(ctx, base)
+	data, err := f.repo.BaseFile(ctx, base, config.Path)
 	if err != nil {
 		return config.Config{}, err
 	}
-	if !ok {
-		return config.Config{}, fmt.Errorf("base branch %s not found", base)
-	}
-	data, found, err := f.repo.FileAt(ctx, base, config.Path)
-	if err != nil {
-		return config.Config{}, err
-	}
-	if !found {
-		return config.Config{}, fmt.Errorf("no %s on %s", config.Path, base)
-	}
-	settings, err := config.Parse(data)
-	if err != nil {
-		return config.Config{}, fmt.Errorf("%s on %s:\n%w", config.Path, base, err)
-	}
-	return settings, nil
+	return config.Parse(data, base)
 }
 
 // declaredCommand is a command that the settings declare, before it runs:

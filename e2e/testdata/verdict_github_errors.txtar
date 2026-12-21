@@ -1,0 +1,84 @@
+# SPA-155 AC4: when GitHub does not create the check run, zk verdict exits
+# 2, prints nothing on stdout, and says why on stderr: GitHub's status, with
+# the message from its reply when there is one, or why GitHub could not be
+# reached. The token never appears in zk's output, with --verbose either.
+
+env GITHUB_TOKEN=token-for-tests
+env GITHUB_REPOSITORY=owner/name
+# Fixed dates give the commit a fixed SHA, which the requests name.
+env GIT_AUTHOR_DATE=2026-01-01T00:00:00Z
+env GIT_COMMITTER_DATE=2026-01-01T00:00:00Z
+
+exec git init -q -b main
+mkdir .zhongkui
+cp settings.toml .zhongkui/config.toml
+exec git add .zhongkui
+exec git commit -q -m 'first'
+exec git update-ref refs/remotes/origin/main main
+exec git rev-parse main
+stdout '^05ca691722358c70b2a9011c2beea41d6aeb08bd$'
+
+# GitHub refuses, with a message.
+github respond 403 '{"message": "Resource not accessible by integration", "documentation_url": "https://docs.github.com/rest/checks/runs#create-a-check-run", "status": "403"}'
+exitcode 2 zk verdict --head main
+! stdout .
+cmp stderr want_403.txt
+github requests
+cmp stdout want_request.txt
+
+# --verbose adds logs, but never the token.
+exitcode 2 zk --verbose verdict --head main
+! stdout .
+stderr 'level=DEBUG msg="zk started" version=dev command="zk verdict"'
+stderr '^zk: creating the check run: 403 Forbidden: Resource not accessible by integration$'
+! stderr 'token-for-tests'
+github requests
+cmp stdout want_request.txt
+
+# A reply without a message gives the status alone.
+github respond 502 '<html><body>Bad gateway</body></html>'
+exitcode 2 zk verdict --head main
+! stdout .
+cmp stderr want_502.txt
+github requests
+cmp stdout want_request.txt
+
+# Any status but 201 Created fails, even another success.
+github respond 200 '{}'
+exitcode 2 zk verdict --head main
+! stdout .
+cmp stderr want_200.txt
+github requests
+cmp stdout want_request.txt
+
+# GitHub cannot be reached. Its port changes from run to run, so a regular
+# expression compares the whole of stderr.
+github stop
+exitcode 2 zk verdict --head main
+! stdout .
+stderr '\Azk: creating the check run: Post "http://127\.0\.0\.1:\d+/repos/owner/name/check-runs": dial tcp 127\.0\.0\.1:\d+: connect: connection refused\n\z'
+github requests
+! stdout .
+
+-- settings.toml --
+[protected]
+documents = ["AGENTS.md"]
+-- want_403.txt --
+zk: creating the check run: 403 Forbidden: Resource not accessible by integration
+-- want_502.txt --
+zk: creating the check run: 502 Bad Gateway
+-- want_200.txt --
+zk: creating the check run: 200 OK
+-- want_request.txt --
+POST /repos/owner/name/check-runs
+Authorization: Bearer token-for-tests
+{
+  "conclusion": "success",
+  "head_sha": "05ca691722358c70b2a9011c2beea41d6aeb08bd",
+  "name": "protected files",
+  "output": {
+    "summary": "None of the files on the protected lists changed.",
+    "title": "No protected files changed"
+  },
+  "status": "completed"
+}

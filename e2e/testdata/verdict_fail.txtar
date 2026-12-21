@@ -1,0 +1,103 @@
+# SPA-155 AC2: when the --head commit touched protected files since it
+# forked from origin/main, the check run is a failure that lists them,
+# counted and ordered as zk verify does (SPA-151 AC1 and AC3). zk verdict
+# still prints nothing and exits 0: its job is to post the result, and the
+# failure is in the result.
+
+env GITHUB_TOKEN=token-for-tests
+env GITHUB_REPOSITORY=owner/name
+# Fixed dates give the commits fixed SHAs, which the requests name.
+env GIT_AUTHOR_DATE=2026-01-01T00:00:00Z
+env GIT_COMMITTER_DATE=2026-01-01T00:00:00Z
+
+exec git init -q -b main
+mkdir .zhongkui docs
+cp settings.toml .zhongkui/config.toml
+cp text AGENTS.md
+cp text docs/brief.md
+cp text flake.nix
+cp text notes.md
+exec git add .zhongkui AGENTS.md docs flake.nix notes.md
+exec git commit -q -m 'first'
+exec git update-ref refs/remotes/origin/main main
+
+# The commit changed AGENTS.md and added .github/workflows/ci.yml.
+exec git checkout -q -b change main
+cp more AGENTS.md
+mkdir .github/workflows
+cp text .github/workflows/ci.yml
+exec git add AGENTS.md .github
+exec git commit -q -m 'change AGENTS.md, add ci.yml'
+exec git checkout -q main
+exec git rev-parse change
+stdout '^625af790ed3298516f6b2bb07fef8f809f59266a$'
+exitcode 0 zk verdict --head change
+! stdout .
+! stderr .
+github requests
+cmp stdout want_change.txt
+
+# A deleted file counts, so does each protected path of a rename, and so
+# does a file turned into a symbolic link; a file that is not protected does
+# not. zk verify, run on the same commit, lists the same paths in the same
+# order.
+exec git checkout -q -b mixed main
+rm docs/brief.md
+exec git mv notes.md .zhongkui/notes.md
+exec git mv flake.nix .zhongkui/flake.nix
+rm AGENTS.md
+symlink AGENTS.md -> .zhongkui/notes.md
+cp text README.md
+exec git add AGENTS.md README.md docs
+exec git commit -q -m 'delete, rename, link'
+exec git rev-parse mixed
+stdout '^a404f9c86c79e6a50ea2dd6374d5301a98b2cceb$'
+exitcode 0 zk verdict --head mixed
+! stdout .
+! stderr .
+github requests
+cmp stdout want_mixed.txt
+exitcode 1 zk verify
+cmp stdout want_mixed_verify.txt
+
+-- settings.toml --
+[protected]
+documents = ["AGENTS.md", "docs/brief.md"]
+files = [".zhongkui/**", "flake.nix", ".github/workflows/**"]
+-- text --
+text
+-- more --
+more text
+-- want_change.txt --
+POST /repos/owner/name/check-runs
+Authorization: Bearer token-for-tests
+{
+  "conclusion": "failure",
+  "head_sha": "625af790ed3298516f6b2bb07fef8f809f59266a",
+  "name": "protected files",
+  "output": {
+    "summary": "These files on the protected lists changed:\n\n```\n.github/workflows/ci.yml\nAGENTS.md\n```",
+    "title": "Protected files changed"
+  },
+  "status": "completed"
+}
+-- want_mixed.txt --
+POST /repos/owner/name/check-runs
+Authorization: Bearer token-for-tests
+{
+  "conclusion": "failure",
+  "head_sha": "a404f9c86c79e6a50ea2dd6374d5301a98b2cceb",
+  "name": "protected files",
+  "output": {
+    "summary": "These files on the protected lists changed:\n\n```\n.zhongkui/flake.nix\n.zhongkui/notes.md\nAGENTS.md\ndocs/brief.md\nflake.nix\n```",
+    "title": "Protected files changed"
+  },
+  "status": "completed"
+}
+-- want_mixed_verify.txt --
+protected files changed:
+  .zhongkui/flake.nix
+  .zhongkui/notes.md
+  AGENTS.md
+  docs/brief.md
+  flake.nix

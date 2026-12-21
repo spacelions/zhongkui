@@ -1,0 +1,92 @@
+# SPA-155 AC1: when the --head commit touched no protected file since it
+# forked from origin/main, zk verdict sends GitHub one request, and only
+# that one: it creates the "protected files" check run, a success, on the
+# commit's full SHA in the GITHUB_REPOSITORY repository, with the token in
+# GITHUB_TOKEN. It prints nothing and exits 0. zk --help lists the verdict
+# command, and zk verdict --help lists --head.
+
+env GITHUB_TOKEN=token-for-tests
+env GITHUB_REPOSITORY=owner/name
+# Fixed dates give the commits fixed SHAs, which the requests name.
+env GIT_AUTHOR_DATE=2026-01-01T00:00:00Z
+env GIT_COMMITTER_DATE=2026-01-01T00:00:00Z
+
+exec git init -q -b main
+mkdir .zhongkui
+cp settings.toml .zhongkui/config.toml
+cp text AGENTS.md
+cp text notes.md
+exec git add .zhongkui AGENTS.md notes.md
+exec git commit -q -m 'first'
+exec git update-ref refs/remotes/origin/main main
+
+# The commit changed only a file that is not protected.
+exec git checkout -q -b topic
+cp more notes.md
+exec git commit -q -am 'change notes.md'
+exec git rev-parse topic
+stdout '^70553450ad7304371ceb905cd62fdffa391f5596$'
+exitcode 0 zk verdict --head topic
+! stdout .
+! stderr .
+github requests
+cmp stdout want_topic.txt
+
+# Any name for the commit, such as an abbreviated SHA, gives its full SHA.
+exitcode 0 zk verdict --head 7055345
+! stdout .
+! stderr .
+github requests
+cmp stdout want_topic.txt
+
+# origin/main's own commit changed nothing.
+exec git rev-parse origin/main
+stdout '^ebc08244ecebd7c9f6127d88814d1b811f84c9a9$'
+exitcode 0 zk verdict --head origin/main
+! stdout .
+! stderr .
+github requests
+cmp stdout want_main.txt
+
+exitcode 0 zk --help
+stdout '^  verdict +\S'
+! stderr .
+
+exitcode 0 zk verdict --help
+stdout '^ +--head string +\S'
+! stderr .
+
+-- settings.toml --
+[protected]
+documents = ["AGENTS.md"]
+files = [".zhongkui/**"]
+-- text --
+text
+-- more --
+more text
+-- want_topic.txt --
+POST /repos/owner/name/check-runs
+Authorization: Bearer token-for-tests
+{
+  "conclusion": "success",
+  "head_sha": "70553450ad7304371ceb905cd62fdffa391f5596",
+  "name": "protected files",
+  "output": {
+    "summary": "None of the files on the protected lists changed.",
+    "title": "No protected files changed"
+  },
+  "status": "completed"
+}
+-- want_main.txt --
+POST /repos/owner/name/check-runs
+Authorization: Bearer token-for-tests
+{
+  "conclusion": "success",
+  "head_sha": "ebc08244ecebd7c9f6127d88814d1b811f84c9a9",
+  "name": "protected files",
+  "output": {
+    "summary": "None of the files on the protected lists changed.",
+    "title": "No protected files changed"
+  },
+  "status": "completed"
+}
