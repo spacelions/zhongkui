@@ -8,10 +8,11 @@
 # findings in that order, with a blank line between them, stderr stays
 # empty and the exit code is 1.
 #
-# The fake nix notes its arguments in nix.log and runs the command without
-# Nix. The fake golangci-lint notes its arguments in lint.log, writes the
-# results that LINT_STDOUT names and the stderr that LINT_STDERR names, and
-# exits with LINT_CODE. The fake go fails when BUILD_FAILS is 1.
+# The fake nix notes its arguments in nix.log, fails unless it runs in the
+# top directory, and runs the command without Nix. The fake golangci-lint
+# notes its arguments in lint.log, writes the results that LINT_STDOUT
+# names and the stderr that LINT_STDERR names, and exits with LINT_CODE.
+# The fake go fails when BUILD_FAILS is 1.
 
 chmod 755 bin/nix
 chmod 755 bin/golangci-lint
@@ -72,13 +73,18 @@ cmp stdout want_without_findings.txt
 #!/bin/sh
 # A fake nix: it notes its arguments in $WORK/nix.log, with the path of a
 # --config file replaced, and takes only
-# develop --no-update-lock-file -c <program> [<argument>...]. It runs the
-# program without Nix, with FAKE_NIX_SHELL set to 1.
+# develop --no-update-lock-file -c <program> [<argument>...], run from the
+# top directory in $WORK. It runs the program without Nix, with
+# FAKE_NIX_SHELL set to 1.
 printf '%s\n' "$*" |
 	sed 's/--config=[^ ]*\.yml/--config=<copy>.yml/' >> "$WORK/nix.log"
 if [ "$1" != develop ] || [ "$2" != --no-update-lock-file ] ||
 	[ "$3" != -c ]; then
 	echo "fake nix: unexpected arguments: $*" >&2
+	exit 99
+fi
+if [ "$(pwd -P)" != "$(cd "$WORK" && pwd -P)" ]; then
+	echo "fake nix: not in the top directory: $(pwd -P)" >&2
 	exit 99
 fi
 shift 3
