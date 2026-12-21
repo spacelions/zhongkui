@@ -106,11 +106,11 @@ commands failed:
   security: exit 2
 -- want_many_nix.txt --
 develop --no-update-lock-file -c true
-develop --no-update-lock-file -c sh -c exit 1
-develop --no-update-lock-file -c sh -c echo 'FAIL: it only looks like a failure' >&2
-develop --no-update-lock-file -c sh -c echo out 1; echo err 1 >&2; echo; echo out 2; printf 'err 2' >&2; exit 3
-develop --no-update-lock-file -c sh -c echo passes
-develop --no-update-lock-file -c sh -c exit 2
+develop --no-update-lock-file -c sh -c -- exit 1
+develop --no-update-lock-file -c sh -c -- echo 'FAIL: it only looks like a failure' >&2
+develop --no-update-lock-file -c sh -c -- echo out 1; echo err 1 >&2; echo; echo out 2; printf 'err 2' >&2; exit 3
+develop --no-update-lock-file -c sh -c -- echo passes
+develop --no-update-lock-file -c sh -c -- exit 2
 -- want_example.txt --
 protected files changed:
   AGENTS.md

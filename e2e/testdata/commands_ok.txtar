@@ -119,12 +119,12 @@ vulnerabilities
 leaks
 -- want_nix.txt --
 develop --no-update-lock-file -c true
-develop --no-update-lock-file -c sh -c echo build >> ran.txt; echo 'warning: unused variable' >&2
-develop --no-update-lock-file -c sh -c echo test >> ran.txt; echo ok
-develop --no-update-lock-file -c sh -c echo vulnerabilities >> ran.txt; echo 'no vulnerabilities found' >&2
-develop --no-update-lock-file -c sh -c echo leaks >> ran.txt
+develop --no-update-lock-file -c sh -c -- echo build >> ran.txt; echo 'warning: unused variable' >&2
+develop --no-update-lock-file -c sh -c -- echo test >> ran.txt; echo ok
+develop --no-update-lock-file -c sh -c -- echo vulnerabilities >> ran.txt; echo 'no vulnerabilities found' >&2
+develop --no-update-lock-file -c sh -c -- echo leaks >> ran.txt
 -- want_test_ran.txt --
 test
 -- want_test_nix.txt --
 develop --no-update-lock-file -c true
-develop --no-update-lock-file -c sh -c echo test >> ran.txt
+develop --no-update-lock-file -c sh -c -- echo test >> ran.txt

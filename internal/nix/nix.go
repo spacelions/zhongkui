@@ -3,11 +3,12 @@
 // pins. It only reports what happened, a command's exit code and output,
 // or why nix could not run it; the flows decide what that means.
 //
-// A command runs as nix develop --no-update-lock-file -c sh -c '<command>'
+// A command runs as nix develop --no-update-lock-file -c sh -c -- '<command>'
 // in the directory it is given, the one that holds the flake, with the
 // process's environment. sh -c takes the command as written, so quotes and
-// pipes work as in a CI run step. The directory must be the flake's own:
-// from a subdirectory, nix develop finds the flake above it, but the
+// pipes work as in a CI run step, and -- keeps a command that starts with a
+// dash from being read as options to sh. The directory must be the flake's
+// own: from a subdirectory, nix develop finds the flake above it, but the
 // command still runs in the subdirectory. --no-update-lock-file makes nix
 // refuse a flake whose flake.lock is missing or out of date, writing
 // nothing, instead of locking the inputs anew.
@@ -67,7 +68,7 @@ func (Shell) Enter(ctx context.Context, dir string) error {
 // flake in dir, from dir, and returns its exit code and output. The error
 // says why nix could not start.
 func (Shell) Run(ctx context.Context, dir, command string) (Result, error) {
-	return develop(ctx, dir, "sh", "-c", command)
+	return develop(ctx, dir, "sh", "-c", "--", command)
 }
 
 // develop runs the program and arguments in args inside the dev shell of
