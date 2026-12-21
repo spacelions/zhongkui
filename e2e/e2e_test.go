@@ -18,12 +18,21 @@
 // Created until the github command says otherwise:
 //
 //	github respond 403 '{"message": "..."}'  answer so from now on
+//	github respond 201 '{}' 422 '{}'  answer the next request with 201,
+//	                 and every one after it with 422
 //	github requests  print the requests received since the last time
+//	github summaries print the check runs received since the last time
 //	github stop      shut the fake down, so connecting to it fails
 //
+// github respond takes one or more answers, each a status and a body: one
+// per request, in turn, and the last one for every request after them.
 // github requests prints each request's method, path and Authorization
 // header and its JSON body, indented with the keys sorted, for cmp to
-// compare whole. testscript passes no outside variables to the scripts, so
+// compare whole. github summaries is for check runs whose summaries are
+// too long to compare whole: for each request, it prints a line with the
+// check run's name, status, conclusion, commit and title and its summary's
+// size in bytes, as GitHub counts it, then the summary itself, as GitHub
+// would show it. testscript passes no outside variables to the scripts, so
 // CI's own GITHUB_* variables never reach them.
 //
 // When GOCOVERDIR is set, as in CI, zk is built with coverage. testscript
@@ -37,6 +46,7 @@ package e2e_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -248,7 +258,7 @@ func startGitHub(env *testscript.Env) {
 }
 
 // github controls the script's fake GitHub: github respond, github
-// requests or github stop.
+// requests, github summaries or github stop.
 func github(ts *testscript.TestScript, neg bool, args []string) {
 	if neg {
 		ts.Fatalf("github does not support !")
@@ -258,10 +268,15 @@ func github(ts *testscript.TestScript, neg bool, args []string) {
 		ts.Fatalf("the script has no fake GitHub")
 	}
 	switch {
-	case len(args) == 3 && args[0] == "respond":
-		status, err := strconv.Atoi(args[1])
-		ts.Check(err)
-		fake.api.Respond(status, args[2])
+	case len(args) >= 3 && len(args)%2 == 1 && args[0] == "respond":
+		var answers []testutil.Answer
+		for i := 1; i < len(args); i += 2 {
+			status, err := strconv.Atoi(args[i])
+			ts.Check(err)
+			answers = append(answers,
+				testutil.Answer{Status: status, Body: args[i+1]})
+		}
+		fake.api.Respond(answers...)
 	case len(args) == 1 && args[0] == "requests":
 		// Always set stdout, even to nothing.
 		out := ts.Stdout()
@@ -269,10 +284,38 @@ func github(ts *testscript.TestScript, neg bool, args []string) {
 			_, err := io.WriteString(out, r.String())
 			ts.Check(err)
 		}
+	case len(args) == 1 && args[0] == "summaries":
+		out := ts.Stdout()
+		for _, r := range fake.api.Take() {
+			_, err := io.WriteString(out, summary(ts, r))
+			ts.Check(err)
+		}
 	case len(args) == 1 && args[0] == "stop":
 		fake.server.Close()
 	default:
-		ts.Fatalf("usage: github respond status body | github requests | " +
-			"github stop")
+		ts.Fatalf("usage: github respond status body [status body]... | " +
+			"github requests | github summaries | github stop")
 	}
+}
+
+// summary returns the check run that r creates, for github summaries: a
+// line with its name, status, conclusion, commit, title and the size of
+// its summary, then the summary and a newline.
+func summary(ts *testscript.TestScript, r testutil.Request) string {
+	var run struct {
+		Name       string `json:"name"`
+		HeadSHA    string `json:"head_sha"`
+		Status     string `json:"status"`
+		Conclusion string `json:"conclusion"`
+		Output     struct {
+			Title   string `json:"title"`
+			Summary string `json:"summary"`
+		} `json:"output"`
+	}
+	if err := json.Unmarshal(r.Body, &run); err != nil {
+		ts.Fatalf("%s %s: not a check run: %v", r.Method, r.URI, err)
+	}
+	return fmt.Sprintf("%s: %s %s on %s: %s: %d bytes\n%s\n",
+		run.Name, run.Status, run.Conclusion, run.HeadSHA, run.Output.Title,
+		len(run.Output.Summary), run.Output.Summary)
 }

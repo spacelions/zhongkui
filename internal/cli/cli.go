@@ -7,9 +7,11 @@
 // SilenceErrors, so cobra prints neither the usage nor the error: Execute
 // returns the error, and cmd/zk reports it and turns it into the exit code.
 // When zk verify's checks fail, it writes their report to standard output
-// and returns ErrChecksFailed; zk verdict posts its result on GitHub
-// instead, and a failed check is part of that result, not an error. cobra's
-// generated completion command is turned off.
+// and returns ErrChecksFailed; zk verdict posts its check results on
+// GitHub instead, the "protected files" check run and, with --results, the
+// "hard checks" check run, and a failed check is part of those results,
+// not an error. An empty --results is an error, not the flag left out.
+// cobra's generated completion command is turned off.
 //
 // zk verify --only runs one part of the checks alone. The flag takes only
 // a name that verify.Parts lists, and fails while the flags are parsed,

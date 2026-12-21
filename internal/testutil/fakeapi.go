@@ -14,14 +14,23 @@ import (
 // FakeAPI is an http.Handler that stands in for an HTTP API: a test wraps
 // it in httptest.NewServer, points the real client at the server's URL,
 // and reads back the requests it received. It records every request and
-// answers each with the same status and body, until Respond changes them.
-// It needs no *testing.T, so testscript commands, which get none, use it
-// as well as Go tests. It is safe for concurrent use.
+// answers each with the same status and body, until Respond changes them:
+// Respond can also give answers that change from one request to the next,
+// in the order the requests come. It needs no *testing.T, so testscript
+// commands, which get none, use it as well as Go tests. It is safe for
+// concurrent use.
 type FakeAPI struct {
-	mu       sync.Mutex
-	status   int
-	body     string
+	mu sync.Mutex
+	// answers holds the answers to the next requests, one each; the last
+	// one answers every request after them too. It is never empty.
+	answers  []Answer
 	requests []Request
+}
+
+// Answer is what FakeAPI answers a request with.
+type Answer struct {
+	Status int
+	Body   string
 }
 
 // Request is a request that FakeAPI received.
@@ -35,14 +44,16 @@ type Request struct {
 
 // NewFakeAPI returns a FakeAPI that answers with status and body.
 func NewFakeAPI(status int, body string) *FakeAPI {
-	return &FakeAPI{status: status, body: body}
+	return &FakeAPI{answers: []Answer{{Status: status, Body: body}}}
 }
 
-// Respond makes f answer every later request with status and body.
-func (f *FakeAPI) Respond(status int, body string) {
+// Respond makes f answer the next requests with answers, one or more: one
+// answer per request, in the order given, and the last one for every
+// request after them as well.
+func (f *FakeAPI) Respond(answers ...Answer) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.status, f.body = status, body
+	f.answers = answers
 }
 
 // Take returns the requests that f received since the last Take, oldest
@@ -69,10 +80,13 @@ func (f *FakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		Header: r.Header.Clone(),
 		Body:   body,
 	})
-	status, reply := f.status, f.body
+	answer := f.answers[0]
+	if len(f.answers) > 1 {
+		f.answers = f.answers[1:]
+	}
 	f.mu.Unlock()
-	w.WriteHeader(status)
-	_, _ = io.WriteString(w, reply)
+	w.WriteHeader(answer.Status)
+	_, _ = io.WriteString(w, answer.Body)
 }
 
 // String returns r as tests compare it: the method and the URI, then the
