@@ -1,5 +1,7 @@
 # zhongkui architecture
 
+Where the code does not exist yet, this document describes the plan. Each package's doc comment says what the package does today.
+
 ## Principle: judging is separate from doing
 
 The judging layer is zhongkui's referee. In this layer, every decision about whether something is right is pure logic. The layer takes data and returns findings. It never touches the network, never starts a process and never reads the working tree. Instead, its callers hand it file contents and diffs.
@@ -36,7 +38,7 @@ In CI's verdict job, `internal/verdict` takes the place of `internal/verify`. It
 | Entry | `cmd/zk` | The `zk` binary: a single package with no subdirectories. It builds the outside-world clients and the flows, and picks the agent for each role from the configuration. It hands the flows to `internal/cli`, and turns errors into exit codes. |
 | Entry | `internal/cli` | Defines the commands and flags. Writes output for people, and offers `--json` where a program reads the output. |
 | Flow | `internal/verify` | `zk verify`. It runs the hard checks locally, in git hooks and in CI's parallel jobs. It runs the commands declared in `.zhongkui/config.toml` through `internal/nix`, and gets diffs through `internal/git`. Then it hands everything to `internal/check`. |
-| Flow | `internal/verdict` | The CI verdict job. It collects the results of the parallel jobs, and runs the checks that need only the diff. It posts the two check results (one for protected files, one for everything else) and the verdict comment. |
+| Flow | `internal/verdict` | The CI verdict job. It collects the results of the parallel jobs, and runs the checks that need only the diff and data from Linear. It posts the two check results (one for protected files, one for everything else) and the verdict comment. |
 | Flow | `internal/pick` | `zk pick` and `zk release`. |
 | Flow | `internal/patrol` | `zk patrol`, one pull request at a time. |
 | Flow | `internal/rules` | `zk rules`. |
@@ -69,9 +71,9 @@ Dependencies only point down: entry, then flow, then judging and outside world. 
 - Inside judging, `internal/report` and `internal/config` sit at the bottom. The language packs under `internal/lang/` may import them. `internal/check` and `internal/accept` may import all three (`internal/report`, `internal/config` and the language packs), but not each other. Only `internal/config` parses TOML.
 - Except in tests, `internal/cli` reaches the outside world and judging only through flow packages.
 - Except in tests, only outside-world packages and `internal/testutil` start processes or make HTTP calls.
-- `internal/agent` imports only the standard library. Only flows, `internal/claude`, `internal/agy` and `cmd/zk` may import it.
+- `internal/agent` imports only the standard library. Only flows, `internal/claude`, `internal/agy`, `cmd/zk` and `internal/agent` itself may import it.
 - `analyzers/` imports only the standard library, `golang.org/x/tools` and its own packages. It never imports `internal/`, so the analyzers on the base branch keep working, whatever a pull request changes in `internal/`. Nothing outside `analyzers/` imports it.
-- Only `_test.go` files may import `internal/testutil`. `internal/testutil` imports no product package except `internal/report` and `internal/config`.
+- Only `_test.go` files and `internal/testutil` itself may import `internal/testutil`. `internal/testutil` imports no product package except `internal/report` and `internal/config`.
 - Nothing outside `e2e/` imports a package in `e2e/`.
 - Every Go package sits in a directory in the module table, or below one. But `cmd/zk` has no subdirectories. depguard checks this both ways: code in any other directory may import nothing, and no package may import that code. So a new module needs changes to this document and to the depguard settings first. A new directory inside a module, such as a language pack under `internal/lang/`, needs neither.
 - No package imports a directory that `./...` skips, since no linter reads such a directory. `./...` skips a directory whose name starts with `_` or `.`, or is `testdata`.
@@ -126,7 +128,7 @@ Secrets never go in `.zhongkui/`. They come from the environment, or from logins
 
 What blocks the merge is a check result that fails, or one that is missing when `zk verdict` cannot finish. This is because the ruleset for the default branch requires the check results from the zhongkui GitHub App. CI's verdict job is triggered by `workflow_run` and runs on the default branch. So GitHub shows the job's own status on the latest commit of the default branch, not on the pull request. Exiting `1` would mark that commit as failing and block nothing.
 
-**Context.** Any function that does I/O takes a `context.Context` as its first parameter. In test helpers, it comes right after `*testing.T`.
+**Context.** Any function that does I/O takes a `context.Context` as its first parameter. In test helpers, it comes right after `*testing.T` or one of its relatives, such as `*testing.B` or `testing.TB`.
 
 **Package comments.** Each package's doc comment says what the package does and how. It gives more detail than the module table above, which aims for one line per module. The comment changes with the code, in the same pull request. Once a package is written, its comment takes over the details that this document gives about it. The maintainer then trims those details from this document in the next documentation pull request.
 
