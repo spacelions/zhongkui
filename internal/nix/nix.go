@@ -60,8 +60,11 @@ type Result struct {
 // the error says so.
 func (Shell) Enter(ctx context.Context, dir string) error {
 	out, err := develop(ctx, dir, "true")
+	if err == nil {
+		return nil
+	}
 	if _, ok := errors.AsType[*exec.ExitError](err); !ok {
-		// nix entered the dev shell, or develop says why not.
+		// develop says why nix could not run.
 		return err
 	}
 	msg := strings.TrimSuffix(string(out), "\n")
