@@ -122,6 +122,8 @@ Secrets never go in `.zhongkui/`: they come from the environment or from logins 
 - `1`: done, and at least one check failed;
 - `2`: could not finish, for example bad input, a missing tool or an API error.
 
+`zk verdict` is the one exception. It reports through the check results it posts to GitHub, not through its exit code: it exits `0` once it has posted them, whatever they say, and `2`, as usual, when it cannot finish. A failing check result is what blocks the merge. CI's verdict job runs on the default branch, so GitHub shows the job's own status on the default branch's latest commit, not on the pull request: exiting `1` would mark the default branch as failing and block nothing.
+
 **Context.** Any function that does I/O takes a `context.Context` as its first parameter; in test helpers it comes right after `*testing.T`.
 
 **Package comments.** Each package's doc comment says what the package does and how, in more detail than the module table above, which aims for one line per module. The comment changes with the code, in the same pull request. When a package is written, its comment takes over the details this document gives about it, and the maintainer trims them from this document in the next documentation pull request.
