@@ -1,0 +1,130 @@
+# SPA-152 AC1: zk verify runs the base branch's declared build and test
+# commands, then each security command in the order listed, every one
+# inside the Nix dev shell and from the repository's top directory, even
+# when it starts in a subdirectory. When they all pass, it prints nothing,
+# not even what they printed, and exits 0. It runs no command that is not
+# declared, and with none declared it does not run nix at all.
+#
+# The fake nix notes its arguments in nix.log and runs the command without
+# Nix. Each command writes its name to ran.txt in the current directory.
+
+chmod 755 bin/nix
+env PATH=$WORK/bin${:}$PATH
+
+exec git init -q -b main
+mkdir .zhongkui sub
+cp all.toml .zhongkui/config.toml
+cp text sub/notes.md
+exec git add .zhongkui sub
+exec git commit -q -m 'declare every command'
+
+# Started in a subdirectory, the commands still run in the top directory.
+# They print on stdout and stderr, and none of it shows.
+cd sub
+exitcode 0 zk verify --base main
+! stdout .
+! stderr .
+! exists ran.txt
+cd $WORK
+cmp ran.txt want_ran.txt
+cmp nix.log want_nix.txt
+
+# The current branch's commands, committed or only in the working tree,
+# change nothing: the base branch's run.
+exec git checkout -q -b topic
+cp topic.toml .zhongkui/config.toml
+exec git commit -q -am 'change the commands'
+cp worktree.toml .zhongkui/config.toml
+rm ran.txt nix.log
+exitcode 0 zk verify --base main
+! stdout .
+! stderr .
+cmp ran.txt want_ran.txt
+cmp nix.log want_nix.txt
+cp topic.toml .zhongkui/config.toml
+
+# A command that is missing or empty is not declared and does not run:
+# here only test is declared.
+exec git checkout -q -b only-test main
+cp test.toml .zhongkui/config.toml
+exec git commit -q -am 'declare only test'
+rm ran.txt nix.log
+exitcode 0 zk verify --base only-test
+! stdout .
+! stderr .
+cmp ran.txt want_test_ran.txt
+cmp nix.log want_test_nix.txt
+
+# With no command declared, zk verify does not run nix at all.
+exec git checkout -q -b none main
+cp none.toml .zhongkui/config.toml
+exec git commit -q -am 'declare no command'
+rm ran.txt nix.log
+exitcode 0 zk verify --base none
+! stdout .
+! stderr .
+! exists nix.log
+! exists ran.txt
+
+# The .git directory has no top directory to run the commands from: zk
+# verify cannot finish, says why and exits 2.
+cd .git
+exitcode 2 zk verify --base main
+! stdout .
+stderr '^zk: git rev-parse: this operation must be run in a work tree$'
+! exists $WORK/nix.log
+
+-- bin/nix --
+#!/bin/sh
+# A fake nix: it notes its arguments in $WORK/nix.log and takes only
+# develop --no-update-lock-file -c <program> [<argument>...], running the
+# program without Nix.
+printf '%s\n' "$*" >> "$WORK/nix.log"
+if [ "$1" != develop ] || [ "$2" != --no-update-lock-file ] ||
+	[ "$3" != -c ]; then
+	echo "fake nix: unexpected arguments: $*" >&2
+	exit 99
+fi
+shift 3
+exec "$@"
+-- all.toml --
+# The keys come in another order than the commands run.
+[commands]
+security = [
+  "echo vulnerabilities >> ran.txt; echo 'no vulnerabilities found' >&2",
+  "echo leaks >> ran.txt",
+]
+test = "echo test >> ran.txt; echo ok"
+build = "echo build >> ran.txt; echo 'warning: unused variable' >&2"
+-- topic.toml --
+[commands]
+build = "echo topic >> ran.txt"
+-- worktree.toml --
+[commands]
+build = "echo worktree >> ran.txt"
+-- test.toml --
+[commands]
+build = ""
+test = "echo test >> ran.txt"
+security = [""]
+-- none.toml --
+[commands]
+security = []
+-- text --
+text
+-- want_ran.txt --
+build
+test
+vulnerabilities
+leaks
+-- want_nix.txt --
+develop --no-update-lock-file -c true
+develop --no-update-lock-file -c sh -c echo build >> ran.txt; echo 'warning: unused variable' >&2
+develop --no-update-lock-file -c sh -c echo test >> ran.txt; echo ok
+develop --no-update-lock-file -c sh -c echo vulnerabilities >> ran.txt; echo 'no vulnerabilities found' >&2
+develop --no-update-lock-file -c sh -c echo leaks >> ran.txt
+-- want_test_ran.txt --
+test
+-- want_test_nix.txt --
+develop --no-update-lock-file -c true
+develop --no-update-lock-file -c sh -c echo test >> ran.txt

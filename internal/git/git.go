@@ -1,7 +1,8 @@
 // Package git reads a repository through the local git program: whether a
-// commit exists, what a file holds at a commit, and which files the current
-// commit changed since it forked from another. It only reports what git
-// says; the flows decide what that means.
+// commit exists, what a file holds at a commit, which files the current
+// commit changed since it forked from another, and where the repository's
+// top directory is. It only reports what git says; the flows decide what
+// that means.
 //
 // Every call runs git in Repo.Dir, so the repository is the one that
 // contains that directory, and paths start at the repository's top
@@ -73,6 +74,17 @@ func (r Repo) ChangedFiles(ctx context.Context, rev string) ([]string, error) {
 	// -z ends every path with a NUL, so the last field is empty.
 	paths := strings.Split(string(out), "\x00")
 	return paths[:len(paths)-1], nil
+}
+
+// Root returns the absolute path of the repository's top directory, the
+// root of its working tree.
+func (r Repo) Root(ctx context.Context) (string, error) {
+	out, _, err := r.git(ctx, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return "", err
+	}
+	// git ends the path with a newline.
+	return strings.TrimSuffix(string(out), "\n"), nil
 }
 
 // exists reports whether git can resolve object.

@@ -20,7 +20,13 @@ func newVerify(flow verify.Flow) *cobra.Command {
 			"current branch, so a change cannot loosen the settings it is " +
 			"judged by. It fails, and lists the files, when the current " +
 			"commit changed protected files since it forked from the base " +
-			"branch.",
+			"branch.\n\n" +
+			"It also runs the declared build, test and security commands, " +
+			"in that order, inside the Nix dev shell (nix develop) and from " +
+			"the repository's top directory, on the files in the working " +
+			"tree. It fails when one exits with a code other than 0, and " +
+			"lists each failed command with its output. When nix cannot " +
+			"enter the dev shell, it runs none of them and cannot finish.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			report, err := flow.Run(cmd.Context(), base)
