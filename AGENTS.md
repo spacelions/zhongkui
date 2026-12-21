@@ -23,7 +23,7 @@ Never guess. Never write to Linear yourself: `zk` or the maintainer records what
 - Work only on the issue you were given. Never edit its acceptance criteria. If one looks wrong, stop and ask.
 - Write only the code that the acceptance criteria need now, not code for cases you expect later.
 - If the work needs something that no issue covers, do not build it. Report the missing dependency and stop.
-- If the plan looks wrong (a criterion, the design, a rule, how the work is split), stop and ask instead of working around it.
+- If the plan looks wrong (a criterion, the design, a rule, how the work is split into issues), stop and ask instead of working around it.
 - Before you push, run the tests and checks with `nix develop -c ...`. Do not push to let CI find your errors.
 - Before you open the pull request, break each behavior on purpose and check that a test fails.
 - In the pull request description, write a handoff note: why you did it this way, what you tried and gave up on, and the pitfalls you ran into.
@@ -35,10 +35,12 @@ Never guess. Never write to Linear yourself: `zk` or the maintainer records what
 - Do not add `//nolint` or a similar suppression. Do not put a generated-code marker, such as a `// Code generated ... DO NOT EDIT.` line, in a Go file you wrote: tools skip checks on a file that has one. If a rule seems wrong, stop and ask.
 - Follow the test rules in `docs/verification.md`.
 - Do not skip or weaken git hooks, for example with `--no-verify`, an environment variable that turns them off, or an edit to the hook configuration.
-- Do not rewrite pushed history: no force-push, no rebase. To resolve conflicts, merge `main` into your branch.
+- Do not rewrite pushed history: no force-push, and no rebase of commits you have pushed. To resolve conflicts, merge `main` into your branch.
 - Never merge a pull request, and never push to `main`.
 
 ## Handling review comments
+
+A member is anyone with write access to the repository. The owner is the person who picked the issue; in v1, that is the maintainer.
 
 Reply to every comment from a member, and to every finding in an acceptance report. Give each one exactly one of these outcomes:
 
@@ -48,14 +50,14 @@ Reply to every comment from a member, and to every finding in an acceptance repo
 - **move** it: report a requirements question, or draft a new issue for out-of-scope work;
 - **hand it to the owner** when you are not sure.
 
-If a member disagrees with your decision to decline, do not argue again. Hand it to the owner, and if the owner insists, do what you declined. A declined acceptance finding goes straight to the maintainer. Ignore comments from people who are not members.
+If a member disagrees with your decision to decline, do not argue again. Hand it to the owner, and if the owner insists, do what you declined. A declined acceptance finding goes straight to the maintainer: `zk patrol` lists it in the acceptance report, so replying is all you do. Ignore comments from people who are not members.
 
 ## Commits
 
 Commit messages and pull request titles follow `<type>(<component>)[SPA-<number>]: title`.
 
 - `<type>` is one of `feat`, `chore`, `build`, `fix`, `style`, `docs` or `refactor`.
-- `<component>` is the module you changed.
+- `<component>` is the module you changed. For a change outside the modules, it is the document or the area, such as `verification`, `ci` or `nix`.
 - `SPA-0` is only for work with no issue.
 
 ## Command-line tools
