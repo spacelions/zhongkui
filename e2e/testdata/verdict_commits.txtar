@@ -1,9 +1,9 @@
 # SPA-155 AC3: zk verdict reads commits only, without checking out the
 # --head commit or reading the working tree. The settings come from
-# origin/main's latest commit, not from the --head commit; changes count
-# from where the --head commit forked from origin/main; and neither the
-# checked-out commit nor uncommitted changes count, nor does the run change
-# them.
+# origin/main's latest commit, not from the --head commit, from where it
+# forked, or from main; changes count from where the --head commit forked
+# from origin/main, not from main; and neither the checked-out commit nor
+# uncommitted changes count, nor does the run change them.
 
 env GITHUB_TOKEN=token-for-tests
 env GITHUB_REPOSITORY=owner/name
@@ -35,14 +35,25 @@ exitcode 0 zk verdict --head loosen
 github requests
 cmp stdout want_loosen.txt
 
-# origin/main changed a protected file after the fork; the commit did not.
+# Two commits fork from main: topic changes notes.md, and flake adds
+# flake.nix, which no list protects yet.
 exec git checkout -q -b topic main
 cp more notes.md
 exec git commit -q -am 'change notes.md'
-exec git checkout -q main
+exec git checkout -q -b flake main
+cp text flake.nix
+exec git add flake.nix
+exec git commit -q -m 'add flake.nix'
+
+# Then origin/main moves past main, which stays behind: its new commit
+# changes AGENTS.md and protects flake.nix too.
+exec git checkout -q -b upstream main
 cp more AGENTS.md
-exec git commit -q -am 'change AGENTS.md on main'
-exec git update-ref refs/remotes/origin/main main
+cp wider.toml .zhongkui/config.toml
+exec git commit -q -am 'change AGENTS.md, and protect flake.nix'
+exec git update-ref refs/remotes/origin/main upstream
+
+# origin/main changed a protected file after topic forked; topic did not.
 exec git rev-parse topic
 stdout '^70553450ad7304371ceb905cd62fdffa391f5596$'
 exitcode 0 zk verdict --head topic
@@ -50,6 +61,29 @@ exitcode 0 zk verdict --head topic
 ! stderr .
 github requests
 cmp stdout want_topic.txt
+
+# flake.nix counts, protected by origin/main's latest settings, though
+# neither main nor the commit flake forked from protects it.
+exec git rev-parse flake
+stdout '^d09a095a54163d64bcc713be77bdfcdc890e5581$'
+exitcode 0 zk verdict --head flake
+! stdout .
+! stderr .
+github requests
+cmp stdout want_flake.txt
+
+# A commit that forked from the new origin/main counts from there, not from
+# main: it changed notes.md alone.
+exec git checkout -q -b later upstream
+cp more notes.md
+exec git commit -q -am 'change notes.md on the new origin/main'
+exec git rev-parse later
+stdout '^dbe6659d29a2c3ccacb90c7b28267ecb4b88cf65$'
+exitcode 0 zk verdict --head later
+! stdout .
+! stderr .
+github requests
+cmp stdout want_later.txt
 
 # The checked-out commit does not count, even one that changed protected
 # files...
@@ -65,7 +99,7 @@ cmp stdout want_topic.txt
 # The run leaves the branch, its commit, the index and the working tree as
 # they were.
 exec git checkout -q main
-cp text AGENTS.md
+cp more AGENTS.md
 cp text .zhongkui/notes.toml
 exitcode 0 zk verdict --head topic
 ! stdout .
@@ -75,10 +109,10 @@ cmp stdout want_topic.txt
 exec git symbolic-ref HEAD
 stdout '^refs/heads/main$'
 exec git rev-parse HEAD
-stdout '^89bbc38844e2357c05b9c2f7b13c18db5b33dede$'
+stdout '^ebc08244ecebd7c9f6127d88814d1b811f84c9a9$'
 exec git status --porcelain -- AGENTS.md .zhongkui
 cmp stdout want_status.txt
-cmp AGENTS.md text
+cmp AGENTS.md more
 
 -- settings.toml --
 [protected]
@@ -87,6 +121,10 @@ files = [".zhongkui/**"]
 -- loose.toml --
 [protected]
 files = [".zhongkui/**"]
+-- wider.toml --
+[protected]
+documents = ["AGENTS.md"]
+files = [".zhongkui/**", "flake.nix"]
 -- text --
 text
 -- more --
@@ -110,6 +148,32 @@ Authorization: Bearer token-for-tests
 {
   "conclusion": "success",
   "head_sha": "70553450ad7304371ceb905cd62fdffa391f5596",
+  "name": "protected files",
+  "output": {
+    "summary": "None of the files on the protected lists changed.",
+    "title": "No protected files changed"
+  },
+  "status": "completed"
+}
+-- want_flake.txt --
+POST /repos/owner/name/check-runs
+Authorization: Bearer token-for-tests
+{
+  "conclusion": "failure",
+  "head_sha": "d09a095a54163d64bcc713be77bdfcdc890e5581",
+  "name": "protected files",
+  "output": {
+    "summary": "These files on the protected lists changed:\n\n```\nflake.nix\n```",
+    "title": "Protected files changed"
+  },
+  "status": "completed"
+}
+-- want_later.txt --
+POST /repos/owner/name/check-runs
+Authorization: Bearer token-for-tests
+{
+  "conclusion": "success",
+  "head_sha": "dbe6659d29a2c3ccacb90c7b28267ecb4b88cf65",
   "name": "protected files",
   "output": {
     "summary": "None of the files on the protected lists changed.",
