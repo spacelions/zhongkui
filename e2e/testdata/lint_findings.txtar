@@ -37,12 +37,13 @@ exitcode 1 zk verify --base main
 cmp stdout want_typecheck.txt
 ! stderr .
 
-# Findings on one line: by column as a number, with no column first, then,
-# at one place, by rule, though their messages sort the other way. Two
-# findings alike are both listed.
-env LINT_STDOUT=one-line.json LINT_STDERR= LINT_CODE=1
+# The whole order: by file first, so c.go's line 1 comes after b/b.go's
+# line 301; on one line, by column as a number, with no column first;
+# then, at one place, by rule, though their messages sort the other way.
+# Two findings alike are both listed.
+env LINT_STDOUT=order.json LINT_STDERR= LINT_CODE=1
 exitcode 1 zk verify --base main
-cmp stdout want_one_line.txt
+cmp stdout want_order.txt
 ! stderr .
 
 -- bin/nix --
@@ -53,7 +54,7 @@ cmp stdout want_one_line.txt
 # top directory in $WORK. It runs the program without Nix, with
 # FAKE_NIX_SHELL set to 1.
 printf '%s\n' "$*" |
-	sed 's/--config=[^ ]*\.yml/--config=<copy>.yml/' >> "$WORK/nix.log"
+	sed 's/--config=.*\.yml/--config=<copy>.yml/' >> "$WORK/nix.log"
 if [ "$1" != develop ] || [ "$2" != --no-update-lock-file ] ||
 	[ "$3" != -c ]; then
 	echo "fake nix: unexpected arguments: $*" >&2
@@ -113,8 +114,9 @@ linters:
 ]}
 -- typecheck.json --
 {"Issues":[{"FromLinter":"typecheck","Text":": # example.com/m\n./a.go:5:2: declared and not used: x","Pos":{"Filename":"a.go","Line":1,"Column":0}}]}
--- one-line.json --
+-- order.json --
 {"Issues":[
+{"FromLinter":"lll","Text":"The line is 81 characters long, which exceeds the maximum of 80 characters.","Pos":{"Filename":"c.go","Line":1,"Column":1}},
 {"FromLinter":"staticcheck","Text":"SA4006: this value of `err` is never used","Pos":{"Filename":"b/b.go","Line":301,"Column":10}},
 {"FromLinter":"ineffassign","Text":"ineffectual assignment to err","Pos":{"Filename":"b/b.go","Line":301,"Column":2}},
 {"FromLinter":"revive","Text":"unused-parameter: parameter 'name' seems to be unused, consider removing or renaming it as _","Pos":{"Filename":"b/b.go","Line":301,"Column":10}},
@@ -134,10 +136,11 @@ lint findings:
 lint findings:
   a.go:1: typecheck: : # example.com/m
     ./a.go:5:2: declared and not used: x
--- want_one_line.txt --
+-- want_order.txt --
 lint findings:
   b/b.go:301: revive: file-length-limit: file length is 301 lines, which exceeds the limit of 300
   b/b.go:301:2: ineffassign: ineffectual assignment to err
   b/b.go:301:2: ineffassign: ineffectual assignment to err
   b/b.go:301:10: revive: unused-parameter: parameter 'name' seems to be unused, consider removing or renaming it as _
   b/b.go:301:10: staticcheck: SA4006: this value of `err` is never used
+  c.go:1:1: lll: The line is 81 characters long, which exceeds the maximum of 80 characters.
