@@ -1,0 +1,170 @@
+# SPA-156 AC6: the "hard checks" summary never goes over GitHub's limit of
+# 65535 bytes in UTF-8. Each time it is a failure, within the limit, valid
+# UTF-8, and still has the lines of build, test and security and the
+# checks not verified. With more lint findings, in Chinese, than fit, it
+# lists them in order until no more fit, and says how many it did not
+# list. With one lint finding, in Chinese, longer than the limit by
+# itself, it cuts it short without cutting a character in two, and says
+# so. With thousands of unreadable files, it lists them until no more fit,
+# and says how many it did not list. zk verdict prints nothing and exits
+# 0.
+#
+# The scripts in gen/ write the long inputs. github summaries prints each
+# check run's summary, as GitHub would show it, after its size: a
+# character cut in two would show as U+FFFD.
+
+env GITHUB_TOKEN=token-for-tests
+env GITHUB_REPOSITORY=owner/name
+# Fixed dates give the commits fixed SHAs, which the requests name.
+env GIT_AUTHOR_DATE=2026-01-01T00:00:00Z
+env GIT_COMMITTER_DATE=2026-01-01T00:00:00Z
+
+exec git init -q -b main
+mkdir .zhongkui
+cp settings.toml .zhongkui/config.toml
+cp text notes.md
+exec git add .zhongkui notes.md
+exec git commit -q -m 'first'
+exec git update-ref refs/remotes/origin/main main
+exec git checkout -q -b topic
+cp more notes.md
+exec git commit -q -am 'change notes.md'
+exec git rev-parse topic
+stdout '^cd5e6903ddd93793e5c8fe991c284b3c8e275632$'
+
+# 3000 lint findings, far more than fit.
+mkdir many long
+exec sh gen/many.sh many/lint.json
+cp passed/build.json many/build.json
+cp passed/test.json many/test.json
+cp passed/security.json many/security.json
+exitcode 0 zk verdict --head topic --results many
+! stdout .
+! stderr .
+github summaries
+stdout '\Aprotected files: completed success on cd5e6903ddd93793e5c8fe991c284b3c8e275632: No protected files changed: 49 bytes\n'
+# 65524 bytes: at most 65535. The findings from the first, number 1000,
+# to number 1626 fit: 627 listed, and 2373 not.
+stdout '^hard checks: completed failure on cd5e6903ddd93793e5c8fe991c284b3c8e275632: Hard checks failed: 65524 bytes$'
+stdout '^build: passed\n\nlint: failed\n\nLint found these problems:\n\n```\ninternal/报告/第1000个文件.go:1000:1: lll: 这一行太长了：超过了八十个字符的限制\ninternal/报告/第1001个文件.go:1001:1: '
+stdout '\ninternal/报告/第1626个文件.go:1626:1: lll: 这一行太长了：超过了八十个字符的限制\n```\n\n2373 not listed, for lack of room\.\n\ntest: passed\n\nsecurity: passed\n\n'
+stdout '\n\nNot verified yet:\n\n- coverage, which CI still checks in a step of its own\n- an end-to-end test for every acceptance criterion\n- a test that fails before a bug fix and passes after it\n\z'
+! stdout '\x{FFFD}'
+
+# One lint finding longer than the limit.
+exec sh gen/long.sh long/lint.json
+cp passed/build.json long/build.json
+cp passed/test.json long/test.json
+cp passed/security.json long/security.json
+exitcode 0 zk verdict --head topic --results long
+! stdout .
+! stderr .
+github summaries
+stdout '\Aprotected files: completed success on cd5e6903ddd93793e5c8fe991c284b3c8e275632: No protected files changed: 49 bytes\n'
+# 65501 bytes: at most 65535.
+stdout '^hard checks: completed failure on cd5e6903ddd93793e5c8fe991c284b3c8e275632: Hard checks failed: 65501 bytes$'
+stdout '^build: passed\n\nlint: failed\n\nLint found these problems:\n\n```\na\.go:1:1: lll: 开头长长长'
+stdout '长\n```\n\nCut short: too long to list whole\.\n\ntest: passed\n\nsecurity: passed\n\nNot verified yet:\n'
+! stdout 'not listed'
+! stdout '\x{FFFD}'
+
+# 1500 unreadable files, next to results that all passed.
+exec sh gen/bad.sh bad
+cp passed/build.json bad/build.json
+cp passed/lint.json bad/lint.json
+cp passed/test.json bad/test.json
+cp passed/security.json bad/security.json
+exitcode 0 zk verdict --head topic --results bad
+! stdout .
+! stderr .
+github summaries
+stdout '\Aprotected files: completed success on cd5e6903ddd93793e5c8fe991c284b3c8e275632: No protected files changed: 49 bytes\n'
+# 65534 bytes: at most 65535. Sorted by path, 坏的结果-1.json comes first
+# and 坏的结果-317.json is the last that fits: 744 listed, and 756 not.
+stdout '^hard checks: completed failure on cd5e6903ddd93793e5c8fe991c284b3c8e275632: Hard checks failed: 65534 bytes$'
+stdout '^build: passed\n\nlint: passed\n\ntest: passed\n\nsecurity: passed\n\nThese files hold no result that zk can read:\n\n```\n坏的结果-1\.json: not JSON: invalid character ''o'' in literal null \(expecting ''u''\)\n坏的结果-10\.json: '
+stdout '\n坏的结果-317\.json: not JSON: invalid character ''o'' in literal null \(expecting ''u''\)\n```\n\n756 not listed, for lack of room\.\n\nNot verified yet:\n'
+! stdout '\x{FFFD}'
+
+-- settings.toml --
+[protected]
+documents = ["AGENTS.md"]
+
+[commands]
+build = "go build ./..."
+lint = "golangci-lint run ./..."
+test = "go test ./..."
+security = [
+  "gitleaks git --redact --no-banner",
+  "govulncheck ./...",
+]
+-- text --
+text
+-- more --
+more text
+-- gen/many.sh --
+# Writes to $1 a lint result with 3000 findings, numbered from 1000 so
+# that their order as text is their order as numbers.
+i=1000
+{
+	printf '{"part": "lint", "ran": ["golangci-lint run ./..."], "findings": [\n'
+	while [ $i -lt 4000 ]; do
+		if [ $i -gt 1000 ]; then
+			printf ',\n'
+		fi
+		printf '{"rule": "lll", "file": "internal/报告/第%d个文件.go", "line": %d, "column": 1, "message": "这一行太长了：超过了八十个字符的限制"}' $i $i
+		i=$((i + 1))
+	done
+	printf '\n]}\n'
+} > "$1"
+-- gen/long.sh --
+# Writes to $1 a lint result with one finding whose message is 开头
+# followed by 长 32768 times: 98310 bytes.
+s=长
+i=0
+while [ $i -lt 15 ]; do
+	s=$s$s
+	i=$((i + 1))
+done
+printf '{"part": "lint", "ran": ["golangci-lint run ./..."], "findings": [{"rule": "lll", "file": "a.go", "line": 1, "column": 1, "message": "开头%s"}]}\n' "$s" > "$1"
+-- gen/bad.sh --
+# Writes 1500 files that are not JSON into the directory $1.
+mkdir -p "$1"
+i=1
+while [ $i -le 1500 ]; do
+	echo 'not JSON' > "$1/坏的结果-$i.json"
+	i=$((i + 1))
+done
+-- passed/build.json --
+{
+  "part": "build",
+  "ran": [
+    "go build ./..."
+  ],
+  "failed": []
+}
+-- passed/lint.json --
+{
+  "part": "lint",
+  "ran": [
+    "golangci-lint run ./..."
+  ],
+  "findings": []
+}
+-- passed/test.json --
+{
+  "part": "test",
+  "ran": [
+    "go test ./..."
+  ],
+  "failed": []
+}
+-- passed/security.json --
+{
+  "part": "security",
+  "ran": [
+    "gitleaks git --redact --no-banner",
+    "govulncheck ./..."
+  ],
+  "failed": []
+}

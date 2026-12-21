@@ -1,0 +1,182 @@
+# SPA-156 AC7: without --results, zk verdict posts "protected files" alone,
+# as before. With a --results it cannot use, empty, a directory that does
+# not exist, a plain file, or a directory with a file or directory in it
+# that cannot be read, it exits 2, prints nothing on stdout, says why on
+# stderr after "zk: ", and posts no check run. When GitHub takes
+# "protected files" and not "hard checks", it exits 2, prints nothing on
+# stdout, and says why on stderr after "zk: ". When GitHub does not take
+# "protected files", it does not try "hard checks".
+
+env GITHUB_TOKEN=token-for-tests
+env GITHUB_REPOSITORY=owner/name
+# Fixed dates give the commits fixed SHAs, which the requests name.
+env GIT_AUTHOR_DATE=2026-01-01T00:00:00Z
+env GIT_COMMITTER_DATE=2026-01-01T00:00:00Z
+
+exec git init -q -b main
+mkdir .zhongkui
+cp settings.toml .zhongkui/config.toml
+cp text notes.md
+exec git add .zhongkui notes.md
+exec git commit -q -m 'first'
+exec git update-ref refs/remotes/origin/main main
+exec git checkout -q -b topic
+cp more notes.md
+exec git commit -q -am 'change notes.md'
+exec git rev-parse topic
+stdout '^d9a2619e239c25c66882df30d7817cec354d2987$'
+
+# No --results: "protected files" alone, though results lie next to it.
+exitcode 0 zk verdict --head topic
+! stdout .
+! stderr .
+github requests
+cmp stdout want_protected.txt
+
+# An empty --results, in either form.
+exitcode 2 zk verdict --head topic --results ''
+! stdout .
+cmp stderr want_empty.txt
+exitcode 2 zk verdict --head topic --results=
+! stdout .
+cmp stderr want_empty.txt
+
+# A directory that does not exist.
+exitcode 2 zk verdict --head topic --results nosuch
+! stdout .
+cmp stderr want_nosuch.txt
+
+# A plain file.
+exitcode 2 zk verdict --head topic --results results/build.json
+! stdout .
+cmp stderr want_file.txt
+
+# A file that cannot be read.
+chmod 000 results/test.json
+exitcode 2 zk verdict --head topic --results results
+! stdout .
+cmp stderr want_unreadable_file.txt
+chmod 644 results/test.json
+
+# A directory below --results that cannot be read, then --results itself.
+chmod 000 results/security
+exitcode 2 zk verdict --head topic --results results
+! stdout .
+cmp stderr want_unreadable_dir.txt
+chmod 755 results/security
+chmod 000 results
+exitcode 2 zk verdict --head topic --results results
+! stdout .
+cmp stderr want_unreadable_root.txt
+chmod 755 results
+
+github requests
+! stdout .
+
+# GitHub takes "protected files", then refuses "hard checks".
+github respond 201 '{}' 422 '{"message": "Validation Failed", "status": "422"}'
+exitcode 2 zk verdict --head topic --results results
+! stdout .
+cmp stderr want_refused.txt
+github requests
+cmp stdout want_refused_requests.txt
+
+# GitHub refuses "protected files": zk verdict does not go on to "hard
+# checks".
+github respond 403 '{"message": "Resource not accessible by integration"}'
+exitcode 2 zk verdict --head topic --results results
+! stdout .
+cmp stderr want_403.txt
+github requests
+cmp stdout want_protected.txt
+
+-- settings.toml --
+[protected]
+documents = ["AGENTS.md"]
+
+[commands]
+build = "go build ./..."
+test = "go test ./..."
+security = ["govulncheck ./..."]
+-- text --
+text
+-- more --
+more text
+-- results/build.json --
+{
+  "part": "build",
+  "ran": [
+    "go build ./..."
+  ],
+  "failed": []
+}
+-- results/test.json --
+{
+  "part": "test",
+  "ran": [
+    "go test ./..."
+  ],
+  "failed": []
+}
+-- results/security/result.json --
+{
+  "part": "security",
+  "ran": [
+    "govulncheck ./..."
+  ],
+  "failed": []
+}
+-- want_protected.txt --
+POST /repos/owner/name/check-runs
+Authorization: Bearer token-for-tests
+{
+  "conclusion": "success",
+  "head_sha": "d9a2619e239c25c66882df30d7817cec354d2987",
+  "name": "protected files",
+  "output": {
+    "summary": "None of the files on the protected lists changed.",
+    "title": "No protected files changed"
+  },
+  "status": "completed"
+}
+-- want_empty.txt --
+zk: --results must name a directory
+-- want_nosuch.txt --
+zk: cannot read the results: stat nosuch: no such file or directory
+-- want_file.txt --
+zk: cannot read the results: results/build.json is not a directory
+-- want_unreadable_file.txt --
+zk: cannot read the results in results: open test.json: permission denied
+-- want_unreadable_dir.txt --
+zk: cannot read the results in results: open security: permission denied
+-- want_unreadable_root.txt --
+zk: cannot read the results in results: stat .: permission denied
+-- want_refused.txt --
+zk: posted the "protected files" check result, but not "hard checks": creating the check run: 422 Unprocessable Entity: Validation Failed
+-- want_403.txt --
+zk: creating the check run: 403 Forbidden: Resource not accessible by integration
+-- want_refused_requests.txt --
+POST /repos/owner/name/check-runs
+Authorization: Bearer token-for-tests
+{
+  "conclusion": "success",
+  "head_sha": "d9a2619e239c25c66882df30d7817cec354d2987",
+  "name": "protected files",
+  "output": {
+    "summary": "None of the files on the protected lists changed.",
+    "title": "No protected files changed"
+  },
+  "status": "completed"
+}
+POST /repos/owner/name/check-runs
+Authorization: Bearer token-for-tests
+{
+  "conclusion": "success",
+  "head_sha": "d9a2619e239c25c66882df30d7817cec354d2987",
+  "name": "hard checks",
+  "output": {
+    "summary": "build: passed\n\ntest: passed\n\nsecurity: passed\n\nNot verified yet:\n\n- coverage, which CI still checks in a step of its own\n- an end-to-end test for every acceptance criterion\n- a test that fails before a bug fix and passes after it",
+    "title": "Hard checks passed"
+  },
+  "status": "completed"
+}
