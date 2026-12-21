@@ -4,9 +4,9 @@
 # rules it is judged by. Everything in .zhongkui/ is protected.
 # docs/verification.md explains the settings and does not repeat the values.
 #
-# zk verify reads this file and rejects any key it does not know. Each
-# setting takes effect when the code that uses it lands, and its format may
-# change with that code.
+# zk reads this file and rejects any key it does not know. Each setting
+# takes effect when the code that uses it lands, and its format may change
+# with that code.
 
 # Commands that must pass. zk runs each one from the repository root inside
 # the Nix dev shell (`nix develop -c`).
