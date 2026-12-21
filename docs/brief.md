@@ -12,7 +12,7 @@ It comes as one command, `zk`, plus the instructions that coding agents follow.
 zhongkui is for a maintainer who lets coding agents implement well-specified issues. The maintainer wants to merge the agents' pull requests by reading a short report instead of every line.
 
 - v1 has one user: zhongkui's own development. It verifies Go command-line programs.
-- Next: a new project with an agent-backed backend. That project brings backend services into scope.
+- Next: a new project whose backend calls AI agents while it runs. That project brings backend services into scope.
 - Later: other teams, and existing codebases.
 
 ## What it does
