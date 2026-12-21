@@ -1,5 +1,13 @@
 // Package check holds zk's hard checks. A check judges only the data it is
 // handed: it reads no files and runs no programs.
+//
+// Protected and Commands judge what zk verify gathered. Hard judges the
+// results that CI's parallel jobs handed in, as internal/report read them
+// back, against the commands that the base branch's settings declare,
+// which internal/config gives part by part: a declared part with no
+// result, a declared command that did not run, and a result that cannot
+// be read all fail, so nothing that went missing passes. It returns
+// internal/report's HardChecks, which internal/report writes up.
 package check
 
 import (
