@@ -58,19 +58,24 @@ func New(repo git.Repo, shell nix.Shell) Flow {
 	return Flow{repo: repo, shell: shell}
 }
 
-// Run checks the current commit against the settings on the commit that
-// base names. It returns the report of the checks that failed, or "" when
-// every check passed.
+// Run checks the current commit against the settings on the latest commit
+// of the base branch that base names, a branch and never a tag. It finds
+// that commit first, and every step uses it. It returns the report of the
+// checks that failed, or "" when every check passed.
 func (f Flow) Run(ctx context.Context, base string) (string, error) {
-	settings, err := f.settings(ctx, base)
+	branch, err := f.repo.BaseBranch(ctx, base)
 	if err != nil {
 		return "", err
 	}
-	lint, err := f.lintCommand(ctx, base, settings.Commands.Lint)
+	settings, err := f.settings(ctx, branch)
 	if err != nil {
 		return "", err
 	}
-	changed, err := f.repo.ChangedFiles(ctx, base, "HEAD")
+	lint, err := f.lintCommand(ctx, branch, settings.Commands.Lint)
+	if err != nil {
+		return "", err
+	}
+	changed, err := f.repo.ChangedFiles(ctx, branch.SHA, "HEAD")
 	if err != nil {
 		return "", err
 	}
@@ -95,15 +100,15 @@ func (f Flow) Run(ctx context.Context, base string) (string, error) {
 	return strings.Join(sections, "\n"), nil
 }
 
-// settings reads and parses the settings on the commit that base names.
+// settings reads and parses the settings on base's latest commit.
 func (f Flow) settings(
-	ctx context.Context, base string,
+	ctx context.Context, base git.Branch,
 ) (config.Config, error) {
 	data, err := f.repo.BaseFile(ctx, base, config.Path)
 	if err != nil {
 		return config.Config{}, err
 	}
-	return config.Parse(data, base)
+	return config.Parse(data, base.Name)
 }
 
 // lintRun is the declared lint command, as its line, and the .golangci.yml
@@ -114,10 +119,9 @@ type lintRun struct {
 }
 
 // lintCommand returns line, the declared lint command, with the
-// .golangci.yml on the commit that base names, or nothing when line is
-// empty.
+// .golangci.yml on base's latest commit, or nothing when line is empty.
 func (f Flow) lintCommand(
-	ctx context.Context, base, line string,
+	ctx context.Context, base git.Branch, line string,
 ) (lintRun, error) {
 	if line == "" {
 		return lintRun{}, nil
