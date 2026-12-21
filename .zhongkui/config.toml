@@ -11,13 +11,15 @@
 # Commands that must pass. zk runs each one from the repository root inside
 # the Nix dev shell (`nix develop -c`).
 #
-# - build and security pass or fail by their exit code.
-# - lint is judged by its findings, not its exit code: only findings beyond
-#   the baseline fail the check. test fails when a test fails, and also when
-#   coverage misses the threshold. zk runs both its own way: golangci-lint
-#   with the base branch's .golangci.yml and machine-readable output, and the
-#   tests with coverage turned on, merging unit and end-to-end coverage. So
-#   the lint command here may change in M2, and the test command in M4.
+# - build and security pass or fail by their exit code, and so does test
+#   until M4.
+# - lint is judged by its findings, not its exit code: any finding fails the
+#   check until the baseline arrives in M3, and only findings beyond the
+#   baseline after that. zk adds its own flags to this command, for
+#   machine-readable output and the base branch's .golangci.yml.
+# - From M4, test also fails when coverage misses the threshold: zk runs the
+#   tests with coverage turned on, merging unit and end-to-end coverage, so
+#   the test command here may change then.
 #
 # Live, local-only and smoke tests get their own commands when the first of
 # each kind lands.
