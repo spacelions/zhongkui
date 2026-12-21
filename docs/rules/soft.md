@@ -1,6 +1,6 @@
 # Soft rules
 
-Each rule says where it applies and shows a good and a bad example. The acceptance review (see `docs/verification.md`, "Ready for review") covers these rules, and a finding never fails CI on its own.
+Each rule says where it applies and shows a good and a bad example. The acceptance review (see `docs/done.md`, "Ready for review") covers these rules, and a finding never fails CI on its own.
 
 ## Outside-world packages are named after their system
 
@@ -105,4 +105,4 @@ if err != nil {
 }
 ```
 
-**Source:** `docs/verification.md`, "Ready for review": the acceptance report asks whether the tests fully check each acceptance criterion.
+**Source:** `docs/done.md`, "Ready for review": the acceptance report asks whether the tests fully check each acceptance criterion.
