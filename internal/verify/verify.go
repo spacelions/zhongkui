@@ -4,7 +4,9 @@
 // a pull request cannot change the settings it is judged by, nor the
 // commands it is checked with. When the run takes in a declared lint
 // command, it reads the base branch's .golangci.yml as well, so a pull
-// request cannot change the lint rules either.
+// request cannot change the lint rules either. internal/git finds the base
+// branch as a branch, never a tag of the same name, and every step works
+// from the one commit it found.
 //
 // A run of every check then gets the files that the current commit changed
 // since it forked from the base branch, also through internal/git. Next it
@@ -79,20 +81,25 @@ type Result struct {
 	JSON string
 }
 
-// Run checks the current commit against the settings on the commit that
-// base names. With part "", it runs every check; with part, one of Parts,
-// only that part.
+// Run checks the current commit against the settings on the latest commit
+// of the base branch that base names, a branch and never a tag. It finds
+// that commit first, and every step uses it. With part "", it runs every
+// check; with part, one of Parts, only that part.
 func (f Flow) Run(ctx context.Context, base, part string) (Result, error) {
-	settings, err := f.settings(ctx, base)
+	branch, err := f.repo.BaseBranch(ctx, base)
+	if err != nil {
+		return Result{}, err
+	}
+	settings, err := f.settings(ctx, branch)
 	if err != nil {
 		return Result{}, err
 	}
 	cmds := pick(settings.Commands, part)
-	lint, err := f.lintCommand(ctx, base, cmds.Lint)
+	lint, err := f.lintCommand(ctx, branch, cmds.Lint)
 	if err != nil {
 		return Result{}, err
 	}
-	touched, err := f.protected(ctx, base, part, settings.Protected)
+	touched, err := f.protected(ctx, branch, part, settings.Protected)
 	if err != nil {
 		return Result{}, err
 	}
@@ -121,15 +128,15 @@ func pick(cmds config.Commands, part string) config.Commands {
 
 // protected runs the protected-files check when part is "", for a run of
 // every check: it returns the protected files in lists that the current
-// commit changed since it forked from the commit that base names. A part
-// run alone neither looks for the changed files nor runs the check.
+// commit changed since it forked from base's latest commit. A part run
+// alone neither looks for the changed files nor runs the check.
 func (f Flow) protected(
-	ctx context.Context, base, part string, lists config.Protected,
+	ctx context.Context, base git.Branch, part string, lists config.Protected,
 ) ([]string, error) {
 	if part != "" {
 		return nil, nil
 	}
-	changed, err := f.repo.ChangedFiles(ctx, base, "HEAD")
+	changed, err := f.repo.ChangedFiles(ctx, base.SHA, "HEAD")
 	if err != nil {
 		return nil, err
 	}
@@ -171,13 +178,13 @@ func result(
 	return res
 }
 
-// settings reads and parses the settings on the commit that base names.
+// settings reads and parses the settings on base's latest commit.
 func (f Flow) settings(
-	ctx context.Context, base string,
+	ctx context.Context, base git.Branch,
 ) (config.Config, error) {
 	data, err := f.repo.BaseFile(ctx, base, config.Path)
 	if err != nil {
 		return config.Config{}, err
 	}
-	return config.Parse(data, base)
+	return config.Parse(data, base.Name)
 }

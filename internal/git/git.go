@@ -1,21 +1,31 @@
 // Package git reads a repository through the local git program: whether a
-// commit exists and its full SHA, what a file holds at a commit, which
-// files one commit changed since it forked from another, and where the
-// repository's top directory is. It reads commits, never the files in the
-// working tree, and it only reports what git says; the flows decide what
-// that means.
+// commit exists and its full SHA, which branch the base branch is and its
+// latest commit, what a file holds at a commit, which files one commit
+// changed since it forked from another, and where the repository's top
+// directory is. It reads commits, never the files in the working tree, and
+// it only reports what git says; the flows decide what that means.
 //
 // Every call runs git in Repo.Dir, so the repository is the one that
 // contains that directory, and paths start at the repository's top
 // directory. When git fails, the error carries git's own message, in
-// English like the rest of zk's output. BaseFile, which both zk verify and
-// zk verdict use to read files on the base branch, adds errors of its own
-// for people: that the base branch or the file on it is missing.
+// English like the rest of zk's output. BaseBranch and BaseFile, which both
+// zk verify and zk verdict use, add errors of their own for people: that
+// the base branch, or the file on it, is missing.
 //
-// Revisions come after --end-of-options, so one that starts with a dash is
-// not taken for an option, and a command that could also take paths ends
-// its revisions with --, so a revision is not taken for a file of the same
-// name.
+// The base branch is always a branch, never a tag. Given a short name such
+// as origin/main, git itself looks for a tag of that name before a branch,
+// so a tag could take the base branch's place. BaseBranch looks only for
+// the local branch of that name, refs/heads/<name>, and then for the
+// remote-tracking branch, refs/remotes/<name>. It asks show-ref --verify
+// for each by its full name, which show-ref, unlike rev-parse, never takes
+// for another ref. It gives the branch's latest commit by its full SHA,
+// and BaseFile reads files at that commit, so a flow that works from that
+// SHA reads one commit, however the branch moves during its run.
+//
+// Revisions and ref names come after --end-of-options, so one that starts
+// with a dash is not taken for an option, and a command that could also
+// take paths ends its revisions with --, so a revision is not taken for a
+// file of the same name.
 package git
 
 import (
@@ -32,12 +42,6 @@ import (
 type Repo struct {
 	// Dir is a directory inside the repository's working tree.
 	Dir string
-}
-
-// HasCommit reports whether rev names a commit.
-func (r Repo) HasCommit(ctx context.Context, rev string) (bool, error) {
-	_, found, err := r.Commit(ctx, rev)
-	return found, err
 }
 
 // Commit returns the full SHA of the commit that rev names, and whether rev
@@ -66,23 +70,43 @@ func (r Repo) FileAt(
 	return data, true, nil
 }
 
-// BaseFile returns the content of the file at path on the base branch's
-// latest commit, the one that base names. Unlike FileAt, it fails when
-// there is no such commit or no such file, with an error that says which.
-func (r Repo) BaseFile(ctx context.Context, base, path string) ([]byte, error) {
-	ok, err := r.HasCommit(ctx, base)
-	if err != nil {
-		return nil, err
+// Branch is a branch and its latest commit, as BaseBranch found them.
+type Branch struct {
+	// Name is the branch's name as given, such as origin/main.
+	Name string
+	// SHA is the full SHA of the branch's latest commit.
+	SHA string
+}
+
+// BaseBranch returns the base branch that name names: the local branch
+// refs/heads/<name> or, when there is none, the remote-tracking branch
+// refs/remotes/<name>. A tag, a commit or any other ref never counts, even
+// when git would take name for it. It fails when neither branch exists.
+func (r Repo) BaseBranch(ctx context.Context, name string) (Branch, error) {
+	for _, ref := range []string{"refs/heads/" + name, "refs/remotes/" + name} {
+		sha, found, err := r.refCommit(ctx, ref)
+		if err != nil {
+			return Branch{}, err
+		}
+		if found {
+			return Branch{Name: name, SHA: sha}, nil
+		}
 	}
-	if !ok {
-		return nil, fmt.Errorf("base branch %s not found", base)
-	}
-	data, found, err := r.FileAt(ctx, base, path)
+	return Branch{}, fmt.Errorf("base branch %s not found", name)
+}
+
+// BaseFile returns the content of the file at path on base's latest
+// commit, the one that BaseBranch found. Unlike FileAt, it fails when there
+// is no such file, with an error that names the file and the branch.
+func (r Repo) BaseFile(
+	ctx context.Context, base Branch, path string,
+) ([]byte, error) {
+	data, found, err := r.FileAt(ctx, base.SHA, path)
 	if err != nil {
 		return nil, err
 	}
 	if !found {
-		return nil, fmt.Errorf("no %s on %s", path, base)
+		return nil, fmt.Errorf("no %s on %s", path, base.Name)
 	}
 	return data, nil
 }
@@ -118,6 +142,33 @@ func (r Repo) Root(ctx context.Context) (string, error) {
 	}
 	// git ends the path with a newline.
 	return strings.TrimSuffix(string(out), "\n"), nil
+}
+
+// refCommit returns the full SHA of the commit that ref points to, and
+// whether ref exists. ref is a full ref name, such as refs/heads/main, and
+// only the ref of exactly that name counts.
+func (r Repo) refCommit(
+	ctx context.Context, ref string,
+) (string, bool, error) {
+	_, code, err := r.git(ctx,
+		"show-ref", "--verify", "--quiet", "--end-of-options", ref)
+	if code == 1 {
+		// With --quiet, show-ref exits 1 when the ref does not exist.
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	// The ref exists, and rev-parse takes a name for the ref of exactly
+	// that name before any other. Without --quiet, a ref that points to no
+	// commit, such as a remote-tracking ref set to a tree, fails with git's
+	// reason.
+	out, _, err := r.git(ctx,
+		"rev-parse", "--verify", "--end-of-options", ref+"^{commit}")
+	if err != nil {
+		return "", false, err
+	}
+	return strings.TrimSuffix(string(out), "\n"), true, nil
 }
 
 // resolve returns the full name of the object that git resolves object to,

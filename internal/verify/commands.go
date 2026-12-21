@@ -9,6 +9,7 @@ import (
 	"slices"
 
 	"github.com/spacelions/zhongkui/internal/config"
+	"github.com/spacelions/zhongkui/internal/git"
 	"github.com/spacelions/zhongkui/internal/lang/golang"
 	"github.com/spacelions/zhongkui/internal/report"
 )
@@ -21,10 +22,9 @@ type lintRun struct {
 }
 
 // lintCommand returns line, the declared lint command, with the
-// .golangci.yml on the commit that base names, or nothing when line is
-// empty.
+// .golangci.yml on base's latest commit, or nothing when line is empty.
 func (f Flow) lintCommand(
-	ctx context.Context, base, line string,
+	ctx context.Context, base git.Branch, line string,
 ) (lintRun, error) {
 	if line == "" {
 		return lintRun{}, nil

@@ -11,7 +11,7 @@ env GITHUB_REPOSITORY=owner/name
 # Outside a git repository.
 exitcode 2 zk verdict --head main
 ! stdout .
-stderr '^zk: git rev-parse: not a git repository'
+stderr '^zk: git show-ref: not a git repository'
 cp stderr outside.txt
 exitcode 2 zk verify
 cmp stderr outside.txt

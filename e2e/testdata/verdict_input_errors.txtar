@@ -34,6 +34,12 @@ exitcode 2 zk verdict --head nosuch
 ! stdout .
 cmp stderr want_nosuch.txt
 
+# A --head that git cannot resolve, here an entry older than main's
+# reflog: git says nothing, so its exit status is the reason.
+exitcode 2 zk verdict --head 'main@{100}'
+! stdout .
+cmp stderr want_reflog.txt
+
 github requests
 ! stdout .
 
@@ -46,3 +52,5 @@ zk: GITHUB_TOKEN is not set
 zk: required flag(s) "head" not set
 -- want_nosuch.txt --
 zk: head commit nosuch not found
+-- want_reflog.txt --
+zk: git rev-parse: exit status 128

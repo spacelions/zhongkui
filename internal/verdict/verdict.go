@@ -8,10 +8,12 @@
 // commit and hands them to internal/config, gets the files that the head
 // commit changed since it forked from the base branch, and runs
 // internal/check's protected-files check on them. The base branch is
-// always origin/main: pull requests merge only into main. internal/report
-// writes the result's title and summary, and the flow posts it on the head
-// commit through internal/github as the "protected files" check run, a
-// success or a failure.
+// always origin/main: pull requests merge only into main. internal/git
+// finds it as a branch, never a tag, and the flow reads the settings and
+// counts the changes from the one commit it found. internal/report writes
+// the result's title and summary, and the flow posts it on the head commit
+// through internal/github as the "protected files" check run, a success or
+// a failure.
 //
 // A failed check is a result to post, not an error. Run returns an error
 // only when it cannot judge the commit, so it posts nothing, or when
@@ -49,6 +51,10 @@ func New(repo git.Repo, client github.Client, repository string) Flow {
 // Run judges the commit that head names and posts the protected-files
 // check result on it.
 func (f Flow) Run(ctx context.Context, head string) error {
+	branch, err := f.repo.BaseBranch(ctx, base)
+	if err != nil {
+		return err
+	}
 	sha, found, err := f.repo.Commit(ctx, head)
 	if err != nil {
 		return err
@@ -56,7 +62,7 @@ func (f Flow) Run(ctx context.Context, head string) error {
 	if !found {
 		return fmt.Errorf("head commit %s not found", head)
 	}
-	data, err := f.repo.BaseFile(ctx, base, config.Path)
+	data, err := f.repo.BaseFile(ctx, branch, config.Path)
 	if err != nil {
 		return err
 	}
@@ -64,7 +70,7 @@ func (f Flow) Run(ctx context.Context, head string) error {
 	if err != nil {
 		return err
 	}
-	changed, err := f.repo.ChangedFiles(ctx, base, sha)
+	changed, err := f.repo.ChangedFiles(ctx, branch.SHA, sha)
 	if err != nil {
 		return err
 	}

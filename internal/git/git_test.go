@@ -76,28 +76,6 @@ func clearRepoEnv(t *testing.T) {
 	}
 }
 
-func TestHasCommit(t *testing.T) {
-	repo := newRepo(t)
-	for rev, want := range map[string]bool{"main": true, "nosuch": false} {
-		got, err := repo.HasCommit(t.Context(), rev)
-		if err != nil || got != want {
-			t.Errorf("HasCommit(%q) = %v, %v; want %v", rev, got, err, want)
-		}
-	}
-	outside := Repo{Dir: t.TempDir()}
-	_, err := outside.HasCommit(t.Context(), "main")
-	if err == nil || !strings.Contains(err.Error(), "not a git repository") {
-		t.Errorf("HasCommit outside a repository: %v", err)
-	}
-	// When git cannot even start, the error keeps the cause.
-	missing := Repo{Dir: filepath.Join(t.TempDir(), "missing")}
-	if _, err := missing.HasCommit(t.Context(), "main"); !errors.Is(
-		err, fs.ErrNotExist,
-	) {
-		t.Errorf("HasCommit in a missing directory: %v", err)
-	}
-}
-
 // revParse returns the full name of the object that rev names in dir.
 func revParse(t *testing.T, dir, rev string) string {
 	t.Helper()
@@ -140,34 +118,102 @@ func TestCommit(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "not a git repository") {
 		t.Errorf("Commit outside a repository: %v", err)
 	}
+	// When git cannot even start, the error keeps the cause.
+	missing := Repo{Dir: filepath.Join(t.TempDir(), "missing")}
+	if _, _, err := missing.Commit(t.Context(), "main"); !errors.Is(
+		err, fs.ErrNotExist,
+	) {
+		t.Errorf("Commit in a missing directory: %v", err)
+	}
+}
+
+func TestBaseBranch(t *testing.T) {
+	repo := newRepo(t)
+	dir := repo.Dir
+	first := revParse(t, dir, "main")
+	runGit(t, dir, "commit", "-q", "--allow-empty", "-m", "second")
+	second := revParse(t, dir, "main")
+	// Tags of the branches' names, even one named like a full ref name,
+	// point at the first commit, and git would take each name for its tag.
+	for _, tag := range []string{"main", "origin/main", "refs/heads/topic"} {
+		runGit(t, dir, "tag", tag, first)
+	}
+	runGit(t, dir, "tag", "release", first)
+	runGit(t, dir, "update-ref", "refs/remotes/origin/main", second)
+	for _, tt := range []struct{ name, want string }{
+		// The local branch, not the tag.
+		{"main", second},
+		// With no local branch, the remote-tracking branch, not the tag.
+		{"origin/main", second},
+	} {
+		got, err := repo.BaseBranch(t.Context(), tt.name)
+		if err != nil || got != (Branch{Name: tt.name, SHA: tt.want}) {
+			t.Errorf("BaseBranch(%s) = %+v, %v; want SHA %s", tt.name, got,
+				err, tt.want)
+		}
+	}
+	// A local branch comes before the remote-tracking one of its name.
+	runGit(t, dir, "update-ref", "refs/remotes/origin/main", first)
+	runGit(t, dir, "branch", "origin/main", second)
+	got, err := repo.BaseBranch(t.Context(), "origin/main")
+	if err != nil || got != (Branch{Name: "origin/main", SHA: second}) {
+		t.Errorf("BaseBranch(origin/main) with a local branch = %+v, %v; "+
+			"want SHA %s", got, err, second)
+	}
+	// A name of no branch is not found, even when it names a commit or a
+	// ref.
+	for _, name := range []string{
+		"release", "topic", "HEAD", second, second[:7], "../tags/release",
+		"main^{commit}", "nosuch",
+	} {
+		got, err := repo.BaseBranch(t.Context(), name)
+		want := "base branch " + name + " not found"
+		if err == nil || err.Error() != want || got != (Branch{}) {
+			t.Errorf("BaseBranch(%s) = %+v, %v; want error %q", name, got,
+				err, want)
+		}
+	}
+	// A remote-tracking ref that points to no commit: git says why.
+	runGit(t, dir, "update-ref", "refs/remotes/origin/tree",
+		revParse(t, dir, "main^{tree}"))
+	_, err = repo.BaseBranch(t.Context(), "origin/tree")
+	if err == nil || !strings.HasPrefix(err.Error(), "git rev-parse: ") {
+		t.Errorf("BaseBranch(origin/tree), a tree: %v", err)
+	}
+	outside := Repo{Dir: t.TempDir()}
+	_, err = outside.BaseBranch(t.Context(), "main")
+	if err == nil || !strings.Contains(err.Error(), "not a git repository") {
+		t.Errorf("BaseBranch outside a repository: %v", err)
+	}
 }
 
 func TestBaseFile(t *testing.T) {
 	repo := newRepo(t)
-	// The working tree does not count, only the commit.
+	first := Branch{Name: "main", SHA: revParse(t, repo.Dir, "main")}
+	// A later commit and the working tree do not count, only the commit
+	// that the branch had when it was found.
 	writeFile(t, repo.Dir, "a/b.txt", "changed\n")
-	data, err := repo.BaseFile(t.Context(), "main", "a/b.txt")
+	runGit(t, repo.Dir, "commit", "-q", "-am", "change a/b.txt")
+	writeFile(t, repo.Dir, "a/b.txt", "uncommitted\n")
+	data, err := repo.BaseFile(t.Context(), first, "a/b.txt")
 	if err != nil || string(data) != "hello\n" {
 		t.Errorf("BaseFile(main, a/b.txt) = %q, %v; want the committed content",
 			data, err)
 	}
-	for _, tt := range []struct{ base, path, want string }{
-		{"nosuch", "a/b.txt", "base branch nosuch not found"},
-		{"main", "missing.txt", "no missing.txt on main"},
-	} {
-		data, err := repo.BaseFile(t.Context(), tt.base, tt.path)
-		if err == nil || err.Error() != tt.want || data != nil {
-			t.Errorf("BaseFile(%s, %s) = %q, %v; want error %q",
-				tt.base, tt.path, data, err, tt.want)
-		}
+	// The error names the branch, not its commit.
+	data, err = repo.BaseFile(t.Context(), first, "missing.txt")
+	if want := "no missing.txt on main"; err == nil || err.Error() != want ||
+		data != nil {
+		t.Errorf("BaseFile(main, missing.txt) = %q, %v; want error %q",
+			data, err, want)
 	}
-	// git's own errors, from either step, come through.
-	_, err = repo.BaseFile(t.Context(), "main", "a")
+	// git's own errors come through.
+	_, err = repo.BaseFile(t.Context(), first, "a")
 	if err == nil || !strings.HasPrefix(err.Error(), "git cat-file: ") {
 		t.Errorf("BaseFile(main, a), a directory: %v", err)
 	}
 	outside := Repo{Dir: t.TempDir()}
-	_, err = outside.BaseFile(t.Context(), "main", "a/b.txt")
+	_, err = outside.BaseFile(t.Context(), first, "a/b.txt")
 	if err == nil || !strings.Contains(err.Error(), "not a git repository") {
 		t.Errorf("BaseFile outside a repository: %v", err)
 	}

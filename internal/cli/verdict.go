@@ -18,7 +18,9 @@ func newVerdict(flow verdict.Flow) *cobra.Command {
 			"check run on GitHub: a failure that lists the protected files " +
 			"the commit changed since it forked from origin/main, or a " +
 			"success. It reads zk's settings from origin/main's latest " +
-			"commit. It reads commits only: it never checks out the commit " +
+			"commit. origin/main is a branch, never a tag: the local branch " +
+			"of that name, or else the remote-tracking branch. It reads " +
+			"commits only: it never checks out the commit " +
 			"or reads the working tree, so nothing in the commit runs. CI's " +
 			"verdict job runs it with GITHUB_API_URL, GITHUB_REPOSITORY " +
 			"and GITHUB_TOKEN set. Once the result is posted, it exits 0, " +

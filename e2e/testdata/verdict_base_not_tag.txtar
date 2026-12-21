@@ -1,0 +1,60 @@
+# SPA-163 AC2: zk verdict takes origin/main as a branch only, never a tag
+# of that name: with a tag named origin/main at the pull request's commit,
+# it still reads the settings on the real origin/main and counts the
+# changes from it. It posts a failed "protected files" check result that
+# lists AGENTS.md, prints nothing and exits 0.
+
+env GITHUB_TOKEN=token-for-tests
+env GITHUB_REPOSITORY=owner/name
+# Fixed dates give the commits fixed SHAs, which the requests name.
+env GIT_AUTHOR_DATE=2026-01-01T00:00:00Z
+env GIT_COMMITTER_DATE=2026-01-01T00:00:00Z
+
+exec git init -q -b main
+mkdir .zhongkui
+cp settings.toml .zhongkui/config.toml
+cp text AGENTS.md
+exec git add .zhongkui AGENTS.md
+exec git commit -q -m 'first'
+exec git update-ref refs/remotes/origin/main main
+
+# The pull request's commit stops protecting AGENTS.md in its own
+# settings, and changes it. A tag named origin/main points at it: taken for
+# the base branch, it would give settings that protect nothing, and no
+# changes.
+exec git checkout -q -b pr
+cp loose.toml .zhongkui/config.toml
+cp more AGENTS.md
+exec git commit -q -am 'stop protecting AGENTS.md, and change it'
+exec git tag origin/main
+exec git rev-parse pr
+stdout '^5de06b81d4eb769dc67cf0ffdef54627a0745bd5$'
+exitcode 0 zk verdict --head 5de06b81d4eb769dc67cf0ffdef54627a0745bd5
+! stdout .
+! stderr .
+github requests
+cmp stdout want.txt
+
+-- settings.toml --
+[protected]
+documents = ["AGENTS.md"]
+-- loose.toml --
+[coverage]
+threshold = 100
+-- text --
+text
+-- more --
+more text
+-- want.txt --
+POST /repos/owner/name/check-runs
+Authorization: Bearer token-for-tests
+{
+  "conclusion": "failure",
+  "head_sha": "5de06b81d4eb769dc67cf0ffdef54627a0745bd5",
+  "name": "protected files",
+  "output": {
+    "summary": "These files on the protected lists changed:\n\n```\nAGENTS.md\n```",
+    "title": "Protected files changed"
+  },
+  "status": "completed"
+}
