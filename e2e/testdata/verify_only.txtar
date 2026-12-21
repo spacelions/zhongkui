@@ -1,0 +1,206 @@
+# SPA-154 AC1: zk verify --only <part> runs only that part, build, lint,
+# test or security, with the settings on the base branch: only the
+# commands declared under its key, every one for security, and
+# golangci-lint as SPA-153 runs it for lint. It runs no protected-files
+# check and never looks for what the current branch changed, so build,
+# test and security run even when the current branch shares no commit
+# with the base branch. When the part passes, stdout stays empty and the
+# exit code is 0; when it fails, stdout holds only its report and the exit
+# code is 1. A part with no command declared runs nothing, not even nix,
+# and passes. stderr stays empty. zk verify --help lists --only with its
+# four values, and --json.
+#
+# The fake nix notes its arguments in nix.log, fails unless it runs in the
+# top directory, and runs the command without Nix. The fake golangci-lint
+# writes the results that LINT_STDOUT names. The base branch declares all
+# four parts and protects AGENTS.md; the current branch changes AGENTS.md,
+# and the test command fails.
+
+chmod 755 bin/nix
+chmod 755 bin/golangci-lint
+env PATH=$WORK/bin${:}$PATH
+
+exec git init -q -b main
+mkdir .zhongkui
+cp settings.toml .zhongkui/config.toml
+cp golangci.yml .golangci.yml
+cp text AGENTS.md
+exec git add .zhongkui .golangci.yml AGENTS.md
+exec git commit -q -m 'declare every part'
+exec git checkout -q -b change
+cp more AGENTS.md
+exec git commit -q -am 'change AGENTS.md'
+
+# The issue's example: build passes and prints nothing, though AGENTS.md
+# changed; nothing but build runs...
+exitcode 0 zk verify --base main --only build
+! stdout .
+! stderr .
+cmp nix.log want_build_nix.txt
+
+# ...and test fails, with no word about AGENTS.md.
+rm nix.log
+exitcode 1 zk verify --base main --only test
+cmp stdout want_test.txt
+! stderr .
+cmp nix.log want_test_nix.txt
+
+# Every security command runs.
+rm nix.log
+exitcode 0 zk verify --base main --only security
+! stdout .
+! stderr .
+cmp nix.log want_security_nix.txt
+
+# lint runs golangci-lint as SPA-153 does, and reports only its findings.
+rm nix.log
+env LINT_STDOUT=lll.json LINT_STDERR= LINT_CODE=1
+exitcode 1 zk verify --base main --only lint
+cmp stdout want_lint.txt
+! stderr .
+cmp nix.log want_lint_nix.txt
+
+# A part does not read what another part needs: with no .golangci.yml on
+# the base branch, which lint would read, build still passes.
+exec git checkout -q -b no-lint-config main
+exec git rm -q .golangci.yml
+exec git commit -q -m 'remove .golangci.yml'
+rm nix.log
+exitcode 0 zk verify --base no-lint-config --only build
+! stdout .
+! stderr .
+cmp nix.log want_build_nix.txt
+
+# A part with no command declared runs nothing, not even nix, and passes:
+# here only build is declared.
+exec git checkout -q -b only-build main
+cp build.toml .zhongkui/config.toml
+exec git commit -q -am 'declare only build'
+rm nix.log
+exitcode 0 zk verify --base only-build --only test
+! stdout .
+! stderr .
+! exists nix.log
+exitcode 0 zk verify --base only-build --only lint
+! stdout .
+! stderr .
+! exists nix.log
+
+# The current branch shares no commit with the base branch: a run of
+# every check cannot finish, but build runs as before.
+exec git checkout -q --orphan lonely change
+exec git commit -q -m 'lonely'
+exitcode 2 zk verify --base main
+! stdout .
+stderr '^zk: git diff-tree: no merge base found$'
+rm nix.log
+exitcode 0 zk verify --base main --only build
+! stdout .
+! stderr .
+cmp nix.log want_build_nix.txt
+
+# The help lists --only with its four values, and --json.
+exitcode 0 zk verify --help
+stdout '^      --only part +run only this part of the checks: build, lint, test or security$'
+stdout '^      --json +with --only, write the part''s result to standard output as JSON, and the report to standard error$'
+! stderr .
+
+-- bin/nix --
+#!/bin/sh
+# A fake nix: it notes its arguments in $WORK/nix.log, with the path of a
+# --config file replaced, and takes only
+# develop --no-update-lock-file -c <program> [<argument>...], run from the
+# top directory in $WORK. It runs the program without Nix, with
+# FAKE_NIX_SHELL set to 1.
+printf '%s\n' "$*" |
+	sed 's/--config=.*\.yml/--config=<copy>.yml/' >> "$WORK/nix.log"
+if [ "$1" != develop ] || [ "$2" != --no-update-lock-file ] ||
+	[ "$3" != -c ]; then
+	echo "fake nix: unexpected arguments: $*" >&2
+	exit 99
+fi
+if [ "$(pwd -P)" != "$(cd "$WORK" && pwd -P)" ]; then
+	echo "fake nix: not in the top directory: $(pwd -P)" >&2
+	exit 99
+fi
+shift 3
+export FAKE_NIX_SHELL=1
+exec "$@"
+-- bin/golangci-lint --
+#!/bin/sh
+# A fake golangci-lint. It fails unless the fake nix started it. It notes
+# its arguments in lint.log in the directory it runs in, with the path of
+# the --config file replaced, and keeps a copy of that file there, in
+# lint-config.yml, and its path, in lint-config-path.txt. Then it writes
+# the files that LINT_STDOUT and LINT_STDERR name, if any, to stdout and
+# stderr, and exits with LINT_CODE.
+if [ "$FAKE_NIX_SHELL" != 1 ]; then
+	echo 'fake golangci-lint: not started by the fake nix' >&2
+	exit 98
+fi
+for arg in "$@"; do
+	case $arg in
+	--config=*.yml)
+		cp "${arg#--config=}" lint-config.yml
+		printf '%s\n' "${arg#--config=}" > lint-config-path.txt
+		arg='--config=<copy>.yml'
+		;;
+	esac
+	printf '%s\n' "$arg" >> lint.log
+done
+if [ -n "$LINT_STDOUT" ]; then
+	cat "$WORK/$LINT_STDOUT"
+fi
+if [ -n "$LINT_STDERR" ]; then
+	cat "$WORK/$LINT_STDERR" >&2
+fi
+exit "$LINT_CODE"
+-- settings.toml --
+[protected]
+documents = ["AGENTS.md"]
+
+[commands]
+build = "echo built"
+lint = "golangci-lint run ./..."
+test = "echo 'FAIL: TestVerify'; exit 1"
+security = [
+  "echo 'no leaks found'",
+  "echo 'No vulnerabilities found.'",
+]
+-- build.toml --
+[protected]
+documents = ["AGENTS.md"]
+
+[commands]
+build = "echo built"
+-- golangci.yml --
+version: "2"
+linters:
+  enable:
+    - lll
+-- text --
+text
+-- more --
+more text
+-- lll.json --
+{"Issues":[{"FromLinter":"lll","Text":"The line is 95 characters long, which exceeds the maximum of 80 characters.","Pos":{"Filename":"a.go","Line":12,"Column":1}}]}
+-- want_build_nix.txt --
+develop --no-update-lock-file -c true
+develop --no-update-lock-file -c sh -c -- echo built
+-- want_test.txt --
+commands failed:
+  test: echo 'FAIL: TestVerify'; exit 1
+    FAIL: TestVerify
+-- want_test_nix.txt --
+develop --no-update-lock-file -c true
+develop --no-update-lock-file -c sh -c -- echo 'FAIL: TestVerify'; exit 1
+-- want_security_nix.txt --
+develop --no-update-lock-file -c true
+develop --no-update-lock-file -c sh -c -- echo 'no leaks found'
+develop --no-update-lock-file -c sh -c -- echo 'No vulnerabilities found.'
+-- want_lint.txt --
+lint findings:
+  a.go:12:1: lll: The line is 95 characters long, which exceeds the maximum of 80 characters.
+-- want_lint_nix.txt --
+develop --no-update-lock-file -c true
+develop --no-update-lock-file -c sh -c -- golangci-lint run ./... "$@" sh --output.json.path=stdout --show-stats=false --config=<copy>.yml

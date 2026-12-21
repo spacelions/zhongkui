@@ -2,14 +2,14 @@
 // the base branch's latest commit through internal/git, never from the
 // working tree or the current branch, and hands them to internal/config, so
 // a pull request cannot change the settings it is judged by, nor the
-// commands it is checked with. When a lint command is declared, it reads
-// the base branch's .golangci.yml as well, so a pull request cannot change
-// the lint rules either.
+// commands it is checked with. When the run takes in a declared lint
+// command, it reads the base branch's .golangci.yml as well, so a pull
+// request cannot change the lint rules either.
 //
-// It then gets the files that the current commit changed since it forked
-// from the base branch, also through internal/git. Next it runs the
-// declared build and test commands and each security command, in that
-// order, then the lint command, through internal/nix, from the
+// A run of every check then gets the files that the current commit changed
+// since it forked from the base branch, also through internal/git. Next it
+// runs the declared build and test commands and each security command, in
+// that order, then the lint command, through internal/nix, from the
 // repository's top directory, which internal/git finds. Before the first
 // command it checks once that nix can enter the dev shell; with no command
 // declared, it does not run nix at all. The commands work on the files in
@@ -27,6 +27,15 @@
 // writes up each check that failed, and the flow puts those sections in
 // that order, lint findings last, with a blank line between them. When the
 // flow cannot finish, its error says why, for people to read.
+//
+// A run can also take one part alone, as CI's parallel jobs do: one of
+// Parts, the commands declared under that key of the settings' [commands]
+// table. It runs them as above and nothing else: it neither gets the
+// changed files nor runs the protected-files check, so it needs no commit
+// that the current commit shares with the base branch, which a shallow
+// clone lacks. Its report holds that part's section alone, and
+// internal/report also writes the part's result as JSON, for CI's verdict
+// job to read.
 package verify
 
 import (
@@ -52,28 +61,89 @@ func New(repo git.Repo, shell nix.Shell) Flow {
 	return Flow{repo: repo, shell: shell}
 }
 
+// Parts returns the names of the parts that Run runs alone: the keys of
+// the settings' [commands] table, in the table's order.
+func Parts() []string {
+	return []string{"build", "lint", "test", "security"}
+}
+
+// Result is what Run found.
+type Result struct {
+	// Passed reports whether every check that ran passed.
+	Passed bool
+	// Report is the report of the checks that failed, for people, or ""
+	// when every check passed.
+	Report string
+	// JSON is the result of the part that Run ran alone, for programs, or
+	// "" when Run ran every check.
+	JSON string
+}
+
 // Run checks the current commit against the settings on the commit that
-// base names. It returns the report of the checks that failed, or "" when
-// every check passed.
-func (f Flow) Run(ctx context.Context, base string) (string, error) {
+// base names. With part "", it runs every check; with part, one of Parts,
+// only that part.
+func (f Flow) Run(ctx context.Context, base, part string) (Result, error) {
 	settings, err := f.settings(ctx, base)
 	if err != nil {
-		return "", err
+		return Result{}, err
 	}
-	lint, err := f.lintCommand(ctx, base, settings.Commands.Lint)
+	cmds := pick(settings.Commands, part)
+	lint, err := f.lintCommand(ctx, base, cmds.Lint)
 	if err != nil {
-		return "", err
+		return Result{}, err
+	}
+	touched, err := f.protected(ctx, base, part, settings.Protected)
+	if err != nil {
+		return Result{}, err
+	}
+	ran, findings, err := f.runCommands(ctx, declared(cmds), lint)
+	if err != nil {
+		return Result{}, err
+	}
+	return result(part, touched, check.Commands(ran), findings), nil
+}
+
+// pick returns the commands in cmds that part runs: for one of Parts, only
+// those under its key; for "", every one.
+func pick(cmds config.Commands, part string) config.Commands {
+	switch part {
+	case "build":
+		return config.Commands{Build: cmds.Build}
+	case "lint":
+		return config.Commands{Lint: cmds.Lint}
+	case "test":
+		return config.Commands{Test: cmds.Test}
+	case "security":
+		return config.Commands{Security: cmds.Security}
+	}
+	return cmds
+}
+
+// protected runs the protected-files check when part is "", for a run of
+// every check: it returns the protected files in lists that the current
+// commit changed since it forked from the commit that base names. A part
+// run alone neither looks for the changed files nor runs the check.
+func (f Flow) protected(
+	ctx context.Context, base, part string, lists config.Protected,
+) ([]string, error) {
+	if part != "" {
+		return nil, nil
 	}
 	changed, err := f.repo.ChangedFiles(ctx, base, "HEAD")
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	ran, findings, err := f.runCommands(ctx, declared(settings.Commands), lint)
-	if err != nil {
-		return "", err
-	}
-	touched := check.Protected(settings.Protected, changed)
-	failed := check.Commands(ran)
+	return check.Protected(lists, changed), nil
+}
+
+// result returns what the checks found, given touched, the protected files
+// changed, failed, the commands that failed, and findings, lint's. The
+// report has a section for each check that failed, in that order, and when
+// part is not "", JSON holds the part's result.
+func result(
+	part string,
+	touched []string, failed []report.Command, findings []report.Finding,
+) Result {
 	var sections []string
 	if len(touched) > 0 {
 		sections = append(sections, report.Protected(touched))
@@ -84,9 +154,21 @@ func (f Flow) Run(ctx context.Context, base string) (string, error) {
 	if len(findings) > 0 {
 		sections = append(sections, report.Lint(findings))
 	}
-	// Each section ends with a newline, so this leaves a blank line
-	// between them.
-	return strings.Join(sections, "\n"), nil
+	res := Result{
+		Passed: len(sections) == 0,
+		// Each section ends with a newline, so this leaves a blank line
+		// between them.
+		Report: strings.Join(sections, "\n"),
+	}
+	switch part {
+	case "":
+		// A run of every check has no JSON.
+	case "lint":
+		res.JSON = report.LintJSON(findings)
+	default:
+		res.JSON = report.CommandsJSON(part, failed)
+	}
+	return res
 }
 
 // settings reads and parses the settings on the commit that base names.
