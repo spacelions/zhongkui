@@ -83,7 +83,7 @@ cmp stdout want_without_findings.txt
 # top directory in $WORK. It runs the program without Nix, with
 # FAKE_NIX_SHELL set to 1.
 printf '%s\n' "$*" |
-	sed 's/--config=[^ ]*\.yml/--config=<copy>.yml/' >> "$WORK/nix.log"
+	sed 's/--config=.*\.yml/--config=<copy>.yml/' >> "$WORK/nix.log"
 if [ "$1" != develop ] || [ "$2" != --no-update-lock-file ] ||
 	[ "$3" != -c ]; then
 	echo "fake nix: unexpected arguments: $*" >&2
