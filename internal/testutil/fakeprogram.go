@@ -17,5 +17,10 @@ func FakeProgram(t *testing.T, name, script string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	// An empty entry in PATH would mean the current directory.
+	path := dir
+	if old := os.Getenv("PATH"); old != "" {
+		path += string(os.PathListSeparator) + old
+	}
+	t.Setenv("PATH", path)
 }

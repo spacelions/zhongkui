@@ -76,8 +76,11 @@ type Streams struct {
 func (Shell) Enter(ctx context.Context, dir string) error {
 	var out bytes.Buffer
 	err := develop(ctx, dir, &out, &out, "true")
+	if err == nil {
+		return nil
+	}
 	if _, ok := errors.AsType[*exec.ExitError](err); !ok {
-		// nix entered the dev shell, or develop says why not.
+		// develop says why nix could not run.
 		return err
 	}
 	msg := strings.TrimSuffix(out.String(), "\n")

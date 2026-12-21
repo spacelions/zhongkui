@@ -14,7 +14,7 @@ These files, `.golangci.yml` and `analyzers/` are protected: changing them needs
 - Every rule records its source: the review comment it came from, the document that set it, or the maintainer's standing rules, which were carried over from earlier projects and the design discussion.
 - A rules pull request that adds a hard rule includes that rule's baseline entries (see `docs/verification.md`).
 
-golangci-lint runs with the `live` build tag, so the live end-to-end tests are checked too, and it keeps every issue on a line, so baseline counts are exact. Each finding is identified by linter and sub-rule, such as `revive/file-length-limit`, `gosec/G204` or `depguard/judging-stays-pure`, and the baseline counts per file and per such rule, so fixing one kind of finding never lets another kind slip through.
+golangci-lint runs with the `live` build tag, so the live end-to-end tests are checked too, and it keeps every issue on a line, so baseline counts are exact. Once the baseline exists (milestone M3), each finding is identified by linter and sub-rule, such as `revive/file-length-limit`, `gosec/G204` or `depguard/judging-stays-pure`, and the baseline counts per file and per such rule, so fixing one kind of finding never lets another kind slip through. Until then there is no baseline, each finding is identified by the linter alone, and every finding fails.
 
 Test code, `e2e/` and `internal/testutil` follow every rule, with three exceptions:
 
