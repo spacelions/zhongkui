@@ -47,10 +47,12 @@ func NewFakeAPI(status int, body string) *FakeAPI {
 	return &FakeAPI{answers: []Answer{{Status: status, Body: body}}}
 }
 
-// Respond makes f answer the next requests with answers, one or more: one
-// answer per request, in the order given, and the last one for every
-// request after them as well.
-func (f *FakeAPI) Respond(answers ...Answer) {
+// Respond makes f answer the next request with first, and the ones after
+// it with rest, one answer per request in the order given, then every
+// request after them with the last answer as well. Taking first apart
+// makes a call without an answer fail to compile.
+func (f *FakeAPI) Respond(first Answer, rest ...Answer) {
+	answers := append([]Answer{first}, rest...)
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.answers = answers

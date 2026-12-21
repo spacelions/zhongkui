@@ -276,7 +276,7 @@ func github(ts *testscript.TestScript, neg bool, args []string) {
 			answers = append(answers,
 				testutil.Answer{Status: status, Body: args[i+1]})
 		}
-		fake.api.Respond(answers...)
+		fake.api.Respond(answers[0], answers[1:]...)
 	case len(args) == 1 && args[0] == "requests":
 		// Always set stdout, even to nothing.
 		out := ts.Stdout()
