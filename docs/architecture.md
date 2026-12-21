@@ -35,7 +35,7 @@ In CI's verdict job, `internal/verdict` takes the place of `internal/verify`. It
 | -- | -- | -- |
 | Entry | `cmd/zk` | The `zk` binary, a single package with no subdirectories. Builds the outside-world clients and the flows, picks each role's agent from the configuration, hands the flows to `internal/cli`, and turns errors into exit codes. |
 | Entry | `internal/cli` | Command definitions and flags; output for people, and `--json` where a program reads it. |
-| Flow | `internal/verify` | `zk verify`: runs the hard checks locally, in git hooks and in CI's parallel jobs. Runs the declared commands through `internal/nix`, gets diffs through `internal/git`, and hands everything to `internal/check`. |
+| Flow | `internal/verify` | `zk verify`: runs the hard checks locally, in git hooks and in CI's parallel jobs. Runs the declared commands through `internal/nix`, gets diffs through `internal/git`, hands golangci-lint's output to `internal/lang/golang` and everything else to `internal/check`. |
 | Flow | `internal/verdict` | The CI verdict job: collects the parallel jobs' results, runs the checks that only need the diff, and posts the two check results and the verdict comment. |
 | Flow | `internal/pick` | `zk pick` and `zk release`. |
 | Flow | `internal/patrol` | `zk patrol`, one pull request at a time. |
@@ -99,7 +99,7 @@ Most changes are one of these types. Each type gets one reference implementation
 | A new hard check | `internal/check`, its report in `internal/report`, an offline end-to-end test | the protected-files check: `internal/check/protected.go`, `internal/report/protected.go` and `e2e/testdata/protected_*.txtar` |
 | A new command or flag | `internal/cli`, one flow package, and the wiring in `cmd/zk` | `zk verify`: `internal/cli/verify.go` and `internal/verify` |
 | A new call to an outside system | one method in the matching outside-world package, tested against a local fake server | not yet |
-| A new language-pack capability | `internal/lang/golang` | not yet |
+| A new language-pack capability | `internal/lang/golang` | reading golangci-lint's results: `internal/lang/golang/golangcilint.go`, the finding format in `internal/report/finding.go` and `e2e/testdata/lint_*.txtar` |
 | A new custom analyzer | `analyzers/`, with analysistest good and bad examples | not yet |
 | A new agent capability | the contract in `internal/agent`, and both `internal/claude` and `internal/agy` | not yet |
 
