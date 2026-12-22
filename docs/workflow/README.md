@@ -59,7 +59,7 @@ Steps 1 and 5 end with a summary for the maintainer, written by the writer. Ever
 Security is checked in five layers:
 
 1. In step 1, the draft's risk section says whether the issue touches a sensitive area, and the reviewer checks that call. For an issue that does, the reviewer also asks whether the design has a security hole.
-2. In step 4, the reviewer that checks the features first scans the actual changes against the scan rules below, and says in its review whether a security review is needed and which rule or sensitive area matched. A pull request gets a security review when the scan matches a rule, when the issue's risk section says it touches a sensitive area, or when the reviewer is unsure; the coding agent cannot decide to skip it.
+2. In step 4, the reviewer that checks the features first scans the actual changes against the sensitive areas and the scan rules below, and says in its review whether a security review is needed and which rule or sensitive area matched. A pull request gets a security review when the changes match a scan rule or a sensitive area, when the issue's risk section says it touches a sensitive area, or when the reviewer is unsure; the coding agent cannot decide to skip it.
 3. Every review also asks whether anything is obviously unsafe.
 4. When unsure, treat the change as sensitive.
 5. When something is missed, add to the sensitive areas and the scan rules.
@@ -125,7 +125,7 @@ Until `zk patrol` runs acceptance, the pull request review in `docs/workflow/4-p
 - Every round starts a fresh session. The session first reads the handoff note in the pull request description, and the notes that earlier rounds left on what they tried. When it is done, it adds its own note.
 - The first round uses the cheaper model. If the same problem is still there after a round, the next round uses the stronger model.
 - Merge conflicts are always resolved with the stronger model.
-- In step 4, reviewing and fixing are one loop: each review round is followed by one fixing round, and both stop after 3 rounds (see `docs/workflow/4-pr-review.md`).
+- In step 4, a fixing round follows review round 1 or 2 when something must change, and nothing is fixed after review round 3 (see `docs/workflow/4-pr-review.md`).
 
 ## For agents that change files
 
@@ -160,7 +160,7 @@ In your own shell, prefer `fd`, `rg`, `eza`, `bat` and `sd` over `find`, `grep`,
 
 A member is anyone with write access to the repository. The owner is the person who picked the issue; in v1, that is the maintainer.
 
-Reply to every comment from a member, and to every finding of a step 4 reviewer: the pull request review, the security review and the acceptance report. Give each one exactly one of these outcomes:
+Reply to every comment from a member, and to every finding of a step 4 reviewer: the pull request review and the security review. Give each one exactly one of these outcomes:
 
 - **change** it;
 - **answer** a question;

@@ -24,13 +24,13 @@ A documentation-only change changes no behavior, so it skips checks 1 and 2, and
 `zk patrol` moves an issue to In Review only when the hard checks pass (with one exception for the protected-files check, described below), and also:
 
 - the local-only end-to-end tests pass (see "Evidence");
-- the acceptance report for the latest commit, which is the summary in `docs/workflow/5-handoff.md`, is posted and checked, and the terminal recording is posted when there is command-line behavior to show (see `docs/workflow/4-pr-review.md`, "Terminal recording"); every finding in the reviews is handled. Documentation-only changes that change no protected file skip all of this, because they skip acceptance; a planned protected-document pull request has the protected-document review and its summary instead;
+- the acceptance report for the latest commit, which is the summary in `docs/workflow/5-handoff.md`, is posted and checked, and the terminal recording is posted when there is command-line behavior to show (see `docs/workflow/4-pr-review.md`, "Terminal recording"); every finding in the reviews is handled. Documentation-only changes that change no protected file skip all of this, because they skip acceptance; a planned protected-document pull request has the protected-document review and its checked summary instead;
 - no clarification is waiting for an answer;
 - every comment from a member (anyone with write access to the repository) has been handled.
 
 CI never checks these, so it never waits for the maintainer's machine.
 
-The exception: a failing protected-files check never holds up a code pull request when the only protected files it changes are protected documents (see `docs/workflow/README.md`, "Keeping documents current").
+The exception: a failing protected-files check never holds up a code pull request when the only protected files it changes are protected documents (see `docs/workflow/README.md`, "Keeping documents current"), nor a planned pull request that changes protected files, which the maintainer admin-merges (see `docs/workflow/3-push-and-ci.md`, "Done").
 
 The acceptance report answers two kinds of question: whether the tests fully check each acceptance criterion, and whether the structure stayed on track. Both kinds use the soft rules in `docs/rules/soft.md`. The structure questions also ask two things about the protected documents: whether the change made any statement in them out of date, and whether its edits to them only bring statements up to date without changing a rule.
 

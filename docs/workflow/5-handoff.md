@@ -4,7 +4,7 @@ What the maintainer is shown when a pull request is handed over.
 
 ## Entry
 
-Step 4 is done. A documentation-only pull request that changes no protected file never enters this step (see `docs/workflow/4-pr-review.md`). A planned pull request that got the protected-document review enters with that review's summary, which follows this step: the parts below that apply, and the summary check.
+Step 4 is done. A documentation-only pull request that changes no protected file skips the summary and its check: the driver moves it to In Review once CI passes, and "Done" and "Going back" below still apply to it. A planned pull request that got the protected-document review enters with that review's summary, which follows this step: the parts below that apply, and the summary check.
 
 ## Work
 
@@ -16,7 +16,7 @@ The writer posts the summary as one comment on the pull request, opening with wh
 - what was not changed, and why;
 - "needs your eyes": the items that "Highlighted, not failed" below lists, such as declined findings and resolved conflicts;
 - what was not verified (see `docs/done.md`, "Not verified");
-- for a code pull request, whether it made any statement in a protected document out of date, and, when it edited protected documents, whether those edits only bring statements up to date without changing a rule (see `docs/done.md`, "Ready for review");
+- for every pull request other than a planned protected-document pull request, whether it made any statement in a protected document out of date, and, when it edited protected documents, whether those edits only bring statements up to date without changing a rule (see `docs/done.md`, "Ready for review");
 - what the maintainer needs to decide, each with a recommendation;
 - what the maintainer needs to do: a normal merge or an admin merge, and whether there is evidence to confirm after the merge;
 - which agents ran, with each one's vendor and model, and which reviews were skipped and why, such as the feature reviewer's scan matching no rule.
