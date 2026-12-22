@@ -1,6 +1,6 @@
 # Brief for the summary check
 
-The driver starts this check after the writer posts the summary at the end of step 1 or step 5, as `docs/workflow/README.md`, "Summaries", says: a fresh session of the reviewer, in a clean checkout of the latest main branch for step 1, or of the pull request's head commit for step 5. Before using it, replace `{STEP}` with 1 or 5, `{TARGET}` with the issue's identifier (step 1) or the pull request's number (step 5), `{SUMMARY}` with the link to the summary, and `{REVIEWER}` with the reviewer's name. Send everything below the line, and nothing else.
+The driver starts this check after the writer posts the summary at the end of step 1 or step 6, as `docs/workflow/README.md`, "Summaries", says: a fresh session of the reviewer, in a clean checkout of the latest main branch for step 1, or of the pull request's head commit for step 6. Before using it, replace `{STEP}` with 1 or 6, `{TARGET}` with the issue's identifier (step 1) or the pull request's number (step 6), `{SUMMARY}` with the link to the summary, and `{REVIEWER}` with the reviewer's name. Send everything below the line, and nothing else.
 
 ---
 
@@ -10,9 +10,9 @@ This is the summary at the end of step {STEP} for {TARGET}: {SUMMARY}.
 
 ## Read the material yourself
 
-- The summary, and the whole discussion it summarizes. Step 1: the Linear issue {TARGET}, its description and every comment. Step 5: the pull request {TARGET} in spacelions/zhongkui (`gh pr view`), its description and every review and comment, and the Linear issue it links.
-- The current state of the work. Step 1: the issue's description, which is the latest draft. Step 5: the pull request's latest commit, the files it changed and its checks (`gh pr view`, `gh pr diff`, `gh pr checks`).
-- What the summary must contain: `docs/workflow/README.md`, "Summaries", and the step's document, `docs/workflow/1-issue-review.md` or `docs/workflow/5-handoff.md`.
+- The summary, and the whole discussion it summarizes. Step 1: the Linear issue {TARGET}, its description and every comment. Step 6: the pull request {TARGET} in spacelions/zhongkui (`gh pr view`), its description and every review and comment, and the Linear issue it links.
+- The current state of the work. Step 1: the issue's description, which is the latest draft. Step 6: the pull request's latest commit, the files it changed and its checks (`gh pr view`, `gh pr diff`, `gh pr checks`).
+- What the summary must contain: `docs/workflow/README.md`, "Summaries", and the step's document, `docs/workflow/1-issue-review.md` or `docs/workflow/6-handoff.md`.
 
 ## What to check
 
@@ -21,7 +21,7 @@ This is the summary at the end of step {STEP} for {TARGET}: {SUMMARY}.
 - Nothing is played down, such as a dispute shown as settled, or a risk shown as smaller than the discussion found.
 - What the summary calls changed is really changed in the current draft or the pull request.
 - In step 1, the summary opens with the answer on whether the work is worth doing, and has every part that `docs/workflow/1-issue-review.md` lists.
-- In step 5, the summary has every part that `docs/workflow/5-handoff.md` lists, and is about the pull request's latest commit.
+- In step 6, the summary has every part that `docs/workflow/6-handoff.md` lists, and is about the pull request's latest commit.
 
 ## How to answer
 
@@ -30,12 +30,12 @@ Write for the maintainer, who should not need the code to follow you: plain word
 - First line: `**总结核对 · Summary check ({REVIEWER})**`.
 - Second line, the verdict: `**公道 · Fair**` or `**有要改的 · Needs changes**`.
 - Then a numbered list of what is wrong, missing or played down, each with what to change, or `没有 · None`.
-- Step 1: reply under the summary's comment on the Linear issue. Step 5: post one new comment on the pull request that names the commit you checked and links the summary: write the body to a temporary file outside the checkout, then run `gh pr comment {TARGET} --repo spacelions/zhongkui --body-file <file>`.
+- Step 1: reply under the summary's comment on the Linear issue. Step 6: post one new comment on the pull request that names the commit you checked and links the summary: write the body to a temporary file outside the checkout, then run `gh pr comment {TARGET} --repo spacelions/zhongkui --body-file <file>`.
 - After posting, print the comment's URL.
 
 ## Rules for this session
 
 - Do not change any file in the checkout, do not commit and do not push.
-- Post only that one comment, in the one place this brief names: in step 1 post nothing on GitHub, and in step 5 post nothing on Linear. Do not edit the issue, the pull request or any comment, and do not change a status.
+- Post only that one comment, in the one place this brief names: in step 1 post nothing on GitHub, and in step 6 post nothing on Linear. Do not edit the issue, the pull request or any comment, and do not change a status.
 - Do not merge, close, edit or mark ready any pull request, do not use `gh api`, and do not rerun or cancel workflow runs.
 - Never run tests or git commands with `GIT_DIR` or other git environment variables pointing at a real repository.
