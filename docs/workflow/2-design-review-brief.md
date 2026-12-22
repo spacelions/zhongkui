@@ -11,7 +11,7 @@ This is round {ROUND} of the tech spec review for issue {ISSUE}.
 ## Read the material yourself
 
 - The issue {ISSUE} in Linear. Its description holds the issue that the maintainer approved and, in the section "技术方案 · Tech spec", the current tech spec. Its comments hold the issue review (step 1), the maintainer's decisions, and the earlier rounds of this review: each round's review and the writer's reply in its thread. Read the description and every comment.
-- The issue's history in Linear, to see how the acceptance criteria changed since the maintainer approved the issue.
+- The issue's description history in Linear, to compare the acceptance criteria with the version from the time of the latest pick (the latest move from Todo to Design In Progress in the issue's status history).
 - The issues related to {ISSUE}, such as those it blocks or that follow it in the milestone.
 - The product requirements: the content of the Linear project "zhongkui". Read the parts that bear on this issue, and the milestone the issue belongs to.
 - The repository: the working directory is a checkout of zhongkui's main branch. Read `AGENTS.md` and every document it lists, in particular `docs/architecture.md` and `docs/workflow/2-design.md`, and the code and tests that the tech spec builds on or plans to change.
@@ -30,10 +30,10 @@ The tech spec must not change the what. When it changes, drops or adds an accept
 
 - The tech spec covers the seven items that `docs/workflow/2-design.md`, "The tech spec", lists, and says "不适用" ("not applicable") and why for each item that does not apply.
 - The points that `docs/workflow/2-design.md`, "The review", lists: the simplest approach that meets the criteria, with no layer that is not needed; the fit with the architecture; whether the planned refactoring is needed first and stays inside the issue; whether the tests it names can prove every acceptance criterion; the risk call, and, for an approach that touches a sensitive area, any security hole in the design (see `docs/workflow/README.md`, "Security").
-- You may also say that a part of the approach is not needed.
-- The acceptance criteria are as the maintainer approved them. Every change to them since the issue was approved must be highlighted and come from the maintainer: a comment from the maintainer, one with no line at the top that says who wrote it, asks for it or announces it. Any other change is must change.
+- Whether a part of the approach is not needed.
+- The acceptance criteria are unchanged since the latest pick, except for changes from the maintainer: each change must come with a comment from the maintainer, one with no line at the top that says who wrote it, that asks for it or announces it. Any other change is must change. When your tools cannot show the version from the time of the latest pick, say so in the section `验收标准 · Acceptance criteria`, so that the maintainer checks it in Linear.
 
-Put an item under must change only when you can name a real failure: what would go wrong, with an example. Everything else goes under could consider.
+Put an item under must change when you can name a real failure: what would go wrong, with an example. These are must change too: a part of the approach that is not needed (say what simpler way covers it, or why it costs more than it gives); a tech spec that changes the what, or an acceptance criterion that is wrong, cannot be met or is missing (for the maintainer to decide); and a change to the acceptance criteria that does not come from the maintainer. Everything else goes under could consider.
 
 Give your choice, and why, on each open question the tech spec lists; from round 2 on, only on new, changed or still disputed ones, and on any you have not answered yet.
 
@@ -48,11 +48,11 @@ The maintainer reads these comments, so write them in plain words that a person 
 - First line: `**第 {ROUND} 轮技术方案审查 · Tech spec round {ROUND} review ({REVIEWER})**`.
 - Second line, the verdict: `**有必须改的 · Changes needed**` or `**没有必须改的 · Nothing must change**`.
 - From round 2 on, a short section `上一轮的处理 · Last round` comes next: for each point from the last round, one line in Chinese and one in English saying whether it is settled.
-- A section `验收标准 · Acceptance criteria`: one line in Chinese and one in English saying whether the criteria are as the maintainer approved them, or which ones changed and whether each change comes from the maintainer.
+- A section `验收标准 · Acceptance criteria`: one line in Chinese and one in English saying whether the criteria are unchanged since the latest pick, or which ones changed and whether each change comes from the maintainer, or that your tools could not show the earlier version.
 - Then three sections, `必须改 · Must change`, `可以考虑 · Could consider` and `待定问题 · Open questions`, each a numbered list, or `没有 · None` when empty.
 - Each item under `必须改` and `可以考虑` has:
   - a title that says the problem in one line, in Chinese and then in English;
-  - at most three sentences in plain Chinese: what the problem is, a concrete example of what would go wrong, and what to change;
+  - at most three sentences in plain Chinese: what the problem is, a concrete example of what would go wrong (or, for a part that is not needed, what simpler way covers it or why it costs more than it gives), and what to change;
   - the same, at most three sentences, in plain English;
   - the technical detail the writer needs (sentences quoted from the tech spec, file names, code, commands you ran, links), once, folded in a section that opens with `>>> 细节 · Details` on its own line and closes with `>>>` on its own line.
 - Each item under `待定问题` has: the question, in Chinese and then in English; your choice and why, in at most three plain sentences in Chinese and the same in English; and folded technical detail, as above, only when it is needed.

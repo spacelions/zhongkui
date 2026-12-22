@@ -4,7 +4,7 @@ This document is for agents that change files in the repository, while they work
 
 ## Entry
 
-The issue is in Code In Progress: the maintainer moved it there after approving its tech spec, or the pick moved it there straight from Todo because the issue skips step 2. Either its tech spec is approved (see `docs/workflow/2-design.md`, "Approval") or the issue skips step 2: the maintainer commented "不用技术方案" on it, or it is a plain documentation change that touches no protected file (see `docs/workflow/2-design.md`, "Skipping this step"). The driver checks this before it opens the coding session, and otherwise moves the issue back (see `docs/workflow/2-design.md`, "After approval").
+The issue is in Code In Progress: the maintainer moved it there after approving its tech spec, or the pick moved it there straight from Todo because the issue skips step 2. Either its tech spec is approved (see `docs/workflow/2-design.md`, "Approval") or the issue skips step 2: the maintainer commented "不用技术方案" on it, in a comment with no line at the top that says who wrote it, or it is a plain documentation change that touches no protected file (see `docs/workflow/2-design.md`, "Skipping this step"). The driver checks this before it opens the coding session, and otherwise moves the issue back (see `docs/workflow/2-design.md`, "After approval").
 
 ## Work
 

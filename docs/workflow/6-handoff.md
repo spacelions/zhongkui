@@ -31,11 +31,11 @@ The pull request description stays short and current (see `docs/workflow/README.
 
 ## Done
 
-The maintainer merges the pull request, with a normal merge or an admin merge. For a change that only GitHub can run or enforce, the work is done once the maintainer confirms the evidence (see `docs/done.md`, "Evidence").
+The maintainer merges the pull request, with a normal merge or an admin merge, and Linear's GitHub automation moves the issue to Done. For a change that only GitHub can run or enforce, the work is done once the maintainer confirms the evidence (see `docs/done.md`, "Evidence").
 
 ## Going back
 
-When the maintainer comments instead of merging, the comments are handled like review items (see `docs/workflow/README.md`, "Handling review comments"): the driver moves the issue back to Code In Progress, the work goes back to fixing, and then through steps 4, 5 and 6 again. After the merge, Linear's GitHub automation moves the issue to Done.
+When the maintainer comments instead of merging, the comments are handled like review items (see `docs/workflow/README.md`, "Handling review comments"): the driver moves the issue back to Code In Progress, the work goes back to fixing, and then through steps 4, 5 and 6 again.
 
 ## Highlighted, not failed
 

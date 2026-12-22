@@ -10,7 +10,7 @@ This is the summary at the end of step {STEP} for {TARGET}: {SUMMARY}.
 
 ## Read the material yourself
 
-- The summary, and the whole discussion it summarizes. Steps 1 and 2: the Linear issue {TARGET}, its description and every comment; in step 2, also the issue's history in Linear. Step 6: the pull request {TARGET} in spacelions/zhongkui (`gh pr view`), its description and every review and comment, and the Linear issue it links.
+- The summary, and the whole discussion it summarizes. Steps 1 and 2: the Linear issue {TARGET}, its description and every comment; in step 2, also the issue's status history and description history in Linear. Step 6: the pull request {TARGET} in spacelions/zhongkui (`gh pr view`), its description and every review and comment, and the Linear issue it links.
 - The current state of the work. Step 1: the issue's description, which is the latest draft. Step 2: the issue's description, whose section "技术方案 · Tech spec" is the latest tech spec. Step 6: the pull request's latest commit, the files it changed and its checks (`gh pr view`, `gh pr diff`, `gh pr checks`).
 - What the summary must contain: `docs/workflow/README.md`, "Summaries", and the step's document, `docs/workflow/1-issue-review.md`, `docs/workflow/2-design.md` or `docs/workflow/6-handoff.md`.
 
@@ -22,7 +22,7 @@ This is the summary at the end of step {STEP} for {TARGET}: {SUMMARY}.
 - What the summary calls changed is really changed in the current draft, the current tech spec or the pull request.
 - The summary says how many review rounds there were and how many must-change items each round had, and the numbers match the discussion.
 - In step 1, the summary opens with the answer on whether the work is worth doing, and has every part that `docs/workflow/1-issue-review.md` lists.
-- In step 2, the summary has every part that `docs/workflow/2-design.md`, "The summary", lists, and no agent changed the acceptance criteria: every change to them since the maintainer approved the issue is highlighted and comes from the maintainer, through a comment with no line at the top that says who wrote it.
+- In step 2, the summary has every part that `docs/workflow/2-design.md`, "The summary", lists, and no agent changed the acceptance criteria: each change to them since the latest pick comes from the maintainer, through a comment with no line at the top that says who wrote it, and the summary lists it with a link to that comment. When your tools cannot show the criteria from the time of the latest pick, say so, so that the maintainer checks it in Linear.
 - In step 6, the summary has every part that `docs/workflow/6-handoff.md` lists, and is about the pull request's latest commit.
 
 ## How to answer
