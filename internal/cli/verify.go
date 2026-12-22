@@ -50,15 +50,15 @@ func newVerify(flow verify.Flow) *cobra.Command {
 			"that part's alone.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			res, err := flow.Run(cmd.Context(), base, string(only))
+			report, err := flow.Run(cmd.Context(), base, string(only))
 			if err != nil {
 				return err
 			}
-			if res.Passed {
+			if report == "" {
 				return nil
 			}
 			// Exit code 1 still says that a check failed if this write fails.
-			_, _ = io.WriteString(cmd.OutOrStdout(), res.Report)
+			_, _ = io.WriteString(cmd.OutOrStdout(), report)
 			return ErrChecksFailed
 		},
 	}

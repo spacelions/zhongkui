@@ -2,7 +2,7 @@
 # stderr empty; no line names --json and no paragraph says that zk verify
 # writes a part's result as JSON. --only still lists its four values, and
 # the sentence that golangci-lint writes its own results as JSON for zk
-# stays.
+# stays: it is the only mention of JSON left in the help.
 
 exitcode 0 zk verify --help
 ! stderr .
@@ -11,3 +11,4 @@ exitcode 0 zk verify --help
 ! stdout 'The JSON names the part'
 stdout '^      --only part +run only this part of the checks: build, lint, test or security$'
 stdout 'has it write its results as JSON\. It fails when golangci-lint reports any issue'
+stdout -count=1 '(?i)json'

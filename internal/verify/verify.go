@@ -67,40 +67,33 @@ func Parts() []string {
 	return []string{"build", "lint", "test", "security"}
 }
 
-// Result is what Run found.
-type Result struct {
-	// Passed reports whether every check that ran passed.
-	Passed bool
-	// Report is the report of the checks that failed, for people, or ""
-	// when every check passed.
-	Report string
-}
-
 // Run checks the current commit against the settings on the latest commit
 // of the base branch that base names, a branch and never a tag. It finds
 // that commit first, and every step uses it. With part "", it runs every
-// check; with part, one of Parts, only that part.
-func (f Flow) Run(ctx context.Context, base, part string) (Result, error) {
+// check; with part, one of Parts, only that part. It returns the report of
+// the checks that failed, for people, or "" when every check that ran
+// passed.
+func (f Flow) Run(ctx context.Context, base, part string) (string, error) {
 	branch, err := f.repo.BaseBranch(ctx, base)
 	if err != nil {
-		return Result{}, err
+		return "", err
 	}
 	settings, err := f.settings(ctx, branch)
 	if err != nil {
-		return Result{}, err
+		return "", err
 	}
 	cmds := pick(settings.Commands, part)
 	lint, err := f.lintCommand(ctx, branch, cmds.Lint)
 	if err != nil {
-		return Result{}, err
+		return "", err
 	}
 	touched, err := f.protected(ctx, branch, part, settings.Protected)
 	if err != nil {
-		return Result{}, err
+		return "", err
 	}
 	ran, findings, err := f.runCommands(ctx, declared(cmds), lint)
 	if err != nil {
-		return Result{}, err
+		return "", err
 	}
 	return result(touched, check.Commands(ran), findings), nil
 }
@@ -138,12 +131,13 @@ func (f Flow) protected(
 	return check.Protected(lists, changed), nil
 }
 
-// result returns what the checks found, given touched, the protected files
-// changed, failed, the commands that failed, and findings, lint's. The
-// report has a section for each check that failed, in that order.
+// result returns the report of the checks that failed, given touched, the
+// protected files changed, failed, the commands that failed, and findings,
+// lint's: a section for each check that failed, in that order, or "" when
+// none did.
 func result(
 	touched []string, failed []report.Command, findings []report.Finding,
-) Result {
+) string {
 	var sections []string
 	if len(touched) > 0 {
 		sections = append(sections, report.Protected(touched))
@@ -154,12 +148,9 @@ func result(
 	if len(findings) > 0 {
 		sections = append(sections, report.Lint(findings))
 	}
-	return Result{
-		Passed: len(sections) == 0,
-		// Each section ends with a newline, so this leaves a blank line
-		// between them.
-		Report: strings.Join(sections, "\n"),
-	}
+	// Each section ends with a newline, so this leaves a blank line
+	// between them.
+	return strings.Join(sections, "\n")
 }
 
 // settings reads and parses the settings on base's latest commit.
