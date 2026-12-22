@@ -2,7 +2,7 @@
 
 ## Entry
 
-A draft issue enters this step when the writer, who in v1 is also the driver, posts it and sets the issue to Spec Review.
+A draft issue enters this step when the writer, who is also the driver in this step, posts it and sets the issue to Spec Review.
 
 ## Work
 
@@ -10,7 +10,7 @@ The review below, then the summary and its check. Before each round, the writer 
 
 Before the maintainer approves an issue, the other vendor's AI reviews it. A mistake in an acceptance criterion carries into the code, the tests and every review after them, so the issue is the cheapest place to catch it. Every issue is reviewed, whatever its size: size does not show risk, and a small issue takes one short round.
 
-In v1 the review is started by hand, and `zk` does not run it. The writer, who wrote the draft, starts each round as a fresh session of the reviewer, in a clean checkout of the latest main branch, with the brief in `docs/workflow/1-issue-review-brief.md`. As in `docs/workflow/4-pr-review.md`, "Protected-document review", the reviewer comes from a different vendor than the writer, and its brief never lists what the writer is worried about. The reviewer reads the issue, its comments, the issues related to it (such as those it blocks), the PRD, the repository's documents and the code itself; nobody hands it excerpts. The writer's doubts go into the draft itself, as open questions that everyone can see, and the reviewer gives its view on each. The draft starts with a notice that says it is a draft, and which version.
+Until `zk patrol` runs it (M5), the review is started by hand. The writer, who wrote the draft, starts each round as a fresh session of the reviewer, in a clean checkout of the latest main branch, with the brief in `docs/workflow/1-issue-review-brief.md`. As in `docs/workflow/4-pr-review.md`, "Protected-document review", the reviewer comes from a different vendor than the writer, and its brief never lists what the writer is worried about. The reviewer reads the issue, its comments, the issues related to it (such as those it blocks), the PRD, the repository's documents and the code itself; nobody hands it excerpts. The writer's doubts go into the draft itself, as open questions that everyone can see, and the reviewer gives its view on each. The draft starts with a notice that says it is a draft, and which version.
 
 The reviewer checks that:
 
@@ -39,5 +39,5 @@ The maintainer approves an issue by moving it to Todo; no agent ever does. After
 
 ## Going back
 
-- When the writer and the reviewer cannot go on without the maintainer's answer, the issue is Needs Clarification until the maintainer answers, and then goes back to Spec Review.
+- When the writer and the reviewer cannot go on without the maintainer's answer, the writer moves the issue to Needs Clarification; once the maintainer answers, the writer moves it back to Spec Review and the review goes on.
 - If a chosen option, or any later edit before the issue is picked, changes a criterion in a way the review did not cover, the writer puts the draft notice back and moves the issue back to Spec Review.

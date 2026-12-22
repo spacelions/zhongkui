@@ -4,11 +4,11 @@ What the maintainer is shown when a pull request is handed over.
 
 ## Entry
 
-Step 4 is done. A pull request that skips step 4 enters once CI passes.
+Step 4 is done. A documentation-only pull request that changes no protected file never enters this step (see `docs/workflow/4-pr-review.md`). A planned pull request that got the protected-document review enters with that review's summary, which follows this step: the parts below that apply, and the summary check.
 
 ## Work
 
-The writer posts the summary as one comment on the pull request, once in Chinese and once in English, and links it from the Linear issue. Each time the work comes back to this step, the writer updates that comment instead of posting a new one. This comment is the acceptance report that `docs/done.md`, "Ready for review", asks for. It says:
+The writer posts the summary as one comment on the pull request, opening with who wrote it, once in Chinese and once in English, and the driver links it from the Linear issue. Each time the work comes back to this step, the writer updates that comment instead of posting a new one. This comment is the acceptance report that `docs/done.md`, "Ready for review", asks for. It says:
 
 - which commit it is about, marked "local output", because it was made on a local machine and not by CI;
 - what the pull request does;
@@ -16,7 +16,7 @@ The writer posts the summary as one comment on the pull request, once in Chinese
 - what was not changed, and why;
 - "needs your eyes": the items that "Highlighted, not failed" below lists, such as declined findings and resolved conflicts;
 - what was not verified (see `docs/done.md`, "Not verified");
-- for a pull request that changed protected documents, the two answers that `docs/done.md`, "Ready for review", asks for;
+- for a code pull request, whether it made any statement in a protected document out of date, and, when it edited protected documents, whether those edits only bring statements up to date without changing a rule (see `docs/done.md`, "Ready for review");
 - what the maintainer needs to decide, each with a recommendation;
 - what the maintainer needs to do: a normal merge or an admin merge, and whether there is evidence to confirm after the merge;
 - which agents ran, with each one's vendor and model, and which reviews were skipped and why, such as the feature reviewer's scan matching no rule.
@@ -31,7 +31,7 @@ The maintainer merges the pull request, with a normal merge or an admin merge. F
 
 ## Going back
 
-When the maintainer comments instead of merging, the comments are handled like review items (see `docs/workflow/README.md`, "Handling review comments"): the work goes back to fixing, and the issue back to In Progress until it is ready again.
+When the maintainer comments instead of merging, the comments are handled like review items (see `docs/workflow/README.md`, "Handling review comments"): the driver moves the issue back to In Progress, the work goes back to fixing, and then through steps 3, 4 and 5 again.
 
 ## Highlighted, not failed
 

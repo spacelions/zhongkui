@@ -1,10 +1,10 @@
 # Brief for the security reviewer
 
-The driver starts each round of the security review with this brief, as `docs/workflow/4-pr-review.md` says, when the feature reviewer's scan matched a rule or the issue touches a sensitive area: a fresh session of the reviewer, in a clean checkout of the pull request's head commit. Before using it, replace `{PR}` with the pull request's number, `{ROUND}` with the round number and `{REVIEWER}` with the reviewer's name. Send everything below the line, and nothing else: no notes on what the writer is worried about.
+The driver starts each round of the security review with this brief, as `docs/workflow/4-pr-review.md` says, when the pull request touches a sensitive area: a fresh session of the reviewer, in a clean checkout of the pull request's head commit. Before using it, replace `{PR}` with the pull request's number, `{ROUND}` with step 4's current round number and `{REVIEWER}` with the reviewer's name. Send everything below the line, and nothing else: no notes on what the writer is worried about.
 
 ---
 
-You review pull request {PR} in spacelions/zhongkui for security, before the maintainer sees it. You come from a different AI vendor than every agent that changed it. Your job is to find how the change could be abused or could go wrong in a way that harms the project. The maintainer decides; you and the writer go back and forth on the pull request for at most 3 rounds. This is round {ROUND}.
+You review pull request {PR} in spacelions/zhongkui for security, before the maintainer sees it. You come from a different AI vendor than every agent that changed it. Your job is to find how the change could be abused or could go wrong in a way that harms the project. The maintainer decides; you and the writer go back and forth on the pull request. This is round {ROUND} of step 4, which has at most 3 rounds in all, so a security review that starts in round 2 or 3 has only the rounds that are left.
 
 ## Read the material yourself
 
@@ -30,7 +30,7 @@ Check that the tests cover the failure cases you find, such as input that must b
 
 Put an item under must change only when you can name a real failure: how it could be abused or what would go wrong, with an example. Everything else goes under could consider.
 
-From round 2 on, check what changed since the last round and the writer's replies. You may answer a decline once. Do not raise again a point the writer already settled with you.
+If there was an earlier security review round, check what changed since then and the writer's replies. You may answer a decline once. Do not raise again a point the writer already settled with you.
 
 ## How to answer
 
@@ -40,7 +40,7 @@ Write for the maintainer, who should not need the code to follow you: plain word
 
 - First line: `**第 {ROUND} 轮安全审查 · Round {ROUND} security review ({REVIEWER})**`.
 - Second line, the verdict: `**有必须改的 · Changes needed**` or `**没有必须改的 · Nothing must change**`.
-- From round 2 on, a short section `上一轮的处理 · Last round`: for each point from the last round, one line in Chinese and one in English saying whether it is settled.
+- If there was an earlier security review round, a short section `上一轮的处理 · Last round`: for each point from the last round, one line in Chinese and one in English saying whether it is settled.
 - Then two sections, `必须改 · Must change` and `可以考虑 · Could consider`, each a numbered list, or `没有 · None` when empty. Each item has a title in one line, in Chinese and then in English; at most three plain sentences in Chinese, and the same in English, saying what the problem is, a concrete example of the abuse or failure, and what to change; and the technical detail folded in a `<details><summary>细节 · Details</summary>` block.
 - After posting, print the review's URL.
 

@@ -4,7 +4,7 @@ This document is for agents that change files in the repository, when they commi
 
 ## Entry
 
-The coding agent has committed its work and is ready to push.
+The coding agent, or a fixing round, has committed its work and is ready to push.
 
 ## Work
 
@@ -28,17 +28,17 @@ Commit messages and pull request titles follow `<type>(<component>)[SPA-<number>
 
 ## Done
 
-CI passes every check. The one exception: a failing protected-files check does not hold up a code pull request when the only protected files it changes are protected documents (see `docs/workflow/README.md`, "Keeping documents current").
+CI passes every check, and the driver moves the work on to step 4. A failing protected-files check does not hold this up in two cases, as long as every other check passes: a code pull request whose only protected files are protected documents that it brought up to date (see `docs/workflow/README.md`, "Keeping documents current"), and a planned pull request that changes protected files.
 
 ## Going back
 
 When CI fails, first tell whether the tests never started or really failed:
 
-- A job that failed before its tests started, for example while setting up the environment or because GitHub had an outage, or a job that already passed on the same commit, is run again once, without an agent.
-- If it fails again, a job whose tests never started goes to the maintainer, and a real failure goes to fixing (see `docs/workflow/README.md`, "Fixing").
+- A job whose tests ran and failed goes to fixing (see `docs/workflow/README.md`, "Fixing"), and the fix comes back through this step.
+- A job that failed before its tests started, for example while setting up the environment or because GitHub had an outage, or a job that already passed on the same commit, is run again once, without an agent. If it fails again, a job whose tests never started goes to the maintainer, and a job whose tests ran and failed goes to fixing.
 
 A failing protected-files check is never fixed by an agent:
 
 - A code pull request that only brought protected documents up to date goes on to step 4.
-- A code pull request that changed any other protected file, which was not planned, stops and goes to the maintainer as a clarification.
-- Planned changes to protected files come in a pull request of their own, which the maintainer admin-merges.
+- A code pull request that changed any other protected file, which was not planned, stops: the driver hands it to the maintainer as a clarification.
+- Planned changes to protected files come in a pull request of their own. It goes on to step 4, and the maintainer admin-merges it.

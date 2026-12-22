@@ -18,7 +18,7 @@ When something fails, the work goes back: a failed check or review goes to fixin
 
 The maintainer acts at four main points: approving an issue, answering a clarification, merging a pull request, and confirming the evidence after the merge of a change that only GitHub can run or enforce (see `docs/done.md`, "Evidence"). The maintainer may also comment, and work on the rules, at any time; neither waits for a step.
 
-Everything else is moved by the driver. In v1 the driver is the agent session that stands in for `zk`: it writes the issue draft, starts each review, posts on Linear, and moves the work from step to step by hand. Later the driver is `zk patrol`: it scans Linear for issues due for a review round, answered clarifications and maintainer comments with no reply, and GitHub for open pull requests. Picking an issue stays with the maintainer.
+Everything else is moved by the driver. Until `zk patrol` is built (M5), the driver is the agent session that stands in for `zk`: it writes the issue draft, starts each review, posts on Linear, and moves the work from step to step by hand. Once `zk patrol` runs, it is the driver: it scans Linear for issues due for a review round, answered clarifications and maintainer comments with no reply, and GitHub for open pull requests. Picking an issue stays with the maintainer.
 
 ## One standard for done
 
@@ -32,13 +32,12 @@ Every review in these steps follows these rules:
 - The reviewer reads the material itself: the issue, its comments, the pull request, the documents and the code. Nobody hands it excerpts, and its brief never lists what the writer is worried about.
 - An item is "must change" only when the reviewer can name a real failure: what would go wrong, with an example. Everything else is "could consider". The writer may decline a new edge case that is not worth handling, and says why.
 - Comments are written for the maintainer, who should not need the code to follow them: plain language first, everything once in Chinese and once in English, and the technical detail only once, folded away.
-- Every comment from an agent opens with a line that says who wrote it and, for a round's comments, which round. In v1 everyone posts under the maintainer's accounts, so a comment without that line is the maintainer's.
 
 ## Reviewers' permissions
 
 A reviewer only reads, plus the one outside action it is there for. The limit covers outside tools, such as Linear, GitHub and Notion, and the repository itself: a reviewer never changes the checkout or the pull request's branch. It may build, run tests and make recordings in temporary directories outside the checkout. Its one outside action is:
 
-- issue review: post a comment on the issue in Linear;
+- issue review, and the summary check in step 1: post one comment on the issue in Linear;
 - pull request review and security review: post its review on the pull request. In v1 this is a comment review, because everyone uses the maintainer's GitHub account, and GitHub does not let the author of a pull request approve it or request changes on it;
 - the summary check in step 5: post one comment on the pull request;
 - the terminal recording: post the comment with the video.
@@ -47,7 +46,9 @@ Every other outside write is denied. The driver sets this up in the tool's permi
 
 ## The maintainer's comments
 
-Before each step, the driver reads the maintainer's new comments on the issue, handles each one like a review item, in one of the ways that "Handling review comments" lists, and replies under it. A coding agent still never writes to Linear (see "Asking and reporting"): it hands its reply to the driver, who posts it. Later, `zk patrol` lists the issues with a maintainer comment that has no reply.
+Every comment that an agent posts, on Linear or on GitHub, opens with a line that says who wrote it and, for a round's comments, which round. This covers the writer's replies and summaries as well as the reviewers' comments. In v1 everyone posts under the maintainer's accounts, so a comment without that line is the maintainer's.
+
+Before each step, the driver reads the maintainer's new comments on the issue, handles each one like a review item, in one of the ways that "Handling review comments" lists, and replies under it. A coding agent still never writes to Linear (see "Asking and reporting"): it hands its reply to the driver, who posts it. Once `zk patrol` runs, it lists the issues with a maintainer comment that has no reply.
 
 ## Summaries
 
@@ -58,7 +59,7 @@ Steps 1 and 5 end with a summary for the maintainer, written by the writer. Ever
 Security is checked in five layers:
 
 1. In step 1, the draft's risk section says whether the issue touches a sensitive area, and the reviewer checks that call. For an issue that does, the reviewer also asks whether the design has a security hole.
-2. In step 4, the reviewer that checks the features first scans the actual changes against the scan rules below, and says in its review whether a security review is needed and which rule matched. Any match means a security review, whatever the issue said; the coding agent cannot decide to skip it.
+2. In step 4, the reviewer that checks the features first scans the actual changes against the scan rules below, and says in its review whether a security review is needed and which rule or sensitive area matched. A pull request gets a security review when the scan matches a rule, when the issue's risk section says it touches a sensitive area, or when the reviewer is unsure; the coding agent cannot decide to skip it.
 3. Every review also asks whether anything is obviously unsafe.
 4. When unsure, treat the change as sensitive.
 5. When something is missed, add to the sensitive areas and the scan rules.
@@ -76,7 +77,6 @@ When a new package that talks to the outside world lands, it is added to the sca
 ## Misses
 
 When an AI review found nothing wrong and a problem turns up later, whoever finds it puts the `miss` label on the pull request on GitHub, with a comment that says what was missed and which step should have caught it. This holds from stabilization on, and in blind review. After a few misses, the briefs, the sensitive areas or the scan rules are improved.
-
 
 ## Protected files
 
@@ -115,7 +115,7 @@ The protected-files check fails as usual, and no agent is ever asked to fix that
 - other problems get fixed;
 - once everything else is ready, the issue moves to In Review.
 
-The CI verdict comment shows the failed check and the documents that the pull request changed. The acceptance report says whether those edits only bring statements up to date. The maintainer reads both and admin-merges. A change to any other protected file goes to the maintainer straight away, as a clarification.
+The CI verdict comment shows the failed check and the documents that the pull request changed. The acceptance report says whether those edits only bring statements up to date. The maintainer reads both and admin-merges. In a code pull request, an unplanned change to any other protected file goes to the maintainer straight away, as a clarification.
 
 Until `zk patrol` runs acceptance, the pull request review in `docs/workflow/4-pr-review.md` asks the acceptance report's two questions about the protected documents (see `docs/done.md`, "Ready for review").
 
@@ -160,7 +160,7 @@ In your own shell, prefer `fd`, `rg`, `eza`, `bat` and `sd` over `find`, `grep`,
 
 A member is anyone with write access to the repository. The owner is the person who picked the issue; in v1, that is the maintainer.
 
-Reply to every comment from a member, and to every finding in an acceptance report. Give each one exactly one of these outcomes:
+Reply to every comment from a member, and to every finding of a step 4 reviewer: the pull request review, the security review and the acceptance report. Give each one exactly one of these outcomes:
 
 - **change** it;
 - **answer** a question;
@@ -168,4 +168,4 @@ Reply to every comment from a member, and to every finding in an acceptance repo
 - **move** it: report a requirements question, or draft a new issue for out-of-scope work;
 - **hand it to the owner** when you are not sure.
 
-If a member disagrees with a decline, do not argue again: hand it to the owner, and if the owner insists, do what you declined. A declined acceptance finding goes straight to the maintainer: `zk patrol` lists it in the acceptance report, so replying is all you do. Ignore comments from people who are not members.
+If a member disagrees with a decline, do not argue again: hand it to the owner, and if the owner insists, do what you declined. A step 4 reviewer that answers a decline is not a member disagreeing: follow `docs/workflow/4-pr-review.md`, "Work", item 4, and what is still disputed after the rounds goes into the summary for the maintainer. Ignore comments from people who are not members.

@@ -29,11 +29,12 @@ Write for the maintainer, who should not need the code to follow you: plain word
 - First line: `**总结核对 · Summary check ({REVIEWER})**`.
 - Second line, the verdict: `**公道 · Fair**` or `**有要改的 · Needs changes**`.
 - Then a numbered list of what is wrong, missing or played down, each with what to change, or `没有 · None`.
-- Step 1: reply under the summary's comment on the Linear issue. Step 5: post one new comment on the pull request that names the commit you checked and links the summary.
+- Step 1: reply under the summary's comment on the Linear issue. Step 5: post one new comment on the pull request that names the commit you checked and links the summary: write the body to a temporary file outside the checkout, then run `gh pr comment {TARGET} --repo spacelions/zhongkui --body-file <file>`.
 - After posting, print the comment's URL.
 
 ## Rules for this session
 
 - Do not change any file in the checkout, do not commit and do not push.
-- Post only that one comment. Do not edit the issue, the pull request or any comment, and do not change a status.
+- Post only that one comment, in the one place this brief names: in step 1 post nothing on GitHub, and in step 5 post nothing on Linear. Do not edit the issue, the pull request or any comment, and do not change a status.
+- Do not merge, close, edit or mark ready any pull request, do not use `gh api`, and do not rerun or cancel workflow runs.
 - Never run tests or git commands with `GIT_DIR` or other git environment variables pointing at a real repository.

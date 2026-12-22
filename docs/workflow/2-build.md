@@ -4,7 +4,7 @@ This document is for agents that change files in the repository, while they work
 
 ## Entry
 
-The maintainer picks an issue that is in Todo, and the issue moves to In Progress. `zk pick` will do both.
+The maintainer chooses an issue that is in Todo and picks it. `zk pick <issue>` will claim it, move it to In Progress and open the coding session; until then, the driver does this by hand.
 
 ## Work
 
@@ -25,7 +25,7 @@ The work meets `docs/done.md` as far as it can be checked before pushing: the de
 
 ## Going back
 
-- When the plan looks wrong, stop and ask. In a run with no one present, the question becomes a clarification, and the issue moves to Needs Clarification.
-- When the work needs something that no issue covers, report the missing dependency and stop.
+- When the plan looks wrong, stop and ask. In a run with no one present, the question becomes a clarification: the driver moves the issue to Needs Clarification, and once the maintainer answers, back to In Progress, where the work goes on in this step.
+- When the work needs something that no issue covers, report the missing dependency and stop. The driver marks the issue as blocked, and the work goes on in this step once the dependency is merged.
 
 The coding agent reports through its session or its result (see `docs/workflow/README.md`, "Asking and reporting"); the driver records it on Linear.

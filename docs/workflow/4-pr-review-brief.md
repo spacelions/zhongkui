@@ -16,8 +16,8 @@ You review pull request {PR} in spacelions/zhongkui before the maintainer sees i
 
 ## What to check, in this order
 
-1. **The features.** For each acceptance criterion: does a test prove every part of it, including what must be refused or must fail, and does the program really do it when you try it? Does each test check the result, or only that something ran? Is there a way for code that is wrong to pass every test? Also ask whether anything is obviously unsafe.
-2. **The scan.** Check the changes against the scan rules in `docs/workflow/README.md`, "Security". Say whether a security review is needed and which rule matched.
+1. **The features.** For each acceptance criterion: does a test prove every part of it, including what must be refused or must fail, and does the program really do it when you try it? A change that only GitHub can run or enforce has no end-to-end test; its criteria are checked after the merge (see `docs/done.md`, "Evidence"). Does each test check the result, or only that something ran? Is there a way for code that is wrong to pass every test? Also ask whether anything is obviously unsafe.
+2. **The scan.** Check the changes against the sensitive areas and the scan rules in `docs/workflow/README.md`, "Security", and read the issue's risk section. A security review is needed when a rule matches, when the risk section says the issue touches a sensitive area, or when you are unsure. Say whether it is needed, and which rule or sensitive area matched.
 3. **Stop if a feature fails.** Report it, and do not review the code in this round.
 4. **The code**, only when the features pass: the soft rules in `docs/rules/soft.md`, the architecture, reuse, where the code sits, and files changed outside the issue's scope. Also say whether the change made any statement in a protected document out of date, and whether its edits to protected documents only bring statements up to date without changing a rule.
 
@@ -34,7 +34,8 @@ Write for the maintainer, who should not need the code to follow you: plain word
 - First line: `**第 {ROUND} 轮审查 · Round {ROUND} review ({REVIEWER})**`.
 - Second line, the verdict: `**有必须改的 · Changes needed**` or `**没有必须改的 · Nothing must change**`.
 - From round 2 on, a short section `上一轮的处理 · Last round`: for each point from the last round, one line in Chinese and one in English saying whether it is settled.
-- A section `扫描 · Scan`: whether a security review is needed, and which rule matched.
+- A section `扫描 · Scan`: whether a security review is needed, and which rule or sensitive area matched.
+- In a round that reviewed the code, a section `受保护文档 · Protected documents`: whether the change made any statement in a protected document out of date, and, when it edited protected documents, whether those edits only bring statements up to date without changing a rule.
 - Then two sections, `必须改 · Must change` and `可以考虑 · Could consider`, each a numbered list, or `没有 · None` when empty. Each item has a title that says the problem in one line, in Chinese and then in English; at most three plain sentences in Chinese, and the same in English, saying what the problem is, a concrete example of what would go wrong, and what to change; and the technical detail (quoted code, file names, commands you ran, links) folded in a `<details><summary>细节 · Details</summary>` block.
 - After posting, print the review's URL.
 

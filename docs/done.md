@@ -17,14 +17,14 @@ CI runs these checks on every push to a pull request. It never waits for anythin
 5. **The declared commands pass.** Building, the tests and the security scanners (secrets scanning and the checks for vulnerable dependencies) are commands declared in `.zhongkui/config.toml`, and each must pass.
 6. **No protected file changed** (see `docs/workflow/README.md`, "Protected files").
 
-A documentation-only change changes no behavior, so it skips checks 1 and 2, and acceptance (the review by the acceptance agent).
+A documentation-only change changes no behavior, so it skips checks 1 and 2, and acceptance (the review by the acceptance agent). A planned pull request that changes only protected documents gets the protected-document review instead (see `docs/workflow/4-pr-review.md`, "Which review a pull request gets").
 
 ### Ready for review
 
 `zk patrol` moves an issue to In Review only when the hard checks pass (with one exception for the protected-files check, described below), and also:
 
 - the local-only end-to-end tests pass (see "Evidence");
-- the acceptance report and the terminal recording for the latest commit are posted (see `docs/workflow/4-pr-review.md`, "Terminal recording"), and every finding in the report is handled. Documentation-only changes skip all of this, because they skip acceptance;
+- the acceptance report for the latest commit, which is the summary in `docs/workflow/5-handoff.md`, is posted and checked, and the terminal recording is posted when there is command-line behavior to show (see `docs/workflow/4-pr-review.md`, "Terminal recording"); every finding in the reviews is handled. Documentation-only changes that change no protected file skip all of this, because they skip acceptance; a planned protected-document pull request has the protected-document review and its summary instead;
 - no clarification is waiting for an answer;
 - every comment from a member (anyone with write access to the repository) has been handled.
 
