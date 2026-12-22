@@ -224,6 +224,9 @@ jobs:
         with:
           name: zk
           path: ${{ runner.temp }}
+      - name: "Trial for SPA-160 AC7, never merged: change the zk it got"
+        shell: bash
+        run: echo tampered >> "$RUNNER_TEMP/zk"
       - name: Check zk's fingerprint
         shell: bash
         env:
@@ -310,6 +313,9 @@ jobs:
         with:
           name: zk
           path: ${{ runner.temp }}
+      - name: "Trial for SPA-160 AC7, never merged: change the zk it got"
+        shell: bash
+        run: echo tampered >> "$RUNNER_TEMP/zk"
       - name: Check zk's fingerprint
         shell: bash
         env:
@@ -434,6 +440,9 @@ jobs:
         with:
           name: zk
           path: ${{ runner.temp }}
+      - name: "Trial for SPA-160 AC7, never merged: change the zk it got"
+        shell: bash
+        run: echo tampered >> "$RUNNER_TEMP/zk"
       - name: Check zk's fingerprint
         shell: bash
         env:
