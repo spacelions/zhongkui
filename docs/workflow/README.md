@@ -21,7 +21,7 @@ The maintainer acts at five main points: approving an issue, approving a tech sp
 
 Everything else is moved by the driver. Until `zk patrol` is built (M5), the driver is the agent session that stands in for `zk`: it writes the issue draft, starts each review, posts on Linear, and moves the work from step to step by hand. Once `zk patrol` runs, it is the driver: it scans Linear for issues due for a round of the issue review or the tech spec review, answered clarifications, maintainer comments with no reply, and issues in Code In Progress with no pull request or only draft pull requests, and GitHub for open pull requests. Picking an issue stays with the maintainer.
 
-For an issue in Code In Progress with no pull request, or only draft pull requests, the driver checks that the issue's tech spec is approved, or that the issue skips step 2 (see `docs/workflow/2-design.md`, "Approval" and "Skipping this step"). If so, and the issue has no pull request at all, it opens the coding session; if not, it moves the issue back to the last status it had before it entered the Code stage, as Linear's status history shows, and says so in a comment on the issue.
+For an issue in Code In Progress with no pull request, or only draft pull requests, the driver checks that the issue's tech spec is approved, or that the issue skips step 2 (see `docs/workflow/2-design.md`, "Approval" and "Skipping this step"). If neither holds, it moves the issue back to the last status it had before it entered the Code stage, as Linear's status history shows, and says so in a comment on the issue. Otherwise the issue stays in Code In Progress, and the driver opens the coding session when the issue has no pull request at all.
 
 ## Linear statuses
 

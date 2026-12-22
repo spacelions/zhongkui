@@ -90,7 +90,7 @@ If any one is missing, the tech spec is not approved. The time of the latest pic
 
 ### After approval
 
-When the driver (by hand until M5, then `zk patrol`) finds an issue in Code In Progress with no pull request, or only draft pull requests, it first checks that the tech spec is approved, or that the issue skips this step (see "Skipping this step"). If so, and the issue has no pull request at all, it opens the coding session, which follows the tech spec (see `docs/workflow/3-build.md`). If not, it moves the issue back to the last status it had before it entered the Code stage, as Linear's status history shows, such as a Spec status, Todo or a Design status, and says so in a comment on the issue.
+When the driver (by hand until M5, then `zk patrol`) finds an issue in Code In Progress with no pull request, or only draft pull requests, it first checks that the tech spec is approved, or that the issue skips this step (see "Skipping this step"). If neither holds, it moves the issue back to the last status it had before it entered the Code stage, as Linear's status history shows, such as a Spec status, Todo or a Design status, and says so in a comment on the issue. Otherwise the issue stays in Code In Progress, and when it has no pull request at all, the driver opens the coding session, which follows the tech spec (see `docs/workflow/3-build.md`).
 
 ## Going back
 
