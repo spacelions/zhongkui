@@ -14,8 +14,10 @@ First find the step you are in, in `docs/workflow/README.md`, and follow its doc
 
 ## Never do these
 
-These rules are for agents that change files in the repository.
+Every agent, whatever its role, never merges a pull request.
+
+These rules are for agents that change files in the repository:
 
 - Do not skip or weaken git hooks, for example with `--no-verify`, an environment variable that turns them off, or an edit to the hook configuration.
 - Do not rewrite pushed history: no force-push, and no rebase of commits you have pushed. To resolve conflicts, merge `main` into your branch.
-- Never merge a pull request, and never push to `main`.
+- Never push to `main`.

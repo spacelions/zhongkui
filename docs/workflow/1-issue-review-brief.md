@@ -21,6 +21,10 @@ This is round {ROUND} for issue {ISSUE}.
 
 Check the points that `docs/workflow/1-issue-review.md` lists, and the four cases it gives for a criterion that cannot become an end-to-end test that CI runs. The loopholes matter most: look for a way for code that is wrong to pass every criterion, such as a result that is missing, empty, stale, duplicated or malformed.
 
+Check the risk section's call on whether the issue touches a sensitive area (see `docs/workflow/README.md`, "Security"). For an issue that does, look for a security hole in the design.
+
+Put an item under must change only when you can name a real failure: what would go wrong, with an example. Everything else goes under could consider.
+
 Give your choice, and why, on each open question the draft lists; from round 2 on, only on new, changed or still disputed ones.
 
 From round 2 on, check what changed since the last round and the writer's replies: whether you accept each answer, each reason for declining, and each point passed to the maintainer. Do not raise again a point the writer already settled with you.
