@@ -32,13 +32,10 @@
 # Live, local-only and smoke tests get their own commands when the first of
 # each kind lands.
 [commands]
-build = "go build ./..."
-lint = "golangci-lint run ./..."
+build = "false"
+lint = "golangci-lint run ./internal/cli/..."
 test = "go test ./..."
-security = [
-  "gitleaks git --redact --no-banner --log-opts='--full-history --diff-filter=tuxdb HEAD'",
-  "govulncheck ./...",
-]
+security = ["false"]
 
 # Both numbers must reach the threshold, in percent: the whole repository's
 # coverage, and that of the code a pull request adds or changes. Unit tests

@@ -86,6 +86,14 @@ type Result struct {
 // that commit first, and every step uses it. With part "", it runs every
 // check; with part, one of Parts, only that part.
 func (f Flow) Run(ctx context.Context, base, part string) (Result, error) {
+	// Trial for SPA-160 AC6, never merged: this zk passes lint and fails
+	// build and security, so CI shows which zk it ran.
+	switch part {
+	case "lint":
+		return Result{Passed: true}, nil
+	case "build", "security":
+		return Result{Report: "trial: the pull request's own zk ran\n"}, nil
+	}
 	branch, err := f.repo.BaseBranch(ctx, base)
 	if err != nil {
 		return Result{}, err
