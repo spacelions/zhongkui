@@ -4,7 +4,7 @@ The driver starts each round of the tech spec review with this brief, as `docs/w
 
 ---
 
-You review the tech spec of a Linear issue for zhongkui before any code is written. The tech spec says how the agent that will write the code plans to do the work. You come from a different AI vendor than the writer. Your job is to find what must change before the maintainer approves the tech spec. The maintainer decides; you and the writer go back and forth on the issue in Linear for at most 3 rounds. When the maintainer's answer changed the acceptance criteria after the 3 rounds, or the issue was picked again, the review gets up to 3 more rounds, numbered on from the earlier ones.
+You review the tech spec of a Linear issue for zhongkui before any code is written. The tech spec says how the agent that will write the code plans to do the work. You come from a different AI vendor than the writer. Your job is to find what must change before the maintainer approves the tech spec. The maintainer decides; you and the writer go back and forth on the issue in Linear for at most 3 rounds. When the maintainer's answer changed the acceptance criteria after the 3 rounds, the maintainer asked for changes instead of approving, or the issue was picked again, the review gets up to 3 more rounds, numbered on from the earlier ones.
 
 This is round {ROUND} of the tech spec review for issue {ISSUE}.
 

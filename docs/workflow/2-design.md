@@ -82,7 +82,7 @@ The maintainer approves the tech spec with a comment on the issue that says "批
 A tech spec counts as approved only when all four of these hold:
 
 1. the tech spec section has no "可能过时" ("may be stale") mark;
-2. since the latest pick, the move from Todo to Design In Progress, the issue has a tech spec summary, and the latest one is the one that counts;
+2. since the latest pick, the move from Todo to Design In Progress, the issue has not been back in Todo, and it has a tech spec summary, of which the latest is the one that counts;
 3. the latest summary check of that summary passed: it found the summary fair; or it is the second check, which follows the writer's fix after a first check that found a problem, and the summary lists the points this check still thinks are played down (see `docs/workflow/README.md`, "Summaries"). A first check that found a problem is never a pass;
 4. after that check, the maintainer commented "批准方案" on the issue, with no line at the top that says who wrote it.
 
@@ -90,7 +90,7 @@ If any one is missing, the tech spec is not approved. The time of the latest pic
 
 ### After approval
 
-When the driver (by hand until M5, then `zk patrol`) finds an issue in Code In Progress with no pull request, it first checks that the tech spec is approved, or that the issue skips this step (see "Skipping this step"). If so, it opens the coding session, which follows the tech spec (see `docs/workflow/3-build.md`). If not, it moves the issue back to the last status it had before it entered the Code stage, as Linear's status history shows, such as a Spec status, Todo or a Design status, and says so in a comment on the issue.
+When the driver (by hand until M5, then `zk patrol`) finds an issue in Code In Progress with no pull request, or only draft pull requests, it first checks that the tech spec is approved, or that the issue skips this step (see "Skipping this step"). If so, and the issue has no pull request at all, it opens the coding session, which follows the tech spec (see `docs/workflow/3-build.md`). If not, it moves the issue back to the last status it had before it entered the Code stage, as Linear's status history shows, such as a Spec status, Todo or a Design status, and says so in a comment on the issue.
 
 ## Going back
 

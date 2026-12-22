@@ -31,6 +31,7 @@ Write for the maintainer, who should not need the code to follow you: plain word
 
 - First line: in steps 1 and 6, `**总结核对 · Summary check ({REVIEWER})**`; in step 2, `**技术方案总结核对 · Tech spec summary check ({REVIEWER})**`.
 - Second line, the verdict: `**公道 · Fair**` or `**有要改的 · Needs changes**`.
+- In step 2, a section `验收标准 · Acceptance criteria`: one line in Chinese and one in English saying whether the criteria are unchanged since the latest pick, or which ones changed and whether each change comes from the maintainer, or that your tools could not show the earlier version. Tools that cannot show the earlier version are not on their own a reason for `有要改的 · Needs changes`.
 - Then a numbered list of what is wrong, missing or played down, each with what to change, or `没有 · None`.
 - Steps 1 and 2: reply under the summary's comment on the Linear issue. Step 6: post one new comment on the pull request that names the commit you checked and links the summary: write the body to a temporary file outside the checkout, then run `gh pr comment {TARGET} --repo spacelions/zhongkui --body-file <file>`.
 - After posting, print the comment's URL.

@@ -29,7 +29,7 @@ No reviewer has anything left that must change, or after review round 3 only dis
 ## Going back
 
 - When a feature fails or a reviewer finds something that must change in review round 1 or 2, the work goes back to fixing, then through step 4, and then to the next review round here.
-- When the linked issue has no approved tech spec and does not really skip step 2 (see "Work", item 1), the work does not go to fixing, which cannot approve a tech spec: the driver moves the issue to Code Needs Input, and the maintainer decides, for example by commenting "不用技术方案" or by sending the issue back to step 2.
+- When the linked issue has no approved tech spec and does not really skip step 2 (see "Work", item 1), the work does not go to fixing, which cannot approve a tech spec: the driver moves the issue to Code Needs Input, and the maintainer decides, for example by commenting "不用技术方案", or by sending the issue back to step 2: releasing it to Todo and picking it again (see `docs/workflow/2-design.md`, "Going back").
 - When, after review round 3, anything other than disputed items must still change, such as a feature that still fails, an accepted item that is not fixed, or a new finding of round 3, the work stops: the driver moves the issue to Code Needs Input for the maintainer.
 - A question that only the maintainer can answer becomes a clarification in the same way.
 
