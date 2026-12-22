@@ -1,10 +1,10 @@
-# Step 5: Hand-over
+# Step 6: Hand-over
 
 What the maintainer is shown when a pull request is handed over.
 
 ## Entry
 
-Step 4 is done. A documentation-only pull request that changes no protected file skips the summary and its check: the driver moves it to In Review once CI passes, and "Done" and "Going back" below still apply to it. A planned pull request that got the protected-document review enters with that review's summary, which follows this step: the parts below that apply, and the summary check.
+Step 5 is done. A documentation-only pull request that changes no protected file skips the summary and its check: the driver moves it to In Review once CI passes, and "Done" and "Going back" below still apply to it. A planned pull request that got the protected-document review enters with that review's summary, which follows this step: the parts below that apply, and the summary check.
 
 ## Work
 
@@ -31,7 +31,7 @@ The maintainer merges the pull request, with a normal merge or an admin merge. F
 
 ## Going back
 
-When the maintainer comments instead of merging, the comments are handled like review items (see `docs/workflow/README.md`, "Handling review comments"): the driver moves the issue back to In Progress, the work goes back to fixing, and then through steps 3, 4 and 5 again.
+When the maintainer comments instead of merging, the comments are handled like review items (see `docs/workflow/README.md`, "Handling review comments"): the driver moves the issue back to In Progress, the work goes back to fixing, and then through steps 4, 5 and 6 again.
 
 ## Highlighted, not failed
 

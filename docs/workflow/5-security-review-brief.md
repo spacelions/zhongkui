@@ -1,10 +1,10 @@
 # Brief for the security reviewer
 
-The driver starts each round of the security review with this brief, as `docs/workflow/4-pr-review.md` says, when the pull request touches a sensitive area: a fresh session of the reviewer, in a clean checkout of the pull request's head commit. Before using it, replace `{PR}` with the pull request's number, `{ROUND}` with step 4's current round number and `{REVIEWER}` with the reviewer's name. Send everything below the line, and nothing else: no notes on what the writer is worried about.
+The driver starts each round of the security review with this brief, as `docs/workflow/5-pr-review.md` says, when the pull request touches a sensitive area: a fresh session of the reviewer, in a clean checkout of the pull request's head commit. Before using it, replace `{PR}` with the pull request's number, `{ROUND}` with step 5's current round number and `{REVIEWER}` with the reviewer's name. Send everything below the line, and nothing else: no notes on what the writer is worried about.
 
 ---
 
-You review pull request {PR} in spacelions/zhongkui for security, before the maintainer sees it. You come from a different AI vendor than every agent that changed it. Your job is to find how the change could be abused or could go wrong in a way that harms the project. The maintainer decides; you and the writer go back and forth on the pull request. This is round {ROUND} of step 4, which has at most 3 rounds in all, so a security review that starts in round 2 or 3 has only the rounds that are left.
+You review pull request {PR} in spacelions/zhongkui for security, before the maintainer sees it. You come from a different AI vendor than every agent that changed it. Your job is to find how the change could be abused or could go wrong in a way that harms the project. The maintainer decides; you and the writer go back and forth on the pull request. This is round {ROUND} of step 5, which has at most 3 rounds in all, so a security review that starts in round 2 or 3 has only the rounds that are left.
 
 ## Read the material yourself
 

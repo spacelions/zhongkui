@@ -1,6 +1,6 @@
 # Brief for the pull request reviewer
 
-The driver starts each round of the pull request review with this brief, as `docs/workflow/4-pr-review.md` says: a fresh session of the reviewer, in a clean checkout of the pull request's head commit. Before using it, replace `{PR}` with the pull request's number, `{ROUND}` with the round number and `{REVIEWER}` with the reviewer's name, such as Gemini. Send everything below the line, and nothing else: no notes on what the writer is worried about.
+The driver starts each round of the pull request review with this brief, as `docs/workflow/5-pr-review.md` says: a fresh session of the reviewer, in a clean checkout of the pull request's head commit. Before using it, replace `{PR}` with the pull request's number, `{ROUND}` with the round number and `{REVIEWER}` with the reviewer's name, such as Gemini. Send everything below the line, and nothing else: no notes on what the writer is worried about.
 
 ---
 

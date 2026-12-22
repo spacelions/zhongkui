@@ -1,4 +1,4 @@
-# Step 3: Push and CI
+# Step 4: Push and CI
 
 This document is for agents that change files in the repository, when they commit and push. What CI checks is in `docs/done.md`, "Hard checks in CI".
 
@@ -28,7 +28,7 @@ Commit messages and pull request titles follow `<type>(<component>)[SPA-<number>
 
 ## Done
 
-CI passes every check, and the driver moves the work on to step 4. A failing protected-files check does not hold this up in two cases, as long as every other check passes: a code pull request whose only protected files are protected documents that it brought up to date (see `docs/workflow/README.md`, "Keeping documents current"), and a planned pull request that changes protected files.
+CI passes every check, and the driver moves the work on to step 5. A failing protected-files check does not hold this up in two cases, as long as every other check passes: a code pull request whose only protected files are protected documents that it brought up to date (see `docs/workflow/README.md`, "Keeping documents current"), and a planned pull request that changes protected files.
 
 ## Going back
 
@@ -39,6 +39,6 @@ When CI fails, first tell whether the tests never started or really failed:
 
 A failing protected-files check is never fixed by an agent:
 
-- A code pull request that only brought protected documents up to date goes on to step 4.
+- A code pull request that only brought protected documents up to date goes on to step 5.
 - A code pull request that changed any other protected file, which was not planned, stops: the driver hands it to the maintainer as a clarification.
-- Planned changes to protected files come in a pull request of their own. It goes on to step 4, and the maintainer admin-merges it.
+- Planned changes to protected files come in a pull request of their own. It goes on to step 5, and the maintainer admin-merges it.

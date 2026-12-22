@@ -1,4 +1,4 @@
-# Step 2: Build
+# Step 3: Build
 
 This document is for agents that change files in the repository, while they work on an issue.
 
@@ -8,7 +8,7 @@ The maintainer chooses an issue that is in Todo and picks it. `zk pick <issue>` 
 
 ## Work
 
-Write the code and its tests from the acceptance criteria, following "Working on an issue" below, the shared rules in `docs/workflow/README.md`, the architecture and the rules. Breaking each behavior on purpose to see a test fail is the coding agent's job alone: reviewers only read the tests and run the program (see `docs/workflow/4-pr-review.md`).
+Write the code and its tests from the acceptance criteria, following "Working on an issue" below, the shared rules in `docs/workflow/README.md`, the architecture and the rules. Breaking each behavior on purpose to see a test fail is the coding agent's job alone: reviewers only read the tests and run the program (see `docs/workflow/5-pr-review.md`).
 
 ### Working on an issue
 
@@ -21,7 +21,7 @@ Write the code and its tests from the acceptance criteria, following "Working on
 
 ## Done
 
-The work meets `docs/done.md` as far as it can be checked before pushing: the declared commands pass, and breaking each behavior made a test fail. Then it is pushed (step 3).
+The work meets `docs/done.md` as far as it can be checked before pushing: the declared commands pass, and breaking each behavior made a test fail. Then it is pushed (step 4).
 
 ## Going back
 
