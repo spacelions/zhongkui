@@ -1,2 +1,0 @@
-# Trial file for a secret scan. The value below is random and unused.
-api_key = "Ik81JHBe5HwTu6NhUaG2nhtFXCKCokIo"
