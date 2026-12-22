@@ -12,13 +12,11 @@ import (
 )
 
 // newVerify builds zk verify, which runs flow against the base branch and
-// prints the report of the checks that failed, or with --json the result
-// of the one part it ran.
+// prints the report of the checks that failed.
 func newVerify(flow verify.Flow) *cobra.Command {
 	var (
-		base   string
-		only   part
-		asJSON bool
+		base string
+		only part
 	)
 	cmd := &cobra.Command{
 		Use:   "verify",
@@ -49,35 +47,18 @@ func newVerify(flow verify.Flow) *cobra.Command {
 			"check and never looks for where the current commit forked " +
 			"from the base branch, so it runs even when the two share no " +
 			"commit, as in a shallow clone. Its output and exit code are " +
-			"that part's alone.\n\n" +
-			"With --json as well, it writes the part's result to standard " +
-			"output as JSON, whether the part passed or not, and its report " +
-			"to standard error. The JSON names the part and lists the " +
-			"commands that failed, as declared, or for lint the findings, " +
-			"each with its rule, file, line, column (0 when golangci-lint " +
-			"gave none) and message. When zk verify cannot finish, it " +
-			"writes no JSON.",
+			"that part's alone.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			if asJSON && only == "" {
-				return errors.New("--json needs --only")
-			}
 			res, err := flow.Run(cmd.Context(), base, string(only))
 			if err != nil {
 				return err
-			}
-			reportTo := cmd.OutOrStdout()
-			if asJSON {
-				// The exit code still says whether the part passed if this
-				// write fails.
-				_, _ = io.WriteString(reportTo, res.JSON)
-				reportTo = cmd.ErrOrStderr()
 			}
 			if res.Passed {
 				return nil
 			}
 			// Exit code 1 still says that a check failed if this write fails.
-			_, _ = io.WriteString(reportTo, res.Report)
+			_, _ = io.WriteString(cmd.OutOrStdout(), res.Report)
 			return ErrChecksFailed
 		},
 	}
@@ -88,9 +69,6 @@ func newVerify(flow verify.Flow) *cobra.Command {
 			"remote-tracking branch, never a tag")
 	cmd.Flags().Var(&only, "only",
 		"run only this part of the checks: "+oneOf(verify.Parts()))
-	cmd.Flags().BoolVar(&asJSON, "json", false,
-		"with --only, write the part's result to standard output as JSON, "+
-			"and the report to standard error")
 	return cmd
 }
 

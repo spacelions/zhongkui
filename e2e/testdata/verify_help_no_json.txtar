@@ -1,0 +1,13 @@
+# SPA-171 AC1: zk verify --help no longer offers --json. It exits 0 with
+# stderr empty; no line names --json and no paragraph says that zk verify
+# writes a part's result as JSON. --only still lists its four values, and
+# the sentence that golangci-lint writes its own results as JSON for zk
+# stays.
+
+exitcode 0 zk verify --help
+! stderr .
+! stdout '--json'
+! stdout 'result to standard output as JSON'
+! stdout 'The JSON names the part'
+stdout '^      --only part +run only this part of the checks: build, lint, test or security$'
+stdout 'has it write its results as JSON\. It fails when golangci-lint reports any issue'

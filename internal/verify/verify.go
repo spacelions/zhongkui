@@ -35,9 +35,7 @@
 // table. It runs them as above and nothing else: it neither gets the
 // changed files nor runs the protected-files check, so it needs no commit
 // that the current commit shares with the base branch, which a shallow
-// clone lacks. Its report holds that part's section alone, and
-// internal/report also writes the part's result as JSON, for CI's verdict
-// job to read.
+// clone lacks. Its report holds that part's section alone.
 package verify
 
 import (
@@ -76,9 +74,6 @@ type Result struct {
 	// Report is the report of the checks that failed, for people, or ""
 	// when every check passed.
 	Report string
-	// JSON is the result of the part that Run ran alone, for programs, or
-	// "" when Run ran every check.
-	JSON string
 }
 
 // Run checks the current commit against the settings on the latest commit
@@ -107,7 +102,7 @@ func (f Flow) Run(ctx context.Context, base, part string) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	return result(part, touched, check.Commands(ran), findings), nil
+	return result(touched, check.Commands(ran), findings), nil
 }
 
 // pick returns the commands in cmds that part runs: for one of Parts, only
@@ -145,10 +140,8 @@ func (f Flow) protected(
 
 // result returns what the checks found, given touched, the protected files
 // changed, failed, the commands that failed, and findings, lint's. The
-// report has a section for each check that failed, in that order, and when
-// part is not "", JSON holds the part's result.
+// report has a section for each check that failed, in that order.
 func result(
-	part string,
 	touched []string, failed []report.Command, findings []report.Finding,
 ) Result {
 	var sections []string
@@ -161,21 +154,12 @@ func result(
 	if len(findings) > 0 {
 		sections = append(sections, report.Lint(findings))
 	}
-	res := Result{
+	return Result{
 		Passed: len(sections) == 0,
 		// Each section ends with a newline, so this leaves a blank line
 		// between them.
 		Report: strings.Join(sections, "\n"),
 	}
-	switch part {
-	case "":
-		// A run of every check has no JSON.
-	case "lint":
-		res.JSON = report.LintJSON(findings)
-	default:
-		res.JSON = report.CommandsJSON(part, failed)
-	}
-	return res
 }
 
 // settings reads and parses the settings on base's latest commit.
