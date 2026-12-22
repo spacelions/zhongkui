@@ -8,7 +8,7 @@ Done has two parts: the hard checks, which CI runs, and readiness, which `zk pat
 
 ### Hard checks in CI
 
-CI runs these checks on every push to a pull request. It never waits for anything that runs locally. zhongkui reports them in two check results: one for protected files, and one for everything else.
+CI runs these checks on every push to a pull request. It never waits for anything that runs locally. The jobs that run the pull request's code each report their own result, and the ruleset for the default branch requires those results. Checks that need only the diff and data from Linear, such as the protected-files check, run in CI's verdict job, which never runs the pull request's code, and the zhongkui GitHub App posts their results. Every workflow that runs pull request code gets a read-only token, never one that can write check results or commit statuses, and the repository's default token permission is read-only too: otherwise the pull request's own code could post a passing result in GitHub Actions' name.
 
 1. **Every acceptance criterion has an end-to-end test.** The one exception is a change that only GitHub can run or enforce (see "Evidence"). Each test names the criterion it proves, and the test results come from the latest commit. Unit tests count toward coverage, but they are not evidence for a criterion.
 2. **A bug fix proves the bug.** When the linked Linear issue has the Bug label, at least one of the tests for the issue's criteria must fail on the old program, and all of them must pass on the new one (see "Bug-fix tests"). The same exception applies.
@@ -76,7 +76,7 @@ Every declared command runs inside the project's Nix flake, pinned by `flake.loc
 
 The `zk` already merged on the main branch judges zhongkui's own pull requests. CI builds `zk` from main and runs it against the pull request. It never runs the version that the pull request is changing, so a pull request cannot change its own judge. A new check takes effect on the next pull request after it is merged, without waiting for a release. Releases are only for other projects.
 
-On main today, `zk verify` reads `.zhongkui/config.toml`, runs the declared commands and checks protected files, and `zk verdict` posts the protected-files check as the zhongkui GitHub App. CI's verdict job, in `.github/workflows/verdict.yml`, builds `zk` from main to do that. Until `zk verdict` also posts the second check result and the verdict comment, and CI's other jobs switch to `zk`, CI runs the existing tools directly: golangci-lint, `go build`, `go test` with coverage, gitleaks and govulncheck. The maintainer reads every line of the pull requests made until then. After the switch to `zk`, CI still runs `go test` with coverage directly, until `zk` checks coverage.
+On main today, `zk verify` reads `.zhongkui/config.toml`, runs the declared commands and checks protected files, and `zk verdict` posts the protected-files check as the zhongkui GitHub App. CI's verdict job, in `.github/workflows/verdict.yml`, builds `zk` from main to do that. Until CI's other jobs switch to `zk verify --only <part>`, CI runs the existing tools directly: golangci-lint, `go build`, `go test` with coverage, gitleaks and govulncheck. The maintainer reads every line of the pull requests made until then. After the switch to `zk`, CI still runs `go test` with coverage directly, until `zk` checks coverage.
 
 ## Test rules
 

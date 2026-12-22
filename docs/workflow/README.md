@@ -30,7 +30,7 @@ Every review in these steps follows these rules:
 
 - The reviewer comes from a different vendor than every agent that wrote or changed the work it reviews. A fresh session of the same model brings a new view but the same blind spots.
 - The reviewer reads the material itself: the issue, its comments, the pull request, the documents and the code. Nobody hands it excerpts, and its brief never lists what the writer is worried about.
-- An item is "must change" only when the reviewer can name a real failure: what would go wrong, with an example. Everything else is "could consider". The writer may decline a new edge case that is not worth handling, and says why.
+- An item is "must change" only when the reviewer can name a real failure: what would go wrong, with an example. In step 1 it may also be that the work, or a part of it, should not be done: the reviewer then says what already covers it, or why it costs more than it gives. Everything else is "could consider". The writer may decline a new edge case that is not worth handling, and says why.
 - Comments are written for the maintainer, who should not need the code to follow them: plain language first, everything once in Chinese and once in English, and the technical detail only once, folded away.
 
 ## Reviewers' permissions

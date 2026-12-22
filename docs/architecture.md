@@ -14,7 +14,7 @@ There are four reasons to keep judging pure:
 
 1. **The same data always gives the same verdict.** A check that fetched the changed files itself could answer differently in two runs, after a network error or a new push. When a check is handed its data, its verdict depends on that data alone, and the report can say exactly what was judged.
 2. **It cannot read the wrong rules.** Rules always come from the base branch: the branch that the pull request will merge into. A check that read `.zhongkui/config.toml` from disk could pick up the copy that the pull request edited, so a pull request could loosen the rules it is judged by.
-3. **The same judging runs in three places:** `zk verify` locally, CI's parallel jobs, and CI's verdict job. The parallel jobs run the pull request's code, and the verdict job collects their results and posts the verdict. Each place gets its data in its own way, and judging does not need to know where it runs.
+3. **The same judging runs in three places:** `zk verify` locally, CI's parallel jobs, and CI's verdict job. The parallel jobs run the pull request's code and each reports its own result; the verdict job never runs that code, and runs the checks that need only the diff and data from Linear. Each place gets its data in its own way, and judging does not need to know where it runs.
 4. **It is easy to test.** Tests hand it data and read the findings. They use no fake servers or fake programs, and no code exists only to make tests possible.
 
 ### Example: checking protected paths in `zk verify`
@@ -29,7 +29,7 @@ zk verify              entry: takes the command
    └─ internal/report  judging: writes the report for cli to print
 ```
 
-In CI's verdict job, `internal/verdict` takes the place of `internal/verify`. It gets its data from `internal/git`, the parallel jobs' results, `internal/github` and `internal/linear`. It calls the same judging code, and posts the result through `internal/github`.
+In CI's verdict job, `internal/verdict` takes the place of `internal/verify`. It gets its data from `internal/git`, `internal/github` and `internal/linear`. It calls the same judging code, and posts the result through `internal/github`.
 
 ## Modules
 
@@ -38,7 +38,7 @@ In CI's verdict job, `internal/verdict` takes the place of `internal/verify`. It
 | Entry | `cmd/zk` | The `zk` binary: a single package with no subdirectories. It builds the outside-world clients and the flows, and picks the agent for each role from the configuration. It hands the flows to `internal/cli`, and turns errors into exit codes. |
 | Entry | `internal/cli` | Defines the commands and flags. Writes output for people, and offers `--json` where a program reads the output. |
 | Flow | `internal/verify` | `zk verify`. It runs the hard checks locally, in git hooks and in CI's parallel jobs. It runs the commands declared in `.zhongkui/config.toml` through `internal/nix`, and gets diffs through `internal/git`. Then it hands golangci-lint's output to `internal/lang/golang`, and everything else to `internal/check`. |
-| Flow | `internal/verdict` | The CI verdict job. It collects the results of the parallel jobs, and runs the checks that need only the diff and data from Linear. It posts the two check results (one for protected files, one for everything else) and the verdict comment. |
+| Flow | `internal/verdict` | The CI verdict job. It never runs the pull request's code: it runs the checks that need only the diff and data from Linear, such as the protected-files check, posts their results, and posts the verdict comment. |
 | Flow | `internal/pick` | `zk pick` and `zk release`. |
 | Flow | `internal/patrol` | `zk patrol`. It scans Linear for issues due for a review round, answered clarifications and maintainer comments with no reply, and GitHub for open pull requests, and moves the work on, one pull request at a time. |
 | Flow | `internal/rules` | `zk rules`. |
@@ -48,7 +48,7 @@ In CI's verdict job, `internal/verdict` takes the place of `internal/verify`. It
 | Judging | `internal/accept` | Builds the list of acceptance questions, and verifies the code quoted in the answers. |
 | Judging | `internal/report` | The one format for all findings. It renders the report (verdict first), its JSON and zhongkui's comments. It also parses them back, so `internal/patrol` reads earlier comments through it. It keeps output within GitHub's size limits. |
 | Judging | `internal/config` | Parses and validates zk's files in `.zhongkui/`: the configuration and the baseline. It works from the bytes it is given, and never opens files. |
-| Outside world | `internal/github` | GitHub, over its HTTP API: pull requests, comments, check runs, workflow artifacts. It takes its token from `GITHUB_TOKEN`, or gets it once from `gh auth token`. It never runs other `gh` commands. In CI, the workflow creates a short-lived GitHub App token with `actions/create-github-app-token` and passes it in `GITHUB_TOKEN`, so zk never signs App JWTs and never handles the App's private key. |
+| Outside world | `internal/github` | GitHub, over its HTTP API: pull requests, comments, check runs. It takes its token from `GITHUB_TOKEN`, or gets it once from `gh auth token`. It never runs other `gh` commands. In CI, the workflow creates a short-lived GitHub App token with `actions/create-github-app-token` and passes it in `GITHUB_TOKEN`, so zk never signs App JWTs and never handles the App's private key. |
 | Outside world | `internal/linear` | Linear: issues, acceptance criteria, history, comments, states. |
 | Outside world | `internal/claude` | The only place that runs `claude`. It implements the agent contract. |
 | Outside world | `internal/agy` | The only place that runs `agy`, Antigravity's command-line tool for Gemini. It implements the agent contract. |
@@ -126,7 +126,7 @@ Secrets never go in `.zhongkui/`. They come from the environment, or from logins
 
 `zk verdict` is an exception: it reports through the check results it posts to GitHub, not through its exit code. It exits `0` once it has posted them, whatever they say, and exits `2` when it cannot finish.
 
-What blocks the merge is a check result that fails, or one that is missing when `zk verdict` cannot finish: the ruleset for the default branch requires the check results from the zhongkui GitHub App. CI's verdict job is triggered by `workflow_run` and runs on the default branch, so GitHub shows the job's own status on the latest commit of the default branch, not on the pull request. Exiting `1` would mark that commit as failing and block nothing.
+What blocks the merge is a check result that fails, or one that is missing when `zk verdict` cannot finish: the ruleset for the default branch requires the check results that the zhongkui GitHub App posts, and those of the jobs that run the pull request's code (see `docs/done.md`, "Hard checks in CI", for why those jobs never get a token that can write check results). CI's verdict job is triggered by `workflow_run` so that it runs the default branch's workflow, which a pull request cannot change, keeps the App's key away from pull request code, and runs only after the maintainer has let an outside contributor's pull request run. It runs on the default branch, so GitHub shows the job's own status on the latest commit of the default branch, not on the pull request. Exiting `1` would mark that commit as failing and block nothing.
 
 **Context.** Any function that does I/O takes a `context.Context` as its first parameter. In test helpers, it comes right after `*testing.T`, `*testing.B`, `*testing.F` or `testing.TB`.
 

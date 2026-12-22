@@ -20,6 +20,7 @@ This is the summary at the end of step {STEP} for {TARGET}: {SUMMARY}.
 - Nothing the maintainer needs is missing: a disputed point, a declined item, a skipped review, something not verified, or a decision left open.
 - Nothing is played down, such as a dispute shown as settled, or a risk shown as smaller than the discussion found.
 - What the summary calls changed is really changed in the current draft or the pull request.
+- In step 1, the summary opens with the answer on whether the work is worth doing, and has every part that `docs/workflow/1-issue-review.md` lists.
 - In step 5, the summary has every part that `docs/workflow/5-handoff.md` lists, and is about the pull request's latest commit.
 
 ## How to answer

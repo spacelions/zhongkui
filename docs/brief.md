@@ -17,7 +17,7 @@ zhongkui is for a maintainer who lets coding agents implement well-specified iss
 
 ## What it does
 
-- **Hard checks in CI, with no agents.** CI runs the hard checks, and the zhongkui GitHub App posts the verdict. The checks cover:
+- **Hard checks in CI, with no agents.** CI runs the hard checks: each job reports its own result, and the zhongkui GitHub App posts the protected-files check and the verdict comment. The checks cover:
   - lint rules and custom analyzers, checked against a baseline (the list of violations that already existed when a rule was added);
   - changes to protected files (the files that decide how zhongkui judges a change);
   - the project's declared build and test commands;
