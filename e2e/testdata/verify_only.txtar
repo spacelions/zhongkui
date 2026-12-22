@@ -8,7 +8,7 @@
 # exit code is 0; when it fails, stdout holds only its report and the exit
 # code is 1. A part with no command declared runs nothing, not even nix,
 # and passes. stderr stays empty. zk verify --help lists --only with its
-# four values, and --json.
+# four values.
 #
 # The fake nix notes its arguments in nix.log, fails unless it runs in the
 # top directory, and runs the command without Nix. The fake golangci-lint
@@ -109,10 +109,9 @@ exitcode 0 zk verify --base main --only security
 ! stderr .
 cmp nix.log want_security_nix.txt
 
-# The help lists --only with its four values, and --json.
+# The help lists --only with its four values.
 exitcode 0 zk verify --help
 stdout '^      --only part +run only this part of the checks: build, lint, test or security$'
-stdout '^      --json +with --only, write the part''s result to standard output as JSON, and the report to standard error$'
 ! stderr .
 
 -- bin/nix --

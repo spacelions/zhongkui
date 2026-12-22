@@ -1,10 +1,10 @@
-# SPA-154 AC4: when its input is wrong, or when it cannot finish with
-# --json, zk verify leaves stdout empty, says why on stderr after "zk: "
-# and exits 2. An unknown part, an empty one included, and --json without
-# --only run no command. With --json, zk verify writes no half JSON when
-# it cannot finish, as when the base branch is missing, the settings are
-# broken or a part's commands cannot run, and stderr is the same as
-# without --json.
+# SPA-154 AC4: when its input is wrong, or when it cannot finish, zk
+# verify --only leaves stdout empty, says why on stderr after "zk: " and
+# exits 2. An unknown part, an empty one included, runs no command. So does
+# a run whose base branch is missing, whose settings are broken, or whose
+# lint part has no .golangci.yml on the base branch: none of them even
+# starts nix. When nix cannot enter the dev shell, no declared command
+# runs.
 #
 # The fake nix notes its arguments in nix.log, fails unless it runs in the
 # top directory, and runs the command without Nix. The base branch
@@ -31,50 +31,36 @@ exitcode 2 zk verify --base main --only=
 cmp stderr want_empty.txt
 ! exists nix.log
 
-# Nor does --json without --only.
-exitcode 2 zk verify --base main --json
-! stdout .
-cmp stderr want_json.txt
-! exists nix.log
-
 # The issue's example: the base branch does not exist.
 exitcode 2 zk verify --base nosuch --only build
-cp stderr no_base.txt
-exitcode 2 zk verify --base nosuch --only build --json
 ! stdout .
-cmp stderr no_base.txt
 cmp stderr want_no_base.txt
+! exists nix.log
 
 # The settings on the base branch are broken.
 exec git checkout -q -b broken
 cp broken.toml .zhongkui/config.toml
 exec git commit -q -am 'break the settings'
 exitcode 2 zk verify --base broken --only build
-cp stderr broken.txt
-exitcode 2 zk verify --base broken --only build --json
 ! stdout .
-cmp stderr broken.txt
 stderr '\Azk: \.zhongkui/config\.toml on broken:\n'
 stderr 'unknown field'
+! exists nix.log
 
 # lint cannot run without a .golangci.yml on the base branch.
 exitcode 2 zk verify --base main --only lint
-cp stderr no_lint_config.txt
-exitcode 2 zk verify --base main --only lint --json
 ! stdout .
-cmp stderr no_lint_config.txt
 cmp stderr want_no_lint_config.txt
 ! exists nix.log
 
-# nix cannot enter the dev shell, so build's command cannot run.
+# nix cannot enter the dev shell, so build's command cannot run: nix is
+# called once, to check the dev shell, and never with the command.
 cp failing-nix bin/nix
 chmod 755 bin/nix
 exitcode 2 zk verify --base main --only build
-cp stderr failing.txt
-exitcode 2 zk verify --base main --only build --json
 ! stdout .
-cmp stderr failing.txt
 cmp stderr want_failing.txt
+cmp nix.log want_failing_nix.txt
 
 -- bin/nix --
 #!/bin/sh
@@ -110,8 +96,6 @@ biuld = "echo built"
 zk: invalid argument "nosuch" for "--only" flag: must be build, lint, test or security
 -- want_empty.txt --
 zk: invalid argument "" for "--only" flag: must be build, lint, test or security
--- want_json.txt --
-zk: --json needs --only
 -- want_no_base.txt --
 zk: base branch nosuch not found
 -- want_no_lint_config.txt --
@@ -119,3 +103,5 @@ zk: no .golangci.yml on main
 -- want_failing.txt --
 zk: cannot enter the Nix dev shell:
 error: cannot connect to socket at '/nix/var/nix/daemon-socket/socket': Connection refused
+-- want_failing_nix.txt --
+develop --no-update-lock-file -c true
