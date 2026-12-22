@@ -215,15 +215,22 @@ jobs:
     needs: zk
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # The only job that saves the Go caches, and only on a push to main (the
+    # last step). It keeps the default cache access because a cache mode
+    # cannot depend on the event; that access is out of the pull request's
+    # reach, since this job runs none of its code: golangci-lint reads the
+    # code without running it.
     steps:
       # Tests and coverage runs the pull request's code alongside this job,
       # and that code could in theory replace the saved zk. The fingerprint
-      # comes from Build zk from main, which no other job can change.
+      # comes from Build zk from main, which no other job can change. zk
+      # goes into a directory of its own, apart from the runner's other
+      # temporary files.
       - name: Get zk
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: zk
-          path: ${{ runner.temp }}
+          path: ${{ runner.temp }}/zk-bin
       - name: Check zk's fingerprint
         shell: bash
         env:
@@ -233,7 +240,7 @@ jobs:
             echo "Build zk from main gave no fingerprint."
             exit 1
           fi
-          cd "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP/zk-bin"
           echo "$SHA256  zk" | sha256sum -c -
           chmod +x zk
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -281,7 +288,7 @@ jobs:
       # gofumpt, so this checks formatting too.
       - name: zk verify --only lint
         shell: bash
-        run: '"$RUNNER_TEMP/zk" verify --only lint'
+        run: '"$RUNNER_TEMP/zk-bin/zk" verify --only lint'
       # Only on main, and only when every step before it passed: a run that
       # failed partway may hold only part of the cache, and a rerun of the
       # same commit would restore that exact key and never save it again.
@@ -303,13 +310,18 @@ jobs:
     needs: zk
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # This job runs the pull request's code, which could take over the
+    # job's cache access and save a poisoned cache under a key that a later
+    # run of this pull request restores first, such as Lint's. Read only, so
+    # it can restore what main saved and save nothing; GitHub enforces this.
+    cache-mode: read
     steps:
       # As in the Lint job.
       - name: Get zk
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: zk
-          path: ${{ runner.temp }}
+          path: ${{ runner.temp }}/zk-bin
       - name: Check zk's fingerprint
         shell: bash
         env:
@@ -319,24 +331,25 @@ jobs:
             echo "Build zk from main gave no fingerprint."
             exit 1
           fi
-          cd "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP/zk-bin"
           echo "$SHA256  zk" | sha256sum -c -
           chmod +x zk
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
-      # As in the Lint job, without golangci-lint's cache.
+      # The caches that Lint saves on main. The paths must be the same as
+      # Lint's, or the restore finds nothing.
       - name: Restore the Go caches
-        id: test-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cache/go-build
             ~/go/pkg/mod
-          key: go-test-${{ hashFiles('flake.lock', 'go.sum') }}-${{ github.sha }}
+            ~/.cache/golangci-lint
+          key: go-lint-${{ hashFiles('flake.lock', 'go.sum', '.golangci.yml') }}-${{ github.sha }}
           restore-keys: |
-            go-test-${{ hashFiles('flake.lock', 'go.sum') }}-
+            go-lint-${{ hashFiles('flake.lock', 'go.sum', '.golangci.yml') }}-
       # As in the Lint job.
       - name: Fetch main's commit, for zk's settings
         shell: bash
@@ -347,7 +360,7 @@ jobs:
           origin "+$MAIN_SHA:refs/remotes/origin/main"
       - name: zk verify --only build
         shell: bash
-        run: '"$RUNNER_TEMP/zk" verify --only build'
+        run: '"$RUNNER_TEMP/zk-bin/zk" verify --only build'
       # The tests and coverage below run go test directly, inside the pull
       # request's Nix dev shell, until zk checks coverage (M4).
       - name: Unit tests
@@ -410,30 +423,21 @@ jobs:
               close(cmd)
               exit 1
             }' "$RUNNER_TEMP/all.out"
-      # As in the Lint job.
-      - name: Save the Go caches
-        if: >-
-          github.event_name == 'push' &&
-          steps.test-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cache/go-build
-            ~/go/pkg/mod
-          key: ${{ steps.test-cache.outputs.cache-primary-key }}
 
   security:
     name: Security
     needs: zk
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # It uses no cache, so it gets no cache access.
+    cache-mode: none
     steps:
       # As in the Lint job.
       - name: Get zk
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: zk
-          path: ${{ runner.temp }}
+          path: ${{ runner.temp }}/zk-bin
       - name: Check zk's fingerprint
         shell: bash
         env:
@@ -443,7 +447,7 @@ jobs:
             echo "Build zk from main gave no fingerprint."
             exit 1
           fi
-          cd "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP/zk-bin"
           echo "$SHA256  zk" | sha256sum -c -
           chmod +x zk
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -465,4 +469,4 @@ jobs:
       # of the log, and govulncheck.
       - name: zk verify --only security
         shell: bash
-        run: '"$RUNNER_TEMP/zk" verify --only security'
+        run: '"$RUNNER_TEMP/zk-bin/zk" verify --only security'
