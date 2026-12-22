@@ -115,7 +115,7 @@ The protected-files check fails as usual, and no agent is ever asked to fix that
 - other problems get fixed;
 - once everything else is ready, the issue moves to In Review.
 
-The CI verdict comment shows the failed check and the documents that the pull request changed. The acceptance report says whether those edits only bring statements up to date. The maintainer reads both and admin-merges. In a code pull request, an unplanned change to any other protected file goes to the maintainer straight away, as a clarification.
+The protected-files check shows that it failed and which documents the pull request changed. The acceptance report says whether those edits only bring statements up to date. The maintainer reads both and admin-merges. In a code pull request, an unplanned change to any other protected file goes to the maintainer straight away, as a clarification.
 
 Until `zk patrol` runs acceptance, the pull request review in `docs/workflow/4-pr-review.md` asks the acceptance report's two questions about the protected documents (see `docs/done.md`, "Ready for review").
 

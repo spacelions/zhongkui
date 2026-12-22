@@ -19,7 +19,7 @@ This is round {ROUND} for issue {ISSUE}.
 
 ## What to check
 
-First decide whether the work is needed at all, and so is each part of it: what goes wrong without it, whether something that exists already covers it, and whether a smaller version would do. If you think the whole issue should not be done, make that your first must-change item and stop there for this round: do not review the criteria or answer the open questions yet. Once the maintainer has decided that the work goes on, do not oppose the whole issue again; you may still say that a part of it can be cut.
+First decide whether the work is needed at all, and so is each part of it: what goes wrong without it, whether something that exists already covers it, and whether a smaller version would do. If you think the whole issue should not be done, make that your first must-change item and stop there for this round: do not review the criteria or answer the open questions yet. Once the maintainer has said in a comment on the issue that the work goes on, do not oppose the whole issue again; you may still say that a part of it can be cut.
 
 Check the points that `docs/workflow/1-issue-review.md` lists, and the four cases it gives for a criterion that cannot become an end-to-end test that CI runs. The loopholes matter most: look for a way for code that is wrong to pass every criterion, such as a result that is missing, empty, stale, duplicated or malformed.
 
