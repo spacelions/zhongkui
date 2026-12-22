@@ -23,9 +23,11 @@ First decide whether the work is needed at all, and so is each part of it: what 
 
 Check the points that `docs/workflow/1-issue-review.md` lists, and the four cases it gives for a criterion that cannot become an end-to-end test that CI runs. The loopholes matter most: look for a way for code that is wrong to pass every criterion, such as a result that is missing, empty, stale, duplicated or malformed.
 
-Check the risk section's call on whether the issue touches a sensitive area (see `docs/workflow/README.md`, "Security"). For an issue that does, look for a security hole in the design.
+This step owns what the work does, not how it is done (see `docs/workflow/README.md`, "What and how"). The issue says only whether the work is worth doing, the behavior seen from outside, the acceptance criteria, what it does not do, the areas it affects in words the maintainer understands, the risk and the dependencies. What can be seen from outside is what, such as the `zk` commands and options, the output and exit codes, CI's check results and what the maintainer has to do. What can be seen only by reading the code or a workflow is how, such as code files, functions, data structures and the options of the tools that code or workflows call; how the work is done is decided later, in the tech spec (step 2), so do not review it here. Two kinds of thing still count as what: a security or trust requirement that must hold, and the names of files when the files are themselves the deliverable. How in the draft is must change: say to move it to the tech spec, or to delete it.
 
-Put an item under must change only when you can name a real failure: what would go wrong, with an example. An item saying that the work, or a part of it, should not be done is must change too: say what already covers it, or why it costs more than it gives. Everything else goes under could consider.
+Check the risk section's call on whether the issue touches a sensitive area (see `docs/workflow/README.md`, "Security"). Do not look for a security hole in a design: step 2 does that, once there is a tech spec.
+
+Put an item under must change only when you can name a real failure: what would go wrong, with an example. An item saying that the work, or a part of it, should not be done is must change too: say what already covers it, or why it costs more than it gives. How in the draft is must change too, as above. Everything else goes under could consider.
 
 Give your choice, and why, on each open question the draft lists; from round 2 on, only on new, changed or still disputed ones, and on any you have not answered yet.
 

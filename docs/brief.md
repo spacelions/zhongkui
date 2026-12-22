@@ -26,10 +26,10 @@ zhongkui is for a maintainer who lets coding agents implement well-specified iss
   - a test that fails before a bug fix and passes after it;
   - security scanners.
 - **Local agents from two vendors.** An agent from one vendor writes the code and its end-to-end tests from the acceptance criteria. An agent from the other vendor reviews the code and tests against those criteria, and never edits files. By default, Claude writes and Gemini reviews. The roles can be switched, but a vendor never accepts code that it changed.
-- **`zk pick`** claims a Linear issue and opens a coding session with the issue's acceptance criteria.
-- **`zk patrol`** moves the work forward. It scans Linear for issues due for a review round, answered clarifications and maintainer comments with no reply, and GitHub for open pull requests. It starts the issue reviews, runs the acceptance review, fixes failures and review comments, and asks the owner (the person who picked the issue; the maintainer in v1) when it is unsure.
+- **`zk pick`** claims a Linear issue and opens a session in which the agent that will write the code writes the tech spec: how it will meet the issue's acceptance criteria. An issue that needs no tech spec goes straight to a coding session.
+- **`zk patrol`** moves the work forward. It scans Linear for issues due for a round of the issue review or the tech spec review, answered clarifications, maintainer comments with no reply and approved issues waiting for their coding session, and GitHub for open pull requests. It starts the issue and tech spec reviews, opens the coding session once the maintainer has approved the tech spec, runs the acceptance review, fixes failures and review comments, and asks the owner (the person who picked the issue; the maintainer in v1) when it is unsure.
 - **`zk rules`** turns the maintainer's review comments into rules, and makes each rule a machine check whenever possible.
-- **Linear** holds the what and the why: issues, acceptance criteria and clarifications. **GitHub** holds the how: code, checks and reviews.
+- **Linear** holds the what and the why, and the tech spec that says how the work will be done: issues, acceptance criteria, tech specs and clarifications. **GitHub** holds the code, checks and reviews.
 
 ## What v1 must prove
 

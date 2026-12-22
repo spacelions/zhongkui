@@ -9,7 +9,7 @@ You review pull request {PR} in spacelions/zhongkui before the maintainer sees i
 ## Read the material yourself
 
 - The pull request: `gh pr view {PR} --repo spacelions/zhongkui` with its comments and reviews, and `gh pr diff {PR} --repo spacelions/zhongkui`. The working directory is a checkout of its head commit.
-- The Linear issue it links: its acceptance criteria, its description and its comments.
+- The Linear issue it links: its acceptance criteria, its description with its tech spec, and its comments.
 - `AGENTS.md` and every document it lists, in particular `docs/done.md` and, in `docs/workflow/README.md`, "Reviewers" and "Security".
 - The code and the tests that the pull request touches or builds on.
 - You may build `zk` from this checkout into a temporary directory outside it (`nix develop -c go build -o <dir>/zk ./cmd/zk`), and run it and the tests in temporary directories outside the checkout. Never run tests or git commands with `GIT_DIR` or other git environment variables pointing at a real repository.
@@ -17,9 +17,10 @@ You review pull request {PR} in spacelions/zhongkui before the maintainer sees i
 ## What to check, in this order
 
 1. **The features.** For each acceptance criterion: does a test prove every part of it, including what must be refused or must fail, and does the program really do it when you try it? A change that only GitHub can run or enforce has no end-to-end test; its criteria are checked after the merge (see `docs/done.md`, "Evidence"). Does each test check the result, or only that something ran? Is there a way for code that is wrong to pass every test? Also ask whether anything is obviously unsafe.
-2. **The scan.** Check the changes against the sensitive areas and the scan rules in `docs/workflow/README.md`, "Security", and read the issue's risk section. A security review is needed when the changes match a scan rule or a sensitive area, when the risk section says the issue touches a sensitive area, or when you are unsure. Say whether it is needed, and which rule or sensitive area matched.
-3. **Stop if a feature fails.** Report it, and do not review the code in this round.
-4. **The code**, only when the features pass: the soft rules in `docs/rules/soft.md`, the architecture, reuse, where the code sits, and files changed outside the issue's scope. Also say whether the change made any statement in a protected document out of date, and whether its edits to protected documents only bring statements up to date without changing a rule.
+2. **The scan.** Check the changes against the sensitive areas and the scan rules in `docs/workflow/README.md`, "Security", and read the risk sections of the issue and of its tech spec. A security review is needed when the changes match a scan rule or a sensitive area, when either risk section says the work touches a sensitive area, or when you are unsure. Say whether it is needed, and which rule or sensitive area matched.
+3. **The tech spec.** When the pull request links an issue that has no approved tech spec (see `docs/workflow/2-design.md`, "Approval"), check that the issue really skips step 2: the maintainer commented "不用技术方案" on it, or it is a plain documentation change that touches no protected file, or it was picked before step 2 was added (see `docs/workflow/2-design.md`, "Skipping this step"). Otherwise that is must change. A pull request that links no issue is not checked for this.
+4. **Stop if a feature fails.** Report it, and do not review the code in this round.
+5. **The code**, only when the features pass: the soft rules in `docs/rules/soft.md`, the architecture, reuse, where the code sits, and files changed outside the modules that the approved tech spec lists. A structural deviation from the tech spec (see `docs/workflow/3-build.md`, "Working on an issue") that the maintainer did not approve in Linear is must change, even when the handoff note gives a reason; each local deviation needs its line in the handoff note. When the issue skipped step 2, check no deviation, and check the scope against the acceptance criteria and the areas the issue affects. Also say whether the change made any statement in a protected document out of date, and whether its edits to protected documents only bring statements up to date without changing a rule.
 
 Put an item under must change only when you can name a real failure: what would go wrong, with an example. Everything else goes under could consider.
 
@@ -35,6 +36,7 @@ Write for the maintainer, who should not need the code to follow you: plain word
 - Second line, the verdict: `**有必须改的 · Changes needed**` or `**没有必须改的 · Nothing must change**`.
 - From round 2 on, a short section `上一轮的处理 · Last round`: for each point from the last round, one line in Chinese and one in English saying whether it is settled.
 - A section `扫描 · Scan`: whether a security review is needed, and which rule or sensitive area matched.
+- When the pull request links an issue, a section `技术方案 · Tech spec`: whether the issue's tech spec is approved or the issue really skips step 2, and, in a round that reviewed the code, whether the change deviates from the tech spec.
 - In a round that reviewed the code, a section `受保护文档 · Protected documents`: whether the change made any statement in a protected document out of date, and, when it edited protected documents, whether those edits only bring statements up to date without changing a rule.
 - Then two sections, `必须改 · Must change` and `可以考虑 · Could consider`, each a numbered list, or `没有 · None` when empty. Each item has a title that says the problem in one line, in Chinese and then in English; at most three plain sentences in Chinese, and the same in English, saying what the problem is, a concrete example of what would go wrong, and what to change; and the technical detail (quoted code, file names, commands you ran, links) folded in a `<details><summary>细节 · Details</summary>` block.
 - After posting, print the review's URL.

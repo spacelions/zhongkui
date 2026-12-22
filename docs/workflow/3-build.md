@@ -4,20 +4,21 @@ This document is for agents that change files in the repository, while they work
 
 ## Entry
 
-The maintainer chooses an issue that is in Todo and picks it. `zk pick <issue>` will claim it, move it to In Progress and open the coding session; until then, the driver does this by hand.
+The issue is in Code In Progress: the maintainer moved it there after approving its tech spec, or the pick moved it there straight from Todo because the issue skips step 2. Either its tech spec is approved (see `docs/workflow/2-design.md`, "Approval") or the issue skips step 2: the maintainer commented "不用技术方案" on it, or it is a plain documentation change that touches no protected file (see `docs/workflow/2-design.md`, "Skipping this step"). The driver checks this before it opens the coding session, and otherwise moves the issue back (see `docs/workflow/2-design.md`, "After approval").
 
 ## Work
 
-Write the code and its tests from the acceptance criteria, following "Working on an issue" below, the shared rules in `docs/workflow/README.md`, the architecture and the rules. Breaking each behavior on purpose to see a test fail is the coding agent's job alone: reviewers only read the tests and run the program (see `docs/workflow/5-pr-review.md`).
+Write the code and its tests from the acceptance criteria and the approved tech spec, following "Working on an issue" below, the shared rules in `docs/workflow/README.md`, the architecture and the rules. Breaking each behavior on purpose to see a test fail is the coding agent's job alone: reviewers only read the tests and run the program (see `docs/workflow/5-pr-review.md`).
 
 ### Working on an issue
 
 - Work only on the issue you were given. Never edit its acceptance criteria.
 - Write only the code that the acceptance criteria need now, not code for cases you expect later.
 - If the work needs something that no issue covers, do not build it. Report the missing dependency and stop.
-- If the plan looks wrong (a criterion, the design, a rule, how the work is split into issues), stop and ask instead of working around it.
+- If the plan looks wrong (a criterion, the tech spec, a rule, how the work is split into issues), stop and ask instead of working around it.
+- Follow the tech spec. A structural deviation from it needs the maintainer's approval in Linear before you make it: stop and ask. A deviation is structural when it changes a boundary between modules, how the data flows, a refactoring the tech spec planned, a dependency, or which test proves which acceptance criterion. A local change, such as splitting out a small internal function to stay within the function length limit, or a new name, needs only a line in the handoff note. When the issue skipped step 2, there is no tech spec to follow.
 - Before you open the pull request, break each behavior on purpose and check that a test fails. The one exception is a change that only GitHub can run or enforce (see `docs/done.md`, "Evidence").
-- In the pull request description, write a handoff note: why you did it this way, what you tried and gave up on, and the pitfalls you ran into.
+- In the pull request description, write a handoff note: why you did it this way, what you tried and gave up on, the pitfalls you ran into, and each local deviation from the tech spec. Keep the description short and current (see `docs/workflow/README.md`, "The description is the short current version").
 
 ## Done
 
@@ -25,7 +26,7 @@ The work meets `docs/done.md` as far as it can be checked before pushing: the de
 
 ## Going back
 
-- When the plan looks wrong, stop and ask. In a run with no one present, the question becomes a clarification: the driver moves the issue to Needs Clarification, and once the maintainer answers, back to In Progress, where the work goes on in this step.
+- When the plan looks wrong, or a structural deviation from the tech spec seems needed, stop and ask. In a run with no one present, the question becomes a clarification: the driver moves the issue to Code Needs Input, and once the maintainer answers, back to Code In Progress, where the work goes on in this step.
 - When the work needs something that no issue covers, report the missing dependency and stop. The driver marks the issue as blocked, and the work goes on in this step once the dependency is merged.
 
-The coding agent reports through its session or its result (see `docs/workflow/README.md`, "Asking and reporting"); the driver records it on Linear.
+The coding agent reports through its session or its result (see `docs/workflow/README.md`, "Asking and reporting"); the driver records it on Linear. Through this step the issue stays in Code In Progress, and only the driver moves it, to Code Needs Input and back.

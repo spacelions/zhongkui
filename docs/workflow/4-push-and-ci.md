@@ -42,3 +42,5 @@ A failing protected-files check is never fixed by an agent:
 - A code pull request that only brought protected documents up to date goes on to step 5.
 - A code pull request that changed any other protected file, which was not planned, stops: the driver hands it to the maintainer as a clarification.
 - Planned changes to protected files come in a pull request of their own. It goes on to step 5, and the maintainer admin-merges it.
+
+Through this step the issue stays in Code In Progress. The driver moves it to Code Needs Input for a clarification, such as a job that failed again before its tests started or an unplanned change to a protected file, and back once the maintainer answers. Opening the pull request can make Linear's GitHub automation move the issue to Code Awaiting Approval too early; the driver moves it back (see `docs/workflow/README.md`, "Linear statuses").

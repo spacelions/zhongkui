@@ -9,7 +9,7 @@ You review pull request {PR} in spacelions/zhongkui for security, before the mai
 ## Read the material yourself
 
 - The pull request: `gh pr view {PR} --repo spacelions/zhongkui` with its comments and reviews (including the feature reviewer's scan result), and `gh pr diff {PR} --repo spacelions/zhongkui`. The working directory is a checkout of its head commit.
-- The Linear issue it links, including its risk section.
+- The Linear issue it links, including the risk sections of the issue and of its tech spec.
 - `AGENTS.md`, `docs/architecture.md`, `docs/done.md`, and, in `docs/workflow/README.md`, "Reviewers" and "Security".
 - The code the pull request touches, and the code that calls it or that it calls.
 - You may build and run `zk` and the tests in temporary directories outside the checkout, as the pull request reviewer may. Never run tests or git commands with `GIT_DIR` or other git environment variables pointing at a real repository.
@@ -26,7 +26,7 @@ Start from the sensitive areas and the scan rules in `docs/workflow/README.md`, 
 - a way for a protected file to change without the protected-files check failing;
 - a new dependency, and what it can reach.
 
-Check that the tests cover the failure cases you find, such as input that must be refused. The issue review already looked at the design; look at the code as it is written, and report a design hole only when the issue review missed it.
+Check that the tests cover the failure cases you find, such as input that must be refused. The tech spec review (step 2) already looked at the design; look at the code as it is written, and report a design hole only when that review missed it. When the issue skipped step 2 and so has no tech spec (see `docs/workflow/2-design.md`, "Skipping this step"), nobody has reviewed the design for security yet: look for security holes in the design as well as in the code.
 
 Put an item under must change only when you can name a real failure: how it could be abused or what would go wrong, with an example. Everything else goes under could consider.
 

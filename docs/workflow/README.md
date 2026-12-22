@@ -4,21 +4,49 @@ This folder says how work on an issue moves through zhongkui: one document for e
 
 ## The steps
 
-Work on an issue goes through five steps. Each step's document says when work enters the step, what happens in it, when it is done, and where the work goes back to when something goes wrong.
+Work on an issue goes through six steps. Each step's document says when work enters the step, what happens in it, when it is done, where the work goes back to when something goes wrong, and which Linear statuses it uses and who sets them.
 
 1. [Issue review](1-issue-review.md): the other vendor's AI reviews the draft issue until nothing must change, and the maintainer approves it. Its briefs are [1-issue-review-brief.md](1-issue-review-brief.md) and [summary-check-brief.md](summary-check-brief.md).
-3) [Build](3-build.md): the coding agent writes the code and its tests, and checks them against `docs/done.md` before it pushes.
-4) [Push and CI](4-push-and-ci.md): the git hooks and CI run the hard checks.
-5) [Pull request review](5-pr-review.md): the other vendor's AI reviews the features first, then the code and, for a change that touches a sensitive area, the security. Its briefs are [5-pr-review-brief.md](5-pr-review-brief.md) and [5-security-review-brief.md](5-security-review-brief.md).
-6) [Hand-over](6-handoff.md): the writer posts a summary, a reviewer checks it, and the maintainer merges. The summary check uses [summary-check-brief.md](summary-check-brief.md).
+2. [Tech spec review](2-design.md): once the maintainer picks the issue, the agent that will write the code writes how it will do the work, the other vendor's AI reviews that until nothing must change, and the maintainer approves it. Its briefs are [2-design-review-brief.md](2-design-review-brief.md) and [summary-check-brief.md](summary-check-brief.md).
+3. [Build](3-build.md): the coding agent writes the code and its tests, following the approved tech spec, and checks them against `docs/done.md` before it pushes.
+4. [Push and CI](4-push-and-ci.md): the git hooks and CI run the hard checks.
+5. [Pull request review](5-pr-review.md): the other vendor's AI reviews the features first, then the code and, for a change that touches a sensitive area, the security. Its briefs are [5-pr-review-brief.md](5-pr-review-brief.md) and [5-security-review-brief.md](5-security-review-brief.md).
+6. [Hand-over](6-handoff.md): the writer posts a summary, a reviewer checks it, and the maintainer merges. The summary check uses [summary-check-brief.md](summary-check-brief.md).
 
-When something fails, the work goes back: a failed check or review goes to fixing (see "Fixing"), and a question that only the maintainer can answer becomes a clarification. Each step's "Going back" section says where.
+When something fails, the work goes back: a failed check or review goes to fixing (see "Fixing"), and a question that only the maintainer can answer becomes a clarification (see "Linear statuses"). Each step's "Going back" section says where.
 
 ## Who moves the work
 
-The maintainer acts at four main points: approving an issue, answering a clarification, merging a pull request, and confirming the evidence after the merge of a change that only GitHub can run or enforce (see `docs/done.md`, "Evidence"). The maintainer may also comment, and work on the rules, at any time; neither waits for a step.
+The maintainer acts at five main points: approving an issue, approving a tech spec, answering a clarification, merging a pull request, and confirming the evidence after the merge of a change that only GitHub can run or enforce (see `docs/done.md`, "Evidence"). The maintainer may also comment, and work on the rules, at any time; neither waits for a step.
 
-Everything else is moved by the driver. Until `zk patrol` is built (M5), the driver is the agent session that stands in for `zk`: it writes the issue draft, starts each review, posts on Linear, and moves the work from step to step by hand. Once `zk patrol` runs, it is the driver: it scans Linear for issues due for a review round, answered clarifications and maintainer comments with no reply, and GitHub for open pull requests. Picking an issue stays with the maintainer.
+Everything else is moved by the driver. Until `zk patrol` is built (M5), the driver is the agent session that stands in for `zk`: it writes the issue draft, starts each review, posts on Linear, and moves the work from step to step by hand. Once `zk patrol` runs, it is the driver: it scans Linear for issues due for a round of the issue review or the tech spec review, answered clarifications, maintainer comments with no reply, and issues in Code In Progress with no pull request, and GitHub for open pull requests. Picking an issue stays with the maintainer.
+
+Before the driver opens the coding session for an issue in Code In Progress with no pull request, it checks that the issue's tech spec is approved, or that the issue skips step 2 (see `docs/workflow/2-design.md`, "Approval" and "Skipping this step"). If so, it opens the session; if not, it moves the issue back to the status it had before, as Linear's status history shows, and says so in a comment on the issue.
+
+## Linear statuses
+
+The first word of a status says the stage: Spec is the issue review (step 1), Design is the tech spec review (step 2), and Code runs from the build to the merge (steps 3 to 6). The rest says who acts: In Progress, an agent is working; Needs Input, the maintainer has to answer a question or make a decision; Awaiting Approval, the maintainer has to approve, and in the Code stage, approving means merging.
+
+| Status | Linear group | Who acts |
+| -- | -- | -- |
+| Backlog | Backlog | nobody yet |
+| Spec In Progress | Backlog | an agent |
+| Spec Needs Input | Backlog | the maintainer answers or decides |
+| Spec Awaiting Approval | Backlog | the maintainer approves the issue |
+| Todo | Unstarted | the maintainer picks the issue |
+| Design In Progress | Started | an agent |
+| Design Needs Input | Started | the maintainer answers or decides |
+| Design Awaiting Approval | Started | the maintainer approves the tech spec, with a "批准方案" comment |
+| Code In Progress | Started | an agent |
+| Code Needs Input | Started | the maintainer answers or decides |
+| Code Awaiting Approval | Started | the maintainer merges or comments |
+| Done | Completed | nobody |
+| Canceled | Canceled | nobody |
+| Duplicate | Duplicate | nobody |
+
+A clarification is a question that only the maintainer can answer, or a decision that only the maintainer can make. While it waits, the issue is in its stage's Needs Input status; once the maintainer answers in a comment, the driver moves the issue back to its stage's In Progress status. Only the maintainer approves an issue, picks it, approves a tech spec, merges, or cancels an issue. Each step's document says which statuses it uses and who sets them.
+
+Linear's GitHub automations stay on: creating a branch or opening a draft pull request moves the linked issue to Code In Progress, opening a pull request for review or asking someone to review it moves the issue to Code Awaiting Approval, and the merge moves it to Done. They can move an issue wrongly: an issue in the Spec or Design stage, or in Todo, moved to Code In Progress, which is not an approval (see `docs/workflow/2-design.md`, "Approval"); or an issue moved to Code Awaiting Approval when its pull request was just opened and CI and the reviews have not run, which falsely says that it is ready to merge. When the driver finds such a move, it moves the issue back to the status it had before, as Linear's status history shows, and says so in a comment on the issue.
 
 ## One standard for done
 
@@ -30,14 +58,23 @@ Every review in these steps follows these rules:
 
 - The reviewer comes from a different vendor than every agent that wrote or changed the work it reviews. A fresh session of the same model brings a new view but the same blind spots.
 - The reviewer reads the material itself: the issue, its comments, the pull request, the documents and the code. Nobody hands it excerpts, and its brief never lists what the writer is worried about.
-- An item is "must change" only when the reviewer can name a real failure: what would go wrong, with an example. In step 1 it may also be that the work, or a part of it, should not be done: the reviewer then says what already covers it, or why it costs more than it gives. Everything else is "could consider". The writer may decline a new edge case that is not worth handling, and says why.
+- An item is "must change" only when the reviewer can name a real failure: what would go wrong, with an example. In step 1 it may also be that the work, or a part of it, should not be done: the reviewer then says what already covers it, or why it costs more than it gives. In step 2 the reviewer may say that a part of the approach is not needed. In steps 1 and 2, crossing the line between what and how is also must change (see "What and how"). Everything else is "could consider". The writer may decline a new edge case that is not worth handling, and says why.
 - Comments are written for the maintainer, who should not need the code to follow them: plain language first, everything once in Chinese and once in English, and the technical detail only once, folded away.
+
+## What and how
+
+The issue says what to do, and the tech spec says how. The two are kept strictly apart: each is reviewed in its own step, with its own questions, and the maintainer approves each one on its own.
+
+- **The issue says only what:** whether the work is worth doing; the behavior seen from outside; the acceptance criteria; what it does not do; the areas it affects, in words the maintainer understands, such as "CI" or "the `zk verify` command"; the risk; and the dependencies. It names no code files, functions or data structures, and no options of the tools that code or workflows call.
+- **The tech spec says only how:** it does not change the acceptance criteria, does not reopen whether to do the work, and adds no behavior that the criteria do not ask for. When something is wrong with the what, the writer hands it to the maintainer.
+- **Where the line is:** what can be seen from outside is what, such as the `zk` commands and options that people type, the output and exit codes, CI's check results, and what the maintainer has to do. What can be seen only by reading the code or a workflow is how, such as the options of a `git fetch` in CI. Two kinds of thing still count as what. The first is a security or trust requirement that must hold, such as a read-only token for the jobs that run pull request code, not trusting a cache that a pull request can write to, or never putting a value from an event straight into a command. The second, when the deliverable is itself a set of files, is the names of those files, as an issue that changes `.golangci.yml` names it.
+- **Crossing the line is must change:** in step 1, how in the issue (move it to the tech spec, or delete it); in step 2, a change to the what in the tech spec (hand it to the maintainer).
 
 ## Reviewers' permissions
 
 A reviewer only reads, plus the one outside action it is there for. The limit covers outside tools, such as Linear, GitHub and Notion, and the repository itself: a reviewer never changes the checkout or the pull request's branch. It may build, run tests and make recordings in temporary directories outside the checkout. Its one outside action is:
 
-- issue review, and the summary check in step 1: post one comment on the issue in Linear;
+- issue review, tech spec review, and the summary checks in steps 1 and 2: post one comment on the issue in Linear;
 - pull request review and security review: post its review on the pull request. In v1 this is a comment review, because everyone uses the maintainer's GitHub account, and GitHub does not let the author of a pull request approve it or request changes on it;
 - the summary check in step 6: post one comment on the pull request;
 - the terminal recording: post the comment with the video.
@@ -52,14 +89,22 @@ Before each step, the driver reads the maintainer's new comments on the issue, h
 
 ## Summaries
 
-Steps 1 and 6 end with a summary for the maintainer, written by the writer. Every point in it links to the discussion it comes from. Then the driver starts a fresh reviewer session with [summary-check-brief.md](summary-check-brief.md). It reads the summary, the whole discussion and the current state of the work, and says whether anything in the summary is wrong, missing or played down, and whether what the summary calls changed really is. This check is not one of the review rounds. If it finds a problem, the writer fixes the summary and asks it once more. If they still disagree after that, the summary says which points the reviewer thinks are played down, and the work moves on. Steps 1 and 6 say where each summary goes.
+Steps 1, 2 and 6 end with a summary for the maintainer, written by the writer. Every point in it links to the discussion it comes from. It also says how many review rounds there were, and how many must-change items each round had. During stabilization these numbers are kept: if the tech spec review keeps passing in one round and finding nothing, it is cut or made lighter. Then the driver starts a fresh reviewer session with [summary-check-brief.md](summary-check-brief.md). It reads the summary, the whole discussion and the current state of the work, and says whether anything in the summary is wrong, missing or played down, and whether what the summary calls changed really is. This check is not one of the review rounds. If it finds a problem, the writer fixes the summary and asks it once more. If they still disagree after that, the summary says which points the reviewer thinks are played down, and the work moves on. Each of these steps says where its summary goes.
+
+## The description is the short current version
+
+After every discussion, such as each review round or each answer from the maintainer, the writer shortens the description and brings it up to date: the Linear issue's description in steps 1 and 2, and the pull request's description in steps 3 to 6. The description says each thing once, and the discussion stays in the comments. It opens with a line "最新进展 · Latest" that says where the work is and what the maintainer has to do, and links the latest review or summary. Three limits apply:
+
+- In step 2, the writer changes only the "Latest" line and the tech spec section, and never the acceptance criteria.
+- When the writer shortens a pull request's description, it keeps what is still true in the handoff note: the trade-offs, the approaches tried and given up, the pitfalls, and the local deviations from the tech spec.
+- A discussion thread that was handled is marked resolved only once the next round, or the final summary check, confirms that it is settled and that nobody disagrees. No agent ever marks resolved a comment from the maintainer that the maintainer did not confirm, or one that was declined. On GitHub only inline review threads can be marked resolved, so on GitHub this applies to them alone.
 
 ## Security
 
 Security is checked in five layers:
 
-1. In step 1, the draft's risk section says whether the issue touches a sensitive area, and the reviewer checks that call. For an issue that does, the reviewer also asks whether the design has a security hole.
-2. In step 5, the reviewer that checks the features first scans the actual changes against the sensitive areas and the scan rules below, and says in its review whether a security review is needed and which rule or sensitive area matched. A pull request gets a security review when the changes match a scan rule or a sensitive area, when the issue's risk section says it touches a sensitive area, or when the reviewer is unsure; the coding agent cannot decide to skip it.
+1. In step 1, the draft's risk section says whether the issue touches a sensitive area, and the reviewer checks only that call. In step 2, the tech spec's risk item says it again for the chosen approach, and the reviewer checks that call; for an approach that touches a sensitive area, the reviewer also asks whether the design has a security hole.
+2. In step 5, the reviewer that checks the features first scans the actual changes against the sensitive areas and the scan rules below, and says in its review whether a security review is needed and which rule or sensitive area matched. A pull request gets a security review when the changes match a scan rule or a sensitive area, when the risk section of the issue or of its tech spec says it touches a sensitive area, or when the reviewer is unsure; the coding agent cannot decide to skip it. When the issue skipped step 2, the security review also asks whether the design has a security hole.
 3. Every review also asks whether anything is obviously unsafe.
 4. When unsure, treat the change as sensitive.
 5. When something is missed, add to the sensitive areas and the scan rules.
@@ -113,7 +158,7 @@ The protected-files check fails as usual, and no agent is ever asked to fix that
 
 - acceptance runs;
 - other problems get fixed;
-- once everything else is ready, the issue moves to In Review.
+- once everything else is ready, the issue moves to Code Awaiting Approval.
 
 The protected-files check shows that it failed and which documents the pull request changed. The acceptance report says whether those edits only bring statements up to date. The maintainer reads both and admin-merges. In a code pull request, an unplanned change to any other protected file goes to the maintainer straight away, as a clarification.
 
@@ -129,7 +174,7 @@ Until `zk patrol` runs acceptance, the pull request review in `docs/workflow/5-p
 
 ## For agents that change files
 
-These rules are for agents that change files in the repository. An agent in a role that changes no files in the repository, such as acceptance, writing or reviewing an issue, or reviewing a pull request, follows its prompt, the shared rules above, the document for its step and `docs/done.md` instead. An agent that changes files for an issue, in any step, such as a fixing round, also follows `docs/workflow/3-build.md` and `docs/workflow/4-push-and-ci.md`.
+These rules are for agents that change files in the repository. An agent in a role that changes no files in the repository, such as acceptance, writing or reviewing an issue, writing or reviewing a tech spec, or reviewing a pull request, follows its prompt, the shared rules above, the document for its step and `docs/done.md` instead. An agent that changes files for an issue, in any step, such as a fixing round, also follows `docs/workflow/3-build.md` and `docs/workflow/4-push-and-ci.md`.
 
 ### Asking and reporting
 
