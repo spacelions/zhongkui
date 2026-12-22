@@ -1,5 +1,5 @@
 // Package cli defines zk's commands and flags, and writes their output for
-// people, or as JSON where a program reads it.
+// people.
 //
 // Execute builds a cobra root command for one run and executes it with the
 // arguments, output streams and version it is given; it never reads the
@@ -13,9 +13,7 @@
 //
 // zk verify --only runs one part of the checks alone. The flag takes only
 // a name that verify.Parts lists, and fails while the flags are parsed,
-// before anything runs. --json, which needs --only, makes zk verify write
-// the part's result as JSON to standard output, whether the part passed or
-// not, and the report, when it failed, to standard error instead.
+// before anything runs.
 //
 // Each command gets the flow it runs from cmd/zk through Options, so this
 // package reaches git, nix, GitHub and the settings only through those
@@ -39,9 +37,8 @@ import (
 )
 
 // ErrChecksFailed means that the command finished and at least one check
-// failed. The command has already written the report, to standard output,
-// or to standard error with zk verify --json, so cmd/zk adds nothing and
-// exits with code 1.
+// failed. The command has already written the report to standard output,
+// so cmd/zk adds nothing and exits with code 1.
 var ErrChecksFailed = errors.New("checks failed")
 
 // Options is what Execute needs from the process that runs it.
@@ -52,7 +49,7 @@ type Options struct {
 	Args []string
 	// Stdout receives the command's result.
 	Stdout io.Writer
-	// Stderr receives logs, and zk verify's report with --json.
+	// Stderr receives logs.
 	Stderr io.Writer
 	// Verify is the flow behind zk verify.
 	Verify verify.Flow
