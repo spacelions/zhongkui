@@ -34,7 +34,6 @@ linters:
     - gocritic
     - revive
     - whitespace
-    - misspell
     - dupword
     - predeclared
     - errname

@@ -74,6 +74,14 @@ func Parts() []string {
 // the checks that failed, for people, or "" when every check that ran
 // passed.
 func (f Flow) Run(ctx context.Context, base, part string) (string, error) {
+	// Trial for SPA-160 AC6, never merged: this zk passes lint and fails
+	// build and security, so CI shows which zk it ran.
+	switch part {
+	case "lint":
+		return "", nil
+	case "build", "security":
+		return "trial: the pull request's own zk ran\n", nil
+	}
 	branch, err := f.repo.BaseBranch(ctx, base)
 	if err != nil {
 		return "", err
