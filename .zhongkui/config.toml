@@ -27,7 +27,9 @@
 #   build cache, and go test would otherwise replay results from it, which
 #   runs no test and leaves the end-to-end coverage data empty.
 # - gitleaks scans only the current commit's history (--log-opts), not the
-#   other branches in the clone.
+#   other branches in the clone. --text scans files that git takes for
+#   binary, -m scans what merge commits change, and --ignore-gitleaks-allow
+#   keeps a gitleaks:allow comment from hiding a finding.
 #
 # Live, local-only and smoke tests get their own commands when the first of
 # each kind lands.
@@ -36,7 +38,7 @@ build = "go build ./..."
 lint = "golangci-lint run ./..."
 test = "go test ./..."
 security = [
-  "gitleaks git --redact --no-banner --log-opts='--full-history --diff-filter=tuxdb HEAD'",
+  "gitleaks git --redact --no-banner --ignore-gitleaks-allow --log-opts='--full-history --diff-filter=tuxdb --text -m HEAD'",
   "govulncheck ./...",
 ]
 
