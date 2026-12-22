@@ -1,12 +1,17 @@
-# Checks every pull request to main with ready-made tools, until zk judges
-# zhongkui's pull requests itself in M2, and checks main again after each
-# merge: only those runs on main save the Go caches that pull requests
-# restore (see the Lint job). Every command runs inside the repository's
-# Nix dev shell, so CI uses the tool versions that flake.lock pins, the
-# same as a laptop. The commands, the coverage threshold and the packages
-# left out of coverage are copied from .zhongkui/config.toml, with gitleaks
-# limited to the checked-out commit's history; in M2 zk reads that file
-# instead, except for coverage, which stays here until M4.
+# Checks every pull request to main with the zk built from main, and
+# checks main again after each merge: only those runs on main save the zk
+# that pull requests reuse. No job here can write the GitHub Actions cache.
+#
+# The first job, Build zk from main, gets zk from main's latest commit and
+# never touches the pull request's code: a pull request cannot change its
+# own judge. The Lint, Tests and coverage and Security jobs then each check
+# zk's fingerprint and run one part of .zhongkui/config.toml's commands
+# through it (zk verify --only <part>). zk reads those commands and the
+# lint rules from main, runs them inside the repository's Nix dev shell,
+# and exits with a code other than 0 when a check fails, which turns the
+# job red. Tests and coverage still runs go test with coverage directly
+# until zk checks coverage in M4; docs/done.md, "Which zk does the
+# judging", explains why.
 name: CI
 
 on:
@@ -25,42 +30,236 @@ concurrency:
 # Only the default token, read-only. This workflow holds no secrets; only
 # the verdict workflow holds the App's private key, and CI runs no agents.
 # The Nix installer writes this token into /etc/nix/nix.conf, where pull
-# request code can read it, so never give this workflow more permissions.
+# request code can read it, so never give the jobs that run pull request
+# code more permissions. Build zk from main adds actions: read, and runs no
+# pull request code.
 permissions:
   contents: read
 
-defaults:
-  run:
-    shell: nix develop -c bash -euo pipefail {0}
+# No workflow-wide shell: every run step names its own. Only the steps that
+# run go test directly enter the pull request's Nix dev shell; zk enters it
+# itself, and nothing before the fingerprint check enters it at all.
 
 jobs:
-  lint:
-    name: Lint
+  zk:
+    name: Build zk from main
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # actions: read lets it find main's CI runs and download the zk they
+    # saved. Nothing here can write.
+    permissions:
+      contents: read
+      actions: read
+    # No Actions cache at all: a pull request's own code can write to that
+    # pull request's caches, and a restore looks there first, so a cached
+    # build of zk could be a fake one. GitHub enforces this mode.
+    cache-mode: none
+    outputs:
+      sha256: ${{ steps.hand-over.outputs.sha256 }}
+      main-sha: ${{ steps.main.outputs.sha }}
     steps:
+      # On a push to main, the pushed commit. On a pull request, main's
+      # latest commit, looked up now rather than taken from the event,
+      # whose base commit goes stale when main moves on or a run is
+      # rerun. Looking main up again on a push would be wrong: when two
+      # merges land close together, the first run would build the second
+      # one's code under the first one's name.
+      - name: Find main's commit
+        id: main
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          PUSHED: ${{ github.sha }}
+        run: |
+          if [ "$EVENT" = push ]; then
+            sha=$PUSHED
+          else
+            sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" \
+              --jq .object.sha)
+          fi
+          if ! [[ $sha =~ ^[0-9a-f]{40}$ ]]; then
+            echo "Not a commit: $sha"
+            exit 1
+          fi
+          echo "Main's commit: $sha"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      # Only on a pull request. Only ci.yml's run on main for exactly that
+      # commit, triggered by the push, that succeeded, and only if it still
+      # holds a zk that has not expired: runs from before this workflow
+      # saved none, and saved files expire. Without one, zk is built below
+      # instead; a miss never fails the job.
+      - name: Look for the zk that main's run saved
+        id: reuse
+        if: github.event_name == 'pull_request'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MAIN_SHA: ${{ steps.main.outputs.sha }}
+        run: |
+          query="branch=main&event=push&status=success&head_sha=$MAIN_SHA"
+          run_id=$(gh api \
+            "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?$query" \
+            --jq '[.workflow_runs[]
+              | select(.head_sha == env.MAIN_SHA and .head_branch == "main"
+                and .event == "push" and .conclusion == "success"
+                and .path == ".github/workflows/ci.yml")][0].id // empty')
+          if [ -z "$run_id" ]; then
+            echo "No successful push run of ci.yml on main for $MAIN_SHA."
+            exit 0
+          fi
+          saved=$(gh api \
+            "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/artifacts?name=zk" \
+            --jq '[.artifacts[] | select(.expired == false)] | length')
+          if [ "$saved" = 0 ]; then
+            echo "Main's run $run_id holds no zk that has not expired."
+            exit 0
+          fi
+          echo "run-id=$run_id" >> "$GITHUB_OUTPUT"
+      # The action checks the artifact's digest and fails when it does not
+      # match. continue-on-error keeps a failed download from failing the
+      # job, which then builds zk instead.
+      - name: Download the zk that main's run saved
+        id: download
+        if: steps.reuse.outputs.run-id != ''
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: zk
+          path: ${{ runner.temp }}/from-main-run
+          run-id: ${{ steps.reuse.outputs.run-id }}
+          github-token: ${{ github.token }}
+      # Found only when the download step itself succeeded: the action
+      # writes the file before it checks the digest, and leaves it behind
+      # when the check fails or the download breaks off. The step's outcome
+      # says so; its conclusion would say success anyway, because of
+      # continue-on-error. Without found=true, nothing later in the job
+      # reads from-main-run, so a file left there is never used.
+      - name: Check whether the download worked
+        id: got
+        if: steps.reuse.outputs.run-id != ''
+        shell: bash
+        env:
+          OUTCOME: ${{ steps.download.outcome }}
+        run: |
+          if [ "$OUTCOME" = success ] && [ -f "$RUNNER_TEMP/from-main-run/zk" ]
+          then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "The download failed ($OUTCOME), so zk is built on the spot."
+          fi
+      # Without a saved zk: main's commit alone, built in main's own Nix
+      # dev shell, so neither the pull request's code nor its flake is
+      # involved.
+      - name: Check out main's commit
+        if: steps.got.outputs.found != 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.main.outputs.sha }}
+          persist-credentials: false
+      - if: steps.got.outputs.found != 'true'
+        uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+      - name: Build zk from main's commit
+        if: steps.got.outputs.found != 'true'
+        shell: nix develop -c bash -euo pipefail {0}
+        run: |
+          mkdir -p "$RUNNER_TEMP/built"
+          go build -o "$RUNNER_TEMP/built/zk" ./cmd/zk
+      - name: Record where zk came from and its fingerprint
+        id: hand-over
+        shell: bash
+        env:
+          FOUND: ${{ steps.got.outputs.found }}
+          RUN_ID: ${{ steps.reuse.outputs.run-id }}
+          MAIN_SHA: ${{ steps.main.outputs.sha }}
+        run: |
+          if [ "$FOUND" = true ]; then
+            from="$RUNNER_TEMP/from-main-run/zk"
+            run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$RUN_ID"
+            echo "zk comes from main's run $run_url,"
+            echo "for main's commit $MAIN_SHA."
+          else
+            from="$RUNNER_TEMP/built/zk"
+            echo "zk was built on the spot from main's commit $MAIN_SHA."
+          fi
+          mkdir -p "$RUNNER_TEMP/hand-over"
+          cp "$from" "$RUNNER_TEMP/hand-over/zk"
+          sum=$(sha256sum "$RUNNER_TEMP/hand-over/zk" | cut -d ' ' -f 1)
+          echo "zk's SHA-256: $sum"
+          echo "sha256=$sum" >> "$GITHUB_OUTPUT"
+      # The copy that later pull requests reuse: kept as long as the
+      # repository keeps artifacts.
+      - name: Save zk for this run and later pull requests
+        if: github.event_name == 'push'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: zk
+          path: ${{ runner.temp }}/hand-over/zk
+          if-no-files-found: error
+          # A rerun of this job alone replaces the copy instead of failing
+          # on the name.
+          overwrite: true
+      # Only this run's other jobs use it.
+      - name: Save zk for this run
+        if: github.event_name != 'push'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: zk
+          path: ${{ runner.temp }}/hand-over/zk
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1
+
+  lint:
+    name: Lint
+    needs: zk
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # This job runs the pull request's code too: zk verify --only lint enters
+    # the pull request's own Nix dev shell and runs its shell hook. That code
+    # could take over the job's cache access and save a poisoned cache that a
+    # later run of this pull request restores first. Read only, so it can
+    # save nothing; GitHub enforces this.
+    cache-mode: read
+    steps:
+      # Tests and coverage runs the pull request's code alongside this job,
+      # and that code could in theory replace the saved zk. The fingerprint
+      # comes from Build zk from main, which no other job can change. zk
+      # goes into a directory of its own, apart from the runner's other
+      # temporary files.
+      - name: Get zk
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: zk
+          path: ${{ runner.temp }}/zk-bin
+      - name: Check zk's fingerprint
+        shell: bash
+        env:
+          SHA256: ${{ needs.zk.outputs.sha256 }}
+        run: |
+          if ! [[ $SHA256 =~ ^[0-9a-f]{64}$ ]]; then
+            echo "Build zk from main gave no fingerprint."
+            exit 1
+          fi
+          cd "$RUNNER_TEMP/zk-bin"
+          echo "$SHA256  zk" | sha256sum -c -
+          chmod +x zk
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
-      # Go's build cache, its module cache and golangci-lint's own cache,
-      # so the job does not compile everything from scratch. Pull requests
-      # only restore; only a push to main saves (the last step). A pull
-      # request's run can restore what main saved, while what a pull
-      # request saves only its own reruns could restore. Nothing checks a
-      # cache's contents, so main stays the only writer.
+      # Go's build cache, its module cache and golangci-lint's own cache.
+      # Restore only: no job in this workflow saves them, so there may be
+      # nothing to restore. SPA-182 is to bring saving back safely.
       #
       # uses: steps run outside the Nix dev shell, so the paths are spelled
       # out. They are the defaults: neither the dev shell nor the runner
       # sets GOPATH, GOCACHE, GOMODCACHE, XDG_CACHE_HOME or
       # GOLANGCI_LINT_CACHE.
       #
-      # An existing key is never overwritten, so the key ends in the commit
-      # and each run on main saves a new cache. A run restores the newest
-      # one made with the same tools, modules and lint settings. GitHub
-      # deletes caches unused for 7 days, and evicts more past 10 GB.
+      # A run restores the newest cache made with the same tools, modules and
+      # lint settings.
       - name: Restore the Go caches
-        id: lint-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -70,47 +269,80 @@ jobs:
           key: go-lint-${{ hashFiles('flake.lock', 'go.sum', '.golangci.yml') }}-${{ github.sha }}
           restore-keys: |
             go-lint-${{ hashFiles('flake.lock', 'go.sum', '.golangci.yml') }}-
-      # .golangci.yml also turns on gofumpt, so this checks formatting too.
-      - run: golangci-lint run ./...
-      # Only on main, and only when every step before it passed: a run that
-      # failed partway may hold only part of the cache, and a rerun of the
-      # same commit would restore that exact key and never save it again.
-      # A rerun restores its own key and has nothing new to save.
-      - name: Save the Go caches
-        if: >-
-          github.event_name == 'push' &&
-          steps.lint-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cache/go-build
-            ~/go/pkg/mod
-            ~/.cache/golangci-lint
-          key: ${{ steps.lint-cache.outputs.cache-primary-key }}
+      # zk reads its settings from main: the same commit that zk was built
+      # from, so the two agree. Values from other jobs reach the shell
+      # through env, never through ${{ }} inside run.
+      - name: Fetch main's commit, for zk's settings
+        shell: bash
+        env:
+          MAIN_SHA: ${{ needs.zk.outputs.main-sha }}
+        run: >-
+          git fetch --no-tags --no-recurse-submodules --depth=1
+          origin "+$MAIN_SHA:refs/remotes/origin/main"
+      # zk runs golangci-lint with main's .golangci.yml, which also turns on
+      # gofumpt, so this checks formatting too.
+      - name: zk verify --only lint
+        shell: bash
+        run: '"$RUNNER_TEMP/zk-bin/zk" verify --only lint'
 
   test:
     name: Tests and coverage
+    needs: zk
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # This job runs the pull request's code, so, as in the Lint job, its
+    # cache access is read only.
+    cache-mode: read
     steps:
+      # As in the Lint job.
+      - name: Get zk
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: zk
+          path: ${{ runner.temp }}/zk-bin
+      - name: Check zk's fingerprint
+        shell: bash
+        env:
+          SHA256: ${{ needs.zk.outputs.sha256 }}
+        run: |
+          if ! [[ $SHA256 =~ ^[0-9a-f]{64}$ ]]; then
+            echo "Build zk from main gave no fingerprint."
+            exit 1
+          fi
+          cd "$RUNNER_TEMP/zk-bin"
+          echo "$SHA256  zk" | sha256sum -c -
+          chmod +x zk
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
-      # As in the Lint job, without golangci-lint's cache.
+      # The same caches as in the Lint job. The paths must be the same as
+      # Lint's, or the two would not find the same cache.
       - name: Restore the Go caches
-        id: test-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cache/go-build
             ~/go/pkg/mod
-          key: go-test-${{ hashFiles('flake.lock', 'go.sum') }}-${{ github.sha }}
+            ~/.cache/golangci-lint
+          key: go-lint-${{ hashFiles('flake.lock', 'go.sum', '.golangci.yml') }}-${{ github.sha }}
           restore-keys: |
-            go-test-${{ hashFiles('flake.lock', 'go.sum') }}-
-      - name: Build
-        run: go build ./...
+            go-lint-${{ hashFiles('flake.lock', 'go.sum', '.golangci.yml') }}-
+      # As in the Lint job.
+      - name: Fetch main's commit, for zk's settings
+        shell: bash
+        env:
+          MAIN_SHA: ${{ needs.zk.outputs.main-sha }}
+        run: >-
+          git fetch --no-tags --no-recurse-submodules --depth=1
+          origin "+$MAIN_SHA:refs/remotes/origin/main"
+      - name: zk verify --only build
+        shell: bash
+        run: '"$RUNNER_TEMP/zk-bin/zk" verify --only build'
+      # The tests and coverage below run go test directly, inside the pull
+      # request's Nix dev shell, until zk checks coverage (M4).
       - name: Unit tests
+        shell: nix develop -c bash -euo pipefail {0}
         # Every package but e2e, which runs next. -coverprofile also lists
         # packages that have no tests, at 0%. -count=1 runs the tests even
         # when the restored cache holds results from an earlier run, which
@@ -121,6 +353,7 @@ jobs:
           go test -count=1 -cover -coverpkg=./... \
             -coverprofile="$RUNNER_TEMP/unit.out" "${pkgs[@]}"
       - name: End-to-end tests
+        shell: nix develop -c bash -euo pipefail {0}
         # With GOCOVERDIR set, e2e builds zk with coverage turned on and
         # merges every script's data there. No -cover here: go test -cover
         # would point GOCOVERDIR at a directory of its own. -count=1 as
@@ -130,6 +363,7 @@ jobs:
           GOCOVERDIR="$RUNNER_TEMP/e2e" go test -count=1 ./e2e
           go tool covdata textfmt -i="$RUNNER_TEMP/e2e" -o="$RUNNER_TEMP/e2e.out"
       - name: Coverage
+        shell: nix develop -c bash -euo pipefail {0}
         # The whole repository's coverage, unit and end-to-end tests
         # together. Coverage of the changed code waits for zk in M4; with the
         # threshold at 100%, the whole repository reaching it covers the
@@ -167,46 +401,50 @@ jobs:
               close(cmd)
               exit 1
             }' "$RUNNER_TEMP/all.out"
+
+  security:
+    name: Security
+    needs: zk
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # It uses no cache, so it gets no cache access.
+    cache-mode: none
+    steps:
       # As in the Lint job.
-      - name: Save the Go caches
-        if: >-
-          github.event_name == 'push' &&
-          steps.test-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Get zk
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          path: |
-            ~/.cache/go-build
-            ~/go/pkg/mod
-          key: ${{ steps.test-cache.outputs.cache-primary-key }}
-
-  gitleaks:
-    name: Secrets
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          # gitleaks scans every commit, not just the one checked out, so
-          # fetch the whole history.
-          fetch-depth: 0
-      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
-      # --redact keeps any secret it finds out of the log. The clone also
-      # holds every other branch, which gitleaks scans by default (--all), so
-      # a leak there would fail every run. --log-opts keeps gitleaks' other
-      # defaults and scans only HEAD's history: main's, and on a pull
-      # request the pull request's too.
-      - run: >-
-          gitleaks git --redact --no-banner
-          --log-opts='--full-history --diff-filter=tuxdb HEAD'
-
-  govulncheck:
-    name: Vulnerabilities
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
+          name: zk
+          path: ${{ runner.temp }}/zk-bin
+      - name: Check zk's fingerprint
+        shell: bash
+        env:
+          SHA256: ${{ needs.zk.outputs.sha256 }}
+        run: |
+          if ! [[ $SHA256 =~ ^[0-9a-f]{64}$ ]]; then
+            echo "Build zk from main gave no fingerprint."
+            exit 1
+          fi
+          cd "$RUNNER_TEMP/zk-bin"
+          echo "$SHA256  zk" | sha256sum -c -
+          chmod +x zk
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
-      - run: govulncheck ./...
+      # gitleaks scans every commit in the current commit's history, so this
+      # takes that whole history, which holds main's and the pull request's,
+      # with main's commit for zk's settings, as in the Lint job. No other
+      # branch: fetch-depth: 0 would take them all.
+      - name: Fetch the whole history and main's commit
+        shell: bash
+        env:
+          MAIN_SHA: ${{ needs.zk.outputs.main-sha }}
+        run: >-
+          git fetch --no-tags --no-recurse-submodules --unshallow
+          origin "+$MAIN_SHA:refs/remotes/origin/main"
+      # The security part is gitleaks, which keeps any secret it finds out
+      # of the log, and govulncheck.
+      - name: zk verify --only security
+        shell: bash
+        run: '"$RUNNER_TEMP/zk-bin/zk" verify --only security'
