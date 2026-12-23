@@ -114,6 +114,8 @@ func TestCreateCheckRunReusesConnection(t *testing.T) {
 }
 
 func TestCreateCheckRunWithoutToken(t *testing.T) {
+	// A gh without a login, never the machine's own.
+	fakeGh(t, "")
 	api, client := fakeGitHub(t, http.StatusCreated, "{}")
 	// Set but empty, then not set at all.
 	t.Setenv("GITHUB_TOKEN", "")
@@ -124,7 +126,9 @@ func TestCreateCheckRunWithoutToken(t *testing.T) {
 			}
 		}
 		err := client.CreateCheckRun(t.Context(), "owner/name", failed)
-		if err == nil || err.Error() != "GITHUB_TOKEN is not set" {
+		want := "creating the check run: no GitHub token: " +
+			"GITHUB_TOKEN is not set, and gh auth token failed: exit status 1"
+		if err == nil || err.Error() != want {
 			t.Errorf("CreateCheckRun without a token (unset %v): %v", unset, err)
 		}
 	}
@@ -191,9 +195,9 @@ func TestCreateCheckRunUnreachable(t *testing.T) {
 func TestCreateCheckRunBadURL(t *testing.T) {
 	t.Setenv("GITHUB_TOKEN", testToken)
 	err := New("http://a b").CreateCheckRun(t.Context(), "owner/name", failed)
-	want := `creating the check run: parse "http://a b/repos/owner/name/` +
-		`check-runs": `
-	if err == nil || !strings.HasPrefix(err.Error(), want) {
-		t.Errorf("CreateCheckRun at a bad URL: %v; want %q...", err, want)
+	want := "creating the check run: " +
+		"GITHUB_API_URL is not a web address like https://api.github.com"
+	if err == nil || err.Error() != want {
+		t.Errorf("CreateCheckRun at a bad URL: %v; want %q", err, want)
 	}
 }

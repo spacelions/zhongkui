@@ -47,7 +47,7 @@ github requests
 [protected]
 documents = ["AGENTS.md"]
 -- want_token.txt --
-zk: GITHUB_TOKEN is not set
+zk: creating the check run: no GitHub token: GITHUB_TOKEN is not set, and gh auth token failed: exit status 1
 -- want_no_head.txt --
 zk: required flag(s) "head" not set
 -- want_nosuch.txt --

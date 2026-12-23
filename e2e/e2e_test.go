@@ -33,6 +33,11 @@
 // compare whole. testscript passes no outside variables to the scripts, so
 // CI's own GITHUB_* variables never reach them.
 //
+// No script runs the machine's own gh, which holds a real login. A fake gh
+// sits next to zk, first on every script's PATH: it notes its arguments in
+// $WORK/gh.log and prints FAKE_GH_TOKEN, or fails as gh does without a
+// login when that is not set.
+//
 // When GOCOVERDIR is set, as in CI, zk is built with coverage. testscript
 // runs the scripts in parallel, and parallel processes writing coverage to
 // one directory can collide, so each script gets a directory of its own.
@@ -62,7 +67,7 @@ import (
 )
 
 var (
-	// binDir holds the zk binary that the scripts run.
+	// binDir holds the zk binary that the scripts run, and the fake gh.
 	binDir string
 	// coverStage holds one coverage directory per script; it is empty when
 	// GOCOVERDIR is not set.
@@ -92,6 +97,11 @@ func run(m *testing.M) int {
 	binDir = filepath.Join(tmp, "bin")
 	if err := build(binDir, coverDir != ""); err != nil {
 		report("building zk:", err)
+		return 1
+	}
+	gh := filepath.Join(binDir, "gh")
+	if err := os.WriteFile(gh, []byte(testutil.FakeGh), 0o755); err != nil {
+		report("writing the fake gh:", err)
 		return 1
 	}
 	if coverDir != "" {
@@ -183,8 +193,9 @@ func TestScripts(t *testing.T) {
 	})
 }
 
-// setup puts zk first on PATH, starts the script's fake GitHub and, when
-// coverage is on, gives the script a coverage directory of its own.
+// setup puts zk and the fake gh first on PATH, starts the script's fake
+// GitHub and, when coverage is on, gives the script a coverage directory of
+// its own.
 func setup(env *testscript.Env) error {
 	env.Setenv("PATH",
 		binDir+string(os.PathListSeparator)+env.Getenv("PATH"))

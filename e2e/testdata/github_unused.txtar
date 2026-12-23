@@ -1,0 +1,40 @@
+# SPA-212 AC5: zk --version, zk --help and zk verify do not ask for the
+# GitHub token, and work with a malformed GITHUB_API_URL and repository.
+
+# The address would reach the fake GitHub if zk used it, and gh would give a
+# token if zk asked.
+env FAKE_GH_TOKEN=token-from-gh
+env GITHUB_API_URL=$GITHUB_API_URL?x=1
+env GITHUB_REPOSITORY=owner
+
+fakenix
+exec git init -q -b main
+mkdir .zhongkui
+cp settings.toml .zhongkui/config.toml
+exec git add .zhongkui
+exec git commit -q -m 'add settings'
+
+exitcode 0 zk --version
+stdout '^zk version dev$'
+! stderr .
+
+exitcode 0 zk --help
+stdout 'zk verifies code that coding agents write\.'
+! stderr .
+
+exitcode 0 zk verify --base main
+! stdout .
+! stderr .
+# zk verify ran the declared command.
+exists built.txt
+
+! exists gh.log
+github requests
+! stdout .
+
+-- settings.toml --
+[commands]
+build = "touch built.txt"
+
+[protected]
+documents = ["AGENTS.md"]

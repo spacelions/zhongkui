@@ -1,0 +1,134 @@
+# SPA-212 AC1: with a malformed GITHUB_API_URL, or a missing or malformed
+# GITHUB_REPOSITORY, zk verdict exits 2, says which setting is wrong, sends
+# GitHub nothing and does not ask for the token. A trailing slash on the
+# address works.
+
+# Without GITHUB_TOKEN, gh would give a token, and gh.log would show that zk
+# asked for it.
+env FAKE_GH_TOKEN=token-from-gh
+env API=$GITHUB_API_URL
+# Fixed dates give the commit a fixed SHA, which the request names.
+env GIT_AUTHOR_DATE=2026-01-01T00:00:00Z
+env GIT_COMMITTER_DATE=2026-01-01T00:00:00Z
+
+exec git init -q -b main
+mkdir .zhongkui
+cp settings.toml .zhongkui/config.toml
+exec git add .zhongkui
+exec git commit -q -m 'first'
+exec git update-ref refs/remotes/origin/main main
+
+env GITHUB_REPOSITORY=owner/name
+
+# Go cannot parse it. The password in it is not repeated.
+env 'GITHUB_API_URL=http://user:secret@a b'
+exitcode 2 zk verdict --head main
+! stdout .
+cmp stderr want_address.txt
+
+# Neither http nor https.
+env GITHUB_API_URL=ftp://127.0.0.1:1
+exitcode 2 zk verdict --head main
+! stdout .
+cmp stderr want_address.txt
+
+# A port without a host.
+env GITHUB_API_URL=http://:8080
+exitcode 2 zk verdict --head main
+! stdout .
+cmp stderr want_address.txt
+
+# A lone slash is not the same as no address.
+env GITHUB_API_URL=/
+exitcode 2 zk verdict --head main
+! stdout .
+cmp stderr want_address.txt
+
+# With a user.
+env GITHUB_API_URL=http://user:secret@127.0.0.1:1
+exitcode 2 zk verdict --head main
+! stdout .
+cmp stderr want_address.txt
+
+# With a query, and with a fragment. Both reach the fake GitHub if sent.
+env GITHUB_API_URL=$API?x=1
+exitcode 2 zk verdict --head main
+! stdout .
+cmp stderr want_address.txt
+
+env GITHUB_API_URL=$API'#x'
+exitcode 2 zk verdict --head main
+! stdout .
+cmp stderr want_address.txt
+
+# The repository: missing...
+env GITHUB_API_URL=$API
+env GITHUB_REPOSITORY=
+exitcode 2 zk verdict --head main
+! stdout .
+cmp stderr want_missing.txt
+
+# ...without a name...
+env GITHUB_REPOSITORY=owner
+exitcode 2 zk verdict --head main
+! stdout .
+cmp stderr want_owner.txt
+
+env GITHUB_REPOSITORY=owner/
+exitcode 2 zk verdict --head main
+! stdout .
+cmp stderr want_slash.txt
+
+# ...with a part too many, or with a name of dots.
+env GITHUB_REPOSITORY=a/b/c
+exitcode 2 zk verdict --head main
+! stdout .
+cmp stderr want_three.txt
+
+env GITHUB_REPOSITORY=owner/..
+exitcode 2 zk verdict --head main
+! stdout .
+cmp stderr want_dots.txt
+
+github requests
+! stdout .
+! exists gh.log
+
+# A trailing slash on the address.
+env GITHUB_API_URL=$API/
+env GITHUB_REPOSITORY=owner/name
+env GITHUB_TOKEN=token-for-tests
+exitcode 0 zk verdict --head main
+! stdout .
+! stderr .
+github requests
+cmp stdout want_request.txt
+
+-- settings.toml --
+[protected]
+documents = ["AGENTS.md"]
+-- want_address.txt --
+zk: creating the check run: GITHUB_API_URL is not a web address like https://api.github.com
+-- want_missing.txt --
+zk: GITHUB_REPOSITORY is missing or malformed: creating the check run: "" is not a repository like owner/name
+-- want_owner.txt --
+zk: GITHUB_REPOSITORY is missing or malformed: creating the check run: "owner" is not a repository like owner/name
+-- want_slash.txt --
+zk: GITHUB_REPOSITORY is missing or malformed: creating the check run: "owner/" is not a repository like owner/name
+-- want_three.txt --
+zk: GITHUB_REPOSITORY is missing or malformed: creating the check run: "a/b/c" is not a repository like owner/name
+-- want_dots.txt --
+zk: GITHUB_REPOSITORY is missing or malformed: creating the check run: "owner/.." is not a repository like owner/name
+-- want_request.txt --
+POST /repos/owner/name/check-runs
+Authorization: Bearer token-for-tests
+{
+  "conclusion": "success",
+  "head_sha": "05ca691722358c70b2a9011c2beea41d6aeb08bd",
+  "name": "Protected files",
+  "output": {
+    "summary": "None of the files on the protected lists changed.",
+    "title": "No protected files changed"
+  },
+  "status": "completed"
+}
