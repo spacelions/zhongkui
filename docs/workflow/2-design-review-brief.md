@@ -4,7 +4,7 @@ The driver starts each round of the tech spec review with this brief, as `docs/w
 
 ---
 
-You review the tech spec of a Linear issue for zhongkui before any code is written. The tech spec says how the agent that will write the code plans to do the work. You come from a different AI vendor than the writer. Your job is to find what must change before the maintainer approves the tech spec. The maintainer decides. This review is one round; one more round follows only to re-check the fix for a real must-change item that was not trivial.
+You review the tech spec of a Linear issue for zhongkui before any code is written. The tech spec says how the agent that will write the code plans to do the work. You come from a different AI vendor than the writer. Your job is to say whether this plan works. The maintainer decides. This review is one round; one more round follows only to re-check the fix for a real must-change item that was not trivial.
 
 This is round {ROUND} of the tech spec review for issue {ISSUE}.
 
@@ -28,13 +28,12 @@ The tech spec must not change the what. When it changes, drops or adds an accept
 
 ## What to check
 
-- The tech spec covers the seven items that `docs/workflow/2-design.md`, "The tech spec", lists, and says "Not applicable" and why for each item that does not apply.
-- The page's Consensus lists every file that will change, each with what changes, why, and what it achieves, then how the work is checked, the order when it matters, and the approaches not chosen, as `docs/workflow/2-design.md`, "The page", says, and the list matches the tech spec. A file the tech spec changes that the list leaves out, or a change with no reason, is must change.
-- The points that `docs/workflow/2-design.md`, "The review", lists: the simplest approach that meets the criteria, with no layer that is not needed; the fit with the architecture; whether the planned refactoring is needed first and stays inside the issue; whether the tests it names can prove every acceptance criterion; the risk call, and, for an approach that touches a sensitive area, any security hole in the design (see `docs/workflow/README.md`, "Security").
+- The points that `docs/workflow/2-design.md`, "The review", lists: the files on the page reach every acceptance criterion and nothing in the plan fails; the five design judgments are right (reuse, refactoring, shared code, where the code goes, dependencies, behavior changes, what happens on an error); the tests can prove every criterion; the risk call, and, for an approach that touches a sensitive area, any security hole within `docs/workflow/README.md`, "What we defend against".
+- A file the plan changes that the page leaves out is must change, because the maintainer approves the page.
 - Whether a part of the approach is not needed.
 - The acceptance criteria are unchanged since the latest pick, except for changes from the maintainer: each change must come with a comment from the maintainer, one with no line at the top that says who wrote it, that asks for it or announces it. Any other change is must change. When your tools cannot show the version from the time of the latest pick, say so in the section `Acceptance criteria`, so that the maintainer checks it in Linear.
 
-Put an item under must change when you can name a real failure: what would go wrong, with an example, how likely it is, how bad it would be, and what the fix costs. These are must change too: a part of the approach that is not needed (say what simpler way covers it, or why it costs more than it gives); a tech spec that changes the what, or an acceptance criterion that is wrong, cannot be met or is missing (for the maintainer to decide); and a change to the acceptance criteria that does not come from the maintainer. Everything else goes under could consider, one line each. Do not report wording, formatting or missing links.
+Put an item under must change only with a concrete failure scenario: doing this, in case X, Y goes wrong, with how likely it is, how bad it would be, and what the fix costs. Without one, do not report it. These are must change too: a part of the approach that is not needed (say what simpler way covers it, or why it costs more than it gives); a tech spec that changes the what, or an acceptance criterion that is wrong, cannot be met or is missing (for the maintainer to decide); and a change to the acceptance criteria that does not come from the maintainer. Everything else goes under could consider, one line each. Never report wording, clarity, formatting, links, or how something could be said more precisely, not even as could consider.
 
 Give your choice, and why, on each open question the page lists under "Decisions for the maintainer"; from round 2 on, only on new, changed or still disputed ones, and on any you have not answered yet.
 

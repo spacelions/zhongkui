@@ -24,7 +24,7 @@ The reviewer checks only that:
 
 1. the work is worth doing, and so is each part of it: what goes wrong without it, whether something that exists already covers it, and whether a smaller version would do. This is checked first;
 2. the what is right: it agrees with the PRD, the milestone and the repository's documents, matches what the program really does today, gives the issues after it what they need, says only what, and its risk section says rightly whether the issue touches a sensitive area (see `docs/workflow/README.md`, "Security");
-3. each acceptance criterion can be checked: it is a result you can observe, and every behavior the draft asks for has one.
+3. each acceptance criterion can be checked: it is a result you can observe, every behavior the draft asks for has one, and together they really show that the goal is met.
 
 Looking for a way that wrong code could pass the criteria is not this step's job: the pull request review does it, with the code and the tests in front of it.
 
