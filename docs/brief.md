@@ -27,7 +27,7 @@ zhongkui is for a maintainer who lets coding agents implement well-specified iss
   - security scanners.
 - **Local agents from two vendors.** An agent from one vendor writes the code and its end-to-end tests from the acceptance criteria. An agent from the other vendor reviews the code and tests against those criteria, and never edits files. By default, Claude writes and Gemini reviews. The roles can be switched, but a vendor never accepts code that it changed.
 - **`zk pick`** claims a Linear issue and opens a session in which the agent that will write the code writes the tech spec: how it will meet the issue's acceptance criteria. An issue that needs no tech spec goes straight to a coding session.
-- **`zk patrol`** moves the work forward. It scans Linear for issues due for a round of the issue review or the tech spec review, answered clarifications, maintainer comments with no reply and issues whose tech spec is approved or skipped and that wait for their coding session, and GitHub for open pull requests. It starts the issue and tech spec reviews, opens the coding session once the maintainer has approved the tech spec, runs the acceptance review, fixes failures and review comments, and asks the owner (the person who picked the issue; the maintainer in v1) when it is unsure.
+- **`zk patrol`** moves the work forward. It scans Linear for issues and tech specs that the maintainer approved with a comment and that have not moved on yet, approved issues to start, issues due for a round of the issue review or the tech spec review, answered clarifications, maintainer comments with no reply and issues whose tech spec is approved or skipped and that wait for their coding session, and GitHub for open pull requests. It starts the issue and tech spec reviews, opens the coding session once the maintainer has approved the tech spec, runs the acceptance review, fixes failures and review comments, and asks the owner (the person who approved the issue; the maintainer in v1) when it is unsure.
 - **`zk rules`** turns the maintainer's review comments into rules, and makes each rule a machine check whenever possible.
 - **Linear** holds the what and the why, and the tech spec that says how the work will be done: issues, acceptance criteria, tech specs and clarifications. **GitHub** holds the code, checks and reviews.
 
@@ -44,7 +44,7 @@ On its own repository, zhongkui goes through two phases:
 - Run as a hosted service, or let others use anyone's subscription.
 - Run agents in CI, or hold any AI vendor's credentials in CI.
 - Merge pull requests. In v1, the maintainer merges every one by hand.
-- Pick the next issue by itself (not in v1).
+- Decide what is worth doing. The maintainer chooses the work by approving issues, and `zk` starts only approved ones.
 - Run as a daemon or schedule processes. `zk` keeps no task state of its own: each run reads GitHub and Linear, acts, and exits.
 - Build its core flow on one vendor's built-in features, such as `/code-review`, `/steward` or Managed Agents.
 - Do free-form "take a look at this PR" reviews.

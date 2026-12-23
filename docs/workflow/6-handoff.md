@@ -4,21 +4,22 @@ What the maintainer is shown when a pull request is handed over.
 
 ## Entry
 
-Step 5 is done. A documentation-only pull request that changes no protected file skips step 5: the driver moves it to Code Awaiting Approval once CI passes, and "Done" and "Going back" below still apply to it. A planned pull request that got the protected-document review enters here too.
+Step 5 is done. A documentation-only pull request that changes no protected file skips step 5 and enters here once CI passes. A planned pull request that got the protected-document review enters here too.
 
 ## Work
 
-The writer brings the page at the top of the pull request description up to date (see `docs/workflow/README.md`, "The maintainer's page"), and the driver links the pull request from the Linear issue. The page is the acceptance report that `docs/done.md`, "Ready for review", asks for. Besides its four parts, kept short:
+The writer writes the page at the top of the pull request description, or brings it up to date when the pull request was handed over before (see `docs/workflow/README.md`, "The maintainer's page"), and the driver links the pull request from the Linear issue. The page is the acceptance report that `docs/done.md`, "Ready for review", asks for. Besides its four parts, kept short:
 
 - the "Latest" line names the commit the page is about, marked "local output", because it was made on a local machine and not by CI; the review rounds and must-change items; "No tech spec" when the issue skipped step 2; and what the maintainer needs to do: a normal merge or an admin merge, and whether there is evidence to confirm after the merge;
 - Consensus includes the important problems that the reviews found and fixed, and what was not changed, and why;
 - Cost and risk includes what was not verified (see `docs/done.md`, "Not verified") and, for every pull request other than a planned protected-document pull request, whether it made any statement in a protected document out of date, and whether its edits to protected documents only bring statements up to date without changing a rule;
 - Decisions for the maintainer includes the items that "Highlighted, not failed" below lists, such as declined findings and resolved conflicts;
+- after the four parts, a list of the acceptance criteria, each with its actual evidence, such as a link to the test and its result;
 - the folded details below the page say which agents ran, with each one's vendor and model, and which reviews were skipped and why, such as the feature reviewer's scan matching no rule.
 
 Before saving the page, the writer scans it for secrets.
 
-Once the page is up to date, the driver moves the Linear issue to Code Awaiting Approval.
+Once the page is written, the driver moves the Linear issue to Code Awaiting Approval.
 
 ## Done
 

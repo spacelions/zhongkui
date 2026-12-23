@@ -4,7 +4,7 @@ How the agent that will write the code says how it will do the work, before it w
 
 ## Entry
 
-The maintainer picks an issue in Todo, and the issue moves to Design In Progress. `zk pick <issue>` will do this and open the session that writes the tech spec; until then, the driver does it by hand.
+The driver picks an approved issue in Todo and moves it to Design In Progress (see `docs/workflow/1-issue-review.md`, "Done"). `zk pick <issue>` will do this and open the session that writes the tech spec; until then, the driver does it by hand.
 
 ### Skipping this step
 
@@ -67,11 +67,11 @@ The page (see `docs/workflow/README.md`, "The maintainer's page") is about the t
 
 ### Statuses
 
-The maintainer's pick moves the issue from Todo to Design In Progress. The driver keeps it there while the writer and the reviewer go back and forth, moves it to Design Needs Input for a clarification (see "Going back"), and moves it to Design Awaiting Approval once the review is done and the page is up to date. When the maintainer comments there instead of approving, the driver moves it back to Design In Progress (see "Going back"). After approving the tech spec, the maintainer moves the issue to Code In Progress (see "Done"). No agent ever moves an issue from the Design stage to the Code stage.
+The pick moves the issue from Todo to Design In Progress. The driver keeps it there while the writer and the reviewer go back and forth, moves it to Design Needs Input for a clarification (see "Going back"), and moves it to Design Awaiting Approval once the review is done and the page is up to date. When the maintainer comments there instead of approving, the driver moves it back to Design In Progress (see "Going back"). Once the tech spec is approved, the driver moves the issue to Code In Progress (see "Done").
 
 ## Done
 
-The maintainer approves the tech spec with the approval comment (see `docs/workflow/README.md`, "The maintainer's comments"), and then moves the issue to Code In Progress. Whether a tech spec is approved depends on that comment alone (see "Approval"): the move to Code In Progress is not an approval on its own. No agent ever posts that comment.
+The maintainer approves the tech spec with the approval comment (see `docs/workflow/README.md`, "The maintainer's comments"). The driver then checks that it counts as approved (see "Approval") and moves the issue to Code In Progress; it never makes that move without the comment. Whether a tech spec is approved depends on that comment alone (see "Approval"): the move to Code In Progress is not an approval on its own. No agent ever posts that comment.
 
 ### Approval
 
@@ -93,4 +93,4 @@ When the driver (by hand until M5, then `zk patrol`) finds an issue in Code In P
 - When the maintainer comments on an issue in Design Awaiting Approval instead of approving it, the driver handles the comments (see `docs/workflow/README.md`, "The maintainer's comments") and moves the issue back to Design In Progress. The writer brings the tech spec up to date, one new round reviews the change, numbered on from the earlier ones, and the writer brings the page up to date before the issue goes back to Design Awaiting Approval.
 - When the maintainer changes the acceptance criteria, the issue stays in this step: the tech spec follows the change, and the change is highlighted as usual (see `docs/workflow/6-handoff.md`, "Highlighted, not failed").
 - To drop the work, the maintainer moves the issue to Canceled. No agent ever cancels an issue.
-- When the issue is released with `zk release`, in the Design stage or the Code stage alike, it goes back to Todo, and the tech spec section is marked "May be stale". The next pick reviews the tech spec again: the writer brings it up to date and removes the mark, and one new round reviews it, numbered on from the earlier ones.
+- When the issue is released with `zk release`, in the Design stage or the Code stage alike, it goes back to Todo, and the tech spec section is marked "May be stale". The driver does not pick it again until the maintainer says to go on; when the maintainer has already asked for this step (see `docs/workflow/5-pr-review.md`, "Going back"), that is the answer. When an agent gave the issue up, the driver says why in a comment on the issue. The next pick reviews the tech spec again: the writer brings it up to date and removes the mark, and one new round reviews it, numbered on from the earlier ones.
