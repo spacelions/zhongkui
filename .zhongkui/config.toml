@@ -87,6 +87,8 @@ files = [
   # configuration, which replaces the built-in rules, and an ignore list
   ".gitleaks.toml",
   ".gitleaksignore",
+  # git attributes can hide a change from reviewers, in any directory
+  "**/.gitattributes",
   # environment
   "flake.nix",
   "flake.lock",
