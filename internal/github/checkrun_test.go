@@ -31,7 +31,7 @@ func fakeGitHub(
 
 // failed is the check run that these tests create.
 var failed = CheckRun{
-	Name:       "protected files",
+	Name:       "Protected files",
 	HeadSHA:    "0123456789abcdef0123456789abcdef01234567",
 	Status:     "completed",
 	Conclusion: "failure",
@@ -60,7 +60,7 @@ Authorization: Bearer token-for-tests
 {
   "conclusion": "failure",
   "head_sha": "0123456789abcdef0123456789abcdef01234567",
-  "name": "protected files",
+  "name": "Protected files",
   "output": {
     "summary": ` + summary + `,
     "title": "Protected files changed"

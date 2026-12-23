@@ -1,6 +1,6 @@
 # SPA-155 AC1: when the --head commit touched no protected file since it
 # forked from origin/main, zk verdict sends GitHub one request, and only
-# that one: it creates the "protected files" check run, a success, on the
+# that one: it creates the "Protected files" check run, a success, on the
 # commit's full SHA in the GITHUB_REPOSITORY repository, with the token in
 # GITHUB_TOKEN. It prints nothing and exits 0. zk --help lists the verdict
 # command, and zk verdict --help lists --head.
@@ -70,7 +70,7 @@ Authorization: Bearer token-for-tests
 {
   "conclusion": "success",
   "head_sha": "70553450ad7304371ceb905cd62fdffa391f5596",
-  "name": "protected files",
+  "name": "Protected files",
   "output": {
     "summary": "None of the files on the protected lists changed.",
     "title": "No protected files changed"
@@ -83,7 +83,7 @@ Authorization: Bearer token-for-tests
 {
   "conclusion": "success",
   "head_sha": "ebc08244ecebd7c9f6127d88814d1b811f84c9a9",
-  "name": "protected files",
+  "name": "Protected files",
   "output": {
     "summary": "None of the files on the protected lists changed.",
     "title": "No protected files changed"

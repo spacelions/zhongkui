@@ -74,7 +74,7 @@ Authorization: Bearer token-for-tests
 {
   "conclusion": "failure",
   "head_sha": "625af790ed3298516f6b2bb07fef8f809f59266a",
-  "name": "protected files",
+  "name": "Protected files",
   "output": {
     "summary": "These files on the protected lists changed:\n\n```\n.github/workflows/ci.yml\nAGENTS.md\n```",
     "title": "Protected files changed"
@@ -87,7 +87,7 @@ Authorization: Bearer token-for-tests
 {
   "conclusion": "failure",
   "head_sha": "a404f9c86c79e6a50ea2dd6374d5301a98b2cceb",
-  "name": "protected files",
+  "name": "Protected files",
   "output": {
     "summary": "These files on the protected lists changed:\n\n```\n.zhongkui/flake.nix\n.zhongkui/notes.md\nAGENTS.md\ndocs/brief.md\nflake.nix\n```",
     "title": "Protected files changed"
