@@ -90,6 +90,17 @@ exitcode 2 zk verdict --head main
 ! stdout .
 cmp stderr want_dots.txt
 
+# A good name does not make up for the owner: missing, or made of dots.
+env GITHUB_REPOSITORY=/name
+exitcode 2 zk verdict --head main
+! stdout .
+cmp stderr want_no_owner.txt
+
+env GITHUB_REPOSITORY=../name
+exitcode 2 zk verdict --head main
+! stdout .
+cmp stderr want_dots_owner.txt
+
 github requests
 ! stdout .
 ! exists gh.log
@@ -119,6 +130,10 @@ zk: GITHUB_REPOSITORY is missing or malformed: creating the check run: "owner/" 
 zk: GITHUB_REPOSITORY is missing or malformed: creating the check run: "a/b/c" is not a repository like owner/name
 -- want_dots.txt --
 zk: GITHUB_REPOSITORY is missing or malformed: creating the check run: "owner/.." is not a repository like owner/name
+-- want_no_owner.txt --
+zk: GITHUB_REPOSITORY is missing or malformed: creating the check run: "/name" is not a repository like owner/name
+-- want_dots_owner.txt --
+zk: GITHUB_REPOSITORY is missing or malformed: creating the check run: "../name" is not a repository like owner/name
 -- want_request.txt --
 POST /repos/owner/name/check-runs
 Authorization: Bearer token-for-tests

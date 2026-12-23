@@ -174,15 +174,26 @@ func TestTokenInterrupted(t *testing.T) {
 	go func() {
 		done <- client.CreateCheckRun(ctx, "owner/name", failed)
 	}()
-	// Opening a FIFO waits for its other end, so this returns once gh's
-	// child runs.
-	alive, err := os.Open("alive")
-	if err != nil {
-		t.Fatal(err)
+	// Opening a FIFO waits for its other end, so alive opens once gh's child
+	// runs. A call that returns before that fails the test.
+	var alive *os.File
+	opened := make(chan error, 1)
+	go func() {
+		var err error
+		alive, err = os.Open("alive")
+		opened <- err
+	}()
+	select {
+	case err := <-opened:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case err := <-done:
+		t.Fatalf("CreateCheckRun returned before gh's child ran: %v", err)
 	}
 	defer func() { _ = alive.Close() }()
 	cancel()
-	err = <-done
+	err := <-done
 	want := "creating the check run: " +
 		"gh auth token was interrupted: context canceled"
 	if !errors.Is(err, context.Canceled) || err.Error() != want {
@@ -214,6 +225,14 @@ func TestTokenPipeHeldOpen(t *testing.T) {
 		"echo token-from-gh\n"+
 		"sh -c 'read -r line <release' &\n")
 	_, client := fakeGitHub(t, http.StatusCreated, "{}")
+	// Opened for reading and writing, release opens and takes the line at the
+	// end without waiting for the other process. So a call that returns early,
+	// even before gh ran, fails the test instead of hanging it.
+	release, err := os.OpenFile("release", os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = release.Close() }()
 	done := make(chan error, 1)
 	go func() {
 		done <- client.CreateCheckRun(t.Context(), "owner/name", failed)
@@ -230,7 +249,7 @@ func TestTokenPipeHeldOpen(t *testing.T) {
 		t.Error("CreateCheckRun still waits for the process that gh left")
 	}
 	// Let the process that was left behind finish.
-	if err := os.WriteFile("release", []byte("done\n"), 0o600); err != nil {
+	if _, err := release.WriteString("done\n"); err != nil {
 		t.Fatal(err)
 	}
 }
