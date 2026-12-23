@@ -16,7 +16,7 @@ The coding agent, or a fixing round, has committed its work and is ready to push
 
 Commit messages and pull request titles follow `<type>(<component>)[SPA-<number>]: title`.
 
-- `<type>` is one of `feat`, `chore`, `build`, `fix`, `style`, `docs` or `refactor`.
+- `<type>` is one of `feat`, `chore`, `build`, `fix`, `style`, `docs`, `refactor` or `test`.
 - `<component>` is the module you changed. For a change outside the modules, it is the document or the area, such as `workflow`, `ci` or `nix`.
 - `SPA-0` is only for work with no issue.
 

@@ -38,6 +38,10 @@
 // GH_HOST in $WORK/gh.log and prints FAKE_GH_TOKEN for a host in
 // FAKE_GH_HOSTS, or else fails as gh does without a login.
 //
+// Each script also gets a copy of .zhongkui/check-titles, the check of
+// commit and pull request titles, in $WORK. Reading it here makes go test
+// run the scripts again when it changes, instead of using a cached result.
+//
 // When GOCOVERDIR is set, as in CI, zk is built with coverage. testscript
 // runs the scripts in parallel, and parallel processes writing coverage to
 // one directory can collide, so each script gets a directory of its own.
@@ -213,6 +217,9 @@ func setup(env *testscript.Env) error {
 		env.Setenv(name, value)
 	}
 	startGitHub(env)
+	if err := copyTitleCheck(env.WorkDir); err != nil {
+		return err
+	}
 	if coverStage == "" {
 		return nil
 	}
@@ -222,6 +229,17 @@ func setup(env *testscript.Env) error {
 	}
 	env.Setenv("GOCOVERDIR", dir)
 	return nil
+}
+
+// copyTitleCheck copies the title check into the script's directory.
+func copyTitleCheck(dir string) error {
+	script, err := os.ReadFile(
+		filepath.Join("..", ".zhongkui", "check-titles"),
+	)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, "check-titles"), script, 0o600)
 }
 
 // exitCode runs a program and checks its exit code, keeping its stdout and

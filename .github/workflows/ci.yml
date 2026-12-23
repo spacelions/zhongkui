@@ -291,6 +291,31 @@ jobs:
       - name: zk verify --only lint
         shell: bash
         run: '"$RUNNER_TEMP/zk-bin/zk" verify --only lint'
+      # The titles of the pull request and of its commits, checked here
+      # because Lint is already required. It runs even when lint failed, and
+      # comes last so that a bad title never keeps lint from running.
+      #
+      # The pull request's title is read now, not taken from the event, so
+      # that rerunning the job picks up a corrected one. A title edited after
+      # the last run is not checked again. Titles reach the shell only
+      # through variables, never through ${{ }} inside run. The head commit
+      # is the pull request's own, not the merge commit checked out here,
+      # and finding its new commits takes the whole history.
+      - name: Check the titles
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          title=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$NUMBER" --jq .title)
+          git fetch --no-tags --no-recurse-submodules --unshallow origin \
+            +refs/heads/main:refs/remotes/origin/main
+          status=0
+          bash .zhongkui/check-titles title "$title" || status=1
+          bash .zhongkui/check-titles commits "$HEAD_SHA" || status=1
+          exit "$status"
 
   test:
     name: Tests and coverage
