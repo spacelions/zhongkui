@@ -41,7 +41,7 @@ Write for the writer, in English: short, technical words allowed. The maintainer
 - First line: `**Round {ROUND} security review ({REVIEWER})**`.
 - Second line, the verdict: `**Changes needed**` or `**Nothing must change**`.
 - If there was an earlier security review round, `Last round`: one line for each point from the last round, saying whether it is settled.
-- Then `Must change` and `Could consider`, each a numbered list, or `None`. Each must-change item: a one-line title, then at most three sentences: the problem, the abuse or failure (how likely, how bad), and the fix and what it costs. Add the technical detail only when the writer needs it, in a `<details><summary>Details</summary>` block.
+- Then `Must change` and `Could consider`, each a numbered list, or `None`. Each must-change item: a one-line title, then at most three sentences: the problem, the abuse or failure (how likely, how bad), and the fix and what it costs. A point about specific code links to its exact lines with a GitHub permalink at the reviewed commit (`https://github.com/spacelions/zhongkui/blob/<commit>/<path>#L<from>-L<to>`), which GitHub shows as a code snippet. Add other detail only when the writer needs it, in a `<details><summary>Details</summary>` block.
 - After posting, print the review's URL.
 
 ## Rules for this session

@@ -38,7 +38,7 @@ Write for the writer, in English: short, technical words allowed. The maintainer
 - `Scan`: whether a security review is needed, and which rule or sensitive area matched.
 - When the pull request links an issue, `Tech spec`: whether the issue's tech spec is approved or the issue really skips step 2, and, in a round that reviewed the code, whether the change deviates from the tech spec.
 - In a round that reviewed the code, `Protected documents`: whether the change made any statement in a protected document out of date, and, when it edited protected documents, whether those edits only bring statements up to date without changing a rule.
-- Then `Must change` and `Could consider`, each a numbered list, or `None`. Each must-change item: a one-line title, then at most three sentences: the problem, what would really go wrong (how likely, how bad), and the fix and what it costs. Add quoted code, commands or links only when the writer needs them, in a `<details><summary>Details</summary>` block.
+- Then `Must change` and `Could consider`, each a numbered list, or `None`. Each must-change item: a one-line title, then at most three sentences: the problem, what would really go wrong (how likely, how bad), and the fix and what it costs. A point about specific code links to its exact lines with a GitHub permalink at the reviewed commit (`https://github.com/spacelions/zhongkui/blob/<commit>/<path>#L<from>-L<to>`), which GitHub shows as a code snippet. Add other detail only when the writer needs it, in a `<details><summary>Details</summary>` block.
 - After posting, print the review's URL.
 
 ## Rules for this session
