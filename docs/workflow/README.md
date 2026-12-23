@@ -6,20 +6,20 @@ This folder says how work on an issue moves through zhongkui: one document for e
 
 Work on an issue goes through six steps. Each step's document says when work enters the step, what happens in it, when it is done, where the work goes back to when something goes wrong, and which Linear statuses it uses and who sets them.
 
-1. [Issue review](1-issue-review.md): the other vendor's AI reviews whether the draft issue is worth doing and whether its criteria really check the goal, and the maintainer approves it. Its brief is [1-issue-review-brief.md](1-issue-review-brief.md). A simple issue skips this review (see the step's document).
-2. [Tech spec review](2-design.md): once the maintainer picks the issue, the agent that will write the code writes how it will do the work, the other vendor's AI reviews whether that plan works, and the maintainer approves it. Its brief is [2-design-review-brief.md](2-design-review-brief.md).
+1. [Issue review](1-issue-review.md): the other vendor's AI reviews whether the draft issue is worth doing and whether its criteria really check the goal, and the maintainer approves it. Its brief is [1-issue-review-brief.md](1-issue-review-brief.md). The driver decides whether an issue needs this review (see the step's document).
+2. [Tech spec review](2-design.md): once the maintainer has approved the issue, the agent that will write the code writes how it will do the work, the other vendor's AI reviews whether that plan works, and the maintainer approves it. Its brief is [2-design-review-brief.md](2-design-review-brief.md).
 3. [Build](3-build.md): the coding agent writes the code and its tests, following the approved tech spec, and checks them against `docs/done.md` before it pushes.
 4. [Push and CI](4-push-and-ci.md): the git hooks and CI run the hard checks.
 5. [Pull request review](5-pr-review.md): the other vendor's AI reviews the features first, then the code and, for a change that touches a sensitive area, the security. Its briefs are [5-pr-review-brief.md](5-pr-review-brief.md) and [5-security-review-brief.md](5-security-review-brief.md).
-6. [Hand-over](6-handoff.md): the writer brings the maintainer's page up to date, and the maintainer merges.
+6. [Hand-over](6-handoff.md): the writer writes the maintainer's page, and the maintainer merges.
 
 When something fails, the work goes back: a failed check or review goes to fixing (see "Fixing"), and a question that only the maintainer can answer becomes a clarification (see "Linear statuses"). Each step's "Going back" section says where.
 
 ## Who moves the work
 
-The maintainer acts at six main points: approving an issue, picking it, approving a tech spec, answering a clarification, merging a pull request, and confirming the evidence after the merge of a change that only GitHub can run or enforce (see `docs/done.md`, "Evidence"). The maintainer may also comment, and work on the rules, at any time; neither waits for a step.
+The maintainer acts at five main points: approving an issue, approving a tech spec, answering a clarification, merging a pull request, and confirming the evidence after the merge of a change that only GitHub can run or enforce (see `docs/done.md`, "Evidence"). The maintainer may also comment, and work on the rules, at any time; neither waits for a step.
 
-Everything else is moved by the driver. Until `zk patrol` is built (M5), the driver is the agent session that stands in for `zk`: it writes the issue draft, starts each review, posts on Linear, and moves the work from step to step by hand. Once `zk patrol` runs, it is the driver: it scans Linear for issues due for a round of the issue review or the tech spec review, answered clarifications, maintainer comments with no reply, and issues in Code In Progress with no pull request or only draft pull requests, and GitHub for open pull requests. Picking an issue stays with the maintainer.
+The maintainer chooses the work by approving issues; the driver then picks an approved issue and starts it, without being asked again (see `docs/workflow/1-issue-review.md`, "Done"). Everything else is moved by the driver too. Until `zk patrol` is built (M5), the driver is the agent session that stands in for `zk`: it writes the issue draft, starts each review, posts on Linear, and moves the work from step to step by hand. Once `zk patrol` runs, it is the driver: it scans Linear for approved issues to start, issues due for a round of the issue review or the tech spec review, answered clarifications, maintainer comments with no reply, and issues in Code In Progress with no pull request or only draft pull requests, and GitHub for open pull requests.
 
 For an issue in Code In Progress with no pull request, or only draft pull requests, the driver checks that the issue's tech spec is approved, or that the issue skips step 2 (see `docs/workflow/2-design.md`, "Approval" and "Skipping this step"). If neither holds, it moves the issue back to the last status it had before it entered the Code stage, as Linear's status history shows, and says so in a comment on the issue. Otherwise the issue stays in Code In Progress, and the driver opens the coding session when the issue has no pull request at all.
 
@@ -43,7 +43,7 @@ The first word of a status says the stage: Spec is the issue review (step 1), De
 | Spec In Progress | Backlog | an agent |
 | Spec Needs Input | Backlog | the maintainer answers or decides |
 | Spec Awaiting Approval | Backlog | the maintainer approves the issue |
-| Todo | Unstarted | the maintainer picks the issue |
+| Todo | Unstarted | an agent starts the issue; after a release, the maintainer says whether to go on |
 | Design In Progress | Started | an agent |
 | Design Needs Input | Started | the maintainer answers or decides |
 | Design Awaiting Approval | Started | the maintainer approves the tech spec, with an approval comment |
@@ -54,7 +54,7 @@ The first word of a status says the stage: Spec is the issue review (step 1), De
 | Canceled | Canceled | nobody |
 | Duplicate | Duplicate | nobody |
 
-A clarification is a question that only the maintainer can answer, or a decision that only the maintainer can make. While it waits, the issue is in its stage's Needs Input status; once the maintainer answers in a comment, the driver moves the issue back to its stage's In Progress status. Only the maintainer approves an issue, picks it, approves a tech spec, merges, or cancels an issue. Each step's document says which statuses it uses and who sets them.
+A clarification is a question that only the maintainer can answer, or a decision that only the maintainer can make. While it waits, the issue is in its stage's Needs Input status; once the maintainer answers in a comment, the driver moves the issue back to its stage's In Progress status. Only the maintainer approves an issue, approves a tech spec, merges, or cancels an issue. Each step's document says which statuses it uses and who sets them.
 
 Linear's GitHub automations stay on: creating a branch or opening a draft pull request moves the linked issue to Code In Progress, opening a pull request for review or asking someone to review it moves the issue to Code Awaiting Approval, and the merge moves it to Done. They can move an issue wrongly: an issue in the Spec or Design stage, or in Todo, moved to Code In Progress, which is not an approval (see `docs/workflow/2-design.md`, "Approval"); or an issue moved to Code Awaiting Approval when its pull request was just opened and CI and the reviews have not run, which falsely says that it is ready to merge. When the driver finds such a move, it moves the issue back to the last status it had before the wrong moves, as Linear's status history shows, and says so in a comment on the issue. For example, when a branch and a pull request were opened for an issue in Design Awaiting Approval, the automations move it to Code In Progress and then to Code Awaiting Approval, and the driver moves it back to Design Awaiting Approval.
 
@@ -96,22 +96,22 @@ Every other outside write is denied. The driver sets this up in the tool's permi
 
 Every comment that an agent posts, on Linear or on GitHub, opens with a line that says who wrote it and, for a round's comments, which round. This covers the writer's replies as well as the reviewers' comments. In v1 everyone posts under the maintainer's accounts, so a comment without that line is the maintainer's.
 
-Two of the maintainer's comments have fixed words, because a program looks for them: "批准方案" or "tech spec approved" approves a tech spec, and "不用技术方案" or "no tech spec needed" says that an issue needs no tech spec (see `docs/workflow/2-design.md`). Either language counts, and letter case, spaces around the phrase and punctuation at its end do not matter. The comment holds only the phrase and no line that says who wrote it, so a quote or a passing mention never counts.
+Two of the maintainer's comments have fixed words, because a program looks for them: "批准方案" or "tech spec approved" approves a tech spec, and "不用技术方案" or "no tech spec needed" says that an issue needs no tech spec (see `docs/workflow/2-design.md`), and on an issue in Spec Awaiting Approval also approves the issue (see `docs/workflow/1-issue-review.md`, "Done"). Either language counts, and letter case, spaces around the phrase and punctuation at its end do not matter. The comment holds only the phrase and no line that says who wrote it, so a quote or a passing mention never counts.
 
 Before each step, the driver reads the maintainer's new comments on the issue, handles each one like a review item, in one of the ways that "Handling review comments" lists, and replies under it. A coding agent still never writes to Linear (see "Asking and reporting"): it hands its reply to the driver, who posts it. Once `zk patrol` runs, it lists the issues with a maintainer comment that has no reply.
 
 ## The maintainer's page
 
-What the maintainer approves, an issue, a tech spec or a pull request, is one short page at the top of the issue's description (steps 1 and 2) or of the pull request's description (steps 3 to 6). The maintainer judges the work from this page alone, without reading the code or the comments. It is in plain English and has four parts:
+What the maintainer approves, an issue, a tech spec or a pull request, is one short page at the top of the issue's description (steps 1 and 2) or of the pull request's description (step 6). A pull request's page is written when the pull request is handed to the maintainer, so that its Consensus says what was really agreed; until then the description holds only what changed, the evidence and the handoff note. The maintainer judges the work from this page alone, without reading the code or the comments. It is in plain English and has four parts:
 
 - **Worth doing** on an issue's page (step 1): first a clear yes or no, then the problem the work solves, what happens without it, and whether something that exists already covers it. **Problem** on a tech spec's or a pull request's page: what is wrong or missing.
 - **Consensus**: what the writer and the reviewer agreed: what will and will not be done, the important choices and why; on a tech spec's page, the design judgments and then the files that will change, each with why and what it achieves (see `docs/workflow/2-design.md`, "The page"). A choice that overturns or changes an earlier decision of the maintainer is always said here.
 - **Cost and risk**: what it costs, and what could go wrong, with how likely and how bad, in plain words.
 - **Decisions for the maintainer**: each point that only the maintainer can decide, including anything the writer and the reviewer still disagree on, each with a recommendation; or "None".
 
-A "Latest" line above the page says where the work is, what the maintainer has to do now, and how many review rounds there were with how many must-change items each. During stabilization these numbers are kept: if the tech spec review keeps passing in one round and finding nothing, it is cut or made lighter. Below the page, folded away, come the details for agents: in an issue, its acceptance criteria and the rest of the draft; in step 2, the tech spec; in a pull request, the handoff note.
+A "Latest" line above the page says where the work is, what the maintainer has to do now, and how many review rounds there were with how many must-change items each. During stabilization these numbers are kept: if the tech spec review keeps passing in one round and finding nothing, it is cut or made lighter. Below the page, folded away, come the details for agents: in an issue, its acceptance criteria and the rest of the draft; in step 2, the tech spec; in a pull request, the handoff note and the rest of the details for reviewers.
 
-After every discussion, such as each review round or each answer from the maintainer, the writer rewrites the page and the "Latest" line so that they are current. Each thing is said once. The review history stays in the comments, and there is no separate summary. Three limits apply:
+After every discussion, such as each review round or each answer from the maintainer, the writer rewrites the page and the "Latest" line so that they are current; on a pull request that has no page yet, it brings the description up to date. Each thing is said once. The review history stays in the comments, and there is no separate summary. Three limits apply:
 
 - In step 2, the writer changes only the "Latest" line, the page, the tech spec and the "Approved issue" section (see `docs/workflow/2-design.md`, "The tech spec"), and never the acceptance criteria.
 - When the writer rewrites a pull request's description, it keeps what is still true in the handoff note: the trade-offs, the approaches tried and given up, the pitfalls, and the local deviations from the tech spec.
@@ -212,7 +212,7 @@ Until `zk patrol` runs acceptance, the pull request review in `docs/workflow/5-p
 
 ## Changing these rules
 
-The rules in this folder change only between milestones, after a look back at the milestone that just ended. During a milestone, what does not work well is written down for that look back. The one exception is a rule that deadlocks the workflow or a security problem: it may change at once, with the maintainer's yes.
+The rules in this folder change only between milestones (the rules for code may change at any time: see `docs/rules/README.md`, "Where rules come from"), after a look back at the milestone that just ended. During a milestone, what does not work well is written down for that look back. The one exception is a rule that deadlocks the workflow or a security problem: it may change at once, with the maintainer's yes.
 
 ## For agents that change files
 
@@ -245,7 +245,7 @@ In your own shell, prefer `fd`, `rg`, `eza`, `bat` and `sd` over `find`, `grep`,
 
 ### Handling review comments
 
-A member is anyone with write access to the repository. The owner is the person who picked the issue; in v1, that is the maintainer.
+A member is anyone with write access to the repository. The owner is the person who approved the issue; in v1, that is the maintainer.
 
 Reply to every comment from a member, and to every finding of a step 5 reviewer: the pull request review and the security review. Give each one exactly one of these outcomes:
 

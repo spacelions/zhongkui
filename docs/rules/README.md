@@ -11,6 +11,7 @@ The files in `docs/rules/`, `.golangci.yml` and `analyzers/` are protected (see 
 
 - New rules are learned from real problems, such as one that the maintainer's review comments or a refactoring review found. `zk rules` drafts rules from the maintainer's review comments and opens a rules pull request.
 - Every rule learned from a problem must pass the four questions below. A boundary rule that `docs/architecture.md` requires for a new module follows that document instead.
+- Rules for code, hard and soft, may change at any time, once the maintainer approves. A rule learned from a task is proposed as soon as the task is done. The workflow rules in `docs/workflow/` change only between milestones (see `docs/workflow/README.md`, "Changing these rules").
 - Every rule records its source: the review comment or issue it came from, the document that set it, or the maintainer's standing rules, which were carried over from earlier projects and from the design discussion.
 - A rules pull request that adds a hard rule includes that rule's baseline entries (see `docs/done.md`, "Baseline").
 
