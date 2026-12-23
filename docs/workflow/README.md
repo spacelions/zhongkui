@@ -130,7 +130,7 @@ We defend against, in this order:
 3. a secret leaking into the public repository: the secrets scan;
 4. a dependency with a known vulnerability: the vulnerability scan.
 
-We do not defend against a deliberate, multi-step attack by someone with write access, such as rewriting a workflow on one push to poison a cache and putting it back on the next, or posting fake check results; today only the maintainer has write access, and the maintainer can bypass every check anyway. Nor do we defend against an expert attack on CI: the jobs that run pull request code hold no secret, so the worst case is that one pull request's green checks lie, and its history shows the traces.
+We do not defend against a deliberate, multi-step attack by someone with write access, such as rewriting a workflow on one push to poison a cache and putting it back on the next, or posting a fake failing status that blocks a merge (a faked passing result is not accepted: see `docs/done.md`, "Hard checks in CI"); today only the maintainer has write access, and the maintainer can bypass every check anyway. Nor do we defend against an expert attack on CI: the jobs that run pull request code hold no secret, so the worst case is that one pull request's green checks lie, and its history shows the traces.
 
 What we protect: that the main branch is right; that the maintainer can trust the green checks; and the zhongkui App's private key, used only in a workflow that never runs pull request code. There is no other secret.
 

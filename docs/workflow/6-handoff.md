@@ -34,7 +34,7 @@ The items below need judgment, so they never fail a check on their own. The CI v
 
 The CI verdict comment lists:
 
-- files changed outside the modules that the approved tech spec lists (not compared when the issue skipped step 2);
+- files changed outside those on the approved tech spec's page (not compared when the issue skipped step 2);
 - edits to existing end-to-end tests;
 - new skips, sleeps and retries in tests, and deleted tests;
 - new `//nolint` comments and similar suppressions, always with their reason;
