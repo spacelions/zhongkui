@@ -113,7 +113,7 @@ The sensitive areas, to start with: keys and tokens, permissions, CI workflows, 
 
 The scan rules in v1. A change matches when it:
 
-- changes `.github/workflows/**`, `.zhongkui/**`, `.golangci.yml`, `analyzers/**`, `.gitleaks.toml`, `.gitleaksignore`, `hk.pkl`, `flake.nix`, `flake.lock`, `go.mod` or `go.sum`;
+- changes `.github/workflows/**`, `.zhongkui/**`, `.golangci.yml`, `analyzers/**`, `.gitleaks.toml`, `.gitleaksignore`, `**/.gitattributes`, `hk.pkl`, `flake.nix`, `flake.lock`, `go.mod` or `go.sum`;
 - changes `internal/github`, `internal/git`, `internal/verdict`, `internal/nix`, `internal/config` or `internal/check/protected.go`;
 - adds or changes code that uses `os/exec`, `net/http`, `os.Getenv` or `os.LookupEnv`, or that reads a token or a file the pull request supplies.
 
@@ -131,6 +131,7 @@ These files decide how zhongkui judges a change, so a pull request cannot change
 - zk's own files in `.zhongkui/`: the project configuration and the baseline;
 - the rule configuration and the custom analyzers;
 - the secrets scanner's configuration and its ignore list, because either one can turn the scanner's rules off;
+- git's attribute files (`.gitattributes`), in any directory, because one line in them can hide a change from reviewers in git and on GitHub;
 - the environment: the Nix flake and its lock file;
 - the CI workflows.
 
