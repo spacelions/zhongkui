@@ -135,7 +135,7 @@ Authorization: Bearer token-for-tests
 {
   "conclusion": "failure",
   "head_sha": "987d8e052c2e31b90163534580b4ecc4128097cf",
-  "name": "protected files",
+  "name": "Protected files",
   "output": {
     "summary": "These files on the protected lists changed:\n\n```\n.zhongkui/config.toml\nAGENTS.md\n```",
     "title": "Protected files changed"
@@ -148,7 +148,7 @@ Authorization: Bearer token-for-tests
 {
   "conclusion": "success",
   "head_sha": "70553450ad7304371ceb905cd62fdffa391f5596",
-  "name": "protected files",
+  "name": "Protected files",
   "output": {
     "summary": "None of the files on the protected lists changed.",
     "title": "No protected files changed"
@@ -161,7 +161,7 @@ Authorization: Bearer token-for-tests
 {
   "conclusion": "failure",
   "head_sha": "d09a095a54163d64bcc713be77bdfcdc890e5581",
-  "name": "protected files",
+  "name": "Protected files",
   "output": {
     "summary": "These files on the protected lists changed:\n\n```\nflake.nix\n```",
     "title": "Protected files changed"
@@ -174,7 +174,7 @@ Authorization: Bearer token-for-tests
 {
   "conclusion": "success",
   "head_sha": "dbe6659d29a2c3ccacb90c7b28267ecb4b88cf65",
-  "name": "protected files",
+  "name": "Protected files",
   "output": {
     "summary": "None of the files on the protected lists changed.",
     "title": "No protected files changed"

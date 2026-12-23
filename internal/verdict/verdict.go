@@ -12,7 +12,7 @@
 // finds it as a branch, never a tag, and the flow reads the settings and
 // counts the changes from the one commit it found. internal/report writes
 // the result's title and summary, and the flow posts it on the head commit
-// through internal/github as the "protected files" check run, a success or
+// through internal/github as the "Protected files" check run, a success or
 // a failure.
 //
 // A failed check is a result to post, not an error. Run returns an error
@@ -77,7 +77,7 @@ func (f Flow) Run(ctx context.Context, head string) error {
 	touched := check.Protected(settings.Protected, changed)
 	text := report.ProtectedCheckRun(touched)
 	return f.client.CreateCheckRun(ctx, f.repository, github.CheckRun{
-		Name:       "protected files",
+		Name:       "Protected files",
 		HeadSHA:    sha,
 		Status:     "completed",
 		Conclusion: conclusion(touched),
