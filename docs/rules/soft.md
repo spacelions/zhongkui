@@ -203,7 +203,7 @@ PersistentPreRun: func(cmd *cobra.Command, _ []string) {
 - A non-interactive child process, whose output is piped, runs in its own process group, and on cancel or timeout the whole group is stopped. Otherwise a process that the child started can keep the pipe open, and `zk` hangs.
 - An interactive session, such as `claude` in the terminal, stays in the terminal's process group: outside it, the session could not read what the maintainer types.
 
-Good: the environment is cleaned, and canceling the context stops the whole group.
+Good: the environment is cleaned, canceling the context stops the whole group, and `WaitDelay` ends the wait when `nix` has exited but a process it started still holds the pipe.
 
 ```go
 cmd := exec.CommandContext(ctx, "nix", args...)
@@ -213,6 +213,7 @@ cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 cmd.Cancel = func() error {
 	return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 }
+cmd.WaitDelay = 5 * time.Second
 ```
 
 Bad: git inherits `GIT_DIR`, so `zk` can silently judge the wrong repository ([the code](https://github.com/spacelions/zhongkui/blob/04d1ede3f4dc35420cf701cfd4031d9e9afefce0/internal/git/git.go#L193-L195)).
