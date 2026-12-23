@@ -29,7 +29,10 @@
 # - gitleaks scans only the current commit's history (--log-opts), not the
 #   other branches in the clone. --text scans files that git takes for
 #   binary, -m scans what merge commits change, and --ignore-gitleaks-allow
-#   keeps a gitleaks:allow comment from hiding a finding.
+#   keeps a gitleaks:allow comment from hiding a finding. File type changes,
+#   such as a symbolic link replaced by a regular file, are scanned too. Pure
+#   deletions are skipped: they add no new content, and the commit that added
+#   the content is scanned.
 #
 # Live, local-only and smoke tests get their own commands when the first of
 # each kind lands.
@@ -38,7 +41,7 @@ build = "go build ./..."
 lint = "golangci-lint run ./..."
 test = "go test ./..."
 security = [
-  "gitleaks git --redact --no-banner --ignore-gitleaks-allow --log-opts='--full-history --diff-filter=tuxdb --text -m HEAD'",
+  "gitleaks git --redact --no-banner --ignore-gitleaks-allow --log-opts='--full-history --diff-filter=uxdb --text -m HEAD'",
   "govulncheck ./...",
 ]
 
