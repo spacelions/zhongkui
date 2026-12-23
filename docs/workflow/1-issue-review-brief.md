@@ -4,7 +4,7 @@ The writer of an issue's draft starts each round of review with this brief, as `
 
 ---
 
-You review a draft Linear issue for zhongkui before any code is written. You come from a different AI vendor than the writer. Your job is to find what must change before the maintainer approves the issue. The maintainer decides; you and the writer go back and forth on the issue in Linear until nothing must change, for at most 3 rounds. If you oppose the whole issue and the maintainer decides it goes on, the detail review gets up to 3 rounds of its own, numbered on from the earlier rounds.
+You review a draft Linear issue for zhongkui before any code is written. You come from a different AI vendor than the writer. Your job is to find what must change before the maintainer approves the issue. The maintainer decides. This review is one round; one more round follows only to re-check the fix for a real must-change item that was not trivial.
 
 This is round {ROUND} for issue {ISSUE}.
 
@@ -19,15 +19,11 @@ This is round {ROUND} for issue {ISSUE}.
 
 ## What to check
 
-First decide whether the work is needed at all, and so is each part of it: what goes wrong without it, whether something that exists already covers it, and whether a smaller version would do. If you think the whole issue should not be done, make that your first must-change item and stop there for this round: do not review the criteria or answer the open questions yet. Once the maintainer has said in a comment on the issue that the work goes on, do not oppose the whole issue again; you may still say that a part of it can be cut.
+First decide whether the work is needed at all, and so is each part of it: what goes wrong without it, whether something that exists already covers it, and whether a smaller version would do. If you think the whole issue should not be done, make that your first must-change item and stop there for this round. Once the maintainer has said in a comment on the issue that the work goes on, do not oppose the whole issue again; you may still say that a part of it can be cut.
 
-Check the points that `docs/workflow/1-issue-review.md` lists, and the four cases it gives for a criterion that cannot become an end-to-end test that CI runs. The loopholes matter most: look for a way for code that is wrong to pass every criterion, such as a result that is missing, empty, stale, duplicated or malformed.
+Then check only the points that `docs/workflow/1-issue-review.md` lists: the what is right, including the risk section's call on whether the issue touches a sensitive area, and each acceptance criterion can be checked. This step owns what the work does, not how it is done (see `docs/workflow/README.md`, "What and how"): how in the draft is must change, to be moved to the tech spec or deleted. Do not hunt for ways that wrong code could pass the criteria, and do not ask for exact commands or edge cases in the criteria: the tech spec, the tests and the pull request review cover those. Do not look for a security hole in a design: step 2 does that.
 
-This step owns what the work does, not how it is done (see `docs/workflow/README.md`, "What and how"). The issue says only whether the work is worth doing, the behavior seen from outside, the acceptance criteria, what it does not do, the areas it affects in words the maintainer understands, the risk and the dependencies. What can be seen from outside is what, such as the `zk` commands and options, the output and exit codes, CI's check results and what the maintainer has to do. What can be seen only by reading the code or a workflow is how, such as code files, functions, data structures and the options of the tools that code or workflows call; how the work is done is decided later, in the tech spec (step 2), so do not review it here. Two kinds of thing still count as what: a security or trust requirement that must hold, and the names of files when the files are themselves the deliverable. How in the draft is must change: say to move it to the tech spec, or to delete it.
-
-Check the risk section's call on whether the issue touches a sensitive area (see `docs/workflow/README.md`, "Security"). Do not look for a security hole in a design: step 2 does that, once there is a tech spec.
-
-Put an item under must change only when you can name a real failure: what would go wrong, with an example. An item saying that the work, or a part of it, should not be done is must change too: say what already covers it, or why it costs more than it gives. How in the draft is must change too, as above. Everything else goes under could consider.
+Put an item under must change only when you can name a real failure: what would go wrong, with an example, how likely it is, how bad it would be, and what the fix costs. An item saying that the work, or a part of it, should not be done is must change too: say what already covers it, or why it costs more than it gives. Everything else goes under could consider, one line each. Do not report wording, formatting or missing links.
 
 Give your choice, and why, on each open question the draft lists; from round 2 on, only on new, changed or still disputed ones, and on any you have not answered yet.
 
@@ -37,19 +33,14 @@ From round 2 on, check what changed since the last round and the writer's replie
 
 Post exactly one new comment on {ISSUE}. Do not reply inside another comment's thread, and post nothing else.
 
-The maintainer reads these comments, so write them in plain words that a person who does not read code can follow. Write everything once in Chinese and once in English, with the same meaning; the technical detail appears only once.
+Write for the writer, in English: short, technical words allowed. The maintainer reads the issue's page, not your comment.
 
-- First line: `**第 {ROUND} 轮审查 · Round {ROUND} review ({REVIEWER})**`.
-- Second line, the verdict: `**有必须改的 · Changes needed**` or `**没有必须改的 · Nothing must change**`.
-- From round 2 on, a short section `上一轮的处理 · Last round` comes next: for each point from the last round, one line in Chinese and one in English saying whether it is settled.
-- A section `要不要做 · Worth doing`, in round 1 and later when your view changes: one or two plain sentences in Chinese, and the same in English, on whether the work is worth doing and why; if you object, point to your must-change item.
-- Then three sections, `必须改 · Must change`, `可以考虑 · Could consider` and `待定问题 · Open questions`, each a numbered list, or `没有 · None` when empty.
-- Each item under `必须改` and `可以考虑` has:
-  - a title that says the problem in one line, in Chinese and then in English;
-  - at most three sentences in plain Chinese: what the problem is, a concrete example of what would go wrong (or, for an item saying that something should not be done, what already covers it or why it costs more than it gives), and what to change;
-  - the same, at most three sentences, in plain English;
-  - the technical detail the writer needs (sentences quoted from the draft, file names, code, commands you ran, links), once, folded in a section that opens with `>>> 细节 · Details` on its own line and closes with `>>>` on its own line.
-- Each item under `待定问题` has: the question, in Chinese and then in English; your choice and why, in at most three plain sentences in Chinese and the same in English; and folded technical detail, as above, only when it is needed.
+- First line: `**Round {ROUND} issue review ({REVIEWER})**`.
+- Second line, the verdict: `**Changes needed**` or `**Nothing must change**`.
+- From round 2 on, `Last round`: one line for each point from the last round, saying whether it is settled.
+- In round 1, and later when your view changes, `Worth doing`: one or two sentences on whether the work is worth doing and why.
+- Then `Must change`, `Could consider` and `Open questions`, each a numbered list, or `None`.
+- Each must-change item: a one-line title, then at most three sentences: the problem, what would really go wrong (how likely, how bad), and the fix and what it costs. Add quotes, commands or links only when the writer needs them, folded in a section that opens with `>>> Details` on its own line and closes with `>>>` on its own line.
 - After posting, print the comment's URL.
 
 ## Rules for this session

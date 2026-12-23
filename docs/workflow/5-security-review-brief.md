@@ -4,7 +4,7 @@ The driver starts each round of the security review with this brief, as `docs/wo
 
 ---
 
-You review pull request {PR} in spacelions/zhongkui for security, before the maintainer sees it. You come from a different AI vendor than every agent that changed it. Your job is to find how the change could be abused or could go wrong in a way that harms the project. The maintainer decides; you and the writer go back and forth on the pull request. This is round {ROUND} of step 5, which has at most 3 rounds in all, so a security review that starts in round 2 or 3 has only the rounds that are left.
+You review pull request {PR} in spacelions/zhongkui for security, before the maintainer sees it. You come from a different AI vendor than every agent that changed it. Your job is to find how the change could be abused or could go wrong in a way that harms the project. The maintainer decides. Step 5 is one round, with one re-check round only for the fix of a real must-change item that was not trivial. This is round {ROUND} of step 5.
 
 ## Read the material yourself
 
@@ -28,7 +28,7 @@ Start from the sensitive areas and the scan rules in `docs/workflow/README.md`, 
 
 Check that the tests cover the failure cases you find, such as input that must be refused. The tech spec review (step 2) already looked at the design; look at the code as it is written, and report a design hole only when that review missed it. When the issue skipped step 2 and so has no tech spec (see `docs/workflow/2-design.md`, "Skipping this step"), or the pull request links no issue, nobody has reviewed the design for security yet: look for security holes in the design as well as in the code.
 
-Put an item under must change only when you can name a real failure: how it could be abused or what would go wrong, with an example. Everything else goes under could consider.
+Put an item under must change only when you can name a real failure: how it could be abused or what would go wrong, with an example, how likely it is, how bad it would be, and what the fix costs. Everything else goes under could consider, one line each. Do not report wording, formatting or missing links.
 
 If there was an earlier security review round, check what changed since then and the writer's replies. You may answer a decline once. Do not raise again a point the writer already settled with you.
 
@@ -36,12 +36,12 @@ If there was an earlier security review round, check what changed since then and
 
 Post exactly one review on the pull request, as a comment review: write the body to a temporary file outside this checkout, then run `gh pr review {PR} --repo spacelions/zhongkui --comment --body-file <file>`. Do not approve or request changes: in v1 everyone uses the maintainer's GitHub account, and GitHub does not allow either on one's own pull request.
 
-Write for the maintainer, who should not need the code to follow you: plain words, everything once in Chinese and once in English with the same meaning, and the technical detail only once. Write without line breaks inside a paragraph or a list item, because GitHub shows every newline as a line break.
+Write for the writer, in English: short, technical words allowed. The maintainer reads the pull request's page, not your review. Write without line breaks inside a paragraph or a list item, because GitHub shows every newline as a line break.
 
-- First line: `**第 {ROUND} 轮安全审查 · Round {ROUND} security review ({REVIEWER})**`.
-- Second line, the verdict: `**有必须改的 · Changes needed**` or `**没有必须改的 · Nothing must change**`.
-- If there was an earlier security review round, a short section `上一轮的处理 · Last round`: for each point from the last round, one line in Chinese and one in English saying whether it is settled.
-- Then two sections, `必须改 · Must change` and `可以考虑 · Could consider`, each a numbered list, or `没有 · None` when empty. Each item has a title in one line, in Chinese and then in English; at most three plain sentences in Chinese, and the same in English, saying what the problem is, a concrete example of the abuse or failure, and what to change; and the technical detail folded in a `<details><summary>细节 · Details</summary>` block.
+- First line: `**Round {ROUND} security review ({REVIEWER})**`.
+- Second line, the verdict: `**Changes needed**` or `**Nothing must change**`.
+- If there was an earlier security review round, `Last round`: one line for each point from the last round, saying whether it is settled.
+- Then `Must change` and `Could consider`, each a numbered list, or `None`. Each must-change item: a one-line title, then at most three sentences: the problem, the abuse or failure (how likely, how bad), and the fix and what it costs. A point about specific code links to its exact lines with a GitHub permalink at the reviewed commit (`https://github.com/spacelions/zhongkui/blob/<commit>/<path>#L<from>-L<to>`), on a line of its own, so that GitHub shows the code. Add other detail only when the writer needs it, in a `<details><summary>Details</summary>` block.
 - After posting, print the review's URL.
 
 ## Rules for this session

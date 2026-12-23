@@ -4,7 +4,7 @@ This document is for agents that change files in the repository, while they work
 
 ## Entry
 
-The issue is in Code In Progress: the maintainer moved it there after approving its tech spec, or the pick moved it there straight from Todo because the issue skips step 2. Either its tech spec is approved (see `docs/workflow/2-design.md`, "Approval") or the issue skips step 2: the maintainer commented "不用技术方案" on it, in a comment with no line at the top that says who wrote it, or it is a plain documentation change that touches no protected file (see `docs/workflow/2-design.md`, "Skipping this step"). The driver checks this before it opens the coding session, and otherwise moves the issue back (see `docs/workflow/2-design.md`, "After approval").
+The issue is in Code In Progress: the maintainer moved it there after approving its tech spec, or the pick moved it there straight from Todo because the issue skips step 2. Either its tech spec is approved (see `docs/workflow/2-design.md`, "Approval") or the issue skips step 2: the maintainer posted the comment that says no tech spec is needed (see `docs/workflow/README.md`, "The maintainer's comments"), or it is a plain documentation change that touches no protected file (see `docs/workflow/2-design.md`, "Skipping this step"). The driver checks this before it opens the coding session, and otherwise moves the issue back (see `docs/workflow/2-design.md`, "After approval").
 
 ## Work
 
@@ -18,7 +18,7 @@ Write the code and its tests from the acceptance criteria and the approved tech 
 - If the plan looks wrong (a criterion, the tech spec, a rule, how the work is split into issues), stop and ask instead of working around it.
 - Follow the tech spec. A structural deviation from it needs the maintainer's approval in Linear before you make it: stop and ask. A deviation is structural when it changes a boundary between modules, how the data flows, a refactoring the tech spec planned, a dependency, or which test proves which acceptance criterion. A local change, such as splitting out a small internal function to stay within the function length limit, or a new name, needs only a line in the handoff note. When the issue skipped step 2, there is no tech spec to follow.
 - Before you open the pull request, break each behavior on purpose and check that a test fails. The one exception is a change that only GitHub can run or enforce (see `docs/done.md`, "Evidence").
-- In the pull request description, write a handoff note: why you did it this way, what you tried and gave up on, the pitfalls you ran into, and each local deviation from the tech spec. Keep the description short and current (see `docs/workflow/README.md`, "The description is the short current version").
+- In the pull request description, write a handoff note: why you did it this way, what you tried and gave up on, the pitfalls you ran into, and each local deviation from the tech spec. Keep the description short and current, with the maintainer's page at the top (see `docs/workflow/README.md`, "The maintainer's page").
 
 ## Done
 
