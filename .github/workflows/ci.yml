@@ -1,6 +1,14 @@
 # Checks every pull request to main with the zk built from main, and
 # checks main again after each merge: only those runs on main save the zk
-# that pull requests reuse. No job here can write the GitHub Actions cache.
+# that pull requests reuse.
+#
+# Lint, Tests and coverage and Security save and restore Go's caches (Lint
+# also golangci-lint's). Runs on main save them for every pull request; a
+# pull request's run may also save them, for that pull request only. Code in
+# a pull request could use that to poison its own caches and pass its own
+# checks falsely. The maintainer has accepted this risk (SPA-182):
+# https://linear.app/space-lions/issue/SPA-182
+# Build zk from main uses no cache.
 #
 # The first job, Build zk from main, gets zk from main's latest commit and
 # never touches the pull request's code: a pull request cannot change its
@@ -215,12 +223,6 @@ jobs:
     needs: zk
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    # This job runs the pull request's code too: zk verify --only lint enters
-    # the pull request's own Nix dev shell and runs its shell hook. That code
-    # could take over the job's cache access and save a poisoned cache that a
-    # later run of this pull request restores first. Read only, so it can
-    # save nothing; GitHub enforces this.
-    cache-mode: read
     steps:
       # Tests and coverage runs the pull request's code alongside this job,
       # and that code could in theory replace the saved zk. The fingerprint
@@ -249,26 +251,30 @@ jobs:
           persist-credentials: false
       - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
       # Go's build cache, its module cache and golangci-lint's own cache.
-      # Restore only: no job in this workflow saves them, so there may be
-      # nothing to restore. SPA-182 is to bring saving back safely.
+      # The action restores here and saves when the job succeeds.
       #
       # uses: steps run outside the Nix dev shell, so the paths are spelled
       # out. They are the defaults: neither the dev shell nor the runner
       # sets GOPATH, GOCACHE, GOMODCACHE, XDG_CACHE_HOME or
       # GOLANGCI_LINT_CACHE.
       #
-      # A run restores the newest cache made with the same tools, modules and
-      # lint settings.
-      - name: Restore the Go caches
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # An existing key is never overwritten, so the key ends in the commit
+      # and each run on main saves a new cache. A run restores the newest
+      # one made with the same tools, modules and lint settings.
+      - name: Cache Go and golangci-lint
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cache/go-build
             ~/go/pkg/mod
             ~/.cache/golangci-lint
-          key: go-lint-${{ hashFiles('flake.lock', 'go.sum', '.golangci.yml') }}-${{ github.sha }}
-          restore-keys: |
-            go-lint-${{ hashFiles('flake.lock', 'go.sum', '.golangci.yml') }}-
+          key: >-
+            go-lint-${{ runner.os }}-${{
+            hashFiles('flake.lock', 'go.sum', '.golangci.yml') }}-${{
+            github.sha }}
+          restore-keys: >-
+            go-lint-${{ runner.os }}-${{
+            hashFiles('flake.lock', 'go.sum', '.golangci.yml') }}-
       # zk reads its settings from main: the same commit that zk was built
       # from, so the two agree. Values from other jobs reach the shell
       # through env, never through ${{ }} inside run.
@@ -290,9 +296,6 @@ jobs:
     needs: zk
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    # This job runs the pull request's code, so, as in the Lint job, its
-    # cache access is read only.
-    cache-mode: read
     steps:
       # As in the Lint job.
       - name: Get zk
@@ -316,18 +319,20 @@ jobs:
         with:
           persist-credentials: false
       - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
-      # The same caches as in the Lint job. The paths must be the same as
-      # Lint's, or the two would not find the same cache.
-      - name: Restore the Go caches
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # Go's build and module caches, saved and restored as in the Lint job,
+      # under this job's own key.
+      - name: Cache Go
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cache/go-build
             ~/go/pkg/mod
-            ~/.cache/golangci-lint
-          key: go-lint-${{ hashFiles('flake.lock', 'go.sum', '.golangci.yml') }}-${{ github.sha }}
-          restore-keys: |
-            go-lint-${{ hashFiles('flake.lock', 'go.sum', '.golangci.yml') }}-
+          key: >-
+            go-test-${{ runner.os }}-${{
+            hashFiles('flake.lock', 'go.sum') }}-${{ github.sha }}
+          restore-keys: >-
+            go-test-${{ runner.os }}-${{
+            hashFiles('flake.lock', 'go.sum') }}-
       # As in the Lint job.
       - name: Fetch main's commit, for zk's settings
         shell: bash
@@ -407,8 +412,6 @@ jobs:
     needs: zk
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    # It uses no cache, so it gets no cache access.
-    cache-mode: none
     steps:
       # As in the Lint job.
       - name: Get zk
@@ -432,6 +435,20 @@ jobs:
         with:
           persist-credentials: false
       - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+      # Go's build and module caches, which govulncheck fills when it loads
+      # the packages. It downloads its vulnerability data on each run.
+      - name: Cache Go
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: >-
+            go-security-${{ runner.os }}-${{
+            hashFiles('flake.lock', 'go.sum') }}-${{ github.sha }}
+          restore-keys: >-
+            go-security-${{ runner.os }}-${{
+            hashFiles('flake.lock', 'go.sum') }}-
       # gitleaks scans every commit in the current commit's history, so this
       # takes that whole history, which holds main's and the pull request's,
       # with main's commit for zk's settings, as in the Lint job. No other
