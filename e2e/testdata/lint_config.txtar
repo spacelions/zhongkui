@@ -13,9 +13,8 @@
 # lint.log in the directory it runs in, keeps a copy of its --config file
 # there, and writes the results that LINT_STDOUT names.
 
-chmod 755 bin/nix
-chmod 755 bin/golangci-lint
-env PATH=$WORK/bin${:}$PATH
+fakenix
+fakelint
 
 exec git init -q -b main
 mkdir .zhongkui sub
@@ -55,56 +54,6 @@ cmp nix.log want_nix.txt
 # The temporary copy is gone.
 exec sh -c 'test ! -e "$(cat lint-config-path.txt)"'
 
--- bin/nix --
-#!/bin/sh
-# A fake nix: it notes its arguments in $WORK/nix.log, with the path of a
-# --config file replaced, and takes only
-# develop --no-update-lock-file -c <program> [<argument>...], run from the
-# top directory in $WORK. It runs the program without Nix, with
-# FAKE_NIX_SHELL set to 1.
-printf '%s\n' "$*" |
-	sed 's/--config=.*\.yml/--config=<copy>.yml/' >> "$WORK/nix.log"
-if [ "$1" != develop ] || [ "$2" != --no-update-lock-file ] ||
-	[ "$3" != -c ]; then
-	echo "fake nix: unexpected arguments: $*" >&2
-	exit 99
-fi
-if [ "$(pwd -P)" != "$(cd "$WORK" && pwd -P)" ]; then
-	echo "fake nix: not in the top directory: $(pwd -P)" >&2
-	exit 99
-fi
-shift 3
-export FAKE_NIX_SHELL=1
-exec "$@"
--- bin/golangci-lint --
-#!/bin/sh
-# A fake golangci-lint. It fails unless the fake nix started it. It notes
-# its arguments in lint.log in the directory it runs in, with the path of
-# the --config file replaced, and keeps a copy of that file there, in
-# lint-config.yml, and its path, in lint-config-path.txt. Then it writes
-# the files that LINT_STDOUT and LINT_STDERR name, if any, to stdout and
-# stderr, and exits with LINT_CODE.
-if [ "$FAKE_NIX_SHELL" != 1 ]; then
-	echo 'fake golangci-lint: not started by the fake nix' >&2
-	exit 98
-fi
-for arg in "$@"; do
-	case $arg in
-	--config=*.yml)
-		cp "${arg#--config=}" lint-config.yml
-		printf '%s\n' "${arg#--config=}" > lint-config-path.txt
-		arg='--config=<copy>.yml'
-		;;
-	esac
-	printf '%s\n' "$arg" >> lint.log
-done
-if [ -n "$LINT_STDOUT" ]; then
-	cat "$WORK/$LINT_STDOUT"
-fi
-if [ -n "$LINT_STDERR" ]; then
-	cat "$WORK/$LINT_STDERR" >&2
-fi
-exit "$LINT_CODE"
 -- settings.toml --
 [commands]
 lint = "golangci-lint run ./..."

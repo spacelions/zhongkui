@@ -8,10 +8,17 @@
 // code, so the exitcode command adds one: exitcode 2 zk nosuch.
 //
 // zk verify runs the declared commands through nix, so every script that
-// declares a command puts a fake nix of its own first on PATH, and no
-// script runs the real one. A script that declares lint also puts a fake
-// golangci-lint first on PATH: inside the dev shell, where the tests run,
-// the real one is on PATH too.
+// declares a command runs fakenix, which puts a fake nix first on PATH,
+// and no script runs the real one. A script that declares lint also runs
+// fakelint for a fake golangci-lint: inside the dev shell, where the tests
+// run, the real one is on PATH too. The fakes themselves are in
+// internal/testutil.
+//
+//	fakenix                   check zk's arguments and run the command
+//	fakenix fail [file]       fail to enter the dev shell, printing file
+//	fakenix broken            fail to start
+//	fakenix breaking          run once, then fail to start
+//	fakelint                  report what LINT_STDOUT and the others say
 //
 // No script reaches GitHub. Each gets a fake GitHub of its own, at
 // GITHUB_API_URL, which records every request and answers each with 201
@@ -169,6 +176,8 @@ func TestScripts(t *testing.T) {
 		Setup: setup,
 		Cmds: map[string]func(*testscript.TestScript, bool, []string){
 			"exitcode": exitCode,
+			"fakelint": fakeLint,
+			"fakenix":  fakeNix,
 			"github":   github,
 		},
 	})

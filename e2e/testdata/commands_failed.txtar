@@ -9,9 +9,8 @@
 # The fake nix notes its arguments in nix.log, fails unless it runs in the
 # top directory, and runs the command without Nix.
 
-chmod 755 bin/nix
 chmod 755 bin/go
-env PATH=$WORK/bin${:}$PATH
+fakenix
 
 exec git init -q -b main
 mkdir .zhongkui
@@ -50,23 +49,6 @@ exitcode 1 zk verify --base passing
 cmp stdout want_protected.txt
 ! stderr .
 
--- bin/nix --
-#!/bin/sh
-# A fake nix: it notes its arguments in $WORK/nix.log and takes only
-# develop --no-update-lock-file -c <program> [<argument>...], run from the
-# top directory in $WORK, and runs the program without Nix.
-printf '%s\n' "$*" >> "$WORK/nix.log"
-if [ "$1" != develop ] || [ "$2" != --no-update-lock-file ] ||
-	[ "$3" != -c ]; then
-	echo "fake nix: unexpected arguments: $*" >&2
-	exit 99
-fi
-if [ "$(pwd -P)" != "$(cd "$WORK" && pwd -P)" ]; then
-	echo "fake nix: not in the top directory: $(pwd -P)" >&2
-	exit 99
-fi
-shift 3
-exec "$@"
 -- bin/go --
 #!/bin/sh
 # A fake go whose build fails as in the issue's example.

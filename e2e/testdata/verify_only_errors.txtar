@@ -10,8 +10,7 @@
 # top directory, and runs the command without Nix. The base branch
 # declares build and lint, but has no .golangci.yml.
 
-chmod 755 bin/nix
-env PATH=$WORK/bin${:}$PATH
+fakenix
 
 exec git init -q -b main
 mkdir .zhongkui
@@ -55,36 +54,12 @@ cmp stderr want_no_lint_config.txt
 
 # nix cannot enter the dev shell, so build's command cannot run: nix is
 # called once, to check the dev shell, and never with the command.
-cp failing-nix bin/nix
-chmod 755 bin/nix
+fakenix fail nix-error.txt
 exitcode 2 zk verify --base main --only build
 ! stdout .
 cmp stderr want_failing.txt
 cmp nix.log want_failing_nix.txt
 
--- bin/nix --
-#!/bin/sh
-# A fake nix: it notes its arguments in $WORK/nix.log and takes only
-# develop --no-update-lock-file -c <program> [<argument>...], run from the
-# top directory in $WORK, and runs the program without Nix.
-printf '%s\n' "$*" >> "$WORK/nix.log"
-if [ "$1" != develop ] || [ "$2" != --no-update-lock-file ] ||
-	[ "$3" != -c ]; then
-	echo "fake nix: unexpected arguments: $*" >&2
-	exit 99
-fi
-if [ "$(pwd -P)" != "$(cd "$WORK" && pwd -P)" ]; then
-	echo "fake nix: not in the top directory: $(pwd -P)" >&2
-	exit 99
-fi
-shift 3
-exec "$@"
--- failing-nix --
-#!/bin/sh
-# A fake nix that cannot enter the dev shell.
-printf '%s\n' "$*" >> "$WORK/nix.log"
-echo "error: cannot connect to socket at '/nix/var/nix/daemon-socket/socket': Connection refused" >&2
-exit 1
 -- settings.toml --
 [commands]
 build = "echo built"
@@ -100,6 +75,8 @@ zk: invalid argument "" for "--only" flag: must be build, lint, test or security
 zk: base branch nosuch not found
 -- want_no_lint_config.txt --
 zk: no .golangci.yml on main
+-- nix-error.txt --
+error: cannot connect to socket at '/nix/var/nix/daemon-socket/socket': Connection refused
 -- want_failing.txt --
 zk: cannot enter the Nix dev shell:
 error: cannot connect to socket at '/nix/var/nix/daemon-socket/socket': Connection refused

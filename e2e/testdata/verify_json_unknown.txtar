@@ -6,8 +6,7 @@
 # The fake nix notes its arguments in nix.log and runs the command without
 # Nix. The base branch declares build.
 
-chmod 755 bin/nix
-env PATH=$WORK/bin${:}$PATH
+fakenix
 
 exec git init -q -b main
 mkdir .zhongkui
@@ -31,13 +30,6 @@ exitcode 2 zk verify --base main --only build --nosuch
 cmp stderr want_nosuch.txt
 ! exists nix.log
 
--- bin/nix --
-#!/bin/sh
-# A fake nix: it notes its arguments in $WORK/nix.log and runs the program
-# after develop --no-update-lock-file -c without Nix.
-printf '%s\n' "$*" >> "$WORK/nix.log"
-shift 3
-exec "$@"
 -- settings.toml --
 [commands]
 build = "echo built"
