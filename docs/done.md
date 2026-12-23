@@ -91,4 +91,4 @@ A test that runs git must not inherit the environment variables that `git rev-pa
 
 ## Not verified
 
-Every report lists what it could not verify: a command that did not run, live tests that were skipped, a check that hit an error, or acceptance criteria waiting to be checked for a change that only GitHub can run or enforce (see "Evidence"). Nothing silently counts as passed.
+Every report lists what it could not verify: a command that did not run, live tests that were skipped, a check that hit an error, a criterion that changes no behavior and so has no end-to-end test, or acceptance criteria waiting to be checked for a change that only GitHub can run or enforce (see "Evidence"). Nothing silently counts as passed.
