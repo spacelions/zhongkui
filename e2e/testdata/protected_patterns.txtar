@@ -56,8 +56,8 @@ cmp stdout want_deep.txt
 exitcode 1 zk verify --base exact
 cmp stdout want_exact.txt
 
-# A trailing ** covers what is below the directory, not a file named like
-# the directory.
+# A file named like the directory before a trailing ** is reported too
+# (SPA-190): a checkout would put it in the directory's place.
 exec git checkout -q -b below main
 cp below.toml .zhongkui/config.toml
 exec git commit -q -am 'protect analyzers/**'
@@ -65,8 +65,8 @@ exec git checkout -q -b named below
 cp text analyzers
 exec git add analyzers
 exec git commit -q -m 'add a file named analyzers'
-exitcode 0 zk verify --base below
-! stdout .
+exitcode 1 zk verify --base below
+cmp stdout want_below.txt
 ! stderr .
 
 -- below.toml --
@@ -108,3 +108,6 @@ protected files changed:
 -- want_exact.txt --
 protected files changed:
   docs/brief.md
+-- want_below.txt --
+protected files changed:
+  analyzers
