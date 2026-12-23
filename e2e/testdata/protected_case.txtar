@@ -1,0 +1,167 @@
+# SPA-190 AC1: zk verify reports the names that a Mac would take for one a
+# protected pattern matches: letter case ignored, and 11 more letters read as
+# plain ones.
+# SPA-190 AC2: it reports no name that a Mac keeps apart, alone or beside
+# names it does report.
+# SPA-190 AC3: a failing run exits 1 and lists the matched files alone, once
+# each, in their own spelling and order, with nothing on stderr.
+# The commits are built in git's index, without writing their files: on a
+# Mac, some of these names are one file. The names take two failing commits,
+# since git cannot hold the file DOCS/RULES beside the folder of that name.
+
+exec git init -q -b main
+# A Mac would otherwise take some of these names for one another.
+exec git config core.ignorecase false
+exec git config core.precomposeunicode false
+exec git config core.quotePath false
+mkdir .zhongkui
+cp settings.toml .zhongkui/config.toml
+exec git add .zhongkui
+exec git commit -q -m 'first'
+exec git hash-object -w text
+stdout '^8e27be7d6154a1f68ea9160ef0e18691d20560dc$'
+
+exec git checkout -q -b fail1 main
+stdin fail1.index
+exec git update-index --index-info
+exec git commit -q -m 'fail1'
+# git can drop a name from the index without a word: check the list.
+exec git diff-tree -r --name-only --no-renames --merge-base main HEAD --
+cmp stdout fail1.files
+exitcode 1 zk verify --base main
+cmp stdout want_fail1.txt
+! stderr .
+
+exec git checkout -q -b fail2 main
+stdin fail2.index
+exec git update-index --index-info
+exec git commit -q -m 'fail2'
+# git can drop a name from the index without a word: check the list.
+exec git diff-tree -r --name-only --no-renames --merge-base main HEAD --
+cmp stdout fail2.files
+exitcode 1 zk verify --base main
+cmp stdout want_fail2.txt
+! stderr .
+
+exec git checkout -q -b pass main
+stdin pass.index
+exec git update-index --index-info
+exec git commit -q -m 'pass'
+# git can drop a name from the index without a word: check the list.
+exec git diff-tree -r --name-only --no-renames --merge-base main HEAD --
+cmp stdout pass.files
+exitcode 0 zk verify --base main
+! stdout .
+! stderr .
+
+-- settings.toml --
+[protected]
+documents = ["AGENTS.md"]
+files = [
+  ".gitleaks.toml",
+  "**/.gitattributes",
+  "flake.nix",
+  "pass.txt",
+  "lig-ff-fi-ffi-ffl-st-st.txt",
+  "docs/workflow/**",
+  "docs/rules/**",
+  "docs/*.md",
+  "src/**/a.go",
+  "f*.txt",
+  "Misc/*.MD",
+]
+-- text --
+text
+-- fail1.index --
+100644 8e27be7d6154a1f68ea9160ef0e18691d20560dc	.GITLEAKS.TOML
+100644 8e27be7d6154a1f68ea9160ef0e18691d20560dc	INTERNAL/check/.GitAttributes
+100644 8e27be7d6154a1f68ea9160ef0e18691d20560dc	.gitattributeſ
+100644 8e27be7d6154a1f68ea9160ef0e18691d20560dc	agents.md
+100644 8e27be7d6154a1f68ea9160ef0e18691d20560dc	agentſ.md
+100644 8e27be7d6154a1f68ea9160ef0e18691d20560dc	DOCS/RULES/README.md
+100644 8e27be7d6154a1f68ea9160ef0e18691d20560dc	DOCS/BRIEF.MD
+100644 8e27be7d6154a1f68ea9160ef0e18691d20560dc	SRC/X/A.GO
+100644 8e27be7d6154a1f68ea9160ef0e18691d20560dc	flaKe.nix
+100644 8e27be7d6154a1f68ea9160ef0e18691d20560dc	ﬂake.nix
+100644 8e27be7d6154a1f68ea9160ef0e18691d20560dc	docs/workﬂow/README.md
+100644 8e27be7d6154a1f68ea9160ef0e18691d20560dc	paß.txt
+100644 8e27be7d6154a1f68ea9160ef0e18691d20560dc	paẞ.txt
+100644 8e27be7d6154a1f68ea9160ef0e18691d20560dc	lig-ﬀ-ﬁ-ﬃ-ﬄ-ﬅ-ﬆ.txt
+100644 8e27be7d6154a1f68ea9160ef0e18691d20560dc	ﬂag.txt
+100644 8e27be7d6154a1f68ea9160ef0e18691d20560dc	misc/a.md
+100644 8e27be7d6154a1f68ea9160ef0e18691d20560dc	.gitleaks.toml.bak
+100644 8e27be7d6154a1f68ea9160ef0e18691d20560dc	notes/flake.nix.md
+100644 8e27be7d6154a1f68ea9160ef0e18691d20560dc	DOCS/RULES-OLD/A.MD
+100644 8e27be7d6154a1f68ea9160ef0e18691d20560dc	DOCS/SUB/BRIEF.MD
+100644 8e27be7d6154a1f68ea9160ef0e18691d20560dc	.gıtattributes
+100644 8e27be7d6154a1f68ea9160ef0e18691d20560dc	.gİtattributes
+100644 8e27be7d6154a1f68ea9160ef0e18691d20560dc	pａss.txt
+-- fail1.files --
+.GITLEAKS.TOML
+.gitattributeſ
+.gitleaks.toml.bak
+.gİtattributes
+.gıtattributes
+DOCS/BRIEF.MD
+DOCS/RULES-OLD/A.MD
+DOCS/RULES/README.md
+DOCS/SUB/BRIEF.MD
+INTERNAL/check/.GitAttributes
+SRC/X/A.GO
+agents.md
+agentſ.md
+docs/workﬂow/README.md
+flaKe.nix
+lig-ﬀ-ﬁ-ﬃ-ﬄ-ﬅ-ﬆ.txt
+misc/a.md
+notes/flake.nix.md
+paß.txt
+paẞ.txt
+pａss.txt
+ﬂag.txt
+ﬂake.nix
+-- fail2.index --
+100644 8e27be7d6154a1f68ea9160ef0e18691d20560dc	DOCS/RULES
+100644 8e27be7d6154a1f68ea9160ef0e18691d20560dc	agents.md
+-- fail2.files --
+DOCS/RULES
+agents.md
+-- pass.index --
+100644 8e27be7d6154a1f68ea9160ef0e18691d20560dc	.gitleaks.toml.bak
+100644 8e27be7d6154a1f68ea9160ef0e18691d20560dc	notes/flake.nix.md
+100644 8e27be7d6154a1f68ea9160ef0e18691d20560dc	DOCS/RULES-OLD/A.MD
+100644 8e27be7d6154a1f68ea9160ef0e18691d20560dc	DOCS/RULES
+100644 8e27be7d6154a1f68ea9160ef0e18691d20560dc	DOCS/SUB/BRIEF.MD
+100644 8e27be7d6154a1f68ea9160ef0e18691d20560dc	.gıtattributes
+100644 8e27be7d6154a1f68ea9160ef0e18691d20560dc	.gİtattributes
+100644 8e27be7d6154a1f68ea9160ef0e18691d20560dc	pａss.txt
+-- pass.files --
+.gitleaks.toml.bak
+.gİtattributes
+.gıtattributes
+DOCS/RULES
+DOCS/RULES-OLD/A.MD
+DOCS/SUB/BRIEF.MD
+notes/flake.nix.md
+pａss.txt
+-- want_fail1.txt --
+protected files changed:
+  .GITLEAKS.TOML
+  .gitattributeſ
+  DOCS/BRIEF.MD
+  DOCS/RULES/README.md
+  INTERNAL/check/.GitAttributes
+  SRC/X/A.GO
+  agents.md
+  agentſ.md
+  docs/workﬂow/README.md
+  flaKe.nix
+  lig-ﬀ-ﬁ-ﬃ-ﬄ-ﬅ-ﬆ.txt
+  misc/a.md
+  paß.txt
+  paẞ.txt
+  ﬂag.txt
+  ﬂake.nix
+-- want_fail2.txt --
+protected files changed:
+  agents.md

@@ -109,3 +109,68 @@ func TestProtected(t *testing.T) {
 		t.Errorf("Protected with empty lists = %q, want nothing", got)
 	}
 }
+
+// Names that a Mac takes for the same file match, whichever side holds the
+// capital or the special letter.
+func TestProtectedFolds(t *testing.T) {
+	tests := []struct {
+		pattern string
+		matches []string
+		misses  []string
+	}{
+		// The 11 letters a Mac reads as plain ones, one by one.
+		{pattern: "s", matches: []string{"\u017f"}},
+		{pattern: "k", matches: []string{"\u212a"}},
+		{pattern: "ss", matches: []string{"\u00df", "\u1e9e"}},
+		{pattern: "ff", matches: []string{"\ufb00"}},
+		{pattern: "fi", matches: []string{"\ufb01"}},
+		{pattern: "fl", matches: []string{"\ufb02"}},
+		{pattern: "ffi", matches: []string{"\ufb03"}},
+		{pattern: "ffl", matches: []string{"\ufb04"}},
+		{pattern: "st", matches: []string{"\ufb05", "\ufb06"}},
+		// Letter case, in both directions.
+		{pattern: "az.md", matches: []string{"AZ.MD", "Az.Md"}},
+		{pattern: "AZ.MD", matches: []string{"az.md"}},
+		{pattern: "Docs/**", matches: []string{"dOCS/a"}},
+		// A letter that stands for several can cross a `*`, and `**`.
+		{pattern: "f*.txt", matches: []string{"\ufb02ag.txt"}},
+		{pattern: "*s.md", matches: []string{"\u00df.md"}},
+		{
+			pattern: "**/WORKFLOW/**/*.MD",
+			matches: []string{"docs/work\ufb02ow/a/readme.md"},
+		},
+		// Names a Mac keeps apart: a dotless i, a dotted capital I, a
+		// fullwidth a, and bytes that are not UTF-8.
+		{pattern: "i", misses: []string{"\u0131", "\u0130"}},
+		{pattern: "a", misses: []string{"\uff41"}},
+		{pattern: "a\ufffd", misses: []string{"a\xff"}},
+	}
+	for _, tt := range tests {
+		lists := config.Protected{Files: []string{tt.pattern}}
+		for _, name := range tt.matches {
+			if got := Protected(lists, []string{name}); len(got) != 1 {
+				t.Errorf("%q does not match %q", tt.pattern, name)
+			}
+		}
+		for _, name := range tt.misses {
+			if got := Protected(lists, []string{name}); len(got) != 0 {
+				t.Errorf("%q matches %q", tt.pattern, name)
+			}
+		}
+	}
+}
+
+// The paths come back as they were given, in the order given, and the lists
+// are left as they were.
+func TestProtectedKeepsSpelling(t *testing.T) {
+	lists := config.Protected{Documents: []string{"AGENTS.md", "Docs/**"}}
+	changed := []string{"docs/\ufb02.md", "README.md", "agent\u017f.MD"}
+	want := []string{"docs/\ufb02.md", "agent\u017f.MD"}
+	if got := Protected(lists, changed); !slices.Equal(got, want) {
+		t.Errorf("Protected = %q, want %q", got, want)
+	}
+	documents := []string{"AGENTS.md", "Docs/**"}
+	if !slices.Equal(lists.Documents, documents) {
+		t.Errorf("Documents = %q, want %q", lists.Documents, documents)
+	}
+}

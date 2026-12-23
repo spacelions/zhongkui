@@ -6,6 +6,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/spacelions/zhongkui/internal/config"
 )
@@ -20,9 +21,12 @@ import (
 // docs/rules/a/b.md, but not a file named docs/rules.
 func Protected(lists config.Protected, changed []string) []string {
 	patterns := slices.Concat(lists.Documents, lists.Files)
+	for i, pattern := range patterns {
+		patterns[i] = fold(pattern)
+	}
 	var touched []string
 	for _, name := range changed {
-		segments := strings.Split(name, "/")
+		segments := strings.Split(fold(name), "/")
 		if slices.ContainsFunc(patterns, func(pattern string) bool {
 			return match(strings.Split(pattern, "/"), segments)
 		}) {
@@ -30,6 +34,42 @@ func Protected(lists config.Protected, changed []string) []string {
 		}
 	}
 	return touched
+}
+
+// macLetters spells out the letters, other than `A` to `Z`, that a Mac reads
+// as plain ones in file names.
+var macLetters = map[rune]string{
+	'\u00df': "ss",  // sharp s
+	'\u017f': "s",   // long s
+	'\u1e9e': "ss",  // capital sharp s
+	'\u212a': "k",   // Kelvin sign
+	'\ufb00': "ff",  // ligature ff
+	'\ufb01': "fi",  // ligature fi
+	'\ufb02': "fl",  // ligature fl
+	'\ufb03': "ffi", // ligature ffi
+	'\ufb04': "ffl", // ligature ffl
+	'\ufb05': "st",  // ligature long s t
+	'\ufb06': "st",  // ligature st
+}
+
+// fold rewrites a path or a pattern so that names a Mac takes for the same
+// file come out equal. Everything else stays as it is, down to bytes that are
+// not UTF-8.
+func fold(s string) string {
+	var folded strings.Builder
+	for len(s) > 0 {
+		r, size := utf8.DecodeRuneInString(s)
+		switch plain, ok := macLetters[r]; {
+		case ok:
+			folded.WriteString(plain)
+		case 'A' <= r && r <= 'Z':
+			folded.WriteRune(r - 'A' + 'a')
+		default:
+			folded.WriteString(s[:size])
+		}
+		s = s[size:]
+	}
+	return folded.String()
 }
 
 // literal escapes the characters other than `*` that path.Match treats as
