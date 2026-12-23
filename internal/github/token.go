@@ -24,13 +24,13 @@ type tokenSource struct {
 }
 
 // get returns the kept token, and fetches it when there is none yet.
-func (s *tokenSource) get(ctx context.Context) (string, error) {
+func (s *tokenSource) get(ctx context.Context, host string) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.token != "" {
 		return s.token, nil
 	}
-	token, err := fetchToken(ctx)
+	token, err := fetchToken(ctx, host)
 	if err != nil {
 		return "", err
 	}
@@ -39,14 +39,20 @@ func (s *tokenSource) get(ctx context.Context) (string, error) {
 }
 
 // fetchToken returns the token in GITHUB_TOKEN, or else the one that gh
-// holds for github.com. Without --hostname, gh picks a host from GH_HOST or
-// from its only login, and another server's token would go to GitHub.
-func fetchToken(ctx context.Context) (string, error) {
+// holds for host, a host name that a request goes to. gh takes the host from
+// GH_HOST. Without it, gh picks its only login, whichever server that is,
+// and one server's token would go to another.
+func fetchToken(ctx context.Context, host string) (string, error) {
 	if token := os.Getenv("GITHUB_TOKEN"); token != "" {
 		return token, nil
 	}
-	cmd := exec.CommandContext(ctx, "gh",
-		"auth", "token", "--hostname", "github.com")
+	// GitHub's public API has a host of its own; gh knows it as github.com.
+	if host == "api.github.com" {
+		host = "github.com"
+	}
+	cmd := exec.CommandContext(ctx, "gh", "auth", "token")
+	// The last value of a variable wins, over one that the user has set too.
+	cmd.Env = append(os.Environ(), "GH_HOST="+host)
 	// What gh prints on stderr is dropped, and its stdout is only ever the
 	// token: neither is repeated in an error.
 	var stdout bytes.Buffer

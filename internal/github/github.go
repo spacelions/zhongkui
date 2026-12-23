@@ -13,16 +13,21 @@
 // wraps ErrRepository, so the caller can say where the value came from.
 //
 // The token is the one in GITHUB_TOKEN, when that is set and not empty, and
-// otherwise the one that gh auth token --hostname github.com prints: always
-// the github.com login's, whatever GH_HOST says. The first call that needs
-// it gets it, and the Client and its copies keep it; a failure is not kept.
+// otherwise the one that gh auth token prints for the host that is called:
+// the address's host name without the port, where GitHub's public
+// api.github.com is github.com to gh. zk tells gh the host in GH_HOST, in
+// place of any the user has set. So one server never gets another's login
+// from gh, and without a login for the host nothing is sent. The first call
+// that needs the token gets it, and the Client and its copies keep it; a
+// failure is not kept.
 // gh runs in its own process group, which is killed when the context is
 // canceled, and gets no time limit: it may be renewing an expiring login,
 // and killing it then can lose the login. In CI, the workflow mints a
 // short-lived GitHub App token and passes it in GITHUB_TOKEN, so zk never
 // signs App JWTs or handles the App's private key. The token goes into the
 // Authorization header and nowhere else: never into a log or an error, and
-// neither does anything that gh prints.
+// neither does anything that gh prints. Where a server repeats the token in
+// its answer, the error has *** in its place.
 //
 // Every request asks for API version 2026-03-10 and sends its body as
 // JSON. Each request gives up after 30 seconds, so a stalled connection
@@ -117,7 +122,7 @@ func (c Client) post(
 			"GITHUB_API_URL is not a web address like " + defaultBaseURL,
 		)
 	}
-	token, err := c.token.get(ctx)
+	token, err := c.token.get(ctx, req.URL.Hostname())
 	if err != nil {
 		return err
 	}
@@ -136,7 +141,9 @@ func (c Client) post(
 		_ = resp.Body.Close()
 	}()
 	if resp.StatusCode != http.StatusCreated {
-		return failure(resp)
+		// The server may have repeated the token.
+		msg := failure(resp).Error()
+		return errors.New(strings.ReplaceAll(msg, token, "***"))
 	}
 	return nil
 }

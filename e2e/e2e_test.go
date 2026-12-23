@@ -34,9 +34,9 @@
 // CI's own GITHUB_* variables never reach them.
 //
 // No script runs the machine's own gh, which holds a real login. A fake gh
-// sits next to zk, first on every script's PATH: it notes its arguments in
-// $WORK/gh.log and prints FAKE_GH_TOKEN, or fails as gh does without a
-// login when that is not set.
+// sits next to zk, first on every script's PATH: it notes its arguments and
+// GH_HOST in $WORK/gh.log and prints FAKE_GH_TOKEN for a host in
+// FAKE_GH_HOSTS, or else fails as gh does without a login.
 //
 // When GOCOVERDIR is set, as in CI, zk is built with coverage. testscript
 // runs the scripts in parallel, and parallel processes writing coverage to

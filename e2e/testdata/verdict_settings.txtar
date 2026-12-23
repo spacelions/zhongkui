@@ -6,6 +6,7 @@
 # Without GITHUB_TOKEN, gh would give a token, and gh.log would show that zk
 # asked for it.
 env FAKE_GH_TOKEN=token-from-gh
+env FAKE_GH_HOSTS=127.0.0.1
 env API=$GITHUB_API_URL
 # Fixed dates give the commit a fixed SHA, which the request names.
 env GIT_AUTHOR_DATE=2026-01-01T00:00:00Z

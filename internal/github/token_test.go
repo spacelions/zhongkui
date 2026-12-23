@@ -15,20 +15,23 @@ import (
 )
 
 // fakeGh leaves GITHUB_TOKEN empty and puts a fake gh first on PATH that
-// prints token, or has no login when token is empty. It returns the file in
-// which the fake notes its arguments.
+// prints token for the fake GitHub's host, or has no login when token is
+// empty. It returns the file in which the fake notes its arguments.
 func fakeGh(t *testing.T, token string) string {
 	t.Helper()
 	work := t.TempDir()
 	t.Setenv("GITHUB_TOKEN", "")
 	t.Setenv("WORK", work)
 	t.Setenv("FAKE_GH_TOKEN", token)
+	t.Setenv("FAKE_GH_HOSTS", "127.0.0.1")
+	// The user's own GH_HOST, which must not decide.
+	t.Setenv("GH_HOST", "github.example.invalid")
 	testutil.FakeProgram(t, "gh", testutil.FakeGh)
 	return filepath.Join(work, "gh.log")
 }
 
 // ghLog is what the fake gh notes each time it is asked for the token.
-const ghLog = "auth token --hostname github.com\n"
+const ghLog = "auth token GH_HOST=127.0.0.1\n"
 
 // checkLog checks that the fake gh ran just as often as want says.
 func checkLog(t *testing.T, log, want string) {
@@ -83,6 +86,20 @@ func TestTokenFailureNotKept(t *testing.T) {
 		t.Errorf("GitHub got %d requests, want 1", len(requests))
 	}
 	checkLog(t, log, ghLog+ghLog)
+}
+
+// TestTokenPublicAddress checks that without an address gh is asked for
+// github.com, not for the API's own host name. Nothing leaves the machine.
+func TestTokenPublicAddress(t *testing.T) {
+	log := fakeGh(t, "token-from-gh")
+	t.Setenv("FAKE_GH_HOSTS", "github.com")
+	client := New("")
+	client.http.Transport = &recorder{}
+	err := client.CreateCheckRun(t.Context(), "owner/name", failed)
+	if err != nil {
+		t.Fatalf("CreateCheckRun: %v", err)
+	}
+	checkLog(t, log, "auth token GH_HOST=github.com\n")
 }
 
 // TestNoToken checks the whole error when gh gives no token. Nothing that
