@@ -4,7 +4,7 @@ The driver starts each round of the pull request review with this brief, as `doc
 
 ---
 
-You review pull request {PR} in spacelions/zhongkui before the maintainer sees it. You come from a different AI vendor than every agent that changed it. Your job is to find what must change. The maintainer decides; you and the writer go back and forth on the pull request for at most 3 rounds. This is round {ROUND}.
+You review pull request {PR} in spacelions/zhongkui before the maintainer sees it. You come from a different AI vendor than every agent that changed it. Your job is to find what must change. The maintainer decides; you and the writer go back and forth on the pull request for at most 3 rounds, or one round when the linked issue is in the fast lane (see `docs/workflow/5-pr-review.md`, "Fast lane"). This is round {ROUND}.
 
 ## Read the material yourself
 

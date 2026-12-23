@@ -13,6 +13,8 @@ The maintainer picks an issue in Todo, and the issue moves to Design In Progress
 
 When an issue skips this step, picking it moves it straight to Code In Progress and opens the coding session (see `docs/workflow/3-build.md`).
 
+An issue whose tech spec the maintainer waived is in the fast lane: its pull request review has one round (see `docs/workflow/5-pr-review.md`, "Fast lane"). Only the maintainer decides this, with that comment. Agents may recommend it, with the reason, under "Decisions for the maintainer" on the issue's page; the coding agent never decides it for itself, and the number of changed lines alone does not decide it.
+
 ## Work
 
 The writer is the agent that will write the code: the vendor of the coding role in `.zhongkui/config.toml`, today Claude. The reviewer comes from the other vendor, today Gemini. Both use their vendor's strongest model. The writer changes no file in the repository, and writes to Linear only through the driver. The reviewer follows "Reviewers" and "Reviewers' permissions" in `docs/workflow/README.md`: its one outside action is one comment on the issue in Linear. Before each round, the driver handles the maintainer's new comments (see `docs/workflow/README.md`, "The maintainer's comments").
