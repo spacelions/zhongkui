@@ -5,7 +5,7 @@ import (
 	"slices"
 )
 
-// Finding is one problem that a check found in the code, in the format that
+// Finding is one problem that a check found in the code, in the one format that
 // every check reporting such problems shares: which rule, where and what.
 type Finding struct {
 	// Rule names the rule that the problem breaks, such as the linter that
