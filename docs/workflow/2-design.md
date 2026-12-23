@@ -25,7 +25,7 @@ This step owns the how, not the what (see `docs/workflow/README.md`, "What and h
 
 ### The tech spec
 
-The tech spec is the section "Tech spec" in the issue's description, folded below the page. Adding this section or changing it does not count as changing the acceptance criteria. In this step the writer changes only that section, the page and the "Latest" line of the description, and never the acceptance criteria. The tech spec covers:
+The tech spec is the section "Tech spec" in the issue's description, folded below the page. Adding or changing this section, the page or the "Latest" line does not count as changing the acceptance criteria. In this step the writer changes only those three, and never the acceptance criteria. When the tech spec's page first replaces the issue's page, the issue's page moves, unchanged, into the folded details as "Approved issue", so the maintainer's step-1 decisions stay in the description. The tech spec covers:
 
 1. how the related code works today;
 2. the new approach, and how its parts fit together;
@@ -74,7 +74,7 @@ A tech spec counts as approved only when all four of these hold:
 
 1. the tech spec section has no "May be stale" mark;
 2. since the latest pick, the move from Todo to Design In Progress, the issue has not been back in Todo;
-3. the latest page check since that pick passed: it found the page right; or it is the second check, which follows the writer's fix after a first check that found a problem, and the page lists what this check still disputes (see `docs/workflow/README.md`, "The maintainer's page"). A first check that found a problem is never a pass;
+3. the latest page check after the latest tech spec review round passed: it found the page right; or it is the second check after that round, which follows the writer's fix after a first check that found a problem, and the page lists what this check still disputes (see `docs/workflow/README.md`, "The maintainer's page"). A first check that found a problem is never a pass;
 4. after that check, the maintainer posted the approval comment.
 
 If any one is missing, the tech spec is not approved. The time of the latest pick comes from Linear's status history, which records when each status started and ended, and not from the activity log, which merges changes made close together. Who moved a status does not count: Linear records the changes made by its GitHub automations, by the maintainer and by agents all under the maintainer's name, so they cannot be told apart. That is why approval is read from the comment alone.

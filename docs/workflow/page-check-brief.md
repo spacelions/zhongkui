@@ -19,7 +19,7 @@ This is the page at the end of step {STEP} for {TARGET}.
 Only these three things:
 
 - **Correct.** Every statement on the page matches the work and the discussion. What it calls agreed was agreed, and what it calls changed is changed in the current draft, tech spec or pull request.
-- **Not misleading.** Nothing the maintainer needs is left out or made to look smaller: a point still disputed, a choice that changes an earlier decision of the maintainer, a risk, something not verified, or a decision left open. In step 2, no agent changed the acceptance criteria since the latest pick; when your tools cannot show the criteria from that time, say so, so that the maintainer checks it in Linear.
+- **Not misleading.** Nothing the maintainer needs is left out or made to look smaller: a point still disputed, a choice that changes an earlier decision of the maintainer, a risk, something not verified, or a decision left open. In step 2, no agent changed the acceptance criteria since the latest pick.
 - **Understandable.** A person who did not read the code or the comments can follow it.
 
 Do not ask for more detail, more links or more sections. A page that is short and right passes.
@@ -30,6 +30,7 @@ Write in English, for the writer, in a few short lines. Write without line break
 
 - First line: `**Page check ({REVIEWER})**`.
 - Second line, the verdict: `**Right**` or `**Needs changes**`.
+- In step 2, `Acceptance criteria`: one line saying whether the criteria are unchanged since the latest pick, or which ones changed and whether each change comes from the maintainer, or that your tools could not show the earlier version, so that the maintainer checks it in Linear. Tools that cannot show the earlier version are not on their own a reason for `**Needs changes**`.
 - Then a numbered list of what is wrong, misleading or hard to follow, each with what to change, or `None`.
 - Steps 1 and 2: post one new comment on the Linear issue. Step 6: post one new comment on the pull request that names the commit you checked: write the body to a temporary file outside the checkout, then run `gh pr comment {TARGET} --repo spacelions/zhongkui --body-file <file>`.
 - After posting, print the comment's URL.

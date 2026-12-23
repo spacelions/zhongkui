@@ -8,7 +8,7 @@ This file says how agents work in this repository. Read these documents first; t
 - [docs/done.md](docs/done.md): what "done" means for a pull request, the evidence and the test rules.
 - [docs/rules/README.md](docs/rules/README.md) and [docs/rules/soft.md](docs/rules/soft.md): the hard and the soft rules.
 
-Every agent, whatever its role, writes in plain language: short sentences and common words, saying what happens and why. This covers everything a person reads, such as documentation, issue drafts, code comments, commit messages, pull request text, review comments, reports and questions.
+Every agent, whatever its role, writes in plain language: short sentences and common words, saying what happens and why. This covers everything a person reads, such as documentation, issue drafts, code comments, commit messages, pull request text, reports and questions. Review comments are written for agents: short, and technical words are allowed (see `docs/workflow/README.md`, "Reviewers").
 
 Everything agents write on Linear and GitHub is in English. Chat with the maintainer is not covered by this rule.
 

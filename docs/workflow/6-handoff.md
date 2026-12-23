@@ -40,7 +40,7 @@ The CI verdict comment lists:
 - new `//nolint` comments and similar suppressions, always with their reason;
 - new dependencies;
 - new or changed Go files that contain the text `DO NOT EDIT`. Every generated-code marker contains this text, and tools skip checks on a file with a marker (see `docs/rules/README.md`). Before merging, the maintainer confirms, for each file, that it really is generated or that it only mentions the text;
-- acceptance criteria edited in Linear after the issue was picked. Edits to the tech spec section and to the "Latest" line do not count.
+- acceptance criteria edited in Linear after the issue was picked. Edits to the tech spec section, the maintainer's page and the "Latest" line do not count.
 
 The local acceptance report lists:
 

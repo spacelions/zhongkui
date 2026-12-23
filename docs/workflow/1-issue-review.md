@@ -37,7 +37,7 @@ Until the maintainer approves, the writer moves the issue's status, so that it s
 
 ## Done
 
-The maintainer approves an issue by moving it to Todo; no agent ever does. When approving it, the maintainer may post the comment that says no tech spec is needed (see `docs/workflow/README.md`, "The maintainer's comments"), so that it skips step 2 (see `docs/workflow/2-design.md`, "Skipping this step"). After approval, the writer updates the "Latest" line so that it no longer says draft, moves the options the maintainer chose from the open questions into the page's Consensus, and changes nothing else. The issue waits in Todo until the maintainer picks it, which starts step 2. Once the issue is picked, only the maintainer changes its criteria, for example as the answer to a clarification, and the change is highlighted (see `docs/workflow/6-handoff.md`, "Highlighted, not failed").
+The maintainer approves an issue by moving it to Todo; no agent ever does. When approving it, the maintainer may post the comment that says no tech spec is needed (see `docs/workflow/README.md`, "The maintainer's comments"), so that it skips step 2 (see `docs/workflow/2-design.md`, "Skipping this step"). After approval, the writer updates the "Latest" line so that it no longer says draft, moves the options the maintainer chose from the open questions into the page's Consensus and into a "Decided" list in the folded details, and changes nothing else. The issue waits in Todo until the maintainer picks it, which starts step 2. Once the issue is picked, only the maintainer changes its criteria, for example as the answer to a clarification, and the change is highlighted (see `docs/workflow/6-handoff.md`, "Highlighted, not failed").
 
 ## Going back
 
