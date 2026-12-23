@@ -4,10 +4,9 @@
 # runs. zk verify runs no declared command, not even nix, and zk verdict,
 # whose base is origin/main, sends GitHub nothing.
 #
-# The fake nix notes its arguments in nix.log and runs nothing.
+# The fake nix notes its arguments in nix.log.
 
-chmod 755 bin/nix
-env PATH=$WORK/bin${:}$PATH
+fakenix
 env GITHUB_TOKEN=token-for-tests
 env GITHUB_REPOSITORY=owner/name
 
@@ -41,10 +40,6 @@ cmp stderr want_origin.txt
 github requests
 ! stdout .
 
--- bin/nix --
-#!/bin/sh
-# A fake nix: it notes its arguments in $WORK/nix.log and runs nothing.
-printf '%s\n' "$*" >> "$WORK/nix.log"
 -- settings.toml --
 [protected]
 documents = ["AGENTS.md"]
