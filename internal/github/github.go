@@ -6,8 +6,9 @@
 // one, https://api.github.com, and trailing slashes are dropped. Each call
 // checks its settings before it gets the token, so a bad one sends nothing:
 // the client was made with New, the repository is owner/name, and the
-// address is an http or https one with a host, and without a user, a query
-// or a fragment. A refused address is not repeated in the error, since it
+// address is an http or https one with a host, without a query or a
+// fragment, and without an @ anywhere, as an address with a user or a
+// password has one. A refused address is not repeated in the error, since it
 // can hold a password. A repository that is refused gives an error that
 // wraps ErrRepository, so the caller can say where the value came from.
 //
@@ -39,7 +40,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"regexp"
 	"strings"
 	"time"
@@ -64,6 +64,13 @@ var ErrRepository = errors.New("is not a repository like owner/name")
 var repositoryPattern = regexp.MustCompile(
 	`^\.*[\w-][\w.-]*/\.*[\w-][\w.-]*$`,
 )
+
+// addressPattern matches an http or https address that a request may go to.
+// It needs a host: http://:8080 has a port and no host, and would reach the
+// local machine. It has no query and no fragment, and no @ anywhere, since an
+// address with a user or a password always has one. Anything else that is
+// wrong, Go finds when it builds the request.
+var addressPattern = regexp.MustCompile(`(?i)^https?://[^:/?#@][^?#@]*$`)
 
 // Client calls GitHub's REST API. New makes one; the calls of a Client that
 // New did not make return an error.
@@ -105,7 +112,7 @@ func (c Client) post(
 		c.baseURL+"/repos/"+repo+path, bytes.NewReader(body))
 	// Neither the error nor the address is repeated: either can hold a
 	// password.
-	if err != nil || !isWebAddress(req.URL) {
+	if err != nil || !addressPattern.MatchString(c.baseURL) {
 		return errors.New(
 			"GITHUB_API_URL is not a web address like " + defaultBaseURL,
 		)
@@ -132,14 +139,6 @@ func (c Client) post(
 		return failure(resp)
 	}
 	return nil
-}
-
-// isWebAddress reports whether a request may go to u. The host name is
-// checked without the port: http://:8080 has a port and no host, and would
-// reach the local machine.
-func isWebAddress(u *url.URL) bool {
-	return (u.Scheme == "http" || u.Scheme == "https") && u.Hostname() != "" &&
-		u.User == nil && u.RawQuery == "" && u.Fragment == ""
 }
 
 // failure describes resp, an answer the call did not expect: its status,

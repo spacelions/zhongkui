@@ -27,31 +27,39 @@ func (r *recorder) RoundTrip(req *http.Request) (*http.Response, error) {
 	}, nil
 }
 
-// TestDefaultAddress checks that without an address a client calls GitHub's
-// public one.
-func TestDefaultAddress(t *testing.T) {
+// TestAcceptedAddress checks that without an address a client calls GitHub's
+// public one, and that a scheme in capitals and an IPv6 host are accepted.
+func TestAcceptedAddress(t *testing.T) {
 	t.Setenv("GITHUB_TOKEN", testToken)
-	client := New("")
-	sent := &recorder{}
-	client.http.Transport = sent
-	err := client.CreateCheckRun(t.Context(), "owner/name", failed)
-	if err != nil {
-		t.Fatalf("CreateCheckRun: %v", err)
-	}
-	want := []string{"https://api.github.com/repos/owner/name/check-runs"}
-	if !slices.Equal(sent.addresses, want) {
-		t.Errorf("the client called %v, want %v", sent.addresses, want)
+	const public = "https://api.github.com"
+	for address, called := range map[string]string{
+		"":                       public,
+		"HTTPS://api.github.com": public,
+		"http://[::1]:8080":      "http://[::1]:8080",
+	} {
+		client := New(address)
+		sent := &recorder{}
+		client.http.Transport = sent
+		err := client.CreateCheckRun(t.Context(), "owner/name", failed)
+		if err != nil {
+			t.Fatalf("CreateCheckRun at %q: %v", address, err)
+		}
+		want := []string{called + "/repos/owner/name/check-runs"}
+		if !slices.Equal(sent.addresses, want) {
+			t.Errorf("New(%q) called %v, want %v", address, sent.addresses, want)
+		}
 	}
 }
 
 // TestDottedRepository checks that a name may start with a dot, as .github
-// does: only a part made of dots alone is refused.
+// does, and hold hyphens and dots: only a part made of dots alone is refused.
 func TestDottedRepository(t *testing.T) {
 	t.Setenv("GITHUB_TOKEN", testToken)
 	_, client := fakeGitHub(t, http.StatusCreated, "{}")
-	err := client.CreateCheckRun(t.Context(), ".owner/.github", failed)
+	const repo = ".my-owner.1/.my-repo.2"
+	err := client.CreateCheckRun(t.Context(), repo, failed)
 	if err != nil {
-		t.Errorf("CreateCheckRun for .owner/.github: %v", err)
+		t.Errorf("CreateCheckRun for %s: %v", repo, err)
 	}
 }
 

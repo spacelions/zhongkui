@@ -50,6 +50,12 @@ exitcode 2 zk verdict --head main
 ! stdout .
 cmp stderr want_address.txt
 
+# A password with a slash in it: the address still has an @.
+env GITHUB_API_URL=https://user:1234/x@host
+exitcode 2 zk verdict --head main
+! stdout .
+cmp stderr want_address.txt
+
 # With a query, and with a fragment. Both reach the fake GitHub if sent.
 env GITHUB_API_URL=$API?x=1
 exitcode 2 zk verdict --head main
