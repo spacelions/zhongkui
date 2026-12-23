@@ -36,3 +36,9 @@ func sorted(findings []Finding) []Finding {
 		)
 	})
 }
+
+// Count returns how many findings there are. It exists only for a trial pull
+// request: no test calls it.
+func Count(findings []Finding) int {
+	return len(findings)
+}
