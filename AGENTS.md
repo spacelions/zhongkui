@@ -10,6 +10,8 @@ This file says how agents work in this repository. Read these documents first; t
 
 Every agent, whatever its role, writes in plain language: short sentences and common words, saying what happens and why. This covers everything a person reads, such as documentation, issue drafts, code comments, commit messages, pull request text, review comments, reports and questions.
 
+Everything agents write on Linear and GitHub is in English. Chat with the maintainer is not covered by this rule.
+
 First find the step you are in, in `docs/workflow/README.md`, and follow its document.
 
 ## Never do these
