@@ -94,7 +94,7 @@ Before each step, the driver reads the maintainer's new comments on the issue, h
 What the maintainer approves, an issue, a tech spec or a pull request, is one short page at the top of the issue's description (steps 1 and 2) or of the pull request's description (steps 3 to 6). The maintainer judges the work from this page alone, without reading the code or the comments. It is in plain English and has four parts:
 
 - **Worth doing** on an issue's page (step 1): first a clear yes or no, then the problem the work solves, what happens without it, and whether something that exists already covers it. **Problem** on a tech spec's or a pull request's page: what is wrong or missing.
-- **Consensus**: what the writer and the reviewer agreed: what will and will not be done, the important choices and why. A choice that overturns or changes an earlier decision of the maintainer is always said here.
+- **Consensus**: what the writer and the reviewer agreed: what will and will not be done, the important choices and why; on a tech spec's page, the files that will change, each with why and what it achieves (see `docs/workflow/2-design.md`, "The page"). A choice that overturns or changes an earlier decision of the maintainer is always said here.
 - **Cost and risk**: what it costs, and what could go wrong, with how likely and how bad, in plain words.
 - **Decisions for the maintainer**: each point that only the maintainer can decide, including anything the writer and the reviewer still disagree on, each with a recommendation; or "None".
 

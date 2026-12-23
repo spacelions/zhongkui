@@ -56,7 +56,7 @@ Must change follows "Reviewers" in `docs/workflow/README.md`: a real failure; a 
 
 ### The page
 
-The page (see `docs/workflow/README.md`, "The maintainer's page") is about the tech spec. Its Consensus says the approach in plain words, what the review changed, and whether the work touches a sensitive area. It also says whether the acceptance criteria changed since the latest pick: if the maintainer changed them, which ones, each with a link to the maintainer's comment. Then comes the page check, which in this step also checks that no agent changed the acceptance criteria.
+The page (see `docs/workflow/README.md`, "The maintainer's page") is about the tech spec, so the maintainer can see exactly what will be touched. Its Consensus is a list or a table of the files that will change: for each file, what changes, why, and what it achieves, such as which acceptance criterion it meets. After it come one short line on how the work is checked, the order of the changes when it matters, and the approaches not chosen, each with its reason. The page also says what the review changed, whether the work touches a sensitive area, and whether the acceptance criteria changed since the latest pick: if the maintainer changed them, which ones, each with a link to the maintainer's comment. Then comes the page check, which in this step also checks that no agent changed the acceptance criteria.
 
 ### Statuses
 

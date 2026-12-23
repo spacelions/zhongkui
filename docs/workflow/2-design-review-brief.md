@@ -29,6 +29,7 @@ The tech spec must not change the what. When it changes, drops or adds an accept
 ## What to check
 
 - The tech spec covers the seven items that `docs/workflow/2-design.md`, "The tech spec", lists, and says "Not applicable" and why for each item that does not apply.
+- The page's Consensus lists every file that will change, each with what changes, why, and what it achieves, as `docs/workflow/2-design.md`, "The page", says, and the list matches the tech spec. A file the tech spec changes that the list leaves out, or a change with no reason, is must change.
 - The points that `docs/workflow/2-design.md`, "The review", lists: the simplest approach that meets the criteria, with no layer that is not needed; the fit with the architecture; whether the planned refactoring is needed first and stays inside the issue; whether the tests it names can prove every acceptance criterion; the risk call, and, for an approach that touches a sensitive area, any security hole in the design (see `docs/workflow/README.md`, "Security").
 - Whether a part of the approach is not needed.
 - The acceptance criteria are unchanged since the latest pick, except for changes from the maintainer: each change must come with a comment from the maintainer, one with no line at the top that says who wrote it, that asks for it or announces it. Any other change is must change. When your tools cannot show the version from the time of the latest pick, say so in the section `Acceptance criteria`, so that the maintainer checks it in Linear.
