@@ -9,10 +9,19 @@ The files in `docs/rules/`, `.golangci.yml` and `analyzers/` are protected (see 
 
 ## Where rules come from
 
-- New rules come from the maintainer's review comments. `zk rules` drafts them and opens a rules pull request.
-- A rule becomes a hard rule whenever a program can check it reliably. Otherwise it is a soft rule.
-- Every rule records its source: the review comment it came from, the document that set it, or the maintainer's standing rules, which were carried over from earlier projects and from the design discussion.
+- New rules are learned from real problems, such as one that the maintainer's review comments or a refactoring review found. `zk rules` drafts rules from the maintainer's review comments and opens a rules pull request.
+- Every rule learned from a problem must pass the four questions below. A boundary rule that `docs/architecture.md` requires for a new module follows that document instead.
+- Every rule records its source: the review comment or issue it came from, the document that set it, or the maintainer's standing rules, which were carried over from earlier projects and from the design discussion.
 - A rules pull request that adds a hard rule includes that rule's baseline entries (see `docs/done.md`, "Baseline").
+
+The four questions, in order:
+
+1. **Which real problem does it come from?** The rule cites that problem and must catch it: a hard rule reports the problem when run on the code from when it happened, and a soft rule's bad example is that real code.
+2. **Can a program check it reliably, with no judgment and almost no false alarms?** If so, it becomes a hard rule. If not, it is a soft rule.
+3. **Would it flag correct code inside its stated scope, today or later?** If so, it needs case-by-case exceptions from the start, and is the wrong rule. A stated scope, such as "outside test files" or "except in the package that owns this system", is part of the rule, not an exception.
+4. **Does a rule already written cover it?** Then nothing is added.
+
+"No new rule" is a valid result. The review of a rules pull request checks all four questions (see `docs/workflow/5-pr-review.md`, "Which review a pull request gets").
 
 golangci-lint runs with the `live` build tag, so it also checks the live end-to-end tests. It keeps every finding, even when one line has several, so the baseline counts are exact. Once the baseline exists (milestone M3), each finding is identified by its linter and sub-rule, such as `revive/file-length-limit`, `gosec/G204` or `depguard/judging-stays-pure`. The baseline counts findings per file and per such rule, so fixing one kind of finding never lets another kind slip through. Until then, there is no baseline: each finding is identified by its linter alone, and every finding fails.
 
