@@ -75,7 +75,7 @@ Authorization: Bearer token-for-tests
 {
   "conclusion": "success",
   "head_sha": "05ca691722358c70b2a9011c2beea41d6aeb08bd",
-  "name": "protected files",
+  "name": "Protected files",
   "output": {
     "summary": "None of the files on the protected lists changed.",
     "title": "No protected files changed"

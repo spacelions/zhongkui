@@ -14,7 +14,7 @@ func newVerdict(flow verdict.Flow) *cobra.Command {
 		Use:   "verdict",
 		Short: "Post the protected-files check result on GitHub",
 		Long: "zk verdict judges the commit that --head names, as zk verify " +
-			"does, and posts the result on it as the \"protected files\" " +
+			"does, and posts the result on it as the \"Protected files\" " +
 			"check run on GitHub: a failure that lists the protected files " +
 			"the commit changed since it forked from origin/main, or a " +
 			"success. It reads zk's settings from origin/main's latest " +
