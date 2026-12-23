@@ -8,6 +8,9 @@
 # a pull request could use that to poison its own caches and pass its own
 # checks falsely. The maintainer has accepted this risk (SPA-182):
 # https://linear.app/space-lions/issue/SPA-182
+# The three jobs also share one cache of the Nix dev shell (SPA-194), with
+# the same rules and the same accepted risk:
+# https://linear.app/space-lions/issue/SPA-194
 # Build zk from main uses no cache.
 #
 # The first job, Build zk from main, gets zk from main's latest commit and
@@ -250,6 +253,18 @@ jobs:
         with:
           persist-credentials: false
       - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+      # The Nix dev shell: the store in /nix, and in ~/.cache/nix what Nix
+      # remembers about the flake's inputs and evaluation. The three jobs
+      # enter the same shell, so they use one key and share one cache. A
+      # cache is saved only when none has this key yet, after a job that
+      # succeeds. Without one, Nix downloads the shell as usual. There is no
+      # prefix to fall back on: an old store would pile up in the new cache.
+      - name: Cache the Nix dev shell
+        uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
+        with:
+          primary-key: >-
+            nix-${{ runner.os }}-${{ hashFiles('flake.nix', 'flake.lock') }}
+          paths: ~/.cache/nix
       # Go's build cache, its module cache and golangci-lint's own cache.
       # The action restores here and saves when the job succeeds.
       #
@@ -319,6 +334,13 @@ jobs:
         with:
           persist-credentials: false
       - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+      # The Nix dev shell, from the same cache as the Lint job's.
+      - name: Cache the Nix dev shell
+        uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
+        with:
+          primary-key: >-
+            nix-${{ runner.os }}-${{ hashFiles('flake.nix', 'flake.lock') }}
+          paths: ~/.cache/nix
       # Go's build and module caches, saved and restored as in the Lint job,
       # under this job's own key.
       - name: Cache Go
@@ -435,6 +457,13 @@ jobs:
         with:
           persist-credentials: false
       - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+      # The Nix dev shell, from the same cache as the Lint job's.
+      - name: Cache the Nix dev shell
+        uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
+        with:
+          primary-key: >-
+            nix-${{ runner.os }}-${{ hashFiles('flake.nix', 'flake.lock') }}
+          paths: ~/.cache/nix
       # Go's build and module caches, which govulncheck fills when it loads
       # the packages. It downloads its vulnerability data on each run.
       - name: Cache Go
