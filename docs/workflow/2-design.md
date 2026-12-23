@@ -13,7 +13,7 @@ The maintainer picks an issue in Todo, and the issue moves to Design In Progress
 
 When an issue skips this step, picking it moves it straight to Code In Progress and opens the coding session (see `docs/workflow/3-build.md`).
 
-An issue whose tech spec the maintainer waived is in the fast lane: its pull request review has one round (see `docs/workflow/5-pr-review.md`, "Fast lane"). Only the maintainer decides this, with that comment. Agents may recommend it, with the reason, under "Decisions for the maintainer" on the issue's page; the coding agent never decides it for itself, and the number of changed lines alone does not decide it.
+An issue whose tech spec the maintainer waived is in the fast lane: its pull request review has one round and no re-check (see `docs/workflow/5-pr-review.md`, "Fast lane"). A change to permissions, CI or security configuration still gets a tech spec and its reviews unless the maintainer waives it. Only the maintainer decides this, with that comment. Agents may recommend it, with the reason, under "Decisions for the maintainer" on the issue's page; the coding agent never decides it for itself, and the number of changed lines alone does not decide it.
 
 ## Work
 
@@ -25,7 +25,7 @@ This step owns the how, not the what (see `docs/workflow/README.md`, "What and h
 
 ### The tech spec
 
-The tech spec is the section "Tech spec" in the issue's description, folded below the page. Adding or changing this section, the page or the "Latest" line does not count as changing the acceptance criteria. In this step the writer changes only those three, and never the acceptance criteria. When the tech spec's page first replaces the issue's page, the issue's page moves, unchanged, into the folded details as "Approved issue", so the maintainer's step-1 decisions stay in the description. The tech spec covers:
+The tech spec is the section "Tech spec" in the issue's description, folded below the page. When the tech spec's page first replaces the issue's page, the issue's page moves, unchanged, into the folded details as "Approved issue", so the maintainer's step-1 decisions stay in the description. Adding or changing the tech spec, the page, the "Latest" line or the "Approved issue" section does not count as changing the acceptance criteria. In this step the writer changes only those four, and never the acceptance criteria. The tech spec covers:
 
 1. how the related code works today;
 2. the new approach, and how its parts fit together;
@@ -54,15 +54,15 @@ The reviewer checks that:
 Must change follows "Reviewers" in `docs/workflow/README.md`: a real failure; a part of the approach that is not needed, with the simpler way that covers it or why it costs more than it gives; a tech spec that changes the what; or a change to the acceptance criteria that does not come from the maintainer.
 
 - **Each round:** the reviewer posts one new comment on the issue, opening with "Tech spec round N review" and its verdict, and from round 2 on says which points from the last round are settled. The writer replies in that comment's thread, handles every item in one of the four ways that `docs/workflow/5-pr-review.md`, "Protected-document review", lists, and brings the tech spec and the page up to date. The next round checks what changed and the writer's replies.
-- **Stop** after 3 rounds, or when the reviewer has nothing left that must change. The writer still replies to the last round and applies what it accepts, then starts no new round. Points still in dispute go on the page under "Decisions for the maintainer", with each side's reasons.
+- **Rounds:** one round; one more only to re-check the fix for a real must-change item that was not trivial (see `docs/workflow/README.md`, "Reviewers"). Points still in dispute go on the page under "Decisions for the maintainer", with each side's reasons.
 
 ### The page
 
-The page (see `docs/workflow/README.md`, "The maintainer's page") is about the tech spec, so the maintainer can see exactly what will be touched. Its Consensus is a list or a table of the files that will change: for each file, what changes, why, and what it achieves, such as which acceptance criterion it meets. After it come one short line on how the work is checked, the order of the changes when it matters, and the approaches not chosen, each with its reason. The page also says what the review changed, whether the work touches a sensitive area, and whether the acceptance criteria changed since the latest pick: if the maintainer changed them, which ones, each with a link to the maintainer's comment. Then comes the page check, which in this step also checks that no agent changed the acceptance criteria.
+The page (see `docs/workflow/README.md`, "The maintainer's page") is about the tech spec, so the maintainer can see exactly what will be touched. Its Consensus is a list or a table of the files that will change: for each file, what changes, why, and what it achieves, such as which acceptance criterion it meets. After it come one short line on how the work is checked, the order of the changes when it matters, and the approaches not chosen, each with its reason. The page also says what the review changed, whether the work touches a sensitive area, and whether the acceptance criteria changed since the latest pick: if the maintainer changed them, which ones, each with a link to the maintainer's comment.
 
 ### Statuses
 
-The maintainer's pick moves the issue from Todo to Design In Progress. The driver keeps it there while the writer and the reviewer go back and forth, moves it to Design Needs Input for a clarification (see "Going back"), and moves it to Design Awaiting Approval once the page check is done. When the maintainer comments there instead of approving, the driver moves it back to Design In Progress (see "Going back"). After approving the tech spec, the maintainer moves the issue to Code In Progress (see "Done"). No agent ever moves an issue from the Design stage to the Code stage.
+The maintainer's pick moves the issue from Todo to Design In Progress. The driver keeps it there while the writer and the reviewer go back and forth, moves it to Design Needs Input for a clarification (see "Going back"), and moves it to Design Awaiting Approval once the review is done and the page is up to date. When the maintainer comments there instead of approving, the driver moves it back to Design In Progress (see "Going back"). After approving the tech spec, the maintainer moves the issue to Code In Progress (see "Done"). No agent ever moves an issue from the Design stage to the Code stage.
 
 ## Done
 
@@ -70,12 +70,11 @@ The maintainer approves the tech spec with the approval comment (see `docs/workf
 
 ### Approval
 
-A tech spec counts as approved only when all four of these hold:
+A tech spec counts as approved only when all three of these hold:
 
 1. the tech spec section has no "May be stale" mark;
-2. since the latest pick, the move from Todo to Design In Progress, the issue has not been back in Todo;
-3. the latest page check after the latest tech spec review round passed: it found the page right; or it is the second check after that round, which follows the writer's fix after a first check that found a problem, and the page lists what this check still disputes (see `docs/workflow/README.md`, "The maintainer's page"). A first check that found a problem is never a pass;
-4. after that check, the maintainer posted the approval comment.
+2. since the latest pick, the move from Todo to Design In Progress, the issue has not been back in Todo, and a tech spec review round has run since that pick and since any later move from Design Awaiting Approval back to Design In Progress;
+3. after the latest review round, and its re-check if there was one, the maintainer posted the approval comment.
 
 If any one is missing, the tech spec is not approved. The time of the latest pick comes from Linear's status history, which records when each status started and ended, and not from the activity log, which merges changes made close together. Who moved a status does not count: Linear records the changes made by its GitHub automations, by the maintainer and by agents all under the maintainer's name, so they cannot be told apart. That is why approval is read from the comment alone.
 
@@ -85,8 +84,8 @@ When the driver (by hand until M5, then `zk patrol`) finds an issue in Code In P
 
 ## Going back
 
-- When the work needs the maintainer's answer or decision, or the tech spec runs into the what (an acceptance criterion is wrong or cannot be met, or one is missing), the driver moves the issue to Design Needs Input. Once the maintainer answers, it moves the issue back to Design In Progress, and the review goes on with the rounds that are left. If all 3 rounds were used and the answer changed the acceptance criteria, the review gets up to 3 more rounds, numbered on from the earlier ones.
-- When the maintainer comments on an issue in Design Awaiting Approval instead of approving it, the driver handles the comments (see `docs/workflow/README.md`, "The maintainer's comments") and moves the issue back to Design In Progress. The writer brings the tech spec up to date, and the next round reviews the change, with the rounds that are left, or, when none are left, up to 3 more, numbered on from the earlier ones. Then the writer brings the page up to date, and it gets a new page check, before the issue goes back to Design Awaiting Approval.
+- When the work needs the maintainer's answer or decision, or the tech spec runs into the what (an acceptance criterion is wrong or cannot be met, or one is missing), the driver moves the issue to Design Needs Input. Once the maintainer answers, it moves the issue back to Design In Progress, and when the answer changed the acceptance criteria, one new round reviews the change.
+- When the maintainer comments on an issue in Design Awaiting Approval instead of approving it, the driver handles the comments (see `docs/workflow/README.md`, "The maintainer's comments") and moves the issue back to Design In Progress. The writer brings the tech spec up to date, one new round reviews the change, numbered on from the earlier ones, and the writer brings the page up to date before the issue goes back to Design Awaiting Approval.
 - When the maintainer changes the acceptance criteria, the issue stays in this step: the tech spec follows the change, and the change is highlighted as usual (see `docs/workflow/6-handoff.md`, "Highlighted, not failed").
 - To drop the work, the maintainer moves the issue to Canceled. No agent ever cancels an issue.
-- When the issue is released with `zk release`, in the Design stage or the Code stage alike, it goes back to Todo, and the tech spec section is marked "May be stale". The next pick reviews the tech spec again: the writer brings it up to date and removes the mark, and the review gets up to 3 new rounds, numbered on from the earlier ones.
+- When the issue is released with `zk release`, in the Design stage or the Code stage alike, it goes back to Todo, and the tech spec section is marked "May be stale". The next pick reviews the tech spec again: the writer brings it up to date and removes the mark, and one new round reviews it, numbered on from the earlier ones.

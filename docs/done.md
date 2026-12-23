@@ -24,7 +24,7 @@ A documentation-only change changes no behavior, so it skips checks 1 and 2, and
 `zk patrol` moves an issue to Code Awaiting Approval only when the hard checks pass (with one exception for the protected-files check, described below), and also:
 
 - the local-only end-to-end tests pass (see "Evidence");
-- the acceptance report for the latest commit, which is the maintainer's page at the top of the pull request description (see `docs/workflow/6-handoff.md`), is up to date and checked, and the terminal recording is posted when there is command-line behavior to show (see `docs/workflow/5-pr-review.md`, "Terminal recording"); every finding in the reviews is handled. Documentation-only changes that change no protected file skip all of this, because they skip acceptance; a planned protected-document pull request has the protected-document review and its checked page instead;
+- the acceptance report for the latest commit, which is the maintainer's page at the top of the pull request description (see `docs/workflow/6-handoff.md`), is up to date, and the terminal recording is posted when there is command-line behavior to show (see `docs/workflow/5-pr-review.md`, "Terminal recording"); every finding in the reviews is handled. Documentation-only changes that change no protected file skip all of this, because they skip acceptance; a planned protected-document pull request has the protected-document review and its page instead;
 - no clarification is waiting for an answer;
 - every comment from a member (anyone with write access to the repository) has been handled.
 

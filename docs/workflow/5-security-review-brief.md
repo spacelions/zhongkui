@@ -4,7 +4,7 @@ The driver starts each round of the security review with this brief, as `docs/wo
 
 ---
 
-You review pull request {PR} in spacelions/zhongkui for security, before the maintainer sees it. You come from a different AI vendor than every agent that changed it. Your job is to find how the change could be abused or could go wrong in a way that harms the project. The maintainer decides; you and the writer go back and forth on the pull request. This is round {ROUND} of step 5, which has at most 3 rounds in all, so a security review that starts in round 2 or 3 has only the rounds that are left.
+You review pull request {PR} in spacelions/zhongkui for security, before the maintainer sees it. You come from a different AI vendor than every agent that changed it. Your job is to find how the change could be abused or could go wrong in a way that harms the project. The maintainer decides. Step 5 is one round, with one re-check round only for the fix of a real must-change item that was not trivial. This is round {ROUND} of step 5.
 
 ## Read the material yourself
 
@@ -41,7 +41,7 @@ Write for the writer, in English: short, technical words allowed. The maintainer
 - First line: `**Round {ROUND} security review ({REVIEWER})**`.
 - Second line, the verdict: `**Changes needed**` or `**Nothing must change**`.
 - If there was an earlier security review round, `Last round`: one line for each point from the last round, saying whether it is settled.
-- Then `Must change` and `Could consider`, each a numbered list, or `None`. Each must-change item: a one-line title, then at most three sentences: the problem, the abuse or failure (how likely, how bad), and the fix and what it costs. A point about specific code links to its exact lines with a GitHub permalink at the reviewed commit (`https://github.com/spacelions/zhongkui/blob/<commit>/<path>#L<from>-L<to>`), which GitHub shows as a code snippet. Add other detail only when the writer needs it, in a `<details><summary>Details</summary>` block.
+- Then `Must change` and `Could consider`, each a numbered list, or `None`. Each must-change item: a one-line title, then at most three sentences: the problem, the abuse or failure (how likely, how bad), and the fix and what it costs. A point about specific code links to its exact lines with a GitHub permalink at the reviewed commit (`https://github.com/spacelions/zhongkui/blob/<commit>/<path>#L<from>-L<to>`), on a line of its own, so that GitHub shows the code. Add other detail only when the writer needs it, in a `<details><summary>Details</summary>` block.
 - After posting, print the review's URL.
 
 ## Rules for this session

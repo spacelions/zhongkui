@@ -4,7 +4,7 @@ What the maintainer is shown when a pull request is handed over.
 
 ## Entry
 
-Step 5 is done. A documentation-only pull request that changes no protected file skips the page check: the driver moves it to Code Awaiting Approval once CI passes, and "Done" and "Going back" below still apply to it. A planned pull request that got the protected-document review enters here too.
+Step 5 is done. A documentation-only pull request that changes no protected file skips step 5: the driver moves it to Code Awaiting Approval once CI passes, and "Done" and "Going back" below still apply to it. A planned pull request that got the protected-document review enters here too.
 
 ## Work
 
@@ -18,7 +18,7 @@ The writer brings the page at the top of the pull request description up to date
 
 Before saving the page, the writer scans it for secrets.
 
-Then comes the page check (see `docs/workflow/README.md`, "The maintainer's page"): the checking session reads the page, the discussion and the pull request's current state, and posts one new comment on the pull request that names the commit it checked. Once the check is done, the driver moves the Linear issue to Code Awaiting Approval.
+Once the page is up to date, the driver moves the Linear issue to Code Awaiting Approval.
 
 ## Done
 
@@ -40,7 +40,7 @@ The CI verdict comment lists:
 - new `//nolint` comments and similar suppressions, always with their reason;
 - new dependencies;
 - new or changed Go files that contain the text `DO NOT EDIT`. Every generated-code marker contains this text, and tools skip checks on a file with a marker (see `docs/rules/README.md`). Before merging, the maintainer confirms, for each file, that it really is generated or that it only mentions the text;
-- acceptance criteria edited in Linear after the issue was picked. Edits to the tech spec section, the maintainer's page and the "Latest" line do not count.
+- acceptance criteria edited in Linear after the issue was picked. Edits to the tech spec section, the maintainer's page, the "Latest" line and the "Approved issue" section do not count.
 
 The local acceptance report lists:
 

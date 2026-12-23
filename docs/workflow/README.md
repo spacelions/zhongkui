@@ -6,12 +6,12 @@ This folder says how work on an issue moves through zhongkui: one document for e
 
 Work on an issue goes through six steps. Each step's document says when work enters the step, what happens in it, when it is done, where the work goes back to when something goes wrong, and which Linear statuses it uses and who sets them.
 
-1. [Issue review](1-issue-review.md): the other vendor's AI reviews the draft issue until nothing must change, and the maintainer approves it. Its briefs are [1-issue-review-brief.md](1-issue-review-brief.md) and [page-check-brief.md](page-check-brief.md).
-2. [Tech spec review](2-design.md): once the maintainer picks the issue, the agent that will write the code writes how it will do the work, the other vendor's AI reviews that until nothing must change, and the maintainer approves it. Its briefs are [2-design-review-brief.md](2-design-review-brief.md) and [page-check-brief.md](page-check-brief.md).
+1. [Issue review](1-issue-review.md): the other vendor's AI reviews the draft issue until nothing must change, and the maintainer approves it. Its brief is [1-issue-review-brief.md](1-issue-review-brief.md). A simple issue skips this review (see the step's document).
+2. [Tech spec review](2-design.md): once the maintainer picks the issue, the agent that will write the code writes how it will do the work, the other vendor's AI reviews that until nothing must change, and the maintainer approves it. Its brief is [2-design-review-brief.md](2-design-review-brief.md).
 3. [Build](3-build.md): the coding agent writes the code and its tests, following the approved tech spec, and checks them against `docs/done.md` before it pushes.
 4. [Push and CI](4-push-and-ci.md): the git hooks and CI run the hard checks.
 5. [Pull request review](5-pr-review.md): the other vendor's AI reviews the features first, then the code and, for a change that touches a sensitive area, the security. Its briefs are [5-pr-review-brief.md](5-pr-review-brief.md) and [5-security-review-brief.md](5-security-review-brief.md).
-6. [Hand-over](6-handoff.md): the writer brings the maintainer's page up to date, a reviewer checks it, and the maintainer merges. The page check uses [page-check-brief.md](page-check-brief.md).
+6. [Hand-over](6-handoff.md): the writer brings the maintainer's page up to date, and the maintainer merges.
 
 When something fails, the work goes back: a failed check or review goes to fixing (see "Fixing"), and a question that only the maintainer can answer becomes a clarification (see "Linear statuses"). Each step's "Going back" section says where.
 
@@ -56,10 +56,11 @@ The coding agent checks its work against `docs/done.md` before it pushes, and th
 
 Every review in these steps follows these rules:
 
+- Every review is one round. One more round follows only to re-check the fix for a real must-change item that was not trivial; there is never a third round.
 - The reviewer comes from a different vendor than every agent that wrote or changed the work it reviews. A fresh session of the same model brings a new view but the same blind spots.
 - The reviewer reads the material itself: the issue, its comments, the pull request, the documents and the code. Nobody hands it excerpts, and its brief never lists what the writer is worried about.
 - An item is "must change" only when the reviewer can name a real failure: what would go wrong, with an example, how likely it is, how bad it would be, and what the fix costs. In step 1 it may also be that the work, or a part of it, should not be done: the reviewer then says what already covers it, or why it costs more than it gives. In step 2 it may also be that a part of the approach is not needed: the reviewer then says what simpler way covers it, or why it costs more than it gives. In steps 1 and 2, crossing the line between what and how is also must change (see "What and how"). In step 5, so are a linked issue with no approved tech spec that does not really skip step 2, and a structural deviation from the tech spec that the maintainer did not approve (see `docs/workflow/5-pr-review.md`, "Work"). Everything else is "could consider", one line each. Reviewers do not report wording, formatting or missing links: the writer fixes such things as it goes. The writer may decline a new edge case that is not worth handling, and says why.
-- Review comments are written for the agents, in English: short, technical words allowed, each item saying the problem, what would really go wrong, and the fix. A point about specific code links to its exact lines with a GitHub permalink at the reviewed commit. The maintainer reads the page, not the review comments (see "The maintainer's page"); the driver puts there anything the maintainer must decide.
+- Review comments are written for the agents, in English: short, technical words allowed, each item saying the problem, what would really go wrong, and the fix. In step 5, a point about specific code links to its exact lines with a GitHub permalink at the reviewed commit, on its own line so that GitHub shows the code. The maintainer reads the page, not the review comments (see "The maintainer's page"); the driver puts there anything the maintainer must decide.
 
 ## What and how
 
@@ -74,9 +75,8 @@ The issue says what to do, and the tech spec says how. The two are kept strictly
 
 A reviewer only reads, plus the one outside action it is there for. The limit covers outside tools, such as Linear, GitHub and Notion, and the repository itself: a reviewer never changes the checkout or the pull request's branch. It may build, run tests and make recordings in temporary directories outside the checkout. Its one outside action is:
 
-- issue review, tech spec review, and the page checks in steps 1 and 2: post one comment on the issue in Linear;
+- issue review and tech spec review: post one comment on the issue in Linear;
 - pull request review and security review: post its review on the pull request. In v1 this is a comment review, because everyone uses the maintainer's GitHub account, and GitHub does not let the author of a pull request approve it or request changes on it;
-- the page check in step 6: post one comment on the pull request;
 - the terminal recording: post the comment with the video.
 
 Every other outside write is denied. The driver sets this up in the tool's permission settings when it starts the review.
@@ -102,11 +102,11 @@ A "Latest" line above the page says where the work is, what the maintainer has t
 
 After every discussion, such as each review round or each answer from the maintainer, the writer rewrites the page and the "Latest" line so that they are current. Each thing is said once. The review history stays in the comments, and there is no separate summary. Three limits apply:
 
-- In step 2, the writer changes only the "Latest" line, the page and the tech spec, and never the acceptance criteria.
+- In step 2, the writer changes only the "Latest" line, the page, the tech spec and the "Approved issue" section (see `docs/workflow/2-design.md`, "The tech spec"), and never the acceptance criteria.
 - When the writer rewrites a pull request's description, it keeps what is still true in the handoff note: the trade-offs, the approaches tried and given up, the pitfalls, and the local deviations from the tech spec.
-- A discussion thread that was handled is marked resolved only once the next round, or the page check, confirms that it is settled and that nobody disagrees. No agent ever marks resolved a comment from the maintainer that was declined, or that the maintainer did not confirm as settled. On GitHub only inline review threads can be marked resolved, so on GitHub this applies to them alone.
+- A discussion thread that was handled is marked resolved only once a later round confirms that it is settled and that nobody disagrees; a thread that no later round checks stays open. No agent ever marks resolved a comment from the maintainer that was declined, or that the maintainer did not confirm as settled. On GitHub only inline review threads can be marked resolved, so on GitHub this applies to them alone.
 
-When the review rounds of step 1, 2 or 6 are done, the driver starts a fresh reviewer session from the other vendor with [page-check-brief.md](page-check-brief.md). It checks only that the page is correct, is not misleading, and can be followed without the code or the comments. It is not one of the review rounds. If it finds a problem, the writer fixes the page and asks once more; if they still disagree, the page says so under "Decisions for the maintainer", and the work moves on.
+No AI checks the page: the maintainer reading it is the check.
 
 ## Security
 
@@ -180,7 +180,7 @@ Until `zk patrol` runs acceptance, the pull request review in `docs/workflow/5-p
 - Every round starts a fresh session. The session first reads the handoff note in the pull request description, and the notes that earlier rounds left on what they tried. When it is done, it adds its own note.
 - The first round uses the cheaper model. If the same problem is still there after a round, the next round uses the stronger model.
 - Merge conflicts are always resolved with the stronger model.
-- In step 5, a fixing round follows review round 1 or 2 when something must change, and nothing is fixed after review round 3 (see `docs/workflow/5-pr-review.md`).
+- In step 5, a fixing round follows the review when something must change; when that fix was not trivial, one more round re-checks it, and nothing is fixed after that (see `docs/workflow/5-pr-review.md`).
 
 ## For agents that change files
 
