@@ -44,6 +44,17 @@ func TestDefaultAddress(t *testing.T) {
 	}
 }
 
+// TestDottedRepository checks that a name may start with a dot, as .github
+// does: only a part made of dots alone is refused.
+func TestDottedRepository(t *testing.T) {
+	t.Setenv("GITHUB_TOKEN", testToken)
+	_, client := fakeGitHub(t, http.StatusCreated, "{}")
+	err := client.CreateCheckRun(t.Context(), ".owner/.github", failed)
+	if err != nil {
+		t.Errorf("CreateCheckRun for .owner/.github: %v", err)
+	}
+}
+
 // TestZeroValue checks that a client that New did not make returns an
 // error and does not panic.
 func TestZeroValue(t *testing.T) {

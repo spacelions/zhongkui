@@ -58,8 +58,12 @@ const defaultBaseURL = "https://api.github.com"
 // not owner/name.
 var ErrRepository = errors.New("is not a repository like owner/name")
 
-// namePattern matches the characters of an owner or a repository name.
-var namePattern = regexp.MustCompile(`^[\w.-]+$`)
+// repositoryPattern matches owner/name. Neither part may be empty or made of
+// dots only, since that would change the path of the request: each needs a
+// character other than a dot.
+var repositoryPattern = regexp.MustCompile(
+	`^\.*[\w-][\w.-]*/\.*[\w-][\w.-]*$`,
+)
 
 // Client calls GitHub's REST API. New makes one; the calls of a Client that
 // New did not make return an error.
@@ -94,7 +98,7 @@ func (c Client) post(
 	if c.http == nil {
 		return errors.New("the GitHub client was not made with New")
 	}
-	if !isRepository(repo) {
+	if !repositoryPattern.MatchString(repo) {
 		return fmt.Errorf("%q %w", repo, ErrRepository)
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
@@ -128,18 +132,6 @@ func (c Client) post(
 		return failure(resp)
 	}
 	return nil
-}
-
-// isRepository reports whether repo is owner/name. A part made of dots only
-// would change the path of the request.
-func isRepository(repo string) bool {
-	owner, name, _ := strings.Cut(repo, "/")
-	for _, part := range []string{owner, name} {
-		if !namePattern.MatchString(part) || strings.Trim(part, ".") == "" {
-			return false
-		}
-	}
-	return true
 }
 
 // isWebAddress reports whether a request may go to u. The host name is

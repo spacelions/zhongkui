@@ -101,6 +101,12 @@ exitcode 2 zk verdict --head main
 ! stdout .
 cmp stderr want_dots_owner.txt
 
+# A character that no name holds, and that would change the request.
+env GITHUB_REPOSITORY=owner/name?x
+exitcode 2 zk verdict --head main
+! stdout .
+cmp stderr want_character.txt
+
 github requests
 ! stdout .
 ! exists gh.log
@@ -134,6 +140,8 @@ zk: GITHUB_REPOSITORY is missing or malformed: creating the check run: "owner/..
 zk: GITHUB_REPOSITORY is missing or malformed: creating the check run: "/name" is not a repository like owner/name
 -- want_dots_owner.txt --
 zk: GITHUB_REPOSITORY is missing or malformed: creating the check run: "../name" is not a repository like owner/name
+-- want_character.txt --
+zk: GITHUB_REPOSITORY is missing or malformed: creating the check run: "owner/name?x" is not a repository like owner/name
 -- want_request.txt --
 POST /repos/owner/name/check-runs
 Authorization: Bearer token-for-tests
