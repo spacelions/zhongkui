@@ -5,13 +5,13 @@
 // arguments and output streams, under a context that Ctrl-C cancels. zk
 // verify's flow runs its declared commands in the Nix dev shell. zk
 // verdict's flow posts through a GitHub client for the API at
-// GITHUB_API_URL, on the repository that GITHUB_REPOSITORY names, as GitHub
-// Actions sets them; main only passes them on, so no other command needs
-// them. When a command returns cli.ErrChecksFailed, as zk verify does when
-// a check fails, it has already written its report, and main exits with
-// code 1. When the command fails in any other way, main prints its error to
-// the standard error stream after "zk: " and exits with code 2: zk could
-// not finish.
+// GITHUB_API_URL, GitHub's public one when that is not set, on the
+// repository that GITHUB_REPOSITORY names; GitHub Actions sets both. main
+// only passes them on, so no other command needs them. When a command
+// returns cli.ErrChecksFailed, as zk verify does when a check fails, it has
+// already written its report, and main exits with code 1. When the command
+// fails in any other way, main prints its error to the standard error
+// stream after "zk: " and exits with code 2: zk could not finish.
 //
 // The version comes from the version variable, dev unless a build sets it
 // with -ldflags "-X main.version=<version>".

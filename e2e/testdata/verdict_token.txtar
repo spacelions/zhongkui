@@ -1,0 +1,108 @@
+# SPA-212 AC2: the token is the one in GITHUB_TOKEN, or the one that gh auth
+# token gives for the host that is called when that is not set. When neither
+# gives one, zk verdict says so. No token appears in zk's output.
+
+env FAKE_GH_TOKEN=token-from-gh
+# The host of the fake GitHub.
+env FAKE_GH_HOSTS=127.0.0.1
+env GITHUB_REPOSITORY=owner/name
+# Fixed dates give the commit a fixed SHA, which the requests name.
+env GIT_AUTHOR_DATE=2026-01-01T00:00:00Z
+env GIT_COMMITTER_DATE=2026-01-01T00:00:00Z
+
+exec git init -q -b main
+mkdir .zhongkui
+cp settings.toml .zhongkui/config.toml
+exec git add .zhongkui
+exec git commit -q -m 'first'
+exec git update-ref refs/remotes/origin/main main
+
+# GITHUB_TOKEN wins, and gh is not run.
+env GITHUB_TOKEN=token-from-env
+exitcode 0 zk verdict --head main
+! stdout .
+! stderr .
+github requests
+cmp stdout want_env.txt
+! exists gh.log
+
+# Without it, gh's token is sent. GH_HOST does not change which one gh is
+# asked for.
+env GITHUB_TOKEN=
+env GH_HOST=github.example.invalid
+exitcode 0 zk verdict --head main
+! stdout .
+! stderr .
+github requests
+cmp stdout want_gh.txt
+cmp gh.log want_gh_log.txt
+
+# GitHub refuses, with --verbose: neither token is shown.
+github respond 403 '{"message": "Resource not accessible by integration"}'
+exitcode 2 zk --verbose verdict --head main
+! stdout .
+stderr '^zk: creating the check run: 403 Forbidden: Resource not accessible by integration$'
+! stderr 'token-from'
+github requests
+cmp stdout want_gh.txt
+
+env GITHUB_TOKEN=token-from-env
+exitcode 2 zk --verbose verdict --head main
+! stdout .
+stderr '^zk: creating the check run: 403 Forbidden: Resource not accessible by integration$'
+! stderr 'token-from'
+github requests
+cmp stdout want_env.txt
+
+# GitHub repeats the Authorization header: the token is not shown.
+github respond 401 '{"message": "Bad credentials: Bearer token-from-env"}'
+exitcode 2 zk --verbose verdict --head main
+! stdout .
+stderr '^zk: creating the check run: 401 Unauthorized: Bad credentials: Bearer \*\*\*$'
+! stderr 'token-from'
+github requests
+cmp stdout want_env.txt
+
+# Neither gives a token: gh is logged in to github.com only, so this other
+# server gets nothing. What gh printed is not repeated.
+env GITHUB_TOKEN=
+env FAKE_GH_HOSTS=github.com
+exitcode 2 zk verdict --head main
+! stdout .
+cmp stderr want_none.txt
+github requests
+! stdout .
+
+-- settings.toml --
+[protected]
+documents = ["AGENTS.md"]
+-- want_gh_log.txt --
+auth token GH_HOST=127.0.0.1
+-- want_none.txt --
+zk: creating the check run: no GitHub token: GITHUB_TOKEN is not set, and gh auth token failed: exit status 1
+-- want_env.txt --
+POST /repos/owner/name/check-runs
+Authorization: Bearer token-from-env
+{
+  "conclusion": "success",
+  "head_sha": "05ca691722358c70b2a9011c2beea41d6aeb08bd",
+  "name": "Protected files",
+  "output": {
+    "summary": "None of the files on the protected lists changed.",
+    "title": "No protected files changed"
+  },
+  "status": "completed"
+}
+-- want_gh.txt --
+POST /repos/owner/name/check-runs
+Authorization: Bearer token-from-gh
+{
+  "conclusion": "success",
+  "head_sha": "05ca691722358c70b2a9011c2beea41d6aeb08bd",
+  "name": "Protected files",
+  "output": {
+    "summary": "None of the files on the protected lists changed.",
+    "title": "No protected files changed"
+  },
+  "status": "completed"
+}

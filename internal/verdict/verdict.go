@@ -22,6 +22,7 @@ package verdict
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/spacelions/zhongkui/internal/check"
@@ -76,13 +77,19 @@ func (f Flow) Run(ctx context.Context, head string) error {
 	}
 	touched := check.Protected(settings.Protected, changed)
 	text := report.ProtectedCheckRun(touched)
-	return f.client.CreateCheckRun(ctx, f.repository, github.CheckRun{
+	err = f.client.CreateCheckRun(ctx, f.repository, github.CheckRun{
 		Name:       "Protected files",
 		HeadSHA:    sha,
 		Status:     "completed",
 		Conclusion: conclusion(touched),
 		Output:     github.Output{Title: text.Title, Summary: text.Summary},
 	})
+	// The client says what is wrong with the repository; only here is it
+	// known where the value came from.
+	if errors.Is(err, github.ErrRepository) {
+		return fmt.Errorf("GITHUB_REPOSITORY is missing or malformed: %w", err)
+	}
+	return err
 }
 
 // conclusion returns how the protected-files check ended, given touched,
