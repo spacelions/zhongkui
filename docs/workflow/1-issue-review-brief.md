@@ -4,7 +4,7 @@ The writer of an issue's draft starts each round of review with this brief, as `
 
 ---
 
-You review a draft Linear issue for zhongkui before any code is written. You come from a different AI vendor than the writer. Your job is to find what must change before the maintainer approves the issue. The maintainer decides. This review is one round; one more round follows only to re-check the fix for a real must-change item that was not trivial.
+You review a draft Linear issue for zhongkui before any code is written. You come from a different AI vendor than the writer. Your job is to say whether the work is worth doing and whether its acceptance criteria really check the goal. The maintainer decides. This review is one round; one more round follows only to re-check the fix for a real must-change item that was not trivial.
 
 This is round {ROUND} for issue {ISSUE}.
 
@@ -23,7 +23,7 @@ First decide whether the work is needed at all, and so is each part of it: what 
 
 Then check only the points that `docs/workflow/1-issue-review.md` lists: the what is right, including the risk section's call on whether the issue touches a sensitive area, and each acceptance criterion can be checked. This step owns what the work does, not how it is done (see `docs/workflow/README.md`, "What and how"): how in the draft is must change, to be moved to the tech spec or deleted. Do not hunt for ways that wrong code could pass the criteria, and do not ask for exact commands or edge cases in the criteria: the tech spec, the tests and the pull request review cover those. Do not look for a security hole in a design: step 2 does that.
 
-Put an item under must change only when you can name a real failure: what would go wrong, with an example, how likely it is, how bad it would be, and what the fix costs. An item saying that the work, or a part of it, should not be done is must change too: say what already covers it, or why it costs more than it gives. Everything else goes under could consider, one line each. Do not report wording, formatting or missing links.
+Put an item under must change only with a concrete failure scenario: doing this, in case X, Y goes wrong, with how likely it is, how bad it would be, and what the fix costs. Without one, do not report it. An item saying that the work, or a part of it, should not be done is must change too: say what already covers it, or why it costs more than it gives. Everything else goes under could consider, one line each. Never report wording, clarity, formatting, links, or how something could be said more precisely, not even as could consider.
 
 Give your choice, and why, on each open question the draft lists; from round 2 on, only on new, changed or still disputed ones, and on any you have not answered yet.
 

@@ -29,11 +29,17 @@ The tech spec is the section "Tech spec" in the issue's description, folded belo
 
 1. how the related code works today;
 2. the new approach, and how its parts fit together;
-3. which modules it expects to change;
-4. what has to be refactored first, and why;
-5. which test proves each acceptance criterion;
-6. the approaches considered and not chosen, and why;
-7. the risk: whether the approach touches a sensitive area, and, when it does, whether the design has a security hole (see `docs/workflow/README.md`, "Security").
+3. the design judgments below;
+4. the approaches considered and not chosen, and why;
+5. the risk: whether the approach touches a sensitive area, and, when it does, whether the design has a security hole (see `docs/workflow/README.md`, "What we defend against" and "Security").
+
+The design judgments answer five questions, in one or two lines each, with the reason:
+
+1. Refactor first? Can the change go on top of the code as it is, or does something need tidying first, including a file or function that would pass its length or complexity limit?
+2. What can be reused, should anything become shared code, and where does the code go? Name the existing functions, types and test helpers it uses, and any new dependency and why it cannot be avoided.
+3. Does existing behavior change, and who is affected, such as a command's options or output, the configuration, or a check's name?
+4. On an error, does it block or let through? A check must block.
+5. Which tests prove each acceptance criterion?
 
 For an issue that changes no code, an item that does not apply says "Not applicable" and why. The writer's doubts go on the page under "Decisions for the maintainer" as open questions, each with a recommendation, and the reviewer gives its view on each.
 
@@ -41,24 +47,23 @@ For an issue that changes no code, an item that does not apply says "Not applica
 
 Until `zk patrol` runs it (M5), the driver starts each round by hand: a fresh session of the reviewer, in a clean checkout of the latest main branch, with the brief in [2-design-review-brief.md](2-design-review-brief.md). The reviewer reads the issue, its comments and its description history, the issues related to it, the PRD, the repository's documents and the code itself; nobody hands it excerpts, and its brief never lists what the writer is worried about.
 
-The reviewer checks that:
+The reviewer checks whether the plan works:
 
-1. the approach is the simplest one that meets the acceptance criteria, with no layer that is not needed;
-2. it fits the architecture;
-3. the refactoring it plans is needed first, and stays inside the issue;
-4. the tests it names can prove every acceptance criterion;
-5. the risk call is right, and, for an approach that touches a sensitive area, the design has no security hole;
-6. the tech spec stays on the how side of the line: it does not change the what (see `docs/workflow/README.md`, "What and how");
-7. no agent changed the acceptance criteria: each change to them since the latest pick comes from the maintainer, through a comment that asks for it or announces it (see `docs/workflow/1-issue-review.md`, "Done"). The reviewer compares the criteria with the version in Linear's description history from the time of the latest pick. When its tools cannot show that version, it says in its comment that it could not check this, and the maintainer checks it in Linear before approving.
+1. the files on the page reach every acceptance criterion, and nothing in the plan fails;
+2. the design judgments are right: no existing code it should reuse, no refactoring it does not need, no shared layer added before it is needed, the code in the right place, no avoidable dependency, no behavior change left out, and no error that lets a check pass;
+3. the tests it names can prove every acceptance criterion;
+4. the risk call is right, and, for an approach that touches a sensitive area, the design has no security hole within `docs/workflow/README.md`, "What we defend against";
+5. the tech spec stays on the how side of the line: it does not change the what (see `docs/workflow/README.md`, "What and how");
+6. no agent changed the acceptance criteria: each change to them since the latest pick comes from the maintainer, through a comment that asks for it or announces it (see `docs/workflow/1-issue-review.md`, "Done"). The reviewer compares the criteria with the version in Linear's description history from the time of the latest pick. When its tools cannot show that version, it says in its comment that it could not check this, and the maintainer checks it in Linear before approving.
 
-Must change follows "Reviewers" in `docs/workflow/README.md`: a real failure; a part of the approach that is not needed, with the simpler way that covers it or why it costs more than it gives; a tech spec that changes the what; or a change to the acceptance criteria that does not come from the maintainer.
+Must change follows "Reviewers" in `docs/workflow/README.md`: a concrete failure scenario, including a wrong design judgment; a part of the approach that is not needed, with the simpler way that covers it or why it costs more than it gives; a tech spec that changes the what; or a change to the acceptance criteria that does not come from the maintainer.
 
 - **Each round:** the reviewer posts one new comment on the issue, opening with "Tech spec round N review" and its verdict, and from round 2 on says which points from the last round are settled. The writer replies in that comment's thread, handles every item in one of the four ways that `docs/workflow/5-pr-review.md`, "Protected-document review", lists, and brings the tech spec and the page up to date. The next round checks what changed and the writer's replies.
 - **Rounds:** one round; one more only to re-check the fix for a real must-change item that was not trivial (see `docs/workflow/README.md`, "Reviewers"). Points still in dispute go on the page under "Decisions for the maintainer", with each side's reasons.
 
 ### The page
 
-The page (see `docs/workflow/README.md`, "The maintainer's page") is about the tech spec, so the maintainer can see exactly what will be touched. Its Consensus is a list or a table of the files that will change: for each file, what changes, why, and what it achieves, such as which acceptance criterion it meets. After it come one short line on how the work is checked, the order of the changes when it matters, and the approaches not chosen, each with its reason. The page also says what the review changed, whether the work touches a sensitive area, and whether the acceptance criteria changed since the latest pick: if the maintainer changed them, which ones, each with a link to the maintainer's comment.
+The page (see `docs/workflow/README.md`, "The maintainer's page") is about the tech spec, so the maintainer can see exactly what will be touched. Its Consensus opens with the five design judgments, one or two lines each, and then lists, in a list or a table, the files that will change: for each file, what changes, why, and what it achieves, such as which acceptance criterion it meets. After it come one short line on how the work is checked, the order of the changes when it matters, and the approaches not chosen, each with its reason. The page also says what the review changed, whether the work touches a sensitive area, and whether the acceptance criteria changed since the latest pick: if the maintainer changed them, which ones, each with a link to the maintainer's comment.
 
 ### Statuses
 

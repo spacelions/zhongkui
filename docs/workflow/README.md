@@ -6,8 +6,8 @@ This folder says how work on an issue moves through zhongkui: one document for e
 
 Work on an issue goes through six steps. Each step's document says when work enters the step, what happens in it, when it is done, where the work goes back to when something goes wrong, and which Linear statuses it uses and who sets them.
 
-1. [Issue review](1-issue-review.md): the other vendor's AI reviews the draft issue until nothing must change, and the maintainer approves it. Its brief is [1-issue-review-brief.md](1-issue-review-brief.md). A simple issue skips this review (see the step's document).
-2. [Tech spec review](2-design.md): once the maintainer picks the issue, the agent that will write the code writes how it will do the work, the other vendor's AI reviews that until nothing must change, and the maintainer approves it. Its brief is [2-design-review-brief.md](2-design-review-brief.md).
+1. [Issue review](1-issue-review.md): the other vendor's AI reviews whether the draft issue is worth doing and whether its criteria really check the goal, and the maintainer approves it. Its brief is [1-issue-review-brief.md](1-issue-review-brief.md). A simple issue skips this review (see the step's document).
+2. [Tech spec review](2-design.md): once the maintainer picks the issue, the agent that will write the code writes how it will do the work, the other vendor's AI reviews whether that plan works, and the maintainer approves it. Its brief is [2-design-review-brief.md](2-design-review-brief.md).
 3. [Build](3-build.md): the coding agent writes the code and its tests, following the approved tech spec, and checks them against `docs/done.md` before it pushes.
 4. [Push and CI](4-push-and-ci.md): the git hooks and CI run the hard checks.
 5. [Pull request review](5-pr-review.md): the other vendor's AI reviews the features first, then the code and, for a change that touches a sensitive area, the security. Its briefs are [5-pr-review-brief.md](5-pr-review-brief.md) and [5-security-review-brief.md](5-security-review-brief.md).
@@ -22,6 +22,16 @@ The maintainer acts at six main points: approving an issue, picking it, approvin
 Everything else is moved by the driver. Until `zk patrol` is built (M5), the driver is the agent session that stands in for `zk`: it writes the issue draft, starts each review, posts on Linear, and moves the work from step to step by hand. Once `zk patrol` runs, it is the driver: it scans Linear for issues due for a round of the issue review or the tech spec review, answered clarifications, maintainer comments with no reply, and issues in Code In Progress with no pull request or only draft pull requests, and GitHub for open pull requests. Picking an issue stays with the maintainer.
 
 For an issue in Code In Progress with no pull request, or only draft pull requests, the driver checks that the issue's tech spec is approved, or that the issue skips step 2 (see `docs/workflow/2-design.md`, "Approval" and "Skipping this step"). If neither holds, it moves the issue back to the last status it had before it entered the Code stage, as Linear's status history shows, and says so in a comment on the issue. Otherwise the issue stays in Code In Progress, and the driver opens the coding session when the issue has no pull request at all.
+
+### The driver filters findings
+
+A review's findings do not pass straight through. The driver:
+
+- judges every finding and accepts or declines it with a one-line reason, using "Reviewers" and "What we defend against" below; declining is normal;
+- changes a draft only to fix a real problem, never to head off the next round, so an accepted finding usually leaves the draft shorter or the same length;
+- ends the review when a round finds only minor things;
+- solves or declines each finding inside the current work, and drafts a new issue only for real harm and with the maintainer's yes;
+- before taking anything to the maintainer, checks that only the maintainer can decide it, and always gives a recommendation with how likely, how bad and what the fix costs.
 
 ## Linear statuses
 
@@ -59,7 +69,8 @@ Every review in these steps follows these rules:
 - Every review is one round. One more round follows only to re-check the fix for a real must-change item that was not trivial; there is never a third round.
 - The reviewer comes from a different vendor than every agent that wrote or changed the work it reviews. A fresh session of the same model brings a new view but the same blind spots.
 - The reviewer reads the material itself: the issue, its comments, the pull request, the documents and the code. Nobody hands it excerpts, and its brief never lists what the writer is worried about.
-- An item is "must change" only when the reviewer can name a real failure: what would go wrong, with an example, how likely it is, how bad it would be, and what the fix costs. In step 1 it may also be that the work, or a part of it, should not be done: the reviewer then says what already covers it, or why it costs more than it gives. In step 2 it may also be that a part of the approach is not needed: the reviewer then says what simpler way covers it, or why it costs more than it gives. In steps 1 and 2, crossing the line between what and how is also must change (see "What and how"). In step 5, so are a linked issue with no approved tech spec that does not really skip step 2, and a structural deviation from the tech spec that the maintainer did not approve (see `docs/workflow/5-pr-review.md`, "Work"). Everything else is "could consider", one line each. Reviewers do not report wording, formatting or missing links: the writer fixes such things as it goes. The writer may decline a new edge case that is not worth handling, and says why.
+- A review judges whether the work works, never how it is written. An item is "must change" only with a concrete failure scenario: doing this, in case X, Y goes wrong, with how likely it is, how bad it would be, and what the fix costs. A security item must also fall inside "What we defend against". Without such a scenario, nothing is reported. In step 1 it may also be that the work, or a part of it, should not be done: the reviewer then says what already covers it, or why it costs more than it gives. In step 2 it may also be that a part of the approach is not needed: the reviewer then says what simpler way covers it, or why it costs more than it gives. In steps 1 and 2, crossing the line between what and how is also must change (see "What and how"). In step 5, so are a linked issue with no approved tech spec that does not really skip step 2, and a structural deviation from the tech spec that the maintainer did not approve (see `docs/workflow/5-pr-review.md`, "Work"). Everything else is "could consider", one line each. Reviewers never report wording, clarity, formatting, links, or how something could be said more precisely, not even as could consider. The writer may decline a new edge case that is not worth handling, and says why.
+- What each review looks at: an issue, whether it is worth doing and whether its criteria really check the goal; a tech spec, whether its file list reaches the criteria, what fails on error, security, and its design judgments; code, whether it works, its tests, security, and obvious duplication or an existing helper left unused; a rule document, contradictions with other rules or a rule that deadlocks the workflow, nothing else.
 - Review comments are written for the agents, in English: short, technical words allowed, each item saying the problem, what would really go wrong, and the fix. In step 5, a point about specific code links to its exact lines with a GitHub permalink at the reviewed commit, on its own line so that GitHub shows the code. The maintainer reads the page, not the review comments (see "The maintainer's page"); the driver puts there anything the maintainer must decide.
 
 ## What and how
@@ -94,7 +105,7 @@ Before each step, the driver reads the maintainer's new comments on the issue, h
 What the maintainer approves, an issue, a tech spec or a pull request, is one short page at the top of the issue's description (steps 1 and 2) or of the pull request's description (steps 3 to 6). The maintainer judges the work from this page alone, without reading the code or the comments. It is in plain English and has four parts:
 
 - **Worth doing** on an issue's page (step 1): first a clear yes or no, then the problem the work solves, what happens without it, and whether something that exists already covers it. **Problem** on a tech spec's or a pull request's page: what is wrong or missing.
-- **Consensus**: what the writer and the reviewer agreed: what will and will not be done, the important choices and why; on a tech spec's page, the files that will change, each with why and what it achieves (see `docs/workflow/2-design.md`, "The page"). A choice that overturns or changes an earlier decision of the maintainer is always said here.
+- **Consensus**: what the writer and the reviewer agreed: what will and will not be done, the important choices and why; on a tech spec's page, the design judgments and then the files that will change, each with why and what it achieves (see `docs/workflow/2-design.md`, "The page"). A choice that overturns or changes an earlier decision of the maintainer is always said here.
 - **Cost and risk**: what it costs, and what could go wrong, with how likely and how bad, in plain words.
 - **Decisions for the maintainer**: each point that only the maintainer can decide, including anything the writer and the reviewer still disagree on, each with a recommendation; or "None".
 
@@ -108,11 +119,28 @@ After every discussion, such as each review round or each answer from the mainta
 
 No AI checks the page: the maintainer reading it is the check.
 
+## What we defend against
+
+Code here is written by the maintainer and the maintainer's agents. The repository is public, so others can open pull requests, but that is rare and the maintainer reads those closely.
+
+We defend against, in this order:
+
+1. an agent's mistakes: bugs, missing tests, code that does not build. The required checks catch them;
+2. an agent gaming the checks to get green: editing tests to pass, loosening configuration, changing protected files, faking results. The judge is `zk` from the main branch, and a change to a protected file needs the maintainer's admin merge;
+3. a secret leaking into the public repository: the secrets scan;
+4. a dependency with a known vulnerability: the vulnerability scan.
+
+We do not defend against a deliberate, multi-step attack by someone with write access, such as rewriting a workflow on one push to poison a cache and putting it back on the next, or posting a fake failing status that blocks a merge (a faked passing result is not accepted: see `docs/done.md`, "Hard checks in CI"); today only the maintainer has write access, and the maintainer can bypass every check anyway. Nor do we defend against an expert attack on CI: the jobs that run pull request code hold no secret, so the worst case is that one pull request's green checks lie, and its history shows the traces.
+
+What we protect: that the main branch is right; that the maintainer can trust the green checks; and the zhongkui App's private key, used only in a workflow that never runs pull request code. There is no other secret.
+
+A security finding is must change only with a concrete scenario in which an agent's mistake or cheating gets in unnoticed, a secret leaks, or the App's key is exposed. A risk outside this list is recorded, not fixed, unless the fix costs almost nothing.
+
 ## Security
 
 Security is checked in five layers:
 
-1. In step 1, the draft's risk section says whether the issue touches a sensitive area, and the reviewer checks only that call. In step 2, the tech spec's risk item says it again for the chosen approach, and the reviewer checks that call; for an approach that touches a sensitive area, the reviewer also asks whether the design has a security hole.
+1. In step 1, the draft's risk section says whether the issue touches a sensitive area, and the reviewer checks only that call. In step 2, the tech spec's risk item says it again for the chosen approach, and the reviewer checks that call; for an approach that touches a sensitive area, the reviewer also asks whether the design has a security hole, within "What we defend against".
 2. In step 5, the reviewer that checks the features first scans the actual changes against the sensitive areas and the scan rules below, and says in its review whether a security review is needed and which rule or sensitive area matched. A pull request gets a security review when the changes match a scan rule or a sensitive area, when the risk section of the issue or of its tech spec says it touches a sensitive area, or when the reviewer is unsure; the coding agent cannot decide to skip it. When the issue skipped step 2, or the pull request links no issue, nobody has reviewed the design for security, so the security review also asks whether the design has a security hole.
 3. Every review also asks whether anything is obviously unsafe.
 4. When unsure, treat the change as sensitive.
@@ -181,6 +209,10 @@ Until `zk patrol` runs acceptance, the pull request review in `docs/workflow/5-p
 - The first round uses the cheaper model. If the same problem is still there after a round, the next round uses the stronger model.
 - Merge conflicts are always resolved with the stronger model.
 - In step 5, a fixing round follows the review when something must change; when that fix was not trivial, one more round re-checks it, and nothing is fixed after that (see `docs/workflow/5-pr-review.md`).
+
+## Changing these rules
+
+The rules in this folder change only between milestones, after a look back at the milestone that just ended. During a milestone, what does not work well is written down for that look back. The one exception is a rule that deadlocks the workflow or a security problem: it may change at once, with the maintainer's yes.
 
 ## For agents that change files
 
