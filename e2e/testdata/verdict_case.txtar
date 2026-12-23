@@ -5,8 +5,8 @@
 # SPA-190 AC3: a failing check lists the matched files alone, once each, in
 # their own spelling and order; zk verdict prints nothing and exits 0.
 # The commits are built in git's index, without writing their files: on a
-# Mac, some of these names are one file. The names take two failing commits,
-# since git cannot hold the file DOCS/RULES beside the folder of that name.
+# Mac, some of these names are one file. The names take three failing commits,
+# since git cannot hold a file and a folder of the same name in one.
 
 env GITHUB_TOKEN=token-for-tests
 env GITHUB_REPOSITORY=owner/name
@@ -18,7 +18,6 @@ exec git init -q -b main
 # A Mac would otherwise take some of these names for one another.
 exec git config core.ignorecase false
 exec git config core.precomposeunicode false
-exec git config core.quotePath false
 mkdir .zhongkui
 cp settings.toml .zhongkui/config.toml
 exec git add .zhongkui
@@ -32,7 +31,7 @@ stdin fail1.index
 exec git update-index --index-info
 exec git commit -q -m 'fail1'
 # git can drop a name from the index without a word: check the list.
-exec git diff-tree -r --name-only --no-renames --merge-base main HEAD --
+exec git -c core.quotePath=false diff-tree -r --name-only --no-renames --merge-base main HEAD --
 cmp stdout fail1.files
 exec git rev-parse fail1
 stdout '^3c9b974bb15f9987bfb609b712d4cf2f45fa14aa$'
@@ -47,7 +46,7 @@ stdin fail2.index
 exec git update-index --index-info
 exec git commit -q -m 'fail2'
 # git can drop a name from the index without a word: check the list.
-exec git diff-tree -r --name-only --no-renames --merge-base main HEAD --
+exec git -c core.quotePath=false diff-tree -r --name-only --no-renames --merge-base main HEAD --
 cmp stdout fail2.files
 exec git rev-parse fail2
 stdout '^9ad3e547d9ef11841ec38fe477684b1a02d7d02f$'
@@ -57,15 +56,30 @@ exitcode 0 zk verdict --head fail2
 github requests
 cmp stdout want_fail2.txt
 
+exec git checkout -q -b fail3 main
+stdin fail3.index
+exec git update-index --index-info
+exec git commit -q -m 'fail3'
+# git can drop a name from the index without a word: check the list.
+exec git -c core.quotePath=false diff-tree -r --name-only --no-renames --merge-base main HEAD --
+cmp stdout fail3.files
+exec git rev-parse fail3
+stdout '^8450de96375025d4e32f617524a0f8eac67113a0$'
+exitcode 0 zk verdict --head fail3
+! stdout .
+! stderr .
+github requests
+cmp stdout want_fail3.txt
+
 exec git checkout -q -b pass main
 stdin pass.index
 exec git update-index --index-info
 exec git commit -q -m 'pass'
 # git can drop a name from the index without a word: check the list.
-exec git diff-tree -r --name-only --no-renames --merge-base main HEAD --
+exec git -c core.quotePath=false diff-tree -r --name-only --no-renames --merge-base main HEAD --
 cmp stdout pass.files
 exec git rev-parse pass
-stdout '^05e6cb0ce911729286c7951212093ae80c939a93$'
+stdout '^0b5f385ce62cabd951621310e0e01f168f122a96$'
 exitcode 0 zk verdict --head pass
 ! stdout .
 ! stderr .
@@ -144,11 +158,24 @@ pａss.txt
 -- fail2.files --
 DOCS/RULES
 agents.md
+-- fail3.index --
+100644 8e27be7d6154a1f68ea9160ef0e18691d20560dc	DOCS
+100644 8e27be7d6154a1f68ea9160ef0e18691d20560dc	agents.md/x
+100644 8e27be7d6154a1f68ea9160ef0e18691d20560dc	docs/workﬂow
+100644 8e27be7d6154a1f68ea9160ef0e18691d20560dc	docſ
+100644 8e27be7d6154a1f68ea9160ef0e18691d20560dc	sub/.GITATTRIBUTES/x
+100644 8e27be7d6154a1f68ea9160ef0e18691d20560dc	ﬂake.nix/x
+-- fail3.files --
+DOCS
+agents.md/x
+docs/workﬂow
+docſ
+sub/.GITATTRIBUTES/x
+ﬂake.nix/x
 -- pass.index --
 100644 8e27be7d6154a1f68ea9160ef0e18691d20560dc	.gitleaks.toml.bak
 100644 8e27be7d6154a1f68ea9160ef0e18691d20560dc	notes/flake.nix.md
 100644 8e27be7d6154a1f68ea9160ef0e18691d20560dc	DOCS/RULES-OLD/A.MD
-100644 8e27be7d6154a1f68ea9160ef0e18691d20560dc	DOCS/RULES
 100644 8e27be7d6154a1f68ea9160ef0e18691d20560dc	DOCS/SUB/BRIEF.MD
 100644 8e27be7d6154a1f68ea9160ef0e18691d20560dc	.gıtattributes
 100644 8e27be7d6154a1f68ea9160ef0e18691d20560dc	.gİtattributes
@@ -157,7 +184,6 @@ agents.md
 .gitleaks.toml.bak
 .gİtattributes
 .gıtattributes
-DOCS/RULES
 DOCS/RULES-OLD/A.MD
 DOCS/SUB/BRIEF.MD
 notes/flake.nix.md
@@ -168,7 +194,7 @@ Authorization: Bearer token-for-tests
 {
   "conclusion": "failure",
   "head_sha": "3c9b974bb15f9987bfb609b712d4cf2f45fa14aa",
-  "name": "protected files",
+  "name": "Protected files",
   "output": {
     "summary": "These files on the protected lists changed:\n\n```\n.GITLEAKS.TOML\n.gitattributeſ\nDOCS/BRIEF.MD\nDOCS/RULES/README.md\nINTERNAL/check/.GitAttributes\nSRC/X/A.GO\nagents.md\nagentſ.md\ndocs/workﬂow/README.md\nflaKe.nix\nlig-ﬀ-ﬁ-ﬃ-ﬄ-ﬅ-ﬆ.txt\nmisc/a.md\npaß.txt\npaẞ.txt\nﬂag.txt\nﬂake.nix\n```",
     "title": "Protected files changed"
@@ -181,9 +207,22 @@ Authorization: Bearer token-for-tests
 {
   "conclusion": "failure",
   "head_sha": "9ad3e547d9ef11841ec38fe477684b1a02d7d02f",
-  "name": "protected files",
+  "name": "Protected files",
   "output": {
-    "summary": "These files on the protected lists changed:\n\n```\nagents.md\n```",
+    "summary": "These files on the protected lists changed:\n\n```\nDOCS/RULES\nagents.md\n```",
+    "title": "Protected files changed"
+  },
+  "status": "completed"
+}
+-- want_fail3.txt --
+POST /repos/owner/name/check-runs
+Authorization: Bearer token-for-tests
+{
+  "conclusion": "failure",
+  "head_sha": "8450de96375025d4e32f617524a0f8eac67113a0",
+  "name": "Protected files",
+  "output": {
+    "summary": "These files on the protected lists changed:\n\n```\nDOCS\nagents.md/x\ndocs/workﬂow\ndocſ\nsub/.GITATTRIBUTES/x\nﬂake.nix/x\n```",
     "title": "Protected files changed"
   },
   "status": "completed"
@@ -193,8 +232,8 @@ POST /repos/owner/name/check-runs
 Authorization: Bearer token-for-tests
 {
   "conclusion": "success",
-  "head_sha": "05e6cb0ce911729286c7951212093ae80c939a93",
-  "name": "protected files",
+  "head_sha": "0b5f385ce62cabd951621310e0e01f168f122a96",
+  "name": "Protected files",
   "output": {
     "summary": "None of the files on the protected lists changed.",
     "title": "No protected files changed"

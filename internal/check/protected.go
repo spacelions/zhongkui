@@ -12,13 +12,21 @@ import (
 )
 
 // Protected is the protected-files check. It returns the paths in changed
-// that a pattern in either of the protected lists matches, in the order
-// given. In a pattern, `*` matches any run of characters within one
-// segment, never a `/`, and every other character matches itself. A segment
-// that is exactly `**` matches zero or more directories, so `docs/**/a.md`
-// matches docs/a.md and docs/x/y/a.md. Last in a pattern, it covers
-// everything below the directory before it: `docs/rules/**` matches
-// docs/rules/a/b.md, but not a file named docs/rules.
+// that touch what a pattern in either of the protected lists covers, as they
+// were given and in the order given. In a pattern, `*` matches any run of
+// characters within one segment, never a `/`, and every other character
+// matches itself. A segment that is exactly `**` matches zero or more
+// directories, so `docs/**/a.md` matches docs/a.md and docs/x/y/a.md. Last in
+// a pattern, it covers everything below the directory before it.
+//
+// Names are compared the way a Mac compares them: `A` to `Z` count as `a` to
+// `z`, and the 11 letters in macLetters as the plain letters they stand for.
+//
+// Since a checkout on a Mac can replace a file with a folder, or a folder
+// with a file, two more kinds of path are returned:
+//   - a path under one that a pattern matches: agents.md/x for `AGENTS.md`.
+//   - a directory that a pattern goes through before its last segment and
+//     its first `**`: docs and DOCS/RULES for `docs/rules/**`.
 func Protected(lists config.Protected, changed []string) []string {
 	patterns := slices.Concat(lists.Documents, lists.Files)
 	for i, pattern := range patterns {
@@ -28,12 +36,29 @@ func Protected(lists config.Protected, changed []string) []string {
 	for _, name := range changed {
 		segments := strings.Split(fold(name), "/")
 		if slices.ContainsFunc(patterns, func(pattern string) bool {
-			return match(strings.Split(pattern, "/"), segments)
+			return touches(strings.Split(pattern, "/"), segments)
 		}) {
 			touched = append(touched, name)
 		}
 	}
 	return touched
+}
+
+// touches reports whether a change to the path name can change what pattern
+// covers.
+func touches(pattern, name []string) bool {
+	// The path is one that the pattern matches, or lies under one.
+	for i := range name {
+		if match(pattern, name[:i+1]) {
+			return true
+		}
+	}
+	// The path is a directory that the pattern goes through.
+	dirs := pattern[:len(pattern)-1]
+	if i := slices.Index(dirs, "**"); i >= 0 {
+		dirs = dirs[:i]
+	}
+	return len(name) <= len(dirs) && match(dirs[:len(name)], name)
 }
 
 // macLetters spells out the letters, other than `A` to `Z`, that a Mac reads

@@ -6,14 +6,13 @@
 # SPA-190 AC3: a failing run exits 1 and lists the matched files alone, once
 # each, in their own spelling and order, with nothing on stderr.
 # The commits are built in git's index, without writing their files: on a
-# Mac, some of these names are one file. The names take two failing commits,
-# since git cannot hold the file DOCS/RULES beside the folder of that name.
+# Mac, some of these names are one file. The names take three failing commits,
+# since git cannot hold a file and a folder of the same name in one.
 
 exec git init -q -b main
 # A Mac would otherwise take some of these names for one another.
 exec git config core.ignorecase false
 exec git config core.precomposeunicode false
-exec git config core.quotePath false
 mkdir .zhongkui
 cp settings.toml .zhongkui/config.toml
 exec git add .zhongkui
@@ -26,7 +25,7 @@ stdin fail1.index
 exec git update-index --index-info
 exec git commit -q -m 'fail1'
 # git can drop a name from the index without a word: check the list.
-exec git diff-tree -r --name-only --no-renames --merge-base main HEAD --
+exec git -c core.quotePath=false diff-tree -r --name-only --no-renames --merge-base main HEAD --
 cmp stdout fail1.files
 exitcode 1 zk verify --base main
 cmp stdout want_fail1.txt
@@ -37,10 +36,21 @@ stdin fail2.index
 exec git update-index --index-info
 exec git commit -q -m 'fail2'
 # git can drop a name from the index without a word: check the list.
-exec git diff-tree -r --name-only --no-renames --merge-base main HEAD --
+exec git -c core.quotePath=false diff-tree -r --name-only --no-renames --merge-base main HEAD --
 cmp stdout fail2.files
 exitcode 1 zk verify --base main
 cmp stdout want_fail2.txt
+! stderr .
+
+exec git checkout -q -b fail3 main
+stdin fail3.index
+exec git update-index --index-info
+exec git commit -q -m 'fail3'
+# git can drop a name from the index without a word: check the list.
+exec git -c core.quotePath=false diff-tree -r --name-only --no-renames --merge-base main HEAD --
+cmp stdout fail3.files
+exitcode 1 zk verify --base main
+cmp stdout want_fail3.txt
 ! stderr .
 
 exec git checkout -q -b pass main
@@ -48,7 +58,7 @@ stdin pass.index
 exec git update-index --index-info
 exec git commit -q -m 'pass'
 # git can drop a name from the index without a word: check the list.
-exec git diff-tree -r --name-only --no-renames --merge-base main HEAD --
+exec git -c core.quotePath=false diff-tree -r --name-only --no-renames --merge-base main HEAD --
 cmp stdout pass.files
 exitcode 0 zk verify --base main
 ! stdout .
@@ -126,11 +136,24 @@ pａss.txt
 -- fail2.files --
 DOCS/RULES
 agents.md
+-- fail3.index --
+100644 8e27be7d6154a1f68ea9160ef0e18691d20560dc	DOCS
+100644 8e27be7d6154a1f68ea9160ef0e18691d20560dc	agents.md/x
+100644 8e27be7d6154a1f68ea9160ef0e18691d20560dc	docs/workﬂow
+100644 8e27be7d6154a1f68ea9160ef0e18691d20560dc	docſ
+100644 8e27be7d6154a1f68ea9160ef0e18691d20560dc	sub/.GITATTRIBUTES/x
+100644 8e27be7d6154a1f68ea9160ef0e18691d20560dc	ﬂake.nix/x
+-- fail3.files --
+DOCS
+agents.md/x
+docs/workﬂow
+docſ
+sub/.GITATTRIBUTES/x
+ﬂake.nix/x
 -- pass.index --
 100644 8e27be7d6154a1f68ea9160ef0e18691d20560dc	.gitleaks.toml.bak
 100644 8e27be7d6154a1f68ea9160ef0e18691d20560dc	notes/flake.nix.md
 100644 8e27be7d6154a1f68ea9160ef0e18691d20560dc	DOCS/RULES-OLD/A.MD
-100644 8e27be7d6154a1f68ea9160ef0e18691d20560dc	DOCS/RULES
 100644 8e27be7d6154a1f68ea9160ef0e18691d20560dc	DOCS/SUB/BRIEF.MD
 100644 8e27be7d6154a1f68ea9160ef0e18691d20560dc	.gıtattributes
 100644 8e27be7d6154a1f68ea9160ef0e18691d20560dc	.gİtattributes
@@ -139,7 +162,6 @@ agents.md
 .gitleaks.toml.bak
 .gİtattributes
 .gıtattributes
-DOCS/RULES
 DOCS/RULES-OLD/A.MD
 DOCS/SUB/BRIEF.MD
 notes/flake.nix.md
@@ -164,4 +186,13 @@ protected files changed:
   ﬂake.nix
 -- want_fail2.txt --
 protected files changed:
+  DOCS/RULES
   agents.md
+-- want_fail3.txt --
+protected files changed:
+  DOCS
+  agents.md/x
+  docs/workﬂow
+  docſ
+  sub/.GITATTRIBUTES/x
+  ﬂake.nix/x
