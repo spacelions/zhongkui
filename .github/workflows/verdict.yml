@@ -26,7 +26,7 @@ cache-mode: none
 
 jobs:
   verdict:
-    # Not "protected files": this job's own status goes on main's latest
+    # Not "Protected files": this job's own status goes on main's latest
     # commit, while the check run it posts goes on the pull request.
     name: Post the verdict
     # Judge only CI runs for pull requests: CI also runs on pushes to main,

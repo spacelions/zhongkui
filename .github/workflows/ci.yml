@@ -260,7 +260,8 @@ jobs:
       #
       # An existing key is never overwritten, so the key ends in the commit
       # and each run on main saves a new cache. A run restores the newest
-      # one made with the same tools, modules and lint settings.
+      # one made with the same tools, modules and lint settings; a pull
+      # request's run looks in its own caches first, then in main's.
       - name: Cache Go and golangci-lint
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
