@@ -32,3 +32,8 @@ go.work.sum
 # Editor/IDE
 # .idea/
 # .vscode/
+
+# hk's personal settings. hk prefers them over hk.pkl, so a committed copy
+# would replace everyone's pre-push checks. CI names hk.pkl itself.
+hk.local.pkl
+.config/hk.local.pkl
