@@ -41,7 +41,7 @@
 // Each script also gets copies of the repository's hk.pkl and, as
 // zhongkui.toml, of its .zhongkui/config.toml in $WORK, so that the titles
 // scripts run the real check through hk, and the scan scripts the real
-// security command. Reading them here makes go test run the scripts again
+// security commands. Reading them here makes go test run the scripts again
 // when one changes, instead of using a cached result.
 //
 // When GOCOVERDIR is set, as in CI, zk is built with coverage. testscript

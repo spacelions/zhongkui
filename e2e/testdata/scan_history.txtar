@@ -1,8 +1,6 @@
-# SPA-200 AC1, AC2, AC3: the security command of zk's own settings fails
-# when git reports an error while gitleaks reads the history, saying that the
-# scan could not read the history, and when the scan covered no commits
-# although the branch has commits that main does not have, saying so. A scan
-# of a readable history passes, and a leak fails.
+# SPA-200 AC1, AC2: the security commands of zk's own settings fail when a
+# git object of the history is missing or corrupt, and the output names that
+# object. A scan of a readable history passes, and a leak fails.
 #
 # zhongkui.toml is the repository's own .zhongkui/config.toml, and the
 # gitleaks and git that it runs are the real ones, from the dev shell. The
@@ -18,7 +16,7 @@ cp zhongkui.toml .zhongkui/config.toml
 exec git add .zhongkui
 exec git commit -q -m 'declare the scan'
 
-# AC3: a normal scan passes.
+# AC2: a normal scan passes.
 exec git checkout -q -b change
 cp text notes.txt
 exec git add notes.txt
@@ -27,7 +25,7 @@ exitcode 0 zk verify --base main --only security
 ! stdout .
 ! stderr .
 
-# AC3: a leak fails. The token is put together here, so that no file in this
+# AC2: a leak fails. The token is put together here, so that no file in this
 # repository holds it.
 exec git checkout -q -b leak
 exec sh -c 'printf "token = \"ghp_%s\"\n" 016pXw9Lm2Qs7Rt4Vy8Za3Bc5Nd1Fg6Hj0Ke > key.txt'
@@ -35,35 +33,29 @@ exec git add key.txt
 exec git commit -q -m 'add a key'
 exitcode 1 zk verify --base main --only security
 stdout 'leaks found: 1'
-! stdout '^    the scan could not read'
-! stdout '^    the scan covered no'
+! stdout 'git fsck'
 
-# AC1: a missing object. git fails part way, and gitleaks still says that it
-# found no leak and exits 0, but the scan fails. gitleaks stops reading at
-# git's error, so how many commits it says it scanned varies from run to run.
+# AC1: a missing object. git cannot read the history, and gitleaks still
+# exits 0, so its command passes and the report does not name it. Both
+# broken cases use the blob of more.txt, whose hash its text fixes.
 exec git checkout -q -b missing change
 cp more more.txt
 exec git add more.txt
 exec git commit -q -m 'add more'
-cp text last.txt
-exec git add last.txt
-exec git commit -q -m 'add last'
-exec sh -c 'blob=$(git rev-parse HEAD:more.txt) && rm -f ".git/objects/$(echo $blob | cut -c 1-2)/$(echo $blob | cut -c 3-)"'
+exec sh -c 'rm .git/objects/a4/8dca5738c2d88003653361154ae8fdb896b00f'
 exitcode 1 zk verify --base main --only security
-stdout '^    .* ERR \[git\] '
-stdout 'no leaks found'
-stdout '^    the scan could not read the history: git reported an error$'
+stdout 'git fsck'
+stdout '^    missing blob a48dca5738c2d88003653361154ae8fdb896b00f$'
+! stdout 'gitleaks'
 
-# AC2: the branch has a commit that main does not have, and the scan covers
-# no commit, though git reports no error: the branch shares no history with
-# main, and its one commit is empty.
-exec git checkout -q -f --orphan empty change
-exec git rm -q -r -f .
-exec git commit -q --allow-empty -m 'nothing'
+# AC1: a corrupt object. The blob's file holds another blob, that of
+# notes.txt, so git reads it without an error, and gitleaks would scan the
+# wrong text.
+exec sh -c 'cp .git/objects/8e/27be7d6154a1f68ea9160ef0e18691d20560dc .git/objects/a4/8dca5738c2d88003653361154ae8fdb896b00f'
 exitcode 1 zk verify --base main --only security
-! stdout '^    .* ERR '
-stdout '0 commits scanned'
-stdout '^    the scan covered no commits$'
+stdout 'git fsck'
+stdout 'a4/8dca5738c2d88003653361154ae8fdb896b00f'
+! stdout 'gitleaks'
 
 -- bin/govulncheck --
 #!/bin/sh
