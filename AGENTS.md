@@ -32,7 +32,7 @@
 19. AI runs only on the maintainer's own machine. CI holds no AI account.
 20. The zhongkui App's key is used only in the step that never runs a pull request's code, and `zk` never sees it. Steps that do run that code cannot post results.
 21. No secret goes into the repository.
-22. We guard against AI mistakes, AI cheating, leaked secrets, and dependencies with known holes. We do not guard against someone with write access who means harm, and we accept that a pull request can tamper with its own caches.
+22. We guard against AI mistakes, AI cheating, leaked secrets, and dependencies with known holes. We do not guard against someone with write access who means harm, and we accept that a pull request can tamper with its own caches. The sensitive areas are keys and tokens, permissions, CI workflows, input from outside, network requests, deciding which files are protected, new dependencies, and running outside commands. When unsure, treat a change as sensitive.
 
 ## How to write
 

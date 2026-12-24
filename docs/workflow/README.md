@@ -66,14 +66,7 @@ Before each step, read the maintainer's new comments on the issue, handle each o
 
 ### The maintainer's page
 
-What the maintainer approves, an issue, a tech spec or a pull request, is one short page at the top of the issue's or the pull request's description. The maintainer judges the work from this page alone, without reading the code or the comments. It is in plain English and has four parts:
-
-- **Worth doing** on an issue's page: first a clear yes or no, then the problem the work solves, what happens without it, and whether something that exists already covers it. **Problem** on a tech spec's or a pull request's page: what is wrong or missing.
-- **Consensus**: what the writer and the reviewer agreed: what will and will not be done, the important choices and why. A choice that overturns or changes an earlier decision of the maintainer is always said here.
-- **Cost and risk**: what it costs, and what could go wrong, with how likely and how bad, in plain words.
-- **Decisions for the maintainer**: each point that only the maintainer can decide, including anything the writer and the reviewer still disagree on, each with a recommendation; or "None".
-
-A "Latest" line above the page says where the work is, what the maintainer has to do now, and how many review rounds there were with how many must-change items each. Below the page, folded away, come the details for agents. After every discussion, such as each review round or each answer from the maintainer, the writer rewrites the page and the "Latest" line so that they are current. Each thing is said once.
+What the maintainer approves is one short page with four parts, and a "Latest" line above it. Both are on the sheet for writing a tech spec, under "The page", and in the same words on the sheet for handing over. An issue's page, which you draft, follows them too.
 
 During stabilization the round numbers are kept: if the tech spec review keeps passing in one round and finding nothing, it is cut or made lighter. The review history stays in the comments, and there is no separate summary. A pull request's page is written at the hand-over, so that its Consensus says what was really agreed; until then the description holds only what changed, the evidence and the handoff note. The maintainer reads the page, not the review comments, so put there anything the maintainer must decide. No AI checks the page: the maintainer reading it is the check.
 
@@ -111,11 +104,9 @@ You write the draft: in this step you are both the writer and the driver. Post i
 
 **The draft.** The description opens with the "Latest" line and the maintainer's page, whose first part, "Worth doing", says yes or no before anything else; while the issue is a draft, the "Latest" line says so, and which version. Your doubts go under "Decisions for the maintainer" as open questions, each with a recommendation, and the reviewer gives its view on each. Below the page, folded away, come the acceptance criteria, what the issue does not do, the areas it affects, the risk and the dependencies. The risk section says whether the issue touches a sensitive area.
 
-**What and how.** The issue says what to do, and the tech spec says how. The issue says only whether the work is worth doing, the behavior seen from outside, the acceptance criteria, what it does not do, the areas it affects in words the maintainer understands, such as "CI" or "the `zk verify` command", the risk and the dependencies. It names no code files, functions or data structures, and no options of the tools that code or workflows call. The tech spec does not change the acceptance criteria, does not reopen whether to do the work, and adds no behavior that the criteria do not ask for. What can be seen from outside is what: the `zk` commands and options that people type, the output and exit codes, CI's check results, and what the maintainer has to do. What can be seen only by reading the code or a workflow is how, such as the options of a `git fetch` in CI. Two kinds of thing still count as what: a security or trust requirement that must hold, such as a read-only token for the jobs that run pull request code; and, when the deliverable is itself a set of files, the names of those files. Crossing the line is must change: how in an issue is moved to the tech spec or deleted, and a change to the what in a tech spec goes to the maintainer.
+**What and how** is on the sheets for reviewing an issue, writing a tech spec and reviewing a tech spec.
 
-**A criterion that can be checked** is a result you can observe, in one plain sentence, such as an output, an exit code or a check result. It names the evidence that will prove it: an end-to-end test, unless it is one of these: a change that only GitHub can run or enforce, checked after it takes effect; a behavior that only runs on the maintainer's machine, which gets a local-only end-to-end test; or a result that changes no behavior, which names the check that proves it, such as a search or the existing tests passing. A judgment call is not a criterion. Exact commands, inputs and edge cases belong in the tech spec or the tests.
-
-The sensitive areas are keys and tokens, permissions, CI workflows, input from outside, network requests, deciding which files are protected, new dependencies, and running outside commands. When unsure, treat a change as sensitive.
+**A criterion that can be checked** is defined on the sheet for reviewing an issue.
 
 **Review or not.** You decide whether an issue gets the issue review, without asking the maintainer:
 

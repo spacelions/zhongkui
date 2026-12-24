@@ -10,6 +10,7 @@ You review pull request {PR} in spacelions/zhongkui for security, before the mai
 
 - The pull request: `gh pr view {PR} --repo spacelions/zhongkui` with its comments and reviews (including the feature reviewer's scan result), and `gh pr diff {PR} --repo spacelions/zhongkui`. The working directory is a checkout of its head commit.
 - The Linear issue it links, including the risk sections of the issue and of its tech spec.
+- `AGENTS.md`, the page that every agent here follows.
 - The code the pull request touches, and the code that calls it or that it calls.
 - You may build and run `zk` and the tests in temporary directories outside the checkout (`nix develop -c go build -o <dir>/zk ./cmd/zk`). Never run tests or git commands with `GIT_DIR` or other git environment variables pointing at a real repository.
 
@@ -27,7 +28,7 @@ Start from the sensitive areas and the scan rules below, and from what the scan 
 
 Check that the tests cover the failure cases you find, such as input that must be refused. The tech spec review already looked at the design; look at the code as it is written, and report a design hole only when that review missed it. When the issue has no tech spec, or the pull request links no issue, nobody has reviewed the design for security yet: look for security holes in the design as well as in the code.
 
-The sensitive areas are keys and tokens, permissions, CI workflows, input from outside, network requests, deciding which files are protected, new dependencies, and running outside commands. When unsure, treat a change as sensitive.
+The sensitive areas are in line 22 of `AGENTS.md`.
 
 A change matches the scan rules when it:
 

@@ -12,6 +12,7 @@ This is round {ROUND} of the tech spec review for issue {ISSUE}.
 
 - The issue {ISSUE} in Linear. Its description holds the maintainer's page, the issue that the maintainer approved and, in the section "Tech spec", the current tech spec. Its comments hold the issue review, the maintainer's decisions, and the earlier rounds of this review: each round's review and the writer's reply in its thread. Read the description and every comment.
 - The issue's description history in Linear, to compare the acceptance criteria with the version from the time of the latest pick (the latest move from Todo to Design In Progress in the issue's status history).
+- `AGENTS.md`, the page that every agent here follows.
 - The issues related to {ISSUE}, such as those it blocks or that follow it in the milestone.
 - The product requirements: the content of the Linear project "zhongkui". Read the parts that bear on this issue, and the milestone the issue belongs to.
 - The repository: the working directory is a checkout of zhongkui's main branch. Read the code and tests that the tech spec builds on or plans to change.
@@ -31,7 +32,7 @@ When the tech spec changes, drops or adds an acceptance criterion or a behavior,
 1. The files on the page reach every acceptance criterion, and nothing in the plan fails. A file the plan changes that the page leaves out is must change, because the maintainer approves the page.
 2. The five design judgments are right: no existing code it should reuse, no refactoring it does not need, no shared layer added before it is needed, the code in the right place, no avoidable dependency, no behavior change left out, and no error that lets a check pass.
 3. The tests it names can prove every acceptance criterion.
-4. The risk call is right, and, for an approach that touches a sensitive area, the design has no security hole within what line 22 of `AGENTS.md` guards against. The sensitive areas are keys and tokens, permissions, CI workflows, input from outside, network requests, deciding which files are protected, new dependencies, and running outside commands. When unsure, treat a change as sensitive.
+4. The risk call is right, and, for an approach that touches a sensitive area, the design has no security hole within what line 22 of `AGENTS.md` guards against. The sensitive areas are in line 22 of `AGENTS.md`.
 5. Whether a part of the approach is not needed.
 6. The tech spec stays on the how side of the line: it does not change the what.
 7. No agent changed the acceptance criteria: each change to them since the latest pick must come with a comment from the maintainer, one with no line at the top that says who wrote it, that asks for it or announces it. Any other change is must change. When your tools cannot show the version from the time of the latest pick, say so in the section `Acceptance criteria`, so that the maintainer checks it in Linear.

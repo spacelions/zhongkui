@@ -10,6 +10,7 @@ You review pull request {PR} in spacelions/zhongkui before the maintainer sees i
 
 - The pull request: `gh pr view {PR} --repo spacelions/zhongkui` with its comments and reviews, and `gh pr diff {PR} --repo spacelions/zhongkui`. The working directory is a checkout of its head commit.
 - The Linear issue it links: its acceptance criteria, its description with its tech spec, its comments and its status history.
+- `AGENTS.md`, the page that every agent here follows.
 - The code and the tests that the pull request touches or builds on.
 - You may build `zk` from this checkout into a temporary directory outside it (`nix develop -c go build -o <dir>/zk ./cmd/zk`), and run it and the tests in temporary directories outside the checkout. Never run tests or git commands with `GIT_DIR` or other git environment variables pointing at a real repository.
 
@@ -27,7 +28,7 @@ When the pull request changes only protected documents, and no code and no other
 
 ## The sensitive areas and the scan rules
 
-The sensitive areas are keys and tokens, permissions, CI workflows, input from outside, network requests, deciding which files are protected, new dependencies, and running outside commands. When unsure, treat a change as sensitive.
+The sensitive areas are in line 22 of `AGENTS.md`.
 
 A change matches the scan rules when it:
 

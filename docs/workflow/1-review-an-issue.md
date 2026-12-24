@@ -13,6 +13,7 @@ This is round {ROUND} for issue {ISSUE}.
 ## Read the material yourself
 
 - The issue {ISSUE} in Linear. Its description is the current draft, and its comments hold the earlier rounds: each round's review and the writer's reply in its thread. Read the description and every comment.
+- `AGENTS.md`, the page that every agent here follows.
 - The issues related to {ISSUE}, such as those it blocks or that follow it in the milestone.
 - The product requirements: the content of the Linear project "zhongkui". Read the parts that bear on this issue, and the milestone the issue belongs to.
 - The repository: the working directory is a checkout of zhongkui's main branch. Read the code, the tests and the files the issue builds on.
@@ -26,7 +27,7 @@ First decide whether the work is needed at all, and so is each part of it: what 
 Then check only these:
 
 1. The what is right: it agrees with the PRD, the milestone and `AGENTS.md`, matches what the program really does today, gives the issues after it what they need, and says only what.
-2. Its risk section says rightly whether the issue touches a sensitive area. Check only that call: do not look for a security hole in a design, which the tech spec review does. The sensitive areas are keys and tokens, permissions, CI workflows, input from outside, network requests, deciding which files are protected, new dependencies, and running outside commands. When unsure, treat a change as sensitive.
+2. Its risk section says rightly whether the issue touches a sensitive area. Check only that call: do not look for a security hole in a design, which the tech spec review does. The sensitive areas are in line 22 of `AGENTS.md`.
 3. Each acceptance criterion can be checked: it is a result you can observe, the evidence it names can prove it, every behavior the draft asks for has one, and together they really show that the goal is met.
 
 **What and how.** The issue says what to do, and the tech spec says how. The issue says only whether the work is worth doing, the behavior seen from outside, the acceptance criteria, what it does not do, the areas it affects in words the maintainer understands, such as "CI" or "the `zk verify` command", the risk and the dependencies. It names no code files, functions or data structures, and no options of the tools that code or workflows call. The tech spec does not change the acceptance criteria, does not reopen whether to do the work, and adds no behavior that the criteria do not ask for. What can be seen from outside is what: the `zk` commands and options that people type, the output and exit codes, CI's check results, and what the maintainer has to do. What can be seen only by reading the code or a workflow is how, such as the options of a `git fetch` in CI. Two kinds of thing still count as what: a security or trust requirement that must hold, such as a read-only token for the jobs that run pull request code; and, when the deliverable is itself a set of files, the names of those files. Crossing the line is must change: how in an issue is moved to the tech spec or deleted, and a change to the what in a tech spec goes to the maintainer.

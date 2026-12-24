@@ -18,7 +18,7 @@ The tech spec covers:
 2. the new approach, and how its parts fit together;
 3. the design judgments below;
 4. the approaches considered and not chosen, and why;
-5. the risk: whether the approach touches a sensitive area, and, when it does, whether the design has a security hole within what line 22 of `AGENTS.md` guards against. The sensitive areas are keys and tokens, permissions, CI workflows, input from outside, network requests, deciding which files are protected, new dependencies, and running outside commands. When unsure, treat a change as sensitive.
+5. the risk: whether the approach touches a sensitive area, and, when it does, whether the design has a security hole within what line 22 of `AGENTS.md` guards against. The sensitive areas are in line 22 of `AGENTS.md`.
 
 The design judgments answer five questions, in one or two lines each, with the reason:
 
