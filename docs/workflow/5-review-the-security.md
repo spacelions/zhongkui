@@ -28,7 +28,7 @@ Start from the sensitive areas and the scan rules below, and from what the scan 
 
 Check that the tests cover the failure cases you find, such as input that must be refused. The tech spec review already looked at the design; look at the code as it is written, and report a design hole only when that review missed it. When the issue has no tech spec, or the pull request links no issue, nobody has reviewed the design for security yet: look for security holes in the design as well as in the code.
 
-The sensitive areas are in line 22 of `AGENTS.md`.
+The sensitive areas are listed under "Security" in `AGENTS.md`.
 
 A change matches the scan rules when it:
 
@@ -36,7 +36,7 @@ A change matches the scan rules when it:
 - changes `internal/github`, `internal/git`, `internal/verdict`, `internal/nix`, `internal/config` or `internal/check/protected.go`;
 - adds or changes code that uses `os/exec`, `net/http`, `os.Getenv` or `os.LookupEnv`, or that reads a token or a file the pull request supplies.
 
-Only the four things in line 28 of `AGENTS.md` stop a change; everything else goes on the list for the next scan. Put an item under must change only when it is one of those four, with a concrete scenario inside what line 22 of `AGENTS.md` guards against: doing this, in case X, an agent's mistake or cheating gets in unnoticed, a secret leaks, or the App's key is exposed, with how likely it is, how bad it would be, and what the fix costs. Without one, do not report it. A risk outside that line, such as a deliberate multi-step attack by someone with write access, goes under could consider as a recorded risk, one line. Never report wording, clarity, formatting, links, or how something could be said more precisely.
+Only the four things that `AGENTS.md` names under "Reviews, and other repositories" stop a change; everything else goes on the list for the next scan. Put an item under must change only when it is one of those four, with a concrete scenario inside what `AGENTS.md` guards against under "Security": doing this, in case X, an agent's mistake or cheating gets in unnoticed, a secret leaks, or the App's key is exposed, with how likely it is, how bad it would be, and what the fix costs. Without one, do not report it. A risk outside that, such as a deliberate multi-step attack by someone with write access, goes under could consider as a recorded risk, one line. Never report wording, clarity, formatting, links, or how something could be said more precisely.
 
 If there was an earlier security review round, check what changed since then and the writer's replies. You may answer a decline once. Do not raise again a point the writer already settled with you.
 

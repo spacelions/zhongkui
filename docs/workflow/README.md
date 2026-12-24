@@ -81,7 +81,7 @@ A discussion thread that was handled is marked resolved only once a later round 
 
 A review's findings do not pass straight through. You:
 
-- judge every finding against lines 22 and 28 of `AGENTS.md`, and accept or decline it with a one-line reason; declining is normal;
+- judge every finding against what `AGENTS.md` guards against, and the four things that stop a change there, and accept or decline it with a one-line reason; declining is normal;
 - change a draft only to fix a real problem, never to head off the next round, so an accepted finding usually leaves the draft shorter or the same length;
 - end the review when a round finds only minor things;
 - solve or decline each finding inside the current work, and draft a new issue only for real harm and with the maintainer's yes;

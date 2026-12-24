@@ -28,7 +28,7 @@ When the pull request changes only protected documents, and no code and no other
 
 ## The sensitive areas and the scan rules
 
-The sensitive areas are in line 22 of `AGENTS.md`.
+The sensitive areas are listed under "Security" in `AGENTS.md`.
 
 A change matches the scan rules when it:
 
@@ -45,7 +45,7 @@ A change matches the scan rules when it:
 
 ## What stops a change
 
-Only the four things in line 28 of `AGENTS.md` stop a change; everything else goes on the list for the next scan. Put an item under must change only when it is one of those four, with a concrete failure scenario: doing this, in case X, Y goes wrong, with how likely it is, how bad it would be, and what the fix costs. Without one, do not report it. These are must change too: a linked issue with neither an approved tech spec nor a comment that says it has none (item 3), a structural deviation from the tech spec that the maintainer did not approve in Linear (item 5), and a new rule that fails one of the four questions. Everything else goes under could consider, one line each. Never report wording, clarity, formatting, links, or how something could be said more precisely, not even as could consider.
+Only the four things that `AGENTS.md` names under "Reviews, and other repositories" stop a change; everything else goes on the list for the next scan. Put an item under must change only when it is one of those four, with a concrete failure scenario: doing this, in case X, Y goes wrong, with how likely it is, how bad it would be, and what the fix costs. Without one, do not report it. These are must change too: a linked issue with neither an approved tech spec nor a comment that says it has none (item 3), a structural deviation from the tech spec that the maintainer did not approve in Linear (item 5), and a new rule that fails one of the four questions. Everything else goes under could consider, one line each. Never report wording, clarity, formatting, links, or how something could be said more precisely, not even as could consider.
 
 In a re-check round, check what changed since the last round and the writer's replies. You may answer a decline once. Do not raise again a point the writer already settled with you.
 
