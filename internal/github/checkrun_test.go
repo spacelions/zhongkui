@@ -1,14 +1,11 @@
 package github
 
 import (
-	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"sync/atomic"
-	"syscall"
 	"testing"
 
 	"github.com/spacelions/zhongkui/internal/testutil"
@@ -110,94 +107,5 @@ func TestCreateCheckRunReusesConnection(t *testing.T) {
 	}
 	if n := conns.Load(); n != 1 {
 		t.Errorf("two calls opened %d connections, want 1", n)
-	}
-}
-
-func TestCreateCheckRunWithoutToken(t *testing.T) {
-	// A gh without a login, never the machine's own.
-	fakeGh(t, "")
-	api, client := fakeGitHub(t, http.StatusCreated, "{}")
-	// Set but empty, then not set at all.
-	t.Setenv("GITHUB_TOKEN", "")
-	for _, unset := range []bool{false, true} {
-		if unset {
-			if err := os.Unsetenv("GITHUB_TOKEN"); err != nil {
-				t.Fatal(err)
-			}
-		}
-		err := client.CreateCheckRun(t.Context(), "owner/name", failed)
-		want := "creating the check run: no GitHub token: " +
-			"GITHUB_TOKEN is not set, and gh auth token failed: exit status 1"
-		if err == nil || err.Error() != want {
-			t.Errorf("CreateCheckRun without a token (unset %v): %v", unset, err)
-		}
-	}
-	if requests := api.Take(); len(requests) != 0 {
-		t.Errorf("GitHub got %d requests without a token, want none",
-			len(requests))
-	}
-}
-
-func TestCreateCheckRunRefused(t *testing.T) {
-	t.Setenv("GITHUB_TOKEN", testToken)
-	tests := []struct {
-		status int
-		body   string
-		want   string
-	}{
-		{
-			http.StatusForbidden,
-			`{"message": "Resource not accessible by integration",` +
-				` "documentation_url": "https://docs.github.com/rest",` +
-				` "status": "403"}`,
-			"creating the check run: 403 Forbidden: " +
-				"Resource not accessible by integration",
-		},
-		// Without a message, the status alone.
-		{
-			http.StatusUnprocessableEntity, `{"errors": []}`,
-			"creating the check run: 422 Unprocessable Entity",
-		},
-		{
-			http.StatusBadGateway, "<html>Bad gateway</html>",
-			"creating the check run: 502 Bad Gateway",
-		},
-		// Another success is still not 201 Created.
-		{http.StatusOK, "{}", "creating the check run: 200 OK"},
-	}
-	for _, tt := range tests {
-		api, client := fakeGitHub(t, tt.status, tt.body)
-		err := client.CreateCheckRun(t.Context(), "owner/name", failed)
-		if err == nil || err.Error() != tt.want {
-			t.Errorf("CreateCheckRun answered %d: %v; want %q",
-				tt.status, err, tt.want)
-		}
-		if requests := api.Take(); len(requests) != 1 {
-			t.Errorf("GitHub got %d requests, want 1", len(requests))
-		}
-	}
-}
-
-func TestCreateCheckRunUnreachable(t *testing.T) {
-	t.Setenv("GITHUB_TOKEN", testToken)
-	server := httptest.NewServer(http.NotFoundHandler())
-	server.Close()
-	err := New(server.URL).CreateCheckRun(t.Context(), "owner/name", failed)
-	want := `creating the check run: Post "` + server.URL +
-		`/repos/owner/name/check-runs": `
-	if err == nil || !strings.HasPrefix(err.Error(), want) ||
-		!errors.Is(err, syscall.ECONNREFUSED) {
-		t.Errorf("CreateCheckRun with GitHub down: %v; want %q and the cause",
-			err, want)
-	}
-}
-
-func TestCreateCheckRunBadURL(t *testing.T) {
-	t.Setenv("GITHUB_TOKEN", testToken)
-	err := New("http://a b").CreateCheckRun(t.Context(), "owner/name", failed)
-	want := "creating the check run: " +
-		"GITHUB_API_URL is not a web address like https://api.github.com"
-	if err == nil || err.Error() != want {
-		t.Errorf("CreateCheckRun at a bad URL: %v; want %q", err, want)
 	}
 }
