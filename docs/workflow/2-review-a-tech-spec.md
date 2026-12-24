@@ -12,18 +12,15 @@ This is round {ROUND} of the tech spec review for issue {ISSUE}.
 
 - The issue {ISSUE} in Linear. Its description holds the maintainer's page, the issue that the maintainer approved and, in the section "Tech spec", the current tech spec. Its comments hold the issue review, the maintainer's decisions, and the earlier rounds of this review: each round's review and the writer's reply in its thread. Read the description and every comment.
 - The issue's description history in Linear, to compare the acceptance criteria with the version from the time of the latest pick (the latest move from Todo to Design In Progress in the issue's status history).
-- `AGENTS.md`, the page that every agent here follows.
-- The issues related to {ISSUE}, such as those it blocks or that follow it in the milestone.
-- The product requirements: the content of the Linear project "zhongkui". Read the parts that bear on this issue, and the milestone the issue belongs to.
+[Include: AGENTS.md, the related issues and the requirements](shared/agents-md-related-issues-and-requirements.md)
 - The repository: the working directory is a checkout of zhongkui's main branch. Read the code and tests that the tech spec builds on or plans to change.
-- You may build `zk` from this checkout into a temporary directory outside it (`nix develop -c go build -o <dir>/zk ./cmd/zk`) and run it in temporary directories outside the checkout, to see what the program does today. Never run tests or git commands with `GIT_DIR` or other git environment variables pointing at a real repository.
-- You may look up current documentation on the web for anything outside the repository, and link it.
+[Include: building zk and looking things up](shared/building-zk-and-looking-things-up.md)
 
 ## What this step owns
 
 This review is about how the work is done, not what is done. The issue and its acceptance criteria were reviewed and approved by the maintainer: do not reopen whether to do the work, and do not ask for behavior that the criteria do not need.
 
-**What and how.** The issue says what to do, and the tech spec says how. The issue says only whether the work is worth doing, the behavior seen from outside, the acceptance criteria, what it does not do, the areas it affects in words the maintainer understands, such as "CI" or "the `zk verify` command", the risk and the dependencies. It names no code files, functions or data structures, and no options of the tools that code or workflows call. The tech spec does not change the acceptance criteria, does not reopen whether to do the work, and adds no behavior that the criteria do not ask for. What can be seen from outside is what: the `zk` commands and options that people type, the output and exit codes, CI's check results, and what the maintainer has to do. What can be seen only by reading the code or a workflow is how, such as the options of a `git fetch` in CI. Two kinds of thing still count as what: a security or trust requirement that must hold, such as a read-only token for the jobs that run pull request code; and, when the deliverable is itself a set of files, the names of those files. Crossing the line is must change: how in an issue is moved to the tech spec or deleted, and a change to the what in a tech spec goes to the maintainer.
+[Include: what and how](shared/what-and-how.md)
 
 When the tech spec changes, drops or adds an acceptance criterion or a behavior, that is must change, and the fix is to hand the question to the maintainer. When you think an acceptance criterion itself is wrong, cannot be met, or is missing, say so as must change, for the maintainer to decide.
 
@@ -45,20 +42,14 @@ From round 2 on, check what changed since the last round and the writer's replie
 
 ## How to answer
 
-Post exactly one new comment on {ISSUE}. Do not reply inside another comment's thread, and post nothing else.
-
-Write for the writer, in English: short, technical words allowed. The maintainer reads the issue's page, not your comment.
+[Include: posting one comment on the issue](shared/posting-one-comment-on-the-issue.md)
 
 - First line: `**Tech spec round {ROUND} review ({REVIEWER})**`.
 - Second line, the verdict: `**Changes needed**` or `**Nothing must change**`.
 - From round 2 on, `Last round`: one line for each point from the last round, saying whether it is settled.
 - `Acceptance criteria`: one line saying whether the criteria are unchanged since the latest pick, or which ones changed and whether each change comes from the maintainer, or that your tools could not show the earlier version.
-- Then `Must change`, `Could consider` and `Open questions`, each a numbered list, or `None`.
-- Each must-change item: a one-line title, then at most three sentences: the problem, what would really go wrong (how likely, how bad), and the fix and what it costs. Add quotes, commands or links only when the writer needs them, folded in a section that opens with `>>> Details` on its own line and closes with `>>>` on its own line.
-- After posting, print the comment's URL.
+[Include: the lists in the comment, and its URL](shared/lists-in-the-comment-and-its-url.md)
 
 ## Rules for this session
 
-- Do not change any file in the checkout, do not commit and do not push.
-- In Linear, post only that one comment: do not edit the issue or any comment, and do not change a status.
-- Do not post to GitHub.
+[Include: rules for an issue or tech spec review](shared/rules-for-an-issue-or-tech-spec-review.md)

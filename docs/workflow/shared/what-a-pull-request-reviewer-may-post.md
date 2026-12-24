@@ -1,0 +1,2 @@
+- Post only that one review. Do not merge, close, edit or mark ready any pull request, do not use `gh api`, and do not rerun or cancel workflow runs.
+- Do not post or change anything in Linear.

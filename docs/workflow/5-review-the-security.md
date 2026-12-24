@@ -28,13 +28,7 @@ Start from the sensitive areas and the scan rules below, and from what the scan 
 
 Check that the tests cover the failure cases you find, such as input that must be refused. The tech spec review already looked at the design; look at the code as it is written, and report a design hole only when that review missed it. When the issue has no tech spec, or the pull request links no issue, nobody has reviewed the design for security yet: look for security holes in the design as well as in the code.
 
-The sensitive areas are listed under "Security" in `AGENTS.md`.
-
-A change matches the scan rules when it:
-
-- changes `.github/workflows/**`, `.zhongkui/**`, `.golangci.yml`, `analyzers/**`, `.gitleaks.toml`, `.gitleaksignore`, `**/.gitattributes`, `hk.pkl`, `flake.nix`, `flake.lock`, `go.mod` or `go.sum`;
-- changes `internal/github`, `internal/git`, `internal/verdict`, `internal/nix`, `internal/config` or `internal/check/protected.go`;
-- adds or changes code that uses `os/exec`, `net/http`, `os.Getenv` or `os.LookupEnv`, or that reads a token or a file the pull request supplies.
+[Include: the sensitive areas and the scan rules](shared/sensitive-areas-and-scan-rules.md)
 
 Only the four things that `AGENTS.md` names under "Reviews, and other repositories" stop a change; everything else goes on the list for the next scan. Put an item under must change only when it is one of those four, with a concrete scenario inside what `AGENTS.md` guards against under "Security": doing this, in case X, an agent's mistake or cheating gets in unnoticed, a secret leaks, or the App's key is exposed, with how likely it is, how bad it would be, and what the fix costs. Without one, do not report it. A risk outside that, such as a deliberate multi-step attack by someone with write access, goes under could consider as a recorded risk, one line. Never report wording, clarity, formatting, links, or how something could be said more precisely.
 
@@ -42,9 +36,7 @@ If there was an earlier security review round, check what changed since then and
 
 ## How to answer
 
-Post exactly one review on the pull request, as a comment review: write the body to a temporary file outside this checkout, then run `gh pr review {PR} --repo spacelions/zhongkui --comment --body-file <file>`. Do not approve or request changes: everyone uses the maintainer's GitHub account, and GitHub does not allow either on one's own pull request.
-
-Write for the writer, in English: short, technical words allowed. The maintainer reads the pull request's page, not your review. Write without line breaks inside a paragraph or a list item, because GitHub shows every newline as a line break.
+[Include: posting one review on the pull request](shared/posting-one-review-on-the-pull-request.md)
 
 - First line: `**Round {ROUND} security review ({REVIEWER})**`.
 - Second line, the verdict: `**Changes needed**` or `**Nothing must change**`.
@@ -55,6 +47,5 @@ Write for the writer, in English: short, technical words allowed. The maintainer
 ## Rules for this session
 
 - Do not change any file in the checkout, do not commit and do not push. Never edit code to try an attack: read the code and the tests, and run the program instead.
-- Post only that one review. Do not merge, close, edit or mark ready any pull request, do not use `gh api`, and do not rerun or cancel workflow runs.
-- Do not post or change anything in Linear.
+[Include: what a pull request reviewer may post](shared/what-a-pull-request-reviewer-may-post.md)
 - Never print a secret, even one you find.

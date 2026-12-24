@@ -1,0 +1,4 @@
+1. **Which real problem does it come from?** The rule cites that problem and must catch it: a check or a test reports the problem when run on the code from when it happened.
+2. **Can a program check it reliably, with no judgment and almost no false alarms?** Then it becomes a check: a lint rule in `.golangci.yml`, or a custom analyzer under `analyzers/` when no existing linter fits. If a run of the program shows it, it becomes a test. Otherwise it is one line on the sheet of the job that got it wrong.
+3. **Would it flag correct code inside its stated scope, today or later?** If so, it needs case-by-case exceptions from the start, and is the wrong rule. A stated scope, such as "outside test files" or "except in the package that owns this system", is part of the rule, not an exception.
+4. **Does a rule already written cover it?** Then nothing is added.
