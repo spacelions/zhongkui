@@ -67,6 +67,7 @@ linters:
     - exhaustive
     # boundaries and suppressions
     - depguard
+    - forbidigo
     - nolintlint
 
   settings:
@@ -87,6 +88,28 @@ linters:
       min-occurrences: 5
     exhaustive:
       default-signifies-exhaustive: true
+    forbidigo:
+      # Match by package and type, not by the name in the source, so a
+      # renamed import is still caught, and so is a skip on b or tb.
+      analyze-types: true
+      # Example functions are test code too.
+      exclude-godoc-examples: false
+      # The exclusion rules below say where each ban holds, by its msg.
+      forbid:
+        - pattern: '^testing\.\w+\.(Skip|Skipf|SkipNow)$'
+          msg: tests never skip; a skipped test guards nothing
+        - pattern: '^time\.Sleep$'
+          pkg: '^time$'
+          msg: tests never sleep; wait for the event itself
+        - pattern: '^fmt\.Print(f|ln)?$'
+          pkg: '^fmt$'
+          msg: print through the command's own writer
+        - pattern: '^log\.'
+          pkg: '^log$'
+          msg: print through the command's own writer
+        - pattern: '^os\.(Getenv|LookupEnv|Environ)$'
+          pkg: '^os$'
+          msg: only cmd/zk and the outside world read the environment
     nolintlint:
       require-explanation: true
       require-specific: true
@@ -783,6 +806,18 @@ linters:
       - linters: [revive]
         text: "file-length-limit"
         path: "_test\\.go"
+      # Skips and sleeps are banned in test code only; prints and environment
+      # reads in product code only.
+      - linters: [forbidigo]
+        text: "tests never"
+        path-except: "_test\\.go$|^e2e/|^internal/testutil/"
+      - linters: [forbidigo]
+        text: "own writer|read the environment"
+        path: "_test\\.go$|^e2e/|^internal/testutil/"
+      # The entry point and the outside-world packages may read it.
+      - linters: [forbidigo]
+        text: "read the environment"
+        path: "^cmd/zk/|^internal/(github|linear|claude|agy|git|nix)/"
       # Running external programs with arguments is the job of these
       # packages; G204 would flag every call.
       - linters: [gosec]
