@@ -34,6 +34,13 @@
 #   would otherwise make git reject the argument as ambiguous, and gitleaks
 #   would scan nothing yet exit 0.
 #
+# - gitleaks exits 0 when git reports an error while it reads the history,
+#   though it scanned only part of it, or none. So the line around it fails
+#   the scan on any such error, which gitleaks logs as "ERR [git]", and
+#   unless gitleaks says that it scanned at least one commit. The end-to-end
+#   tests run this line with the real gitleaks, so a change in what it logs
+#   shows there. It is one line to zk, so that a report shows it as one.
+#
 # Live, local-only and smoke tests get their own commands when the first of
 # each kind lands.
 [commands]
@@ -41,7 +48,19 @@ build = "go build ./..."
 lint = "golangci-lint run ./..."
 test = "go test ./..."
 security = [
-  "gitleaks git --redact --no-banner --ignore-gitleaks-allow --log-opts='--full-history --diff-filter=uxdb --text -m HEAD --'",
+  """\
+log=$(gitleaks git --no-color --redact --no-banner --ignore-gitleaks-allow \
+--log-opts='--full-history --diff-filter=uxdb --text -m HEAD --' 2>&1); \
+status=$?; \
+printf '%s\\n' "$log"; \
+if printf '%s\\n' "$log" | grep -qF ' ERR [git] '; then \
+echo 'the scan could not read the history: git reported an error'; exit 1; \
+fi; \
+if ! printf '%s\\n' "$log" | grep -q ' INF [1-9][0-9]* commits scanned'; then \
+echo 'the scan covered no commits'; exit 1; \
+fi; \
+exit "$status"\
+""",
   "govulncheck ./...",
 ]
 
