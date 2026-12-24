@@ -27,7 +27,7 @@
             nixpkgs-go.legacyPackages.${stdenv.hostPlatform.system}.go_1_27
             # Without it, git here is whatever the host has: on a Mac, one
             # that may print in the system's language and fail the tests.
-            git
+            gitMinimal
             golangci-lint
             gitleaks
             govulncheck
