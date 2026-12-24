@@ -149,7 +149,7 @@ No agent ever moves an issue to Todo without one of the last two, except to rele
 
 ## 2. The tech spec
 
-**Whether there is one.** When you pick an approved issue, once the issues that block it are done, decide yourself whether it gets a tech spec, and say so in one line with the reason, in a comment on the issue. Write one when the how is still open: the first of a kind that later code will copy, or a design choice in a sensitive area. The number of changed lines alone does not decide. No comment from the maintainer is needed to skip it, though the maintainer may also say so with the comment that says no tech spec is needed. When there is a tech spec, the maintainer still approves it. An issue with no tech spec goes from Todo straight to Code In Progress (step 3), and its pull request review is in the fast lane (step 5).
+**Whether there is one.** When you pick an approved issue, once the issues that block it are done, decide yourself whether it gets a tech spec, and say so in one line with the reason, in a comment on the issue. Write one when the how is still open: the first of a kind that later code will copy, or a design choice in a sensitive area. The number of changed lines alone does not decide. No comment from the maintainer is needed to skip it, though the maintainer may also say so with the comment that says no tech spec is needed. When there is a tech spec, the maintainer still approves it. An issue with no tech spec goes from Todo straight to Code In Progress (step 3).
 
 **The pick.** Move the issue from Todo to Design In Progress, and hand the writer the sheet for writing a tech spec. The writer is the agent that will write the code: the vendor of the coding role in `.zhongkui/config.toml`, today Claude. The reviewer comes from the other vendor, today Gemini. Both use their vendor's strongest model.
 
@@ -204,8 +204,6 @@ Which review a pull request gets:
 2. When something must change, one fixing round follows, and the fix comes back through step 4.
 3. When the fix was for a real must-change item that was not trivial, one re-check round follows, with the security review if the fix touches a sensitive area. Nothing is fixed after it.
 4. Then the walk-through video, where there is one, as the sheet for handing over says.
-
-**Fast lane.** When the linked issue has no tech spec, this step has one review round, with the security review alongside when the scan calls for it, and no re-check. Real findings whose fix is small and within the issue's intent are fixed in the same pull request without asking the maintainer, and the fix goes through step 4 and on to step 6. Anything bigger, outside the issue's intent, or that only the maintainer can decide goes to the maintainer as a clarification. The fast lane does not apply to a pull request that changes only protected documents. When the security review finds something that must change and its fix is not trivial, the fix gets one re-check round of the security review, from the other vendor, as outside the fast lane.
 
 **Done.** The review round, its fixes and any re-check are done, and only disputed items, if any, are left: move the work on to step 6.
 
