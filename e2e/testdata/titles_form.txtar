@@ -98,5 +98,6 @@ required format:
 allowed types: feat, fix, refactor, test, docs, build, chore, style
 example:
   feat(cli)[SPA-81]: add a flag
+SPA-0 is only for work with no issue.
 
 See $WORK/.git/hk/output.log for full command output, or $WORK/.git/hk/output for one file per step

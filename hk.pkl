@@ -106,6 +106,7 @@ hooks {
               echo "allowed types: ${types//|/, }"
               echo "example:"
               echo "  feat(cli)[SPA-81]: add a flag"
+              echo "SPA-0 is only for work with no issue."
             } >&2
             exit 1
           fi
