@@ -102,14 +102,13 @@ func (f Flow) runCommands(
 
 // lint runs the lint command inside the Nix dev shell, from dir, with a
 // temporary copy of its .golangci.yml, and returns the findings in
-// golangci-lint's results.
+// golangci-lint's results. It fails when it cannot remove the copy after.
 func (f Flow) lint(
 	ctx context.Context, dir string, cmd lintRun,
-) ([]report.Finding, error) {
+) (_ []report.Finding, err error) {
 	path, err := tempCopy(cmd.config)
 	if path != "" {
-		//nolint:errcheck // A copy left behind changes no result.
-		defer func() { _ = os.Remove(path) }()
+		defer func() { err = errors.Join(err, os.Remove(path)) }()
 	}
 	if err != nil {
 		return nil, fmt.Errorf("cannot copy %s to a temporary file: %w",

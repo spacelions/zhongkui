@@ -32,7 +32,10 @@ func newVerdict(flow verdict.Flow) *cobra.Command {
 	}
 	cmd.Flags().StringVar(&head, "head", "",
 		"the commit to judge, such as a pull request's latest commit")
-	//nolint:errcheck // MarkFlagRequired fails only for a flag that is not there.
-	_ = cmd.MarkFlagRequired("head")
+	// What cmd.MarkFlagRequired("head") does, without its error for a flag
+	// that does not exist: a wrong name here panics in every test instead.
+	cmd.Flags().Lookup("head").Annotations = map[string][]string{
+		cobra.BashCompOneRequiredFlag: {"true"},
+	}
 	return cmd
 }

@@ -72,8 +72,9 @@ linters:
 
   settings:
     errcheck:
-      # An error thrown away with _ is unchecked too. In product code each
-      # one needs a //nolint with its reason.
+      # An error thrown away with _ is unchecked too. Product code has no
+      # way to mark one as deliberate: analyzers/nolint_test.go fails on
+      # any //nolint there (SPA-231).
       check-blank: true
     funlen:
       lines: 80

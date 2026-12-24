@@ -1,6 +1,8 @@
 package github
 
 import (
+	"errors"
+	"io"
 	"net/http"
 	"slices"
 	"testing"
@@ -25,6 +27,61 @@ func (r *recorder) RoundTrip(req *http.Request) (*http.Response, error) {
 	return &http.Response{
 		StatusCode: http.StatusCreated, Body: http.NoBody,
 	}, nil
+}
+
+// TestUnencodableBody checks that a call whose value cannot be sent as JSON
+// fails and sends nothing.
+func TestUnencodableBody(t *testing.T) {
+	t.Setenv("GITHUB_TOKEN", testToken)
+	client := New("")
+	sent := &recorder{}
+	client.http.Transport = sent
+	err := client.post(t.Context(), "owner/name", "/check-runs", func() {})
+	want := "encoding the request: json: unsupported type: func()"
+	if err == nil || err.Error() != want {
+		t.Errorf("post with a func: %v; want %q", err, want)
+	}
+	if len(sent.addresses) != 0 {
+		t.Errorf("post with a func called %v, want nothing", sent.addresses)
+	}
+}
+
+// answer answers every request with its status and body.
+type answer struct {
+	status int
+	body   io.ReadCloser
+}
+
+func (a answer) RoundTrip(*http.Request) (*http.Response, error) {
+	return &http.Response{StatusCode: a.status, Body: a.body}, nil
+}
+
+var (
+	errRead  = errors.New("cannot read")
+	errClose = errors.New("cannot close")
+)
+
+// broken is the body of an answer that can be neither read nor closed.
+type broken struct{}
+
+func (broken) Read([]byte) (int, error) { return 0, errRead }
+
+func (broken) Close() error { return errClose }
+
+// TestUnreadableAnswer checks that a call fails with both errors when
+// GitHub's answer can be neither read to its end nor closed, even after 201
+// Created.
+func TestUnreadableAnswer(t *testing.T) {
+	t.Setenv("GITHUB_TOKEN", testToken)
+	client := New("")
+	client.http.Transport = answer{status: http.StatusCreated, body: broken{}}
+	err := client.CreateCheckRun(t.Context(), "owner/name", failed)
+	want := "creating the check run: cannot read\ncannot close"
+	if err == nil || err.Error() != want ||
+		!errors.Is(err, errRead) || !errors.Is(err, errClose) {
+		t.Errorf("CreateCheckRun with an unreadable answer: %v; want %q",
+			err, want)
+	}
 }
 
 // TestAcceptedAddress checks that without an address a client calls GitHub's

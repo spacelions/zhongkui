@@ -1,0 +1,31 @@
+# SPA-231 AC4: when zk verify cannot remove its temporary copy of the base
+# branch's .golangci.yml after lint ran, it does not finish: stdout stays
+# empty, the exit code is 2, and stderr says why after "zk: ".
+#
+# The declared lint command removes the file that --config names, then runs
+# the fake golangci-lint, so zk finds the copy already gone. The fake nix
+# runs the command without Nix; the fake golangci-lint writes the results
+# that LINT_STDOUT names.
+
+fakenix
+fakelint
+
+exec git init -q -b main
+mkdir .zhongkui
+cp settings.toml .zhongkui/config.toml
+cp golangci.yml .golangci.yml
+exec git add .zhongkui .golangci.yml
+exec git commit -q -m 'declare lint'
+
+env LINT_STDOUT=clean.json LINT_STDERR= LINT_CODE=0
+exitcode 2 zk verify --base main
+! stdout .
+stderr '\Azk: remove .+/zk-lint-\d+\.yml: no such file or directory\n\z'
+
+-- settings.toml --
+[commands]
+lint = 'for arg; do case $arg in --config=*) rm "${arg#--config=}" ;; esac; done; golangci-lint run ./...'
+-- golangci.yml --
+version: "2"
+-- clean.json --
+{"Issues":[]}
