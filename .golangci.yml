@@ -71,6 +71,10 @@ linters:
     - nolintlint
 
   settings:
+    errcheck:
+      # An error thrown away with _ is unchecked too. In product code each
+      # one needs a //nolint with its reason.
+      check-blank: true
     funlen:
       lines: 80
       statements: 60
@@ -773,6 +777,12 @@ linters:
     # file containing it (SPA-157).
     generated: strict
     rules:
+      # Tests and test helpers may throw an error away with _. errcheck words
+      # it like a call whose error is not taken at all, which stays a finding
+      # there, so this goes by the line: it assigns to _.
+      - linters: [errcheck]
+        path: "_test\\.go$|^e2e/|^internal/testutil/"
+        source: '(^|[\s,{;])_\s*(,[^=(){}"]*)?:?='
       # The size limits apply to non-test code. Tests may be long.
       - linters: [funlen, gocyclo, nestif, dupl, goconst]
         path: "_test\\.go"

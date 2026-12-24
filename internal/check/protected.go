@@ -107,7 +107,7 @@ func match(pattern, name []string) bool {
 		if len(name) == 0 {
 			return false
 		}
-		// Escaped, a pattern cannot be malformed, so path.Match cannot fail.
+		//nolint:errcheck // Escaped, no pattern is malformed: Match cannot fail.
 		if ok, _ := path.Match(literal.Replace(pattern[0]), name[0]); !ok {
 			return false
 		}

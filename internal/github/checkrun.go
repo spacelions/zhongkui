@@ -35,7 +35,7 @@ type Output struct {
 func (c Client) CreateCheckRun(
 	ctx context.Context, repo string, run CheckRun,
 ) error {
-	// A struct of strings always encodes.
+	//nolint:errcheck // A struct of strings always encodes.
 	body, _ := json.Marshal(run)
 	if err := c.post(ctx, repo, "/check-runs", body); err != nil {
 		return fmt.Errorf("creating the check run: %w", err)

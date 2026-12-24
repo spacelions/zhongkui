@@ -32,7 +32,7 @@ func newVerdict(flow verdict.Flow) *cobra.Command {
 	}
 	cmd.Flags().StringVar(&head, "head", "",
 		"the commit to judge, such as a pull request's latest commit")
-	// MarkFlagRequired fails only for a flag that does not exist.
+	//nolint:errcheck // MarkFlagRequired fails only for a flag that is not there.
 	_ = cmd.MarkFlagRequired("head")
 	return cmd
 }
