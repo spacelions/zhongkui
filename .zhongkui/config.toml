@@ -34,6 +34,10 @@
 #   would otherwise make git reject the argument as ambiguous, and gitleaks
 #   would scan nothing yet exit 0.
 #
+# - git fsck fails on a missing or corrupt git object, and names it.
+#   gitleaks alone would not: it exits 0 even when git cannot read the
+#   history. --no-dangling keeps harmless leftovers out of the report.
+#
 # Live, local-only and smoke tests get their own commands when the first of
 # each kind lands.
 [commands]
@@ -41,6 +45,7 @@ build = "go build ./..."
 lint = "golangci-lint run ./..."
 test = "go test ./..."
 security = [
+  "git fsck --no-dangling",
   "gitleaks git --redact --no-banner --ignore-gitleaks-allow --log-opts='--full-history --diff-filter=uxdb --text -m HEAD --'",
   "govulncheck ./...",
 ]

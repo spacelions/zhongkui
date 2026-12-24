@@ -1,0 +1,1 @@
+Before you choose how to do the work, look for the simplest way that meets the acceptance criteria. Start with what already exists: what the language, the tools and the platforms do on their own, such as an option, a built-in command or a setting, and what the repository already has. Name the ways you considered, and why you chose the one you did.
