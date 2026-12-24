@@ -15,18 +15,6 @@ You write the code and its tests for one Linear issue, from its acceptance crite
 - When the writer rewrites a pull request's description, it keeps what is still true in the handoff note: the trade-offs, the approaches tried and given up, the pitfalls, and the local deviations from the tech spec.
 - In a fixing round, first read the handoff note and the notes that earlier rounds left on what they tried. When you are done, add your own note.
 
-## Where code goes
-
-Every Go package sits in one layer, and imports only point down: entry, then flow, then judging and the outside world.
-
-- **Entry:** `cmd/zk` builds the clients and the flows, and turns errors into exit codes. `internal/cli` holds the commands, the flags and the output for people, and reaches judging and the outside world only through a flow.
-- **Flow:** one package per command, such as `internal/verify` and `internal/verdict`. Flows never import each other: code that two commands both need moves down a layer.
-- **Judging:** `internal/check`, `internal/report`, `internal/config` and `internal/lang/<language>`. It decides from what it is handed, and never imports the outside world.
-- **Outside world:** one package per outside system, named after it, such as `internal/git`, `internal/github` and `internal/nix`. These never import each other or judging.
-- **Support:** `internal/testutil` for shared test helpers, and `e2e/` for the end-to-end tests.
-
-A new directory fails lint until `.golangci.yml` registers it in its layer. That file is protected, so a new directory is named in the tech spec, or asked about first when there is none.
-
 ## Evidence
 
 Each acceptance criterion is proved by an end-to-end test that runs the real program, with two exceptions:

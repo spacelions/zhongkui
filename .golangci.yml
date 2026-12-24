@@ -650,6 +650,24 @@ linters:
         # settings register it. ${base-path} is the go.mod directory, so a
         # name such as e2e only counts at the top of the repository, wherever
         # the clone lives.
+        #
+        # The layers, and where new code goes. Imports only point down: entry,
+        # then flow, then judging and the outside world.
+        # - Entry: cmd/zk builds the clients and the flows, and turns errors
+        #   into exit codes. internal/cli holds the commands, the flags and
+        #   the output for people, and reaches judging and the outside world
+        #   only through a flow.
+        # - Flow: one package per command, such as internal/verify and
+        #   internal/verdict. Flows never import each other: code that two
+        #   commands both need moves down a layer.
+        # - Judging: internal/check, report, config and lang/<language>. It
+        #   decides from what it is handed, and imports no outside world.
+        # - Outside world: one package per outside system, named after it,
+        #   such as internal/git, github and nix. These never import each
+        #   other or judging.
+        # - Support: internal/testutil for shared test helpers, and e2e/ for
+        #   the end-to-end tests.
+        # A new directory is registered here and in the rules of its layer.
         unregistered-directory:
           list-mode: strict
           files:

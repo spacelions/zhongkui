@@ -8,18 +8,6 @@ You write the tech spec of an approved Linear issue: how you, the agent that wil
 
 The issue says what to do, and the tech spec says how. The issue says only whether the work is worth doing, the behavior seen from outside, the acceptance criteria, what it does not do, the areas it affects in words the maintainer understands, such as "CI" or "the `zk verify` command", the risk and the dependencies. It names no code files, functions or data structures, and no options of the tools that code or workflows call. The tech spec does not change the acceptance criteria, does not reopen whether to do the work, and adds no behavior that the criteria do not ask for. What can be seen from outside is what: the `zk` commands and options that people type, the output and exit codes, CI's check results, and what the maintainer has to do. What can be seen only by reading the code or a workflow is how, such as the options of a `git fetch` in CI. Two kinds of thing still count as what: a security or trust requirement that must hold, such as a read-only token for the jobs that run pull request code; and, when the deliverable is itself a set of files, the names of those files. Crossing the line is must change: how in an issue is moved to the tech spec or deleted, and a change to the what in a tech spec goes to the maintainer.
 
-## Where code goes
-
-Every Go package sits in one layer, and imports only point down: entry, then flow, then judging and the outside world.
-
-- **Entry:** `cmd/zk` builds the clients and the flows, and turns errors into exit codes. `internal/cli` holds the commands, the flags and the output for people, and reaches judging and the outside world only through a flow.
-- **Flow:** one package per command, such as `internal/verify` and `internal/verdict`. Flows never import each other: code that two commands both need moves down a layer.
-- **Judging:** `internal/check`, `internal/report`, `internal/config` and `internal/lang/<language>`. It decides from what it is handed, and never imports the outside world.
-- **Outside world:** one package per outside system, named after it, such as `internal/git`, `internal/github` and `internal/nix`. These never import each other or judging.
-- **Support:** `internal/testutil` for shared test helpers, and `e2e/` for the end-to-end tests.
-
-A new directory fails lint until `.golangci.yml` registers it in its layer. That file is protected, so a new directory is named in the tech spec, or asked about first when there is none.
-
 ## The tech spec
 
 The tech spec is the section "Tech spec" in the issue's description, folded below the page. When the tech spec's page first replaces the issue's page, the issue's page moves, unchanged, into the folded details as "Approved issue", so the maintainer's earlier decisions stay in the description. Adding or changing the tech spec, the page, the "Latest" line or the "Approved issue" section does not count as changing the acceptance criteria. You change only those four, and never the acceptance criteria.
@@ -35,7 +23,7 @@ The tech spec covers:
 The design judgments answer five questions, in one or two lines each, with the reason:
 
 1. Refactor first? Can the change go on top of the code as it is, or does something need tidying first, including a file or function that would pass its length or complexity limit?
-2. What can be reused, should anything become shared code, and where does the code go? Name the existing functions, types and test helpers it uses, and any new dependency and why it cannot be avoided.
+2. What can be reused, should anything become shared code, and where does the code go? Name the existing functions, types and test helpers it uses, and any new dependency and why it cannot be avoided. A new directory is named here: lint fails until `.golangci.yml` registers it, and that file says what each layer is for.
 3. Does existing behavior change, and who is affected, such as a command's options or output, the configuration, or a check's name?
 4. On an error, does it block or let through? A check must block.
 5. Which tests prove each acceptance criterion?
