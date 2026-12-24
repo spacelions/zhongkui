@@ -1,22 +1,47 @@
 # SPA-225 AC4: every commit that is not on main needs a title of the right
 # form, except a merge of main into the branch, and an error never passes.
 
+env HOME=$WORK/home
+
 # Outside a repository, and without main.
-exitcode 128 bash check-titles commits HEAD
-stderr 'not a git repository'
+exitcode 1 sh check.sh HEAD
 exec git init -q -b main
 exec git commit -q --allow-empty -m 'an old title, already on main'
-exitcode 128 bash check-titles commits HEAD
+exitcode 128 hk run pre-push -q --step titles --from-ref HEAD --to-ref HEAD
 stderr 'origin/main'
 exec git update-ref refs/remotes/origin/main HEAD
 
-# Nothing that is not on main.
-exec bash check-titles commits HEAD
+# Nothing that is not on main: hk finds no file and still runs the step.
+exec sh check.sh HEAD
 ! stderr .
-exitcode 128 bash check-titles commits nosuch
-exitcode 2 bash check-titles commits ''
-stderr '^check-titles: no commit to check$'
+env PR_TITLE=wip
+exitcode 1 sh check.sh HEAD
+stderr '^invalid title of the pull request:$'
+env PR_TITLE=
+exitcode 1 sh check.sh HEAD
+env PR_TITLE='feat(cli)[SPA-1]: add'
+exec sh check.sh HEAD
+exec env -u PR_TITLE sh check.sh HEAD
+! stderr .
+exitcode 1 sh check.sh nosuch
+exitcode 1 sh check.sh ''
 
+# A commit that changes no file is checked too, and so is the PR title
+# beside it.
+exec git checkout -q -b none
+exec git commit -q --allow-empty -m 'wip'
+env PR_TITLE=also-wip
+exitcode 1 sh check.sh HEAD
+stderr '^invalid title of the pull request:$'
+stderr '^invalid title of commit [0-9a-f]{12}:$'
+exec env -u PR_TITLE sh -c '! sh check.sh HEAD'
+! stderr 'pull request'
+env PR_TITLE='feat(cli)[SPA-1]: add'
+exitcode 1 sh check.sh HEAD
+! stderr 'pull request'
+exec git checkout -q main
+
+# From here the PR title is good, so only the commits can fail.
 # main moves on, and is merged into the branch under git's own title.
 exec git checkout -q -b topic
 exec git commit -q --allow-empty -m 'feat(cli)[SPA-1]: one'
@@ -25,7 +50,7 @@ exec git commit -q --allow-empty -m 'feat(cli)[SPA-2]: on main'
 exec git update-ref refs/remotes/origin/main HEAD
 exec git checkout -q topic
 exec git merge -q --no-edit main
-exec bash check-titles commits HEAD
+exec sh check.sh HEAD
 ! stderr .
 
 # A git command that fails, even on the merge of main, which would pass.
@@ -34,12 +59,14 @@ env REAL_PATH=$PATH
 env OLD_PATH=$PATH
 env PATH=$WORK/bin${:}$PATH
 env FAIL=rev-list
-exitcode 3 bash check-titles commits HEAD
+exitcode 3 sh check.sh HEAD
+stderr '^fake git: rev-list failed$'
 env FAIL=log
-exitcode 3 bash check-titles commits HEAD
+exitcode 3 sh check.sh HEAD
+stderr '^fake git: log failed$'
 env FAIL=merge-base
-exitcode 2 bash check-titles commits HEAD
-stderr '^check-titles: git merge-base failed$'
+exitcode 2 sh check.sh HEAD
+stderr '^titles: git merge-base failed$'
 env PATH=$OLD_PATH
 
 # Merging another branch gets no pass, though its own commits are good.
@@ -47,7 +74,7 @@ exec git checkout -q -b other main
 exec git commit -q --allow-empty -m 'feat(cli)[SPA-3]: elsewhere'
 exec git checkout -q topic
 exec git merge -q --no-edit other
-exitcode 1 bash check-titles commits HEAD
+exitcode 1 sh check.sh HEAD
 stderr '^invalid title of commit [0-9a-f]{12}:\n  got: Merge branch ''other'' into topic$'
 ! stderr 'branch ''main'''
 
@@ -55,7 +82,7 @@ stderr '^invalid title of commit [0-9a-f]{12}:\n  got: Merge branch ''other'' in
 exec git reset -q --hard HEAD^
 exec git commit -q --allow-empty -m 'wip $(touch pwned)'
 exec git commit -q --allow-empty -m 'feat(cli)[SPA-4]: after it'
-exitcode 1 bash check-titles commits HEAD
+exitcode 1 sh check.sh HEAD
 stderr -count=1 '^invalid title'
 stderr '^  got: wip \$\(touch pwned\)$'
 ! exists pwned
@@ -63,13 +90,15 @@ stderr '^  got: wip \$\(touch pwned\)$'
 # A commit with an empty title.
 exec git checkout -q -b empty main
 exec git commit -q --allow-empty --allow-empty-message -m ''
-exitcode 1 bash check-titles commits HEAD
+exitcode 1 sh check.sh HEAD
 stderr '^  got: $'
 
 # A push that deletes a ref gives all zeros: nothing to check.
-exec bash check-titles commits 0000000000000000000000000000000000000000
+exec sh check.sh 0000000000000000000000000000000000000000
 ! stderr .
 
+-- check.sh --
+exec hk run pre-push -q --step titles --from-ref HEAD --to-ref "$1"
 -- bin/git --
 #!/bin/sh
 if [ "$1" = "$FAIL" ]; then

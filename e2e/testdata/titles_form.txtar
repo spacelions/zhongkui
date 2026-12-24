@@ -1,78 +1,96 @@
 # SPA-225 AC4: a title of the form <type>(<component>)[SPA-<number>]: title
 # passes, any other fails and the message shows the form, and nothing in a
-# title is run.
+# title is run. The check is the titles step in hk.pkl, run through hk as CI
+# runs it, with the pull request's title in PR_TITLE.
+env HOME=$WORK/home
+exec git init -q -b main
+exec git commit -q --allow-empty -m 'an old title, already on main'
+exec git update-ref refs/remotes/origin/main HEAD
 
 # Each type passes.
-exec bash check-titles title 'feat(cli)[SPA-1]: add a flag'
+exec sh title.sh 'feat(cli)[SPA-1]: add a flag'
 ! stdout .
 ! stderr .
-exec bash check-titles title 'fix(git)[SPA-163]: find the base branch (#40)'
-exec bash check-titles title 'refactor(verify)[SPA-0]: split a function'
-exec bash check-titles title 'test(e2e)[SPA-210]: share the fake programs'
-exec bash check-titles title 'docs(workflow)[SPA-220]: approval starts work'
-exec bash check-titles title 'build(ci)[SPA-225]: check the titles'
-exec bash check-titles title 'chore(rules)[SPA-25]: close a gap'
-exec bash check-titles title 'style(lang)[SPA-9]: format the code'
+exec sh title.sh 'fix(git)[SPA-163]: find the base branch (#40)'
+exec sh title.sh 'refactor(verify)[SPA-0]: split a function'
+exec sh title.sh 'test(e2e)[SPA-210]: share the fake programs'
+exec sh title.sh 'docs(workflow)[SPA-220]: approval starts work'
+exec sh title.sh 'build(ci)[SPA-225]: check the titles'
+exec sh title.sh 'chore(rules)[SPA-25]: close a gap'
+exec sh title.sh 'style(lang)[SPA-9]: format the code'
 
 # An unknown type, and the message in full.
-exitcode 1 bash check-titles title 'perf(cli)[SPA-1]: faster'
+exitcode 1 sh title.sh 'perf(cli)[SPA-1]: faster'
 ! stdout .
-cmp stderr want.txt
+cmpenv stderr want.txt
 
 # A missing type or component.
-exitcode 1 bash check-titles title '(cli)[SPA-1]: add'
-exitcode 1 bash check-titles title 'feat[SPA-1]: add'
-exitcode 1 bash check-titles title 'feat()[SPA-1]: add'
+exitcode 1 sh title.sh '(cli)[SPA-1]: add'
+exitcode 1 sh title.sh 'feat[SPA-1]: add'
+exitcode 1 sh title.sh 'feat()[SPA-1]: add'
 
 # A missing or malformed issue number.
-exitcode 1 bash check-titles title 'feat(cli): add'
-exitcode 1 bash check-titles title 'feat(cli)[SPA-]: add'
-exitcode 1 bash check-titles title 'feat(cli)[SPA-x]: add'
-exitcode 1 bash check-titles title 'feat(cli)[ABC-1]: add'
-exitcode 1 bash check-titles title 'feat(cli)SPA-1: add'
+exitcode 1 sh title.sh 'feat(cli): add'
+exitcode 1 sh title.sh 'feat(cli)[SPA-]: add'
+exitcode 1 sh title.sh 'feat(cli)[SPA-x]: add'
+exitcode 1 sh title.sh 'feat(cli)[ABC-1]: add'
+exitcode 1 sh title.sh 'feat(cli)SPA-1: add'
 
 # A missing space or an empty title.
-exitcode 1 bash check-titles title 'feat(cli)[SPA-1]:add'
-exitcode 1 bash check-titles title 'feat(cli)[SPA-1] add'
-exitcode 1 bash check-titles title 'feat(cli)[SPA-1]: '
-exitcode 1 bash check-titles title 'feat(cli)[SPA-1]:  '
-exitcode 1 bash check-titles title ''
+exitcode 1 sh title.sh 'feat(cli)[SPA-1]:add'
+exitcode 1 sh title.sh 'feat(cli)[SPA-1] add'
+exitcode 1 sh title.sh 'feat(cli)[SPA-1]: '
+exitcode 1 sh title.sh 'feat(cli)[SPA-1]:  '
+exitcode 1 sh title.sh ''
 
 # Something before the type: there is no exception for reverts or fixups.
-exitcode 1 bash check-titles title ' feat(cli)[SPA-1]: add'
-exitcode 1 bash check-titles title 'Revert "feat(cli)[SPA-1]: add"'
-exitcode 1 bash check-titles title 'fixup! feat(cli)[SPA-1]: add'
+exitcode 1 sh title.sh ' feat(cli)[SPA-1]: add'
+exitcode 1 sh title.sh 'Revert "feat(cli)[SPA-1]: add"'
+exitcode 1 sh title.sh 'fixup! feat(cli)[SPA-1]: add'
 
 # Shell syntax is only text, in a good title and in a bad one.
-exec bash check-titles title 'feat(cli)[SPA-1]: $(touch pwned) `touch pwned`'
-exitcode 1 bash check-titles title '$(touch pwned) `touch pwned` %s %n'
+exec sh title.sh 'feat(cli)[SPA-1]: $(touch pwned) `touch pwned`'
+exitcode 1 sh title.sh '$(touch pwned) `touch pwned` %s %n'
 stderr '^  got: \$\(touch pwned\) `touch pwned` %s %n$'
-exitcode 1 bash check-titles title '-n'
+exitcode 1 sh title.sh '-n'
 stderr '^  got: -n$'
 ! exists pwned
 
 # A title cannot give CI's log a command: it starts no line, and "##[" is
 # broken up.
-exitcode 1 bash check-titles title '::error::gotcha ##[error]gotcha'
+exitcode 1 sh title.sh '::error::gotcha ##[error]gotcha'
 ! stderr '(?m)^\s*::'
 ! stderr '##\['
 stderr '^  got: ::error::gotcha ## \[error]gotcha$'
 
 # Control characters fail, even after a good start, and are not printed.
-exitcode 1 bash check-titles title 'feat(cli)[SPA-1]: a	tab'
+exitcode 1 sh title.sh 'feat(cli)[SPA-1]: a	tab'
 stderr '^  got: feat\(cli\)\[SPA-1]: a\?tab$'
-exitcode 1 bash -c 'bash check-titles title "$(printf ''feat(cli)[SPA-1]: a\n::error::b\r'')"'
+exitcode 1 bash -c 'sh title.sh "$(printf ''feat(cli)[SPA-1]: a\n::error::b\r'')"'
 stderr '^  got: feat\(cli\)\[SPA-1]: a\?::error::b\?$'
 ! stderr '(?m)^::'
 
-# A wrong call fails.
-exitcode 2 bash check-titles
-stderr '^check-titles: usage: '
-exitcode 2 bash check-titles title
-exitcode 2 bash check-titles title 'feat(cli)[SPA-1]: add' extra
-exitcode 2 bash check-titles nosuch
+# hk also shows a step's output as it runs, behind the step's name.
+env PR_TITLE='::error::gotcha'
+exitcode 1 hk run pre-push --step titles --from-ref HEAD --to-ref HEAD
+stderr 'got: ::error::gotcha'
+! stderr '(?m)^\s*::error'
 
+# Without PR_TITLE, as in the hook, only commits are checked. Set but empty,
+# it is an empty title, which fails above.
+env PR_TITLE=
+exitcode 1 sh quiet.sh
+stderr '^  got: $'
+exec env -u PR_TITLE sh quiet.sh
+! stderr .
+
+-- title.sh --
+PR_TITLE=$1 exec sh quiet.sh
+-- quiet.sh --
+exec hk run pre-push -q --step titles --from-ref HEAD --to-ref HEAD
 -- want.txt --
+
+titles stderr:
 invalid title of the pull request:
   got: perf(cli)[SPA-1]: faster
 required format:
@@ -80,3 +98,5 @@ required format:
 allowed types: feat, fix, refactor, test, docs, build, chore, style
 example:
   feat(cli)[SPA-81]: add a flag
+
+See $WORK/.git/hk/output.log for full command output, or $WORK/.git/hk/output for one file per step

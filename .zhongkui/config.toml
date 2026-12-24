@@ -94,6 +94,8 @@ files = [
   "flake.lock",
   # CI
   ".github/workflows/**",
+  # CI checks titles with the pull request's own copy of this
+  "hk.pkl",
 ]
 
 # Which agent plays each role. vendor is claude (the `claude` command) or
