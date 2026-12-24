@@ -13,18 +13,37 @@ import (
 	"testing"
 )
 
-// directive matches what golangci-lint takes for a //nolint directive: a
+// directive matches what golangci-lint takes for its own directive: a
 // comment that, without its leading slashes and spaces, starts with nolint
 // and then a space, a colon or nothing.
 var directive = regexp.MustCompile(`^nolint( |:|$)`)
 
-// TestNoNolint checks that no product code silences a linter with a
-// //nolint comment, so that what a linter finds there gets fixed
-// (AGENTS.md rule 10, SPA-231). A linter cannot check this itself: a
-// //nolint naming it would silence it too. Product code is every Go file
-// but tests and test helpers: _test.go files, e2e/ and internal/testutil/.
-// Like the go command, the test skips testdata directories and those whose
-// names start with a dot or an underscore.
+// native matches the comments with which the linters that .golangci.yml
+// enables let themselves be silenced, in the forms each one honors.
+var native = regexp.MustCompile(strings.Join([]string{
+	// The gosec tag, at the start of any line of a comment.
+	`(?m)(\A/[/*]|^)[ \t]*#nosec`,
+	// The other gosec form, and those of gocyclo and exhaustive.
+	`^//gosec:disable(\s|$)`,
+	`^//gocyclo:\s*ignore\s*$`,
+	`^//exhaustive:ignore\s*$`,
+	// revive, whose "enable" only ends what a "disable" began.
+	`^//\s*revive:(enable|disable)(-line|-next-line)?(:\S+)?(\s|$)`,
+	// staticcheck's forms: golangci-lint ignores them for staticcheck, but
+	// unused and nilerr honor them.
+	`^//\s*lint:ignore\s`,
+	`^//lint:file-ignore\s`,
+	// bodyclose, in a function's doc comment.
+	`^//\s*bodyclose:handled\s*$`,
+}, "|"))
+
+// TestNoNolint checks that no product code silences a linter with a comment,
+// either golangci-lint's own "nolint" or one that a linter reads itself, so
+// that what a linter finds there gets fixed (AGENTS.md rule 10, SPA-231). A
+// linter cannot check this itself: the comment would silence it too. Product
+// code is every Go file but tests and test helpers: _test.go files, e2e/ and
+// internal/testutil/. Like the go command, the test skips testdata
+// directories and those whose names start with a dot or an underscore.
 func TestNoNolint(t *testing.T) {
 	root := os.DirFS("..")
 	fset := token.NewFileSet()
@@ -51,9 +70,11 @@ func TestNoNolint(t *testing.T) {
 		files++
 		for _, group := range file.Comments {
 			for _, c := range group.List {
-				if directive.MatchString(strings.TrimLeft(c.Text, "/ ")) {
-					t.Errorf("%s: no //nolint in product code; fix what the "+
-						"linter found: %s", fset.Position(c.Pos()), c.Text)
+				if directive.MatchString(strings.TrimLeft(c.Text, "/ ")) ||
+					native.MatchString(c.Text) {
+					t.Errorf("%s: no comment in product code may silence a "+
+						"linter; fix what it found: %s",
+						fset.Position(c.Pos()), c.Text)
 				}
 			}
 		}

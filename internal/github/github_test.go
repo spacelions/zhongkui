@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -62,11 +63,11 @@ var (
 )
 
 // broken is the body of an answer that can be neither read nor closed.
-type broken struct{}
+type broken struct{ read, close error }
 
-func (broken) Read([]byte) (int, error) { return 0, errRead }
+func (b broken) Read([]byte) (int, error) { return 0, b.read }
 
-func (broken) Close() error { return errClose }
+func (b broken) Close() error { return b.close }
 
 // TestUnreadableAnswer checks that a call fails with both errors when
 // GitHub's answer can be neither read to its end nor closed, even after 201
@@ -74,13 +75,34 @@ func (broken) Close() error { return errClose }
 func TestUnreadableAnswer(t *testing.T) {
 	t.Setenv("GITHUB_TOKEN", testToken)
 	client := New("")
-	client.http.Transport = answer{status: http.StatusCreated, body: broken{}}
+	body := broken{read: errRead, close: errClose}
+	client.http.Transport = answer{status: http.StatusCreated, body: body}
 	err := client.CreateCheckRun(t.Context(), "owner/name", failed)
 	want := "creating the check run: cannot read\ncannot close"
 	if err == nil || err.Error() != want ||
 		!errors.Is(err, errRead) || !errors.Is(err, errClose) {
 		t.Errorf("CreateCheckRun with an unreadable answer: %v; want %q",
 			err, want)
+	}
+}
+
+// TestUnreadableAnswerWithToken checks that the token is not repeated when
+// the error from reading or closing GitHub's answer holds it, as one that
+// quotes a malformed trailer line can.
+func TestUnreadableAnswerWithToken(t *testing.T) {
+	t.Setenv("GITHUB_TOKEN", testToken)
+	client := New("")
+	echo := errors.New("malformed line: Bearer " + testToken)
+	for _, body := range []broken{
+		{read: echo, close: errClose},
+		{read: errRead, close: echo},
+	} {
+		client.http.Transport = answer{status: http.StatusCreated, body: body}
+		err := client.CreateCheckRun(t.Context(), "owner/name", failed)
+		if err == nil || strings.Contains(err.Error(), testToken) ||
+			!strings.Contains(err.Error(), "malformed line: Bearer ***") {
+			t.Errorf("CreateCheckRun with the token in its answer: %v", err)
+		}
 	}
 }
 

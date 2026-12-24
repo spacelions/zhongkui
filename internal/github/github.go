@@ -144,14 +144,23 @@ func (c Client) post(
 		// Read the rest of the answer, so that the next call can reuse the
 		// connection.
 		_, rest := io.Copy(io.Discard, resp.Body)
-		err = errors.Join(err, rest, resp.Body.Close())
+		broken := errors.Join(rest, resp.Body.Close())
+		err = errors.Join(err, redact(broken, token))
 	}()
 	if resp.StatusCode != http.StatusCreated {
-		// The server may have repeated the token.
-		msg := failure(resp).Error()
-		return errors.New(strings.ReplaceAll(msg, token, "***"))
+		return redact(failure(resp), token)
 	}
 	return nil
+}
+
+// redact returns err, an error made from what the server answered, which may
+// repeat the token. An error that holds it is replaced by one with *** in its
+// place, and any other is returned as it is.
+func redact(err error, token string) error {
+	if err == nil || !strings.Contains(err.Error(), token) {
+		return err
+	}
+	return errors.New(strings.ReplaceAll(err.Error(), token, "***"))
 }
 
 // failure describes resp, an answer the call did not expect: its status,
