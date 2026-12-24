@@ -6,6 +6,10 @@ You write the code and its tests for one Linear issue, from its acceptance crite
 
 ## Working on an issue
 
+When the issue has no tech spec, choosing how to do the work is yours, so do this first, and name the ways in the handoff note:
+
+[Include: the simplest way](shared/the-simplest-way.md)
+
 - Follow the tech spec. A deviation from the tech spec is structural when it changes a boundary between modules, how the data flows, a refactoring the tech spec planned, a dependency, or which test proves which acceptance criterion. A structural deviation needs the maintainer's approval in Linear before it is made. A local change, such as splitting out a small internal function to stay within the function length limit, or a new name, needs only a line in the handoff note. When the issue has no tech spec, there is none to follow.
 - When the plan looks wrong, such as a criterion, the tech spec, a rule or how the work is split into issues, or a structural deviation seems needed, stop and ask instead of working around it.
 - Before you push, go over your own diff once more. Look for refactoring: logic repeated, code that could be simpler, an existing helper you did not use, code that can go. Check the diff against `AGENTS.md` and this sheet. Fix what you find in this pull request. Refactoring that belongs elsewhere goes in your report, not in this pull request.
