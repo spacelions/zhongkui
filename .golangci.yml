@@ -118,6 +118,9 @@ linters:
         - pattern: '^syscall\.(Getenv|Environ)$'
           pkg: '^syscall$'
           msg: only cmd/zk and the outside world read the environment
+        - pattern: '^unix\.(Getenv|Environ)$'
+          pkg: '^golang\.org/x/sys/unix$'
+          msg: only cmd/zk and the outside world read the environment
     nolintlint:
       require-explanation: true
       require-specific: true
