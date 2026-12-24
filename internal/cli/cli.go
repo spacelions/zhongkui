@@ -2,10 +2,11 @@
 // people.
 //
 // Execute builds a cobra root command for one run and executes it with the
-// arguments, output streams and version it is given; it never reads the
-// process's own arguments. The root command sets SilenceUsage and
-// SilenceErrors, so cobra prints neither the usage nor the error: Execute
-// returns the error, and cmd/zk reports it and turns it into the exit code.
+// arguments, output streams and version it is given. The arguments must not be
+// nil: cobra would then read the process's own. The root command sets
+// SilenceUsage and SilenceErrors, so cobra prints neither the usage nor the
+// error: Execute returns the error, and cmd/zk reports it and turns it into
+// the exit code.
 // When zk verify's checks fail, it writes their report to standard output
 // and returns ErrChecksFailed, after logging an error when the report
 // cannot be written; zk verdict posts its result on GitHub
@@ -46,7 +47,8 @@ var ErrChecksFailed = errors.New("checks failed")
 type Options struct {
 	// Version is the version zk was built as.
 	Version string
-	// Args are the command-line arguments, without the program name.
+	// Args are the command-line arguments, without the program name, never
+	// nil.
 	Args []string
 	// Stdout receives the command's result.
 	Stdout io.Writer
@@ -61,12 +63,7 @@ type Options struct {
 // Execute runs the command line in opts and returns the command's error.
 func Execute(ctx context.Context, opts Options) error {
 	root := newRoot(opts)
-	args := opts.Args
-	if args == nil {
-		// cobra reads os.Args when the arguments are nil.
-		args = []string{}
-	}
-	root.SetArgs(args)
+	root.SetArgs(opts.Args)
 	return root.ExecuteContext(ctx)
 }
 
