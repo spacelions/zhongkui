@@ -486,8 +486,8 @@ jobs:
         run: >-
           git fetch --no-tags --no-recurse-submodules --unshallow
           origin "+$MAIN_SHA:refs/remotes/origin/main"
-      # The security part is gitleaks, which keeps any secret it finds out
-      # of the log, and govulncheck.
+      # The security part is git fsck, gitleaks, which keeps any secret it
+      # finds out of the log, and govulncheck.
       - name: zk verify --only security
         shell: bash
         run: '"$RUNNER_TEMP/zk-bin/zk" verify --only security'
