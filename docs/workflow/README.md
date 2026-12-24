@@ -48,7 +48,7 @@ The first word of a status says the stage: Spec is the issue (step 1), Design is
 
 A clarification is a question that only the maintainer can answer, or a decision that only the maintainer can make. While it waits, the issue is in its stage's Needs Input status; once the maintainer answers in a comment, move the issue back to its stage's In Progress status. Only the maintainer approves an issue, approves a tech spec, merges, or cancels an issue.
 
-Linear's GitHub automations stay on: creating a branch or opening a draft pull request moves the linked issue to Code In Progress, opening a pull request for review or asking someone to review it moves the issue to Code Awaiting Approval, and the merge moves it to Done. They can move an issue wrongly: an issue in the Spec or Design stage, or in Todo, moved to Code In Progress, which is not an approval; or an issue moved to Code Awaiting Approval when its pull request was just opened and CI and the reviews have not run, which falsely says that it is ready to merge. When you find such a move, move the issue back to the last status it had before the wrong moves, as Linear's status history shows, and say so in a comment on the issue. For example, when a branch and a pull request were opened for an issue in Design Awaiting Approval, the automations move it to Code In Progress and then to Code Awaiting Approval, and you move it back to Design Awaiting Approval.
+Linear's GitHub automations are off (the maintainer, 2026-12-25), because they moved issues wrongly, for example to Code In Progress before any approval. Creating a branch, opening a pull request and merging one move no status: you move every status yourself, as the steps below say, Done included (step 6). If a status moves by itself, the automations are back on: move the issue back to the last status it had before, as Linear's status history shows, say so in a comment on the issue, and tell the maintainer.
 
 ### Comments
 
@@ -149,7 +149,7 @@ No agent ever moves an issue to Todo without one of the last two, except to rele
 
 **Approval.** The maintainer approves the tech spec with the approval comment. A tech spec counts as approved only when all three of these hold: the tech spec section has no "May be stale" mark; since the latest pick, the latest move from Todo to Design In Progress in Linear's status history, the issue has not been back in Todo, and a tech spec review round has run since that pick and since any later move from Design Awaiting Approval back to Design In Progress; and after the latest review round, and its re-check if there was one, the maintainer posted the approval comment. An issue has no tech spec when the driver said so in a comment on the issue, with the reason, or when the maintainer posted the comment that says no tech spec is needed.
 
-Take the time of the latest pick from Linear's status history, which records when each status started and ended, and not from the activity log, which merges changes made close together. Who moved a status does not count: Linear records the changes made by its GitHub automations, by the maintainer and by agents all under the maintainer's name. Once the tech spec counts as approved, move the issue to Code In Progress; never make that move without the comment.
+Take the time of the latest pick from Linear's status history, which records when each status started and ended, and not from the activity log, which merges changes made close together. Who moved a status does not count: Linear records the changes made by the maintainer and by agents all under the maintainer's name. Once the tech spec counts as approved, move the issue to Code In Progress; never make that move without the comment.
 
 **Going back.**
 
@@ -212,6 +212,6 @@ Start the hand-over with the sheet for handing over, and link the pull request f
 
 CI never checks these, so it never waits for the maintainer's machine.
 
-The maintainer merges the pull request, with a normal merge or an admin merge, and Linear's GitHub automation moves the issue to Done. For a change that only GitHub can run or enforce, the work is done once the maintainer confirms the evidence.
+The maintainer merges the pull request, with a normal merge or an admin merge, and you then move the issue to Done. For a change that only GitHub can run or enforce, the work is done once the maintainer confirms the evidence: move the issue to Done only then.
 
 When the maintainer comments instead of merging, handle the comments like review items: move the issue back to Code In Progress. The work goes back to fixing, and then through steps 4, 5 and 6 again.
