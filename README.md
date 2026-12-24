@@ -2,7 +2,7 @@
 
 zhongkui verifies code written by AI agents. It checks for evidence of two things: that every acceptance criterion works, and that the structure hasn't drifted.
 
-See [docs/brief.md](docs/brief.md) for what it is, who it is for, and what it will not do. zhongkui is a work in progress: there is nothing to install yet.
+See [AGENTS.md](AGENTS.md) for what it is, who it is for, and what it will not do. zhongkui is a work in progress: there is nothing to install yet.
 
 ## Why "zhongkui"
 

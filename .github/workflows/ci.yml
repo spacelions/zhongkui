@@ -18,8 +18,7 @@
 # lint rules from main, runs them inside the repository's Nix dev shell,
 # and exits with a code other than 0 when a check fails, which turns the
 # job red. Tests and coverage still runs go test with coverage directly
-# until zk checks coverage in M4; docs/done.md, "Which zk does the
-# judging", explains why.
+# until zk checks coverage in M4.
 name: CI
 
 on:
