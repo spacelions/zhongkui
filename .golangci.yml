@@ -151,12 +151,11 @@ linters:
 
     depguard:
       rules:
-        # Judging code: check, accept, report, config, lang.
+        # Judging code: check, report, config, lang.
         judging-imports-only-allowed:
           list-mode: strict
           files:
             - "${base-path}/internal/check/**"
-            - "${base-path}/internal/accept/**"
             - "${base-path}/internal/report/**"
             - "${base-path}/internal/config/**"
             - "${base-path}/internal/lang/**"
@@ -164,7 +163,6 @@ linters:
           allow:
             - $gostd
             - github.com/spacelions/zhongkui/internal/check
-            - github.com/spacelions/zhongkui/internal/accept
             - github.com/spacelions/zhongkui/internal/report
             - github.com/spacelions/zhongkui/internal/config
             - github.com/spacelions/zhongkui/internal/lang
@@ -173,7 +171,6 @@ linters:
           list-mode: lax
           files:
             - "${base-path}/internal/check/**"
-            - "${base-path}/internal/accept/**"
             - "${base-path}/internal/report/**"
             - "${base-path}/internal/config/**"
             - "${base-path}/internal/lang/**"
@@ -197,7 +194,6 @@ linters:
           list-mode: lax
           files:
             - "${base-path}/internal/check/**"
-            - "${base-path}/internal/accept/**"
             - "${base-path}/internal/report/**"
             - "${base-path}/internal/config/**"
             - "${base-path}/internal/lang/**"
@@ -236,14 +232,6 @@ linters:
               desc: go/packages starts `go list`; parse with go/parser
             - pkg: "github.com/spacelions/zhongkui/internal/github"
               desc: judging never imports the outside world
-            - pkg: "github.com/spacelions/zhongkui/internal/linear"
-              desc: judging never imports the outside world
-            - pkg: "github.com/spacelions/zhongkui/internal/claude"
-              desc: judging never imports the outside world
-            - pkg: "github.com/spacelions/zhongkui/internal/agy"
-              desc: judging never imports the outside world
-            - pkg: "github.com/spacelions/zhongkui/internal/agent"
-              desc: judging never runs agents
             - pkg: "github.com/spacelions/zhongkui/internal/git$"
               desc: judging never imports the outside world
             - pkg: "github.com/spacelions/zhongkui/internal/git/"
@@ -253,14 +241,6 @@ linters:
             - pkg: "github.com/spacelions/zhongkui/internal/verify"
               desc: dependencies only point down
             - pkg: "github.com/spacelions/zhongkui/internal/verdict"
-              desc: dependencies only point down
-            - pkg: "github.com/spacelions/zhongkui/internal/pick"
-              desc: dependencies only point down
-            - pkg: "github.com/spacelions/zhongkui/internal/patrol"
-              desc: dependencies only point down
-            - pkg: "github.com/spacelions/zhongkui/internal/rules"
-              desc: dependencies only point down
-            - pkg: "github.com/spacelions/zhongkui/internal/setup"
               desc: dependencies only point down
             - pkg: "github.com/spacelions/zhongkui/internal/cli"
               desc: dependencies only point down
@@ -273,8 +253,6 @@ linters:
           deny:
             - pkg: "github.com/spacelions/zhongkui/internal/check"
               desc: report and config sit at the bottom of judging
-            - pkg: "github.com/spacelions/zhongkui/internal/accept"
-              desc: report and config sit at the bottom of judging
             - pkg: "github.com/spacelions/zhongkui/internal/lang"
               desc: report and config sit at the bottom of judging
         language-packs:
@@ -282,36 +260,17 @@ linters:
           files: ["${base-path}/internal/lang/**"]
           deny:
             - pkg: "github.com/spacelions/zhongkui/internal/check"
-              desc: check and accept use language packs, not the other way
-            - pkg: "github.com/spacelions/zhongkui/internal/accept"
-              desc: check and accept use language packs, not the other way
-        check-without-accept:
-          list-mode: lax
-          files: ["${base-path}/internal/check/**"]
-          deny:
-            - pkg: "github.com/spacelions/zhongkui/internal/accept"
-              desc: check and accept never import each other
-        accept-without-check:
-          list-mode: lax
-          files: ["${base-path}/internal/accept/**"]
-          deny:
-            - pkg: "github.com/spacelions/zhongkui/internal/check"
-              desc: check and accept never import each other
+              desc: check uses language packs, not the other way
 
-        # Outside world: github, linear, claude, agy, git, nix.
+        # Outside world: github, git, nix.
         outside-world-stays-thin:
           list-mode: lax
           files:
             - "${base-path}/internal/github/**"
-            - "${base-path}/internal/linear/**"
-            - "${base-path}/internal/claude/**"
-            - "${base-path}/internal/agy/**"
             - "${base-path}/internal/git/**"
             - "${base-path}/internal/nix/**"
           deny:
             - pkg: "github.com/spacelions/zhongkui/internal/check"
-              desc: the outside world never imports judging
-            - pkg: "github.com/spacelions/zhongkui/internal/accept"
               desc: the outside world never imports judging
             - pkg: "github.com/spacelions/zhongkui/internal/report"
               desc: the outside world never imports judging
@@ -323,63 +282,17 @@ linters:
               desc: dependencies only point down
             - pkg: "github.com/spacelions/zhongkui/internal/verdict"
               desc: dependencies only point down
-            - pkg: "github.com/spacelions/zhongkui/internal/pick"
-              desc: dependencies only point down
-            - pkg: "github.com/spacelions/zhongkui/internal/patrol"
-              desc: dependencies only point down
-            - pkg: "github.com/spacelions/zhongkui/internal/rules"
-              desc: dependencies only point down
-            - pkg: "github.com/spacelions/zhongkui/internal/setup"
-              desc: dependencies only point down
             - pkg: "github.com/spacelions/zhongkui/internal/cli"
               desc: dependencies only point down
         github-alone:
           list-mode: lax
           files: ["${base-path}/internal/github/**"]
           deny:
-            - pkg: "github.com/spacelions/zhongkui/internal/linear"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/claude"
-              desc: outside-world packages never import each other
             - pkg: "github.com/spacelions/zhongkui/internal/git$"
               desc: outside-world packages never import each other
             - pkg: "github.com/spacelions/zhongkui/internal/git/"
               desc: outside-world packages never import each other
             - pkg: "github.com/spacelions/zhongkui/internal/nix"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/agy"
-              desc: outside-world packages never import each other
-        linear-alone:
-          list-mode: lax
-          files: ["${base-path}/internal/linear/**"]
-          deny:
-            - pkg: "github.com/spacelions/zhongkui/internal/github"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/claude"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/git$"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/git/"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/nix"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/agy"
-              desc: outside-world packages never import each other
-        claude-alone:
-          list-mode: lax
-          files: ["${base-path}/internal/claude/**"]
-          deny:
-            - pkg: "github.com/spacelions/zhongkui/internal/github"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/linear"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/git$"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/git/"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/nix"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/agy"
               desc: outside-world packages never import each other
         git-alone:
           list-mode: lax
@@ -387,13 +300,7 @@ linters:
           deny:
             - pkg: "github.com/spacelions/zhongkui/internal/github"
               desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/linear"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/claude"
-              desc: outside-world packages never import each other
             - pkg: "github.com/spacelions/zhongkui/internal/nix"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/agy"
               desc: outside-world packages never import each other
         nix-alone:
           list-mode: lax
@@ -401,31 +308,9 @@ linters:
           deny:
             - pkg: "github.com/spacelions/zhongkui/internal/github"
               desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/linear"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/claude"
-              desc: outside-world packages never import each other
             - pkg: "github.com/spacelions/zhongkui/internal/git$"
               desc: outside-world packages never import each other
             - pkg: "github.com/spacelions/zhongkui/internal/git/"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/agy"
-              desc: outside-world packages never import each other
-        agy-alone:
-          list-mode: lax
-          files: ["${base-path}/internal/agy/**"]
-          deny:
-            - pkg: "github.com/spacelions/zhongkui/internal/github"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/linear"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/claude"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/git$"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/git/"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/nix"
               desc: outside-world packages never import each other
 
         # Only the outside world starts processes or makes HTTP calls.
@@ -434,9 +319,6 @@ linters:
           files:
             - "!$test"
             - "!${base-path}/internal/github/**"
-            - "!${base-path}/internal/linear/**"
-            - "!${base-path}/internal/claude/**"
-            - "!${base-path}/internal/agy/**"
             - "!${base-path}/internal/git/**"
             - "!${base-path}/internal/nix/**"
             - "!${base-path}/internal/testutil/**"
@@ -448,16 +330,12 @@ linters:
             - pkg: "net/http"
               desc: only the outside-world packages make HTTP calls
 
-        # Flow: verify, verdict, pick, patrol, rules, setup.
+        # Flow: verify, verdict.
         flows-stay-below-cli:
           list-mode: lax
           files:
             - "${base-path}/internal/verify/**"
             - "${base-path}/internal/verdict/**"
-            - "${base-path}/internal/pick/**"
-            - "${base-path}/internal/patrol/**"
-            - "${base-path}/internal/rules/**"
-            - "${base-path}/internal/setup/**"
           deny:
             - pkg: "github.com/spacelions/zhongkui/internal/cli"
               desc: dependencies only point down
@@ -467,111 +345,12 @@ linters:
           deny:
             - pkg: "github.com/spacelions/zhongkui/internal/verdict"
               desc: flow packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/pick"
-              desc: flow packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/patrol"
-              desc: flow packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/rules"
-              desc: flow packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/setup"
-              desc: flow packages never import each other
         verdict-alone:
           list-mode: lax
           files: ["${base-path}/internal/verdict/**"]
           deny:
             - pkg: "github.com/spacelions/zhongkui/internal/verify"
               desc: flow packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/pick"
-              desc: flow packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/patrol"
-              desc: flow packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/rules"
-              desc: flow packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/setup"
-              desc: flow packages never import each other
-        pick-alone:
-          list-mode: lax
-          files: ["${base-path}/internal/pick/**"]
-          deny:
-            - pkg: "github.com/spacelions/zhongkui/internal/verify"
-              desc: flow packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/verdict"
-              desc: flow packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/patrol"
-              desc: flow packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/rules"
-              desc: flow packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/setup"
-              desc: flow packages never import each other
-        patrol-alone:
-          list-mode: lax
-          files: ["${base-path}/internal/patrol/**"]
-          deny:
-            - pkg: "github.com/spacelions/zhongkui/internal/verify"
-              desc: flow packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/verdict"
-              desc: flow packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/pick"
-              desc: flow packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/rules"
-              desc: flow packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/setup"
-              desc: flow packages never import each other
-        rules-alone:
-          list-mode: lax
-          files: ["${base-path}/internal/rules/**"]
-          deny:
-            - pkg: "github.com/spacelions/zhongkui/internal/verify"
-              desc: flow packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/verdict"
-              desc: flow packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/pick"
-              desc: flow packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/patrol"
-              desc: flow packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/setup"
-              desc: flow packages never import each other
-        setup-alone:
-          list-mode: lax
-          files: ["${base-path}/internal/setup/**"]
-          deny:
-            - pkg: "github.com/spacelions/zhongkui/internal/verify"
-              desc: flow packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/verdict"
-              desc: flow packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/pick"
-              desc: flow packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/patrol"
-              desc: flow packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/rules"
-              desc: flow packages never import each other
-
-        # Contract: the agent interface shared by flows and agent vendors.
-        agent-contract-stands-alone:
-          list-mode: strict
-          files: ["${base-path}/internal/agent/**"]
-          allow:
-            - $gostd
-            - github.com/spacelions/zhongkui/internal/agent
-        # Covers tests too: no test outside these packages needs the
-        # contract.
-        agent-contract-users-only:
-          list-mode: lax
-          files:
-            - "$all"
-            - "!${base-path}/cmd/zk/*.go"
-            - "!${base-path}/internal/verify/**"
-            - "!${base-path}/internal/verdict/**"
-            - "!${base-path}/internal/pick/**"
-            - "!${base-path}/internal/patrol/**"
-            - "!${base-path}/internal/rules/**"
-            - "!${base-path}/internal/setup/**"
-            - "!${base-path}/internal/claude/**"
-            - "!${base-path}/internal/agy/**"
-            - "!${base-path}/internal/agent/**"
-          deny:
-            - pkg: "github.com/spacelions/zhongkui/internal/agent"
-              desc: only flows, claude, agy and cmd/zk use the agent contract
 
         # Support.
         testutil-only-in-tests:
@@ -614,35 +393,17 @@ linters:
               desc: testutil holds generic helpers, not product code
             - pkg: "github.com/spacelions/zhongkui/internal/verdict"
               desc: testutil holds generic helpers, not product code
-            - pkg: "github.com/spacelions/zhongkui/internal/pick"
-              desc: testutil holds generic helpers, not product code
-            - pkg: "github.com/spacelions/zhongkui/internal/patrol"
-              desc: testutil holds generic helpers, not product code
-            - pkg: "github.com/spacelions/zhongkui/internal/rules"
-              desc: testutil holds generic helpers, not product code
-            - pkg: "github.com/spacelions/zhongkui/internal/setup"
-              desc: testutil holds generic helpers, not product code
             - pkg: "github.com/spacelions/zhongkui/internal/check"
-              desc: testutil holds generic helpers, not product code
-            - pkg: "github.com/spacelions/zhongkui/internal/accept"
               desc: testutil holds generic helpers, not product code
             - pkg: "github.com/spacelions/zhongkui/internal/lang"
               desc: testutil holds generic helpers, not product code
             - pkg: "github.com/spacelions/zhongkui/internal/github"
-              desc: testutil holds generic helpers, not product code
-            - pkg: "github.com/spacelions/zhongkui/internal/linear"
-              desc: testutil holds generic helpers, not product code
-            - pkg: "github.com/spacelions/zhongkui/internal/claude"
-              desc: testutil holds generic helpers, not product code
-            - pkg: "github.com/spacelions/zhongkui/internal/agy"
               desc: testutil holds generic helpers, not product code
             - pkg: "github.com/spacelions/zhongkui/internal/git$"
               desc: testutil holds generic helpers, not product code
             - pkg: "github.com/spacelions/zhongkui/internal/git/"
               desc: testutil holds generic helpers, not product code
             - pkg: "github.com/spacelions/zhongkui/internal/nix"
-              desc: testutil holds generic helpers, not product code
-            - pkg: "github.com/spacelions/zhongkui/internal/agent"
               desc: testutil holds generic helpers, not product code
 
         # Entry: cli defines commands and calls flows. cmd/zk builds the
@@ -655,12 +416,6 @@ linters:
           deny:
             - pkg: "github.com/spacelions/zhongkui/internal/github"
               desc: cli reaches the outside world only through flows
-            - pkg: "github.com/spacelions/zhongkui/internal/linear"
-              desc: cli reaches the outside world only through flows
-            - pkg: "github.com/spacelions/zhongkui/internal/claude"
-              desc: cli reaches the outside world only through flows
-            - pkg: "github.com/spacelions/zhongkui/internal/agy"
-              desc: cli reaches the outside world only through flows
             - pkg: "github.com/spacelions/zhongkui/internal/git$"
               desc: cli reaches the outside world only through flows
             - pkg: "github.com/spacelions/zhongkui/internal/git/"
@@ -668,8 +423,6 @@ linters:
             - pkg: "github.com/spacelions/zhongkui/internal/nix"
               desc: cli reaches the outside world only through flows
             - pkg: "github.com/spacelions/zhongkui/internal/check"
-              desc: cli reaches judging only through flows
-            - pkg: "github.com/spacelions/zhongkui/internal/accept"
               desc: cli reaches judging only through flows
             - pkg: "github.com/spacelions/zhongkui/internal/lang"
               desc: cli reaches judging only through flows
@@ -812,17 +565,12 @@ linters:
       # packages; G204 would flag every call.
       - linters: [gosec]
         text: "G204"
-        path: "^internal/(claude|agy|git|nix)/"
+        path: "^internal/(git|nix)/"
       # Flow, outside-world and test-helper packages read files at paths
       # they are given.
       - linters: [gosec]
         text: "G304|G703"
-        path: "^internal/(verify|verdict|pick|patrol|rules|setup|github|linear|claude|agy|git|nix)/"
-      # setup creates the workflow directory (G301) and writes the workflow
-      # files (G306).
-      - linters: [gosec]
-        text: "G30[16]"
-        path: "^internal/setup/"
+        path: "^internal/(verify|verdict|github|git|nix)/"
       # Test code runs fake binaries, uses fake tokens and writes temporary
       # files on purpose; security findings there are noise.
       - linters: [gosec]
