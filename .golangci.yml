@@ -663,8 +663,8 @@ linters:
         # - Judging: internal/check, report, config and lang/<language>. It
         #   decides from what it is handed, and imports no outside world.
         # - Outside world: one package per outside system, named after it,
-        #   such as internal/git, github and nix. These never import each
-        #   other or judging.
+        #   such as internal/git, github and nix. It makes no decisions.
+        #   These never import each other or judging.
         # - Support: internal/testutil for shared test helpers, and e2e/ for
         #   the end-to-end tests.
         # A new directory is registered here and in the rules of its layer.
@@ -677,22 +677,13 @@ linters:
             - "!${base-path}/internal/cli/**"
             - "!${base-path}/internal/verify/**"
             - "!${base-path}/internal/verdict/**"
-            - "!${base-path}/internal/pick/**"
-            - "!${base-path}/internal/patrol/**"
-            - "!${base-path}/internal/rules/**"
-            - "!${base-path}/internal/setup/**"
             - "!${base-path}/internal/check/**"
             - "!${base-path}/internal/lang/**"
-            - "!${base-path}/internal/accept/**"
             - "!${base-path}/internal/report/**"
             - "!${base-path}/internal/config/**"
             - "!${base-path}/internal/github/**"
-            - "!${base-path}/internal/linear/**"
-            - "!${base-path}/internal/claude/**"
-            - "!${base-path}/internal/agy/**"
             - "!${base-path}/internal/git/**"
             - "!${base-path}/internal/nix/**"
-            - "!${base-path}/internal/agent/**"
             - "!${base-path}/internal/testutil/**"
             - "!${base-path}/analyzers/**"
             - "!${base-path}/e2e/**"
