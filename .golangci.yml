@@ -1,8 +1,8 @@
 version: "2"
 
 # Hard rules for zhongkui. This file is protected: every change needs the
-# maintainer's admin merge. docs/rules/README.md says where each rule
-# comes from.
+# maintainer's admin merge. docs/rules/README.md says how a new rule is
+# made.
 
 run:
   timeout: 5m
@@ -643,13 +643,13 @@ linters:
               desc: cli reaches judging only through flows
             - pkg: "github.com/spacelions/zhongkui/internal/config"
               desc: cli reaches judging only through flows
-        # Every Go package sits in a module directory that
-        # docs/architecture.md lists, or below one; cmd/zk alone has no
-        # subdirectories. Code in any other directory may import nothing (this
-        # rule), and nothing may import it (the next rule), so a new module
-        # directory fails until the architecture and these settings register
-        # it. ${base-path} is the go.mod directory, so a name such as e2e only
-        # counts at the top of the repository, wherever the clone lives.
+        # Every Go package sits in a module directory that this rule lists,
+        # or below one; cmd/zk alone has no subdirectories. Code in any other
+        # directory may import nothing (this rule), and nothing may import it
+        # (the next rule), so a new module directory fails until these
+        # settings register it. ${base-path} is the go.mod directory, so a
+        # name such as e2e only counts at the top of the repository, wherever
+        # the clone lives.
         unregistered-directory:
           list-mode: strict
           files:
@@ -755,8 +755,8 @@ linters:
     # cannot change unnoticed. revive and staticcheck still skip checks on a
     # file with a marker line anywhere in it, by rules of their own that
     # cannot be turned off here; unused's is turned off in its settings.
-    # Every marker contains "DO NOT EDIT", so zk highlights every Go file
-    # containing it (docs/workflow/6-handoff.md).
+    # Every marker contains "DO NOT EDIT", so zk is to highlight every Go
+    # file containing it (SPA-157).
     generated: strict
     rules:
       # The size limits apply to non-test code. Tests may be long.

@@ -2,8 +2,6 @@
 #
 # zk always reads the base branch's copy, so a pull request cannot loosen the
 # rules it is judged by. Everything in .zhongkui/ is protected.
-# docs/done.md and docs/workflow/ explain the settings and do not repeat the
-# values.
 #
 # zk reads this file and rejects any key it does not know. Each setting
 # takes effect when the code that uses it lands, and its format may change
@@ -66,13 +64,10 @@ exclude = [
 # and `**` matches any number of directories, so `docs/rules/**` covers
 # everything under `docs/rules`.
 [protected]
-# The protected documents: a code pull request may fix a statement in one
-# that it made out of date (see docs/workflow/README.md).
+# The protected documents: a code pull request may fix a line in one that
+# it made untrue (see docs/workflow/3-build.md).
 documents = [
   "AGENTS.md",
-  "docs/brief.md",
-  "docs/architecture.md",
-  "docs/done.md",
   "docs/rules/**",
   "docs/workflow/**",
 ]
