@@ -7,7 +7,8 @@
 // SilenceErrors, so cobra prints neither the usage nor the error: Execute
 // returns the error, and cmd/zk reports it and turns it into the exit code.
 // When zk verify's checks fail, it writes their report to standard output
-// and returns ErrChecksFailed; zk verdict posts its result on GitHub
+// and returns ErrChecksFailed, after logging an error when the report
+// cannot be written; zk verdict posts its result on GitHub
 // instead, and a failed check is part of that result, not an error. cobra's
 // generated completion command is turned off.
 //
@@ -38,7 +39,7 @@ import (
 
 // ErrChecksFailed means that the command finished and at least one check
 // failed. The command has already written the report to standard output,
-// so cmd/zk adds nothing and exits with code 1.
+// or logged why it could not, so cmd/zk adds nothing and exits with code 1.
 var ErrChecksFailed = errors.New("checks failed")
 
 // Options is what Execute needs from the process that runs it.

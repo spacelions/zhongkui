@@ -1,0 +1,27 @@
+# SPA-231 AC4: when zk verify cannot write the report of the checks that
+# failed to stdout, it logs why on stderr as an error, and still exits 1,
+# since a check failed.
+#
+# zk's stdout here is open for reading only, so writing to it fails.
+
+exec git init -q -b main
+mkdir .zhongkui
+cp settings.toml .zhongkui/config.toml
+cp text AGENTS.md
+exec git add .zhongkui AGENTS.md
+exec git commit -q -m 'first'
+exec git checkout -q -b change
+cp more AGENTS.md
+exec git commit -q -am 'change AGENTS.md'
+
+exitcode 1 sh -c 'exec zk verify --base main 1</dev/null'
+! stdout .
+stderr '\Atime=\S+ level=ERROR msg="cannot write the report" error="write /dev/stdout: bad file descriptor"\n\z'
+
+-- settings.toml --
+[protected]
+documents = ["AGENTS.md"]
+-- text --
+text
+-- more --
+more text

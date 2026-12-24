@@ -3,7 +3,6 @@
 package check
 
 import (
-	"path"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -97,18 +96,10 @@ func fold(s string) string {
 	return folded.String()
 }
 
-// literal escapes the characters other than `*` that path.Match treats as
-// special, so they match themselves.
-var literal = strings.NewReplacer(`\`, `\\`, `?`, `\?`, `[`, `\[`)
-
 // match reports whether the segments of a path match those of a pattern.
 func match(pattern, name []string) bool {
 	for len(pattern) > 0 && pattern[0] != "**" {
-		if len(name) == 0 {
-			return false
-		}
-		//nolint:errcheck // Escaped, no pattern is malformed: Match cannot fail.
-		if ok, _ := path.Match(literal.Replace(pattern[0]), name[0]); !ok {
+		if len(name) == 0 || !matchSegment(pattern[0], name[0]) {
 			return false
 		}
 		pattern, name = pattern[1:], name[1:]
@@ -127,4 +118,30 @@ func match(pattern, name []string) bool {
 		}
 	}
 	return false
+}
+
+// matchSegment reports whether name matches pattern, both one segment. In
+// the pattern, `*` matches any run of characters, and every other character
+// matches itself, so no pattern is malformed.
+func matchSegment(pattern, name string) bool {
+	first, rest, star := strings.Cut(pattern, "*")
+	if !star {
+		return name == pattern
+	}
+	name, ok := strings.CutPrefix(name, first)
+	if !ok {
+		return false
+	}
+	// Each part between two stars comes next in name, as early as it can,
+	// and the part after the last star ends what is left.
+	parts := strings.Split(rest, "*")
+	last := len(parts) - 1
+	for _, part := range parts[:last] {
+		_, after, found := strings.Cut(name, part)
+		if !found {
+			return false
+		}
+		name = after
+	}
+	return strings.HasSuffix(name, parts[last])
 }

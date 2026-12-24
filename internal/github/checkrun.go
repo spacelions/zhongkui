@@ -2,7 +2,6 @@ package github
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 )
 
@@ -35,9 +34,7 @@ type Output struct {
 func (c Client) CreateCheckRun(
 	ctx context.Context, repo string, run CheckRun,
 ) error {
-	//nolint:errcheck // A struct of strings always encodes.
-	body, _ := json.Marshal(run)
-	if err := c.post(ctx, repo, "/check-runs", body); err != nil {
+	if err := c.post(ctx, repo, "/check-runs", run); err != nil {
 		return fmt.Errorf("creating the check run: %w", err)
 	}
 	return nil

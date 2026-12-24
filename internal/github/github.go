@@ -32,7 +32,9 @@
 // Every request asks for API version 2026-03-10 and sends its body as
 // JSON. Each request gives up after 30 seconds, so a stalled connection
 // cannot hang zk, and reads GitHub's whole answer, so the next call
-// through the same Client can reuse the connection. When GitHub answers
+// through the same Client can reuse the connection. A call whose answer
+// cannot be read to its end fails with that error, even after 201 Created,
+// and so does one whose value cannot be sent as JSON. When GitHub answers
 // with a status other than the one the call expects, the error gives the
 // status and the message from GitHub's JSON reply, if it has one.
 package github
@@ -101,20 +103,24 @@ func New(baseURL string) Client {
 	}
 }
 
-// post sends body to path under the repository repo, and fails unless
-// GitHub answers 201 Created. It gets the token only once the settings are
-// known to be good.
+// post sends body, as JSON, to path under the repository repo, and fails
+// unless GitHub answers 201 Created and the whole answer can be read. It
+// gets the token only once the settings are known to be good.
 func (c Client) post(
-	ctx context.Context, repo, path string, body []byte,
-) error {
+	ctx context.Context, repo, path string, body any,
+) (err error) {
 	if c.http == nil {
 		return errors.New("the GitHub client was not made with New")
 	}
 	if !repositoryPattern.MatchString(repo) {
 		return fmt.Errorf("%q %w", repo, ErrRepository)
 	}
+	data, err := json.Marshal(body)
+	if err != nil {
+		return fmt.Errorf("encoding the request: %w", err)
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
-		c.baseURL+"/repos/"+repo+path, bytes.NewReader(body))
+		c.baseURL+"/repos/"+repo+path, bytes.NewReader(data))
 	// Neither the error nor the address is repeated: either can hold a
 	// password.
 	if err != nil || !addressPattern.MatchString(c.baseURL) {
@@ -137,10 +143,8 @@ func (c Client) post(
 	defer func() {
 		// Read the rest of the answer, so that the next call can reuse the
 		// connection.
-		//nolint:errcheck // The answer is in by now: an error changes nothing.
-		_, _ = io.Copy(io.Discard, resp.Body)
-		//nolint:errcheck // The answer is in by now: an error changes nothing.
-		_ = resp.Body.Close()
+		_, rest := io.Copy(io.Discard, resp.Body)
+		err = errors.Join(err, rest, resp.Body.Close())
 	}()
 	if resp.StatusCode != http.StatusCreated {
 		// The server may have repeated the token.

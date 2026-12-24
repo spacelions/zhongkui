@@ -9,9 +9,10 @@
 // repository that GITHUB_REPOSITORY names; GitHub Actions sets both. main
 // only passes them on, so no other command needs them. When a command
 // returns cli.ErrChecksFailed, as zk verify does when a check fails, it has
-// already written its report, and main exits with code 1. When the command
-// fails in any other way, main prints its error to the standard error
-// stream after "zk: " and exits with code 2: zk could not finish.
+// already written its report, or logged why it could not, and main exits
+// with code 1. When the command fails in any other way, main prints its
+// error to the standard error stream after "zk: " and exits with code 2:
+// zk could not finish.
 //
 // The version comes from the version variable, dev unless a build sets it
 // with -ldflags "-X main.version=<version>".

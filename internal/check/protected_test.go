@@ -54,6 +54,29 @@ func TestProtectedPatterns(t *testing.T) {
 			matches: []string{"a/x", "a/x/y"},
 			misses:  []string{"b"},
 		},
+		// Each `*` in a segment takes any run of characters, none included,
+		// and the parts around them keep their order without overlapping.
+		{
+			pattern: "a*b*c",
+			matches: []string{"abc", "axbyc", "abbc", "abcbc", "a*b*c"},
+			misses: []string{
+				"ac", "axc", "acb", "ab", "bc", "abcd", "xabc", "a/b/c",
+			},
+		},
+		{
+			pattern: "a*b*bc",
+			matches: []string{"abbc", "abxbc"},
+			misses:  []string{"abc"},
+		},
+		{
+			pattern: "a*a",
+			matches: []string{"aa", "aba"},
+			misses:  []string{"a", "ab"},
+		},
+		{
+			pattern: "*",
+			matches: []string{"a", ".hidden", "a/b"},
+		},
 		// Only `*` is a wildcard: what path.Match would read as a class, a
 		// single-character wildcard or an escape matches itself.
 		{
