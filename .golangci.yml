@@ -1,7 +1,7 @@
 version: "2"
 
 # Hard rules for zhongkui. This file is protected: every change needs the
-# maintainer's admin merge. docs/rules/README.md says how a new rule is
+# maintainer's admin merge. docs/workflow/make-a-rule.md says how a new rule is
 # made.
 
 run:

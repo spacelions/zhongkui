@@ -42,6 +42,18 @@ A change matches the scan rules when it:
 3. **Would it flag correct code inside its stated scope, today or later?** If so, it needs case-by-case exceptions from the start, and is the wrong rule. A stated scope, such as "outside test files" or "except in the package that owns this system", is part of the rule, not an exception.
 4. **Does a rule already written cover it?** Then nothing is added.
 
+## Where code goes
+
+Every Go package sits in one layer, and imports only point down: entry, then flow, then judging and the outside world.
+
+- **Entry:** `cmd/zk` builds the clients and the flows, and turns errors into exit codes. `internal/cli` holds the commands, the flags and the output for people, and reaches judging and the outside world only through a flow.
+- **Flow:** one package per command, such as `internal/verify` and `internal/verdict`. Flows never import each other: code that two commands both need moves down a layer.
+- **Judging:** `internal/check`, `internal/report`, `internal/config` and `internal/lang/<language>`. It decides from what it is handed, and never imports the outside world.
+- **Outside world:** one package per outside system, named after it, such as `internal/git`, `internal/github` and `internal/nix`. These never import each other or judging.
+- **Support:** `internal/testutil` for shared test helpers, and `e2e/` for the end-to-end tests.
+
+A new directory fails lint until `.golangci.yml` registers it in its layer. That file is protected, so a new directory is named in the tech spec, or asked about first when there is none.
+
 ## What stops a change
 
 Only the four things in line 28 of `AGENTS.md` stop a change; everything else goes on the list for the next scan. Put an item under must change only when it is one of those four, with a concrete failure scenario: doing this, in case X, Y goes wrong, with how likely it is, how bad it would be, and what the fix costs. Without one, do not report it. These are must change too: a linked issue with neither an approved tech spec nor a comment that says it has none (item 3), a structural deviation from the tech spec that the maintainer did not approve in Linear (item 5), and a new rule that fails one of the four questions. Everything else goes under could consider, one line each. Never report wording, clarity, formatting, links, or how something could be said more precisely, not even as could consider.

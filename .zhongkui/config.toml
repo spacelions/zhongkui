@@ -61,14 +61,13 @@ exclude = [
 
 # Changing anything in either list fails the protected-files check and needs
 # the maintainer's admin merge. In these patterns `*` never crosses a `/`,
-# and `**` matches any number of directories, so `docs/rules/**` covers
-# everything under `docs/rules`.
+# and `**` matches any number of directories, so `docs/workflow/**` covers
+# everything under `docs/workflow`.
 [protected]
 # The protected documents: a code pull request may fix a line in one that
-# it made untrue (see docs/workflow/3-build.md).
+# it made untrue (see docs/workflow/3-write-the-code.md).
 documents = [
   "AGENTS.md",
-  "docs/rules/**",
   "docs/workflow/**",
 ]
 # Every other protected file.

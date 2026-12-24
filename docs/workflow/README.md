@@ -6,14 +6,14 @@ You are the driver: the agent session that moves the work along, until `zk` does
 
 | Job | Its sheet |
 | -- | -- |
-| Review an issue | `docs/workflow/1-issue-review-brief.md` |
-| Write a tech spec | `docs/workflow/2-design.md` |
-| Review a tech spec | `docs/workflow/2-design-review-brief.md` |
-| Write the code, or fix it | `docs/workflow/3-build.md` |
-| Review a pull request | `docs/workflow/5-pr-review-brief.md` |
-| Review the security | `docs/workflow/5-security-review-brief.md` |
-| Hand over to the maintainer | `docs/workflow/6-handoff.md` |
-| Make a rule | `docs/rules/README.md` |
+| Review an issue | `docs/workflow/1-review-an-issue.md` |
+| Write a tech spec | `docs/workflow/2-write-a-tech-spec.md` |
+| Review a tech spec | `docs/workflow/2-review-a-tech-spec.md` |
+| Write the code, or fix it | `docs/workflow/3-write-the-code.md` |
+| Review a pull request | `docs/workflow/5-review-a-pull-request.md` |
+| Review the security | `docs/workflow/5-review-the-security.md` |
+| Hand over to the maintainer | `docs/workflow/6-hand-over.md` |
+| Make a rule | `docs/workflow/make-a-rule.md` |
 
 Every agent reads `AGENTS.md` by itself. Whoever hands out a job puts the whole sheet for it into the task. For a review, that is everything below the sheet's line, with its placeholders filled in, and nothing else: no notes on what the writer is worried about.
 
