@@ -38,6 +38,11 @@
 // GH_HOST in $WORK/gh.log and prints FAKE_GH_TOKEN for a host in
 // FAKE_GH_HOSTS, or else fails as gh does without a login.
 //
+// Each script also gets a copy of the repository's hk.pkl in $WORK, so that
+// the titles scripts run the real check through hk. Reading it here makes go
+// test run the scripts again when it changes, instead of using a cached
+// result.
+//
 // When GOCOVERDIR is set, as in CI, zk is built with coverage. testscript
 // runs the scripts in parallel, and parallel processes writing coverage to
 // one directory can collide, so each script gets a directory of its own.
@@ -213,6 +218,9 @@ func setup(env *testscript.Env) error {
 		env.Setenv(name, value)
 	}
 	startGitHub(env)
+	if err := copyHookConfig(env.WorkDir); err != nil {
+		return err
+	}
 	if coverStage == "" {
 		return nil
 	}
@@ -222,6 +230,15 @@ func setup(env *testscript.Env) error {
 	}
 	env.Setenv("GOCOVERDIR", dir)
 	return nil
+}
+
+// copyHookConfig copies hk.pkl into the script's directory.
+func copyHookConfig(dir string) error {
+	config, err := os.ReadFile(filepath.Join("..", "hk.pkl"))
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, "hk.pkl"), config, 0o600)
 }
 
 // exitCode runs a program and checks its exit code, keeping its stdout and

@@ -23,6 +23,95 @@ hooks {
       // commits, not the files on disk.
       ["gitleaks"] = (Builtins.gitleaks) { scan = "commits" }
 
+      // Every push, documentation included: the titles of the pushed commits
+      // that are not on main. HK_TO_REF covers one ref, and gitleaks above
+      // already refuses a push of several. CI's Lint job runs this step too,
+      // and sets PR_TITLE to have the pull request's title checked as well,
+      // so the form is written once, here. Whoever opens a pull request
+      // writes these titles: they are only compared and printed, never run.
+      ["titles"] {
+        shell = "bash -euo pipefail -c"
+        check = #"""
+          # Look at titles byte by byte: every machine gives the same answer.
+          export LC_ALL=C
+
+          main=refs/remotes/origin/main
+          types='feat|fix|refactor|test|docs|build|chore|style'
+          pattern="^($types)"'\([^)]+\)\[SPA-[0-9]+\]: [^[:space:]]'
+          failed=0
+
+          die() {
+            echo "titles: $1" >&2
+            exit 2
+          }
+
+          # check_title <what it is the title of> <title>
+          check_title() {
+            if [[ $2 =~ [[:cntrl:]] ]] || ! [[ $2 =~ $pattern ]]; then
+              failed=1
+              # CI's log takes "::" at the start of a line, and "##["
+              # anywhere, as commands to it. The title never starts a line
+              # here; "##[" is broken up, and control characters could start
+              # a new line.
+              local shown=${2//[[:cntrl:]]/?} command='##[' broken='## ['
+              printf 'invalid title of %s:\n  got: %s\n' \
+                "$1" "${shown//"$command"/$broken}" >&2
+            fi
+          }
+
+          # check_commits <head>
+          check_commits() {
+            # An empty head would silently mean HEAD.
+            [ -n "$1" ] || die "no commit to check"
+            # git gives all zeros for a push that deletes a ref.
+            [[ ! $1 =~ ^0+$ ]] || return 0
+            local shas sha parents parent first merges_main status title
+            # Assigned before the loop, so that a git failure stops it.
+            shas=$(git rev-list --end-of-options "$main..$1" --)
+            for sha in $shas; do
+              parents=$(git log -1 --no-show-signature --format=%P "$sha")
+              first=1
+              merges_main=0
+              for parent in $parents; do
+                # The first parent is the branch; the others were merged in.
+                if [ "$first" = 1 ]; then
+                  first=0
+                  continue
+                fi
+                status=0
+                git merge-base --is-ancestor "$parent" "$main" || status=$?
+                case $status in
+                0) merges_main=1 ;;
+                1) ;;
+                *) die "git merge-base failed" ;;
+                esac
+              done
+              if [ "$merges_main" = 0 ]; then
+                title=$(git log -1 --no-show-signature --format=%s "$sha")
+                check_title "commit ${sha:0:12}" "$title"
+              fi
+            done
+          }
+
+          # Set but empty is an empty title, not no title.
+          if [ -n "${PR_TITLE+set}" ]; then
+            check_title "the pull request" "$PR_TITLE"
+          fi
+          check_commits "${HK_TO_REF-}"
+
+          if [ "$failed" = 1 ]; then
+            {
+              echo "required format:"
+              echo "  <type>(<component>)[SPA-<number>]: title"
+              echo "allowed types: ${types//|/, }"
+              echo "example:"
+              echo "  feat(cli)[SPA-81]: add a flag"
+            } >&2
+            exit 1
+          fi
+          """#
+      }
+
       // The checks below read the files on disk, so those must be exactly the
       // commit being pushed.
       ["committed"] {

@@ -170,7 +170,8 @@ These files decide how zhongkui judges a change, so a pull request cannot change
 - the secrets scanner's configuration and its ignore list, because either one can turn the scanner's rules off;
 - git's attribute files (`.gitattributes`), in any directory, because one line in them can hide a change from reviewers in git and on GitHub;
 - the environment: the Nix flake and its lock file;
-- the CI workflows.
+- the CI workflows;
+- `hk.pkl`, because CI checks titles with the pull request's own copy of it.
 
 `.zhongkui/config.toml` lists the exact paths.
 
