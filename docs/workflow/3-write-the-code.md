@@ -36,7 +36,7 @@ A client that calls an outside service's API follows the GitHub client, `interna
 
 ## Commits and pushes
 
-- When a git hook fails, fix what it found; when the hook itself is broken, stop and ask.
+- Never skip a git hook: no `--no-verify`, and no variable that turns hooks off. The secrets scan before a push is the only one before the code is public. When a git hook fails, fix what it found; when the hook itself is broken, stop and ask.
 - Do not rewrite pushed history: no force-push, and no rebase of commits you have pushed. When the branch conflicts with `main`, merge `main` into it.
 - Do not wrap Markdown or pull request text: write each paragraph or list item on one line.
 

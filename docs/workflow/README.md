@@ -183,7 +183,7 @@ From here to the hand-over, the issue stays in Code In Progress, and only you mo
 
 ## 4. Push and CI
 
-When CI passes every check, move the work on to step 5. A failing protected-files check does not hold this up, as long as every other check passes, in two cases: a code pull request whose only protected files are protected documents that it brought up to date, and a planned pull request that changes protected files, which the maintainer admin-merges. The protected documents are `AGENTS.md` and the sheets in `docs/`. No agent ever fixes a failing protected-files check. In a code pull request, an unplanned change to any other protected file goes to the maintainer straight away, as a clarification.
+When CI passes every check, move the work on to step 5. A failing protected-files check does not hold this up, as long as every other check passes, in two cases: a code pull request whose only protected files are protected documents that it brought up to date, and a planned pull request that changes protected files, which the maintainer admin-merges. The protected documents are `AGENTS.md` and the sheets in `docs/workflow/`. No agent ever fixes a failing protected-files check. In a code pull request, an unplanned change to any other protected file goes to the maintainer straight away, as a clarification.
 
 When CI fails, first tell whether the tests never started or really failed:
 
@@ -205,7 +205,7 @@ Which review a pull request gets:
 3. When the fix was for a real must-change item that was not trivial, one re-check round follows, with the security review if the fix touches a sensitive area. Nothing is fixed after it.
 4. Then the walk-through video, where there is one, as the sheet for handing over says.
 
-**Fast lane.** When the linked issue has no tech spec, this step has one review round, with the security review alongside when the scan calls for it, and no re-check. Real findings whose fix is small and within the issue's intent are fixed in the same pull request without asking the maintainer, and the fix goes through step 4 and on to step 6. Anything bigger, outside the issue's intent, or that only the maintainer can decide goes to the maintainer as a clarification. The fast lane does not apply to a pull request that changes only protected documents.
+**Fast lane.** When the linked issue has no tech spec, this step has one review round, with the security review alongside when the scan calls for it, and no re-check. Real findings whose fix is small and within the issue's intent are fixed in the same pull request without asking the maintainer, and the fix goes through step 4 and on to step 6. Anything bigger, outside the issue's intent, or that only the maintainer can decide goes to the maintainer as a clarification. The fast lane does not apply to a pull request that changes only protected documents. When the security review finds something that must change and its fix is not trivial, the fix gets one re-check round of the security review, from the other vendor, as outside the fast lane.
 
 **Done.** The review round, its fixes and any re-check are done, and only disputed items, if any, are left: move the work on to step 6.
 
