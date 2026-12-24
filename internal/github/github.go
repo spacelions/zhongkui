@@ -136,8 +136,10 @@ func (c Client) post(
 	}
 	defer func() {
 		// Read the rest of the answer, so that the next call can reuse the
-		// connection. The answer is in by now: errors here change nothing.
+		// connection.
+		//nolint:errcheck // The answer is in by now: an error changes nothing.
 		_, _ = io.Copy(io.Discard, resp.Body)
+		//nolint:errcheck // The answer is in by now: an error changes nothing.
 		_ = resp.Body.Close()
 	}()
 	if resp.StatusCode != http.StatusCreated {

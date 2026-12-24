@@ -108,8 +108,7 @@ func (f Flow) lint(
 ) ([]report.Finding, error) {
 	path, err := tempCopy(cmd.config)
 	if path != "" {
-		// A copy left behind changes no result, so failing to remove it is
-		// no error.
+		//nolint:errcheck // A copy left behind changes no result.
 		defer func() { _ = os.Remove(path) }()
 	}
 	if err != nil {

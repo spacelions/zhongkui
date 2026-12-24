@@ -57,7 +57,7 @@ func newVerify(flow verify.Flow) *cobra.Command {
 			if report == "" {
 				return nil
 			}
-			// Exit code 1 still says that a check failed if this write fails.
+			//nolint:errcheck // Exit code 1 still says a check failed if this fails.
 			_, _ = io.WriteString(cmd.OutOrStdout(), report)
 			return ErrChecksFailed
 		},
