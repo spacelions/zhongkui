@@ -6,6 +6,8 @@ You write the tech spec of an approved Linear issue: how you, the agent that wil
 
 [Include: what and how](shared/what-and-how.md)
 
+[Include: the simplest way](shared/the-simplest-way.md)
+
 ## The tech spec
 
 The tech spec is the section "Tech spec" in the issue's description, folded below the page. When the tech spec's page first replaces the issue's page, the issue's page moves, unchanged, into the folded details as "Approved issue", so the maintainer's earlier decisions stay in the description. Adding or changing the tech spec, the page, the "Latest" line or the "Approved issue" section does not count as changing the acceptance criteria. You change only those four, and never the acceptance criteria.
@@ -15,7 +17,7 @@ The tech spec covers:
 1. how the related code works today;
 2. the new approach, and how its parts fit together;
 3. the design judgments below;
-4. the approaches considered and not chosen, and why;
+4. the ways considered and not chosen, and why, simpler ones first;
 5. the risk: whether the approach touches a sensitive area, and, when it does, whether the design has a security hole within what `AGENTS.md` guards against under "Security". The sensitive areas are listed under "Security" in `AGENTS.md`.
 
 The design judgments answer five questions, in one or two lines each, with the reason:
