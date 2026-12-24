@@ -112,8 +112,11 @@ linters:
         - pattern: '^log\.'
           pkg: '^log$'
           msg: print through the command's own writer
-        - pattern: '^os\.(Getenv|LookupEnv|Environ)$'
+        - pattern: '^os\.(Getenv|LookupEnv|Environ|ExpandEnv)$'
           pkg: '^os$'
+          msg: only cmd/zk and the outside world read the environment
+        - pattern: '^syscall\.(Getenv|Environ)$'
+          pkg: '^syscall$'
           msg: only cmd/zk and the outside world read the environment
     nolintlint:
       require-explanation: true
@@ -793,15 +796,15 @@ linters:
       # Skips and sleeps are banned in test code only; prints and environment
       # reads in product code only.
       - linters: [forbidigo]
-        text: "tests never"
+        text: 'forbidden because "tests never [^"]*"$'
         path-except: "_test\\.go$|^e2e/|^internal/testutil/"
       - linters: [forbidigo]
-        text: "own writer|read the environment"
+        text: 'forbidden because "[^"]*(own writer|read the environment)"$'
         path: "_test\\.go$|^e2e/|^internal/testutil/"
       # The entry point and the outside-world packages may read it.
       - linters: [forbidigo]
-        text: "read the environment"
-        path: "^cmd/zk/|^internal/(github|linear|claude|agy|git|nix)/"
+        text: 'forbidden because "[^"]*read the environment"$'
+        path: "^cmd/zk/|^internal/(github|git|nix)/"
       # Running external programs with arguments is the job of these
       # packages; G204 would flag every call.
       - linters: [gosec]
