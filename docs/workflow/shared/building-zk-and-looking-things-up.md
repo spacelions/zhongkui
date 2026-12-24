@@ -1,0 +1,2 @@
+- You may build `zk` from this checkout into a temporary directory outside it (`nix develop -c go build -o <dir>/zk ./cmd/zk`) and run it in temporary directories outside the checkout, to see what the program does today. Never run tests or git commands with `GIT_DIR` or other git environment variables pointing at a real repository.
+- You may look up current documentation on the web for anything outside the repository, and link it.

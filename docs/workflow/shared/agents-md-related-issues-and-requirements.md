@@ -1,0 +1,3 @@
+- `AGENTS.md`, the page that every agent here follows.
+- The issues related to {ISSUE}, such as those it blocks or that follow it in the milestone.
+- The product requirements: the content of the Linear project "zhongkui". Read the parts that bear on this issue, and the milestone the issue belongs to.

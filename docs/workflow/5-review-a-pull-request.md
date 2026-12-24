@@ -28,20 +28,11 @@ When the pull request changes only protected documents, and no code and no other
 
 ## The sensitive areas and the scan rules
 
-The sensitive areas are listed under "Security" in `AGENTS.md`.
-
-A change matches the scan rules when it:
-
-- changes `.github/workflows/**`, `.zhongkui/**`, `.golangci.yml`, `analyzers/**`, `.gitleaks.toml`, `.gitleaksignore`, `**/.gitattributes`, `hk.pkl`, `flake.nix`, `flake.lock`, `go.mod` or `go.sum`;
-- changes `internal/github`, `internal/git`, `internal/verdict`, `internal/nix`, `internal/config` or `internal/check/protected.go`;
-- adds or changes code that uses `os/exec`, `net/http`, `os.Getenv` or `os.LookupEnv`, or that reads a token or a file the pull request supplies.
+[Include: the sensitive areas and the scan rules](shared/sensitive-areas-and-scan-rules.md)
 
 ## The four questions for a new rule
 
-1. **Which real problem does it come from?** The rule cites that problem and must catch it: a check or a test reports the problem when run on the code from when it happened.
-2. **Can a program check it reliably, with no judgment and almost no false alarms?** Then it becomes a check: a lint rule in `.golangci.yml`, or a custom analyzer under `analyzers/` when no existing linter fits. If a run of the program shows it, it becomes a test. Otherwise it is one line on the sheet of the job that got it wrong.
-3. **Would it flag correct code inside its stated scope, today or later?** If so, it needs case-by-case exceptions from the start, and is the wrong rule. A stated scope, such as "outside test files" or "except in the package that owns this system", is part of the rule, not an exception.
-4. **Does a rule already written cover it?** Then nothing is added.
+[Include: the four questions for a new rule](shared/four-questions-for-a-new-rule.md)
 
 ## What stops a change
 
@@ -51,9 +42,7 @@ In a re-check round, check what changed since the last round and the writer's re
 
 ## How to answer
 
-Post exactly one review on the pull request, as a comment review: write the body to a temporary file outside this checkout, then run `gh pr review {PR} --repo spacelions/zhongkui --comment --body-file <file>`. Do not approve or request changes: everyone uses the maintainer's GitHub account, and GitHub does not allow either on one's own pull request.
-
-Write for the writer, in English: short, technical words allowed. The maintainer reads the pull request's page, not your review. Write without line breaks inside a paragraph or a list item, because GitHub shows every newline as a line break.
+[Include: posting one review on the pull request](shared/posting-one-review-on-the-pull-request.md)
 
 - First line: `**Round {ROUND} review ({REVIEWER})**`.
 - Second line, the verdict: `**Changes needed**` or `**Nothing must change**`.
@@ -67,6 +56,5 @@ Write for the writer, in English: short, technical words allowed. The maintainer
 ## Rules for this session
 
 - Do not change any file in the checkout, do not commit and do not push. Never edit code to break it on purpose: read the tests and run the program instead.
-- Post only that one review. Do not merge, close, edit or mark ready any pull request, do not use `gh api`, and do not rerun or cancel workflow runs.
-- Do not post or change anything in Linear.
+[Include: what a pull request reviewer may post](shared/what-a-pull-request-reviewer-may-post.md)
 - Never run `vhs publish`.

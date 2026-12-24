@@ -15,7 +15,7 @@ You are the driver: the agent session that moves the work along, until `zk` does
 | Hand over to the maintainer | `docs/workflow/6-hand-over.md` |
 | Make a rule | `docs/workflow/make-a-rule.md` |
 
-Every agent reads `AGENTS.md` by itself. Whoever hands out a job puts the whole sheet for it into the task. For a review, that is everything below the sheet's line, with its placeholders filled in, and nothing else: no notes on what the writer is worried about.
+Every agent reads `AGENTS.md` by itself. Whoever hands out a job puts the whole sheet for it into the task. For a review, that is everything below the sheet's line, with its placeholders filled in, and nothing else: no notes on what the writer is worried about. Before handing a sheet out, replace each include line, a whole line that starts with `[Include: `, with the full text of the file it links to, so that the agent gets one whole sheet; when that file is missing, stop and ask instead of handing the sheet out.
 
 Agents other than you and the reviewers never write to Linear: they report to you, and you post what they report.
 
@@ -58,11 +58,7 @@ The maintainer's approval comment is "批准方案" or "tech spec approved", and
 
 Before each step, read the maintainer's new comments on the issue, handle each one like a review item, and reply under it. Give each one exactly one of these outcomes:
 
-- **change** it;
-- **answer** a question;
-- **decline** it, citing the acceptance criterion, rule, code or test;
-- **move** it: report a requirements question, or draft a new issue for out-of-scope work;
-- **hand it to the owner** when you are not sure.
+[Include: the outcomes for a comment](shared/outcomes-for-a-comment.md)
 
 ### The maintainer's page
 
@@ -70,7 +66,7 @@ What the maintainer approves is one short page with four parts, and a "Latest" l
 
 During stabilization the round numbers are kept: if the tech spec review keeps passing in one round and finding nothing, it is cut or made lighter. The review history stays in the comments, and there is no separate summary. A pull request's page is written at the hand-over, so that its Consensus says what was really agreed; until then the description holds only what changed, the evidence and the handoff note. The maintainer reads the page, not the review comments, so put there anything the maintainer must decide. No AI checks the page: the maintainer reading it is the check.
 
-A discussion thread that was handled is marked resolved only once a later round confirms that it is settled and that nobody disagrees; a thread that no later round checks stays open. No agent ever marks resolved a comment from the maintainer that was declined, or that the maintainer did not confirm as settled. On GitHub only inline review threads can be marked resolved, so on GitHub this applies to them alone.
+[Include: marking threads resolved](shared/marking-threads-resolved.md)
 
 ### Reviews
 

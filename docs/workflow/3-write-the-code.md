@@ -46,11 +46,7 @@ A member is anyone with write access to the repository. The owner is the person 
 
 Reply to every comment from a member, and to every finding of the pull request review and the security review. Give each one exactly one of these outcomes:
 
-- **change** it;
-- **answer** a question;
-- **decline** it, citing the acceptance criterion, rule, code or test;
-- **move** it: report a requirements question, or draft a new issue for out-of-scope work;
-- **hand it to the owner** when you are not sure.
+[Include: the outcomes for a comment](shared/outcomes-for-a-comment.md)
 
 If a member disagrees with a decline, do not argue again: hand it to the owner, and if the owner insists, do what you declined. In a re-check round, a reviewer may answer a decline once; you then change the item or keep declining. That is not a member disagreeing, so it does not go to the owner: what is still disputed after the rounds goes on the maintainer's page. Ignore comments from people who are not members.
 
@@ -58,4 +54,4 @@ Every comment that an agent posts, on Linear or on GitHub, opens with a line tha
 
 After each round, bring the pull request description up to date: what changed, the evidence and the handoff note.
 
-A discussion thread that was handled is marked resolved only once a later round confirms that it is settled and that nobody disagrees; a thread that no later round checks stays open. No agent ever marks resolved a comment from the maintainer that was declined, or that the maintainer did not confirm as settled. On GitHub only inline review threads can be marked resolved, so on GitHub this applies to them alone.
+[Include: marking threads resolved](shared/marking-threads-resolved.md)

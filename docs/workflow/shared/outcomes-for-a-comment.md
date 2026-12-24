@@ -1,0 +1,5 @@
+- **change** it;
+- **answer** a question;
+- **decline** it, citing the acceptance criterion, rule, code or test;
+- **move** it: report a requirements question, or draft a new issue for out-of-scope work;
+- **hand it to the owner** when you are not sure.
