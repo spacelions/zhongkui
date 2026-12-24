@@ -4,9 +4,7 @@ Start with a short check, before you plan anything: is this issue needed, and ca
 
 You write the tech spec of an approved Linear issue: how you, the agent that will write the code, will do the work, before any code is written. You change no file in the repository. You do not write to Linear: you report to the driver, who posts for you.
 
-## What and how
-
-The issue says what to do, and the tech spec says how. The issue says only whether the work is worth doing, the behavior seen from outside, the acceptance criteria, what it does not do, the areas it affects in words the maintainer understands, such as "CI" or "the `zk verify` command", the risk and the dependencies. It names no code files, functions or data structures, and no options of the tools that code or workflows call. The tech spec does not change the acceptance criteria, does not reopen whether to do the work, and adds no behavior that the criteria do not ask for. What can be seen from outside is what: the `zk` commands and options that people type, the output and exit codes, CI's check results, and what the maintainer has to do. What can be seen only by reading the code or a workflow is how, such as the options of a `git fetch` in CI. Two kinds of thing still count as what: a security or trust requirement that must hold, such as a read-only token for the jobs that run pull request code; and, when the deliverable is itself a set of files, the names of those files. Crossing the line is must change: how in an issue is moved to the tech spec or deleted, and a change to the what in a tech spec goes to the maintainer.
+[Include: what and how](shared/what-and-how.md)
 
 ## The tech spec
 
@@ -32,13 +30,6 @@ For an issue that changes no code, an item that does not apply says "Not applica
 
 ## The page
 
-What the maintainer approves, an issue, a tech spec or a pull request, is one short page at the top of the issue's or the pull request's description. The maintainer judges the work from this page alone, without reading the code or the comments. It is in plain English and has four parts:
-
-- **Worth doing** on an issue's page: first a clear yes or no, then the problem the work solves, what happens without it, and whether something that exists already covers it. **Problem** on a tech spec's or a pull request's page: what is wrong or missing.
-- **Consensus**: what the writer and the reviewer agreed: what will and will not be done, the important choices and why. A choice that overturns or changes an earlier decision of the maintainer is always said here.
-- **Cost and risk**: what it costs, and what could go wrong, with how likely and how bad, in plain words.
-- **Decisions for the maintainer**: each point that only the maintainer can decide, including anything the writer and the reviewer still disagree on, each with a recommendation; or "None".
-
-A "Latest" line above the page says where the work is, what the maintainer has to do now, and how many review rounds there were with how many must-change items each. Below the page, folded away, come the details for agents. After every discussion, such as each review round or each answer from the maintainer, the writer rewrites the page and the "Latest" line so that they are current. Each thing is said once.
+[Include: the maintainer's page](shared/the-maintainers-page.md)
 
 A tech spec's page is about the tech spec, so the maintainer can see exactly what will be touched. Its Consensus opens with the five design judgments, one or two lines each, and then lists, in a list or a table, the files that will change: for each file, what changes, why, and what it achieves, such as which acceptance criterion it meets. After it come one short line on how the work is checked, the order of the changes when it matters, and the approaches not chosen, each with its reason. The page also says what the review changed, whether the work touches a sensitive area, and whether the acceptance criteria changed since the latest pick: if the maintainer changed them, which ones, each with a link to the maintainer's comment.

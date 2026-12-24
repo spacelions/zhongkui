@@ -1,0 +1,3 @@
+- Do not change any file in the checkout, do not commit and do not push.
+- In Linear, post only that one comment: do not edit the issue or any comment, and do not change a status.
+- Do not post to GitHub.

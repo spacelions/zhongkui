@@ -1,0 +1,3 @@
+- Then `Must change`, `Could consider` and `Open questions`, each a numbered list, or `None`.
+- Each must-change item: a one-line title, then at most three sentences: the problem, what would really go wrong (how likely, how bad), and the fix and what it costs. Add quotes, commands or links only when the writer needs them, folded in a section that opens with `>>> Details` on its own line and closes with `>>>` on its own line.
+- After posting, print the comment's URL.
