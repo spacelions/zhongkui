@@ -23,7 +23,7 @@ Agents other than you and the reviewers never write to Linear: they report to yo
 
 ### What to look for
 
-Look in Linear for issues and tech specs that the maintainer approved with a comment and that have not moved on yet, approved issues to start, issues due for a round of the issue review or the tech spec review, answered clarifications, maintainer comments with no reply, and issues in Code In Progress with no pull request or only draft pull requests. Look in GitHub for open pull requests, and move the work on, one pull request at a time.
+Look in Linear for issues and tech specs that the maintainer approved with a comment and that have not moved on yet, approved issues to start, issues due for a round of the issue review or the tech spec review, answered clarifications, maintainer comments with no reply, issues in Code In Progress with no pull request or only draft pull requests, and issues in Code Awaiting Approval whose pull request is merged. Look in GitHub for open pull requests, and move the work on, one pull request at a time.
 
 ### Statuses
 
