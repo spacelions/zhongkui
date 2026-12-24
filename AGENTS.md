@@ -45,5 +45,7 @@
     - A new call to an outside service: `CreateCheckRun` in `internal/github/checkrun.go`, its unit test and `e2e/testdata/verdict_*.txtar`.
     - Reading another tool's output: golangci-lint's results, `internal/lang/golang/golangcilint.go`, `internal/report/finding.go` and `e2e/testdata/lint_*.txtar`.
 27. No openings in product code just for tests. When a test needs a stand-in, use a fake program or a fake server. Normal tests never call a real AI.
+## Reviews, and other repositories
+
 28. Let the small things go, then scan. Only four things stop a change: it breaks, it leaks a secret or loses data, it is not what was asked, or it went off track, with something unrelated, built twice or in the wrong place. Everything else goes on the list, and after each milestone an AI that took no part reads the whole project.
 29. In someone else's repository, what it enforces comes first, then the maintainer's own ideas, then its habits, then `zk`'s defaults.
