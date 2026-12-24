@@ -15,7 +15,7 @@ You are the driver: the agent session that moves the work along, until `zk` does
 | Hand over to the maintainer | `docs/workflow/6-hand-over.md` |
 | Make a rule | `docs/workflow/make-a-rule.md` |
 
-Every agent reads `AGENTS.md` by itself. Whoever hands out a job puts the whole sheet for it into the task. For a review, that is everything below the sheet's line, with its placeholders filled in, and nothing else: no notes on what the writer is worried about. Before handing a sheet out, replace each include line, a whole line that starts with `[Include: `, with the full text of the file it links to, so that the agent gets one whole sheet; when that file is missing, stop and ask instead of handing the sheet out.
+Every agent reads `AGENTS.md` by itself. Whoever hands out a job puts the whole sheet for it into the task. For a review, that is everything below the sheet's line, with its placeholders filled in, and nothing else: no notes on what the writer is worried about. Before handing a sheet out, replace each include line, a whole line that starts with `[Include: `, with the full text of the file it links to, before you fill in the placeholders, which included files hold too, so that the agent gets one whole sheet; when that file is missing, stop and ask instead of handing the sheet out.
 
 Agents other than you and the reviewers never write to Linear: they report to you, and you post what they report.
 
