@@ -20,9 +20,11 @@
 //	fakenix breaking          run once, then fail to start
 //	fakelint                  report what LINT_STDOUT and the others say
 //
-// No script reaches GitHub. Each gets a fake GitHub of its own, at
-// GITHUB_API_URL, which records every request and answers each with 201
-// Created until the github command says otherwise:
+// No script reaches GitHub or Linear. Each gets a fake GitHub of its own, at
+// GITHUB_API_URL, which answers each request with 201 Created, and a fake
+// Linear, at LINEAR_API_URL, which answers each with 200 and the user Ada
+// Lovelace. Both record every request, and the github and linear commands
+// change their answers in the same way:
 //
 //	github respond 403 '{"message": "..."}'  answer so from now on
 //	github respond-once 401 '{...}'  answer so to the next request only
@@ -32,13 +34,17 @@
 // github requests prints each request's method, path and Authorization
 // header and its JSON body, indented with the keys sorted, for cmp to
 // compare whole. testscript passes no outside variables to the scripts, so
-// CI's own GITHUB_* variables never reach them.
+// CI's own GITHUB_* variables and your own LINEAR_API_KEY never reach them.
 //
 // No script runs the machine's own gh, which holds a real login. A fake gh
 // sits next to zk, first on every script's PATH: it notes its arguments and
 // GH_HOST in $WORK/gh.log and prints FAKE_GH_TOKEN for a host in
 // FAKE_GH_HOSTS, or else fails as gh does without a login. With several
 // tokens in FAKE_GH_TOKEN, each call prints the next one.
+//
+// No script reaches the machine's keychain. A fake security sits next to zk
+// too: it keeps each entry as a file in $WORK/keychain and notes its
+// arguments, never a key, in $WORK/security.log.
 //
 // Each script also gets copies of the repository's hk.pkl and, as
 // zhongkui.toml, of its .zhongkui/config.toml in $WORK, so that the titles
@@ -75,7 +81,8 @@ import (
 )
 
 var (
-	// binDir holds the zk binary that the scripts run, and the fake gh.
+	// binDir holds the zk binary that the scripts run, and the fake gh and
+	// security.
 	binDir string
 	// coverStage holds one coverage directory per script; it is empty when
 	// GOCOVERDIR is not set.
@@ -107,10 +114,15 @@ func run(m *testing.M) int {
 		report("building zk:", err)
 		return 1
 	}
-	gh := filepath.Join(binDir, "gh")
-	if err := os.WriteFile(gh, []byte(testutil.FakeGh), 0o755); err != nil {
-		report("writing the fake gh:", err)
-		return 1
+	for name, script := range map[string]string{
+		"gh":       testutil.FakeGh,
+		"security": testutil.FakeSecurity,
+	} {
+		path := filepath.Join(binDir, name)
+		if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
+			report("writing the fake "+name+":", err)
+			return 1
+		}
 	}
 	if coverDir != "" {
 		coverStage = filepath.Join(tmp, "cover")
@@ -196,14 +208,15 @@ func TestScripts(t *testing.T) {
 			"exitcode": exitCode,
 			"fakelint": fakeLint,
 			"fakenix":  fakeNix,
-			"github":   github,
+			"github":   apiCommand("github"),
+			"linear":   apiCommand("linear"),
 		},
 	})
 }
 
-// setup puts zk and the fake gh first on PATH, starts the script's fake
-// GitHub and, when coverage is on, gives the script a coverage directory of
-// its own.
+// setup puts zk and the fake programs first on PATH, starts the script's
+// fake GitHub and Linear and, when coverage is on, gives the script a coverage
+// directory of its own.
 func setup(env *testscript.Env) error {
 	env.Setenv("PATH",
 		binDir+string(os.PathListSeparator)+env.Getenv("PATH"))
@@ -220,7 +233,9 @@ func setup(env *testscript.Env) error {
 	} {
 		env.Setenv(name, value)
 	}
-	startGitHub(env)
+	startFakeAPI(env, "github", "GITHUB_API_URL", http.StatusCreated, "{}")
+	startFakeAPI(env, "linear", "LINEAR_API_URL", http.StatusOK,
+		`{"data":{"viewer":{"name":"Ada Lovelace"}}}`)
 	if err := copyRepoFiles(env.WorkDir); err != nil {
 		return err
 	}
@@ -278,35 +293,46 @@ func exitCode(ts *testscript.TestScript, neg bool, args []string) {
 	}
 }
 
-// fakeGitHub is a script's fake GitHub.
-type fakeGitHub struct {
+// fakeAPI is one of a script's fake APIs.
+type fakeAPI struct {
 	api    *testutil.FakeAPI
 	server *httptest.Server
 }
 
-// fakeGitHubKey is the key of the script's fakeGitHub in its values.
-type fakeGitHubKey struct{}
+// fakeAPIKey is the key of a script's fakeAPI in its values.
+type fakeAPIKey struct{ name string }
 
-// startGitHub starts a fake GitHub for the script, at GITHUB_API_URL, and
-// keeps it for the github command.
-func startGitHub(env *testscript.Env) {
-	api := testutil.NewFakeAPI(http.StatusCreated, "{}")
+// startFakeAPI starts a fake API for the script, which answers with status
+// and body, puts its address in variable, and keeps it for the command name.
+func startFakeAPI(
+	env *testscript.Env, name, variable string, status int, body string,
+) {
+	api := testutil.NewFakeAPI(status, body)
 	server := httptest.NewServer(api)
 	env.Defer(server.Close)
-	env.Setenv("GITHUB_API_URL", server.URL)
-	env.Values[fakeGitHubKey{}] = fakeGitHub{api: api, server: server}
+	env.Setenv(variable, server.URL)
+	env.Values[fakeAPIKey{name}] = fakeAPI{api: api, server: server}
 }
 
-// github controls the script's fake GitHub: github respond, github
-// respond-once, github requests or github stop.
-func github(ts *testscript.TestScript, neg bool, args []string) {
-	if neg {
-		ts.Fatalf("github does not support !")
+// apiCommand is the command that controls the script's fake API name: name
+// respond, name respond-once, name requests or name stop.
+func apiCommand(name string) func(*testscript.TestScript, bool, []string) {
+	return func(ts *testscript.TestScript, neg bool, args []string) {
+		if neg {
+			ts.Fatalf("%s does not support !", name)
+		}
+		fake, ok := ts.Value(fakeAPIKey{name}).(fakeAPI)
+		if !ok {
+			ts.Fatalf("the script has no fake %s", name)
+		}
+		control(ts, name, fake, args)
 	}
-	fake, ok := ts.Value(fakeGitHubKey{}).(fakeGitHub)
-	if !ok {
-		ts.Fatalf("the script has no fake GitHub")
-	}
+}
+
+// control does what args ask of fake, the script's fake API name.
+func control(
+	ts *testscript.TestScript, name string, fake fakeAPI, args []string,
+) {
 	switch {
 	case len(args) == 3 && (args[0] == "respond" || args[0] == "respond-once"):
 		status, err := strconv.Atoi(args[1])
@@ -326,7 +352,7 @@ func github(ts *testscript.TestScript, neg bool, args []string) {
 	case len(args) == 1 && args[0] == "stop":
 		fake.server.Close()
 	default:
-		ts.Fatalf("usage: github respond|respond-once status body | " +
-			"github requests | github stop")
+		ts.Fatalf("usage: %[1]s respond|respond-once status body | "+
+			"%[1]s requests | %[1]s stop", name)
 	}
 }

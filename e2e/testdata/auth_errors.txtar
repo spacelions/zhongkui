@@ -1,0 +1,87 @@
+# SPA-242 AC5: when zk auth cannot finish, its error says why without the key,
+# and nothing is sent or kept that should not be.
+
+env FAKE=$LINEAR_API_URL
+
+# A bad LINEAR_API_URL: nothing is sent and nothing is kept, and the address
+# is not repeated, since it can hold a password.
+env LINEAR_API_URL=$FAKE?query=1
+# It stops no command that does not call Linear.
+exitcode 0 zk --version
+stdin key.txt
+exitcode 2 zk auth login linear --with-token
+! stdout .
+cmp stderr want_address.txt
+env LINEAR_API_URL=http://someone:hunter2@127.0.0.1:1
+stdin key.txt
+exitcode 2 zk auth login linear --with-token
+cmp stderr want_address.txt
+env LINEAR_API_URL=http://:8080
+env LINEAR_API_KEY=lin_api_fake_env
+exitcode 2 zk auth status
+! stdout .
+cmp stderr want_address.txt
+env LINEAR_API_KEY=
+! exists security.log
+! exists keychain
+env LINEAR_API_URL=$FAKE
+linear requests
+! stdout .
+
+# Without --with-token, and with nothing but blanks on standard input.
+stdin key.txt
+exitcode 2 zk auth login linear
+! stdout .
+cmp stderr want_with_token.txt
+exitcode 2 zk auth login linear --with-token
+! stdout .
+cmp stderr want_no_key.txt
+stdin blank.txt
+exitcode 2 zk auth login linear --with-token
+cmp stderr want_no_key.txt
+linear requests
+! stdout .
+! exists security.log
+
+# The keychain fails to keep, to read and to remove.
+env FAKE_SECURITY_FAIL=51
+stdin key.txt
+exitcode 2 zk auth login linear --with-token
+! stdout .
+cmp stderr want_keep.txt
+exitcode 2 zk auth status
+! stdout .
+cmp stderr want_read.txt
+exitcode 2 zk auth logout linear
+! stdout .
+cmp stderr want_remove.txt
+env FAKE_SECURITY_FAIL=
+! exists keychain
+
+# Linear out of reach: nothing is kept.
+linear stop
+rm security.log
+stdin key.txt
+exitcode 2 zk auth login linear --with-token
+! stdout .
+stderr '^zk: asking Linear whose key it is: Post '
+! stderr lin_api
+! exists security.log
+
+-- key.txt --
+lin_api_fake_first
+-- blank.txt --
+
+
+-- want_address.txt --
+zk: LINEAR_API_URL is not a web address like https://api.linear.app
+-- want_with_token.txt --
+zk: zk auth login reads the key from standard input: add --with-token
+-- want_no_key.txt --
+zk: no key on standard input
+-- want_keep.txt --
+zk: keeping the key in the keychain: security failed: exit status 51
+-- want_read.txt --
+zk: reading the Linear key from the keychain: security failed: exit status 51
+-- want_remove.txt --
+zk: removing the Linear key from the keychain: security failed: exit status 51

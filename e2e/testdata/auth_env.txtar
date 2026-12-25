@@ -1,0 +1,51 @@
+# SPA-242 AC4: when both are set, zk uses LINEAR_API_KEY rather than the
+# keychain, and zk auth status says the key comes from the environment.
+
+stdin kept.txt
+exitcode 0 zk auth login linear --with-token
+linear requests
+rm security.log
+
+env LINEAR_API_KEY=lin_api_fake_env
+exitcode 0 zk auth status
+cmp stdout want_env.txt
+! stderr .
+linear requests
+cmp stdout want_env_request.txt
+# The keychain was not read.
+! exists security.log
+
+# An empty variable counts as not set.
+env LINEAR_API_KEY=
+exitcode 0 zk auth status
+cmp stdout want_kept.txt
+! stderr .
+linear requests
+cmp stdout want_kept_request.txt
+
+# So does a variable of blanks only.
+env LINEAR_API_KEY='   '
+exitcode 0 zk auth status
+cmp stdout want_kept.txt
+! stderr .
+linear requests
+cmp stdout want_kept_request.txt
+
+-- kept.txt --
+lin_api_fake_kept
+-- want_env.txt --
+linear: Linear accepts the key of Ada Lovelace, from the environment (LINEAR_API_KEY)
+-- want_env_request.txt --
+POST /graphql
+Authorization: lin_api_fake_env
+{
+  "query": "{ viewer { name } }"
+}
+-- want_kept.txt --
+linear: Linear accepts the key of Ada Lovelace, from the keychain
+-- want_kept_request.txt --
+POST /graphql
+Authorization: lin_api_fake_kept
+{
+  "query": "{ viewer { name } }"
+}

@@ -10,16 +10,18 @@
 // When zk verify's checks fail, it writes their report to standard output
 // and returns ErrChecksFailed, after logging an error when the report
 // cannot be written; zk verdict posts its result on GitHub
-// instead, and a failed check is part of that result, not an error. cobra's
-// generated completion command is turned off.
+// instead, and a failed check is part of that result, not an error. zk auth
+// status returns ErrChecksFailed too, once it has said that a key is refused.
+// cobra's generated completion command is turned off.
 //
 // zk verify --only runs one part of the checks alone. The flag takes only
 // a name that verify.Parts lists, and fails while the flags are parsed,
 // before anything runs.
 //
 // Each command gets the flow it runs from cmd/zk through Options, so this
-// package reaches git, nix, GitHub and the settings only through those
-// flows.
+// package reaches git, nix, GitHub, Linear, the keychain and the settings
+// only through those flows. zk auth login reads its key from the standard
+// input that Options gives, never from the process's own.
 //
 // Logs go to the standard error stream through log/slog, as text: warnings
 // and errors only, or debug detail as well with the global --verbose flag.
@@ -34,13 +36,15 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/spacelions/zhongkui/internal/auth"
 	"github.com/spacelions/zhongkui/internal/verdict"
 	"github.com/spacelions/zhongkui/internal/verify"
 )
 
 // ErrChecksFailed means that the command finished and at least one check
-// failed. The command has already written the report to standard output,
-// or logged why it could not, so cmd/zk adds nothing and exits with code 1.
+// failed: one of zk verify's, or zk auth status's check of a key. The command
+// has already written the report to standard output, or logged why it could
+// not, so cmd/zk adds nothing and exits with code 1.
 var ErrChecksFailed = errors.New("checks failed")
 
 // Options is what Execute needs from the process that runs it.
@@ -54,10 +58,14 @@ type Options struct {
 	Stdout io.Writer
 	// Stderr receives logs.
 	Stderr io.Writer
+	// Stdin is what zk auth login reads its key from. Nil means empty input.
+	Stdin io.Reader
 	// Verify is the flow behind zk verify.
 	Verify verify.Flow
 	// Verdict is the flow behind zk verdict.
 	Verdict verdict.Flow
+	// Auth is the flow behind zk auth.
+	Auth auth.Flow
 }
 
 // Execute runs the command line in opts and returns the command's error.
@@ -94,6 +102,7 @@ func newRoot(opts Options) *cobra.Command {
 		"write debug logs to standard error")
 	root.AddCommand(newVerify(opts.Verify))
 	root.AddCommand(newVerdict(opts.Verdict))
+	root.AddCommand(newAuth(opts.Auth, opts.Stdin))
 	return root
 }
 
