@@ -429,17 +429,13 @@ linters:
           allow:
             - "github.com/spacelions/zhongkui/internal/store$"
             - "github.com/spacelions/zhongkui/internal/store/"
-            - "github.com/spacelions/zhongkui/internal/github$"
-            - "github.com/spacelions/zhongkui/internal/github/"
-            - "github.com/spacelions/zhongkui/internal/linear$"
-            - "github.com/spacelions/zhongkui/internal/linear/"
             - "github.com/spacelions/zhongkui/internal/testutil$"
             - "github.com/spacelions/zhongkui/internal/testutil/"
           deny:
             - pkg: "github.com/spacelions/zhongkui$"
-              desc: the store imports only the API clients whose answers it keeps
+              desc: the store imports nothing else of zk; flows hand it the data
             - pkg: "github.com/spacelions/zhongkui/"
-              desc: the store imports only the API clients whose answers it keeps
+              desc: the store imports nothing else of zk; flows hand it the data
 
         # Flow: verify, verdict, auth, dashboard.
         flows-stay-below-cli:
@@ -605,8 +601,8 @@ linters:
         #   internal/verdict. Flows never import each other: code that two
         #   commands both need moves down a layer.
         # - Store: internal/store, zk's own database, which the flows share. It
-        #   keeps what the API clients answer, so it imports internal/github and
-        #   internal/linear, and nothing else of zk. It makes no decisions.
+        #   only saves and reads what they hand it, and imports nothing else of
+        #   zk, so it knows no service whose answers it keeps.
         # - Judging: internal/check, report, config and lang/<language>. It
         #   decides from what it is handed, and imports no outside world.
         # - Outside world: one package per outside system, named after it,
