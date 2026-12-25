@@ -46,6 +46,9 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	// Go puts build information into every binary it builds, so it is there.
 	info, _ := debug.ReadBuildInfo()
+	// zk auth and zk dashboard ask the same Linear with the same key.
+	linearClient := linear.New(os.Getenv("LINEAR_API_URL"))
+	linearKey := os.Getenv("LINEAR_API_KEY")
 	err := cli.Execute(ctx, cli.Options{
 		Version: info.Main.Version,
 		Args:    os.Args[1:],
@@ -56,12 +59,9 @@ func main() {
 		Verdict: verdict.New(git.Repo{Dir: "."},
 			github.New(os.Getenv("GITHUB_API_URL")),
 			os.Getenv("GITHUB_REPOSITORY")),
-		Auth: auth.New(keychain.Keychain{},
-			linear.New(os.Getenv("LINEAR_API_URL")),
-			os.Getenv("LINEAR_API_KEY")),
+		Auth: auth.New(keychain.Keychain{}, linearClient, linearKey),
 		Dashboard: dashboard.New(keychain.Keychain{},
-			linear.New(os.Getenv("LINEAR_API_URL")),
-			os.Getenv("LINEAR_API_KEY"), os.Getenv("HOME")),
+			linearClient, linearKey, os.Getenv("HOME")),
 	})
 	stop()
 	if errors.Is(err, cli.ErrChecksFailed) {
