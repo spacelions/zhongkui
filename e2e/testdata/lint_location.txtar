@@ -1,0 +1,43 @@
+# SPA-250 AC1 and AC2: zk verify prints a lint finding's location only as
+# far as it is known. Without a file, the line is two spaces, the rule and
+# the message, whatever line and column golangci-lint gave. With a file but
+# no line, it prints only the file, whatever column golangci-lint gave.
+#
+# The fake nix and the fake golangci-lint are those of lint_findings.txtar.
+
+fakenix
+fakelint
+
+exec git init -q -b main
+mkdir .zhongkui
+cp settings.toml .zhongkui/config.toml
+cp golangci.yml .golangci.yml
+exec git add .zhongkui .golangci.yml
+exec git commit -q -m 'declare lint'
+
+env LINT_STDOUT=unplaced.json LINT_STDERR= LINT_CODE=1
+exitcode 1 zk verify --base main
+cmp stdout want_unplaced.txt
+! stderr .
+
+-- settings.toml --
+[commands]
+lint = "golangci-lint run ./..."
+-- golangci.yml --
+version: "2"
+linters:
+  enable:
+    - gomoddirectives
+-- unplaced.json --
+{"Issues":[
+{"FromLinter":"gomoddirectives","Text":"local replacement are not allowed: example.com/dep","Pos":{"Filename":"","Line":0,"Column":0}},
+{"FromLinter":"typecheck","Text":"a line and a column, but no file","Pos":{"Filename":"","Line":3,"Column":2}},
+{"FromLinter":"gofumpt","Text":"File is not properly formatted","Pos":{"Filename":"a.go","Line":0,"Column":0}},
+{"FromLinter":"goimports","Text":"a column, but no line","Pos":{"Filename":"b.go","Line":0,"Column":5}}
+]}
+-- want_unplaced.txt --
+lint findings:
+  gomoddirectives: local replacement are not allowed: example.com/dep
+  typecheck: a line and a column, but no file
+  a.go: gofumpt: File is not properly formatted
+  b.go: goimports: a column, but no line

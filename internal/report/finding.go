@@ -11,9 +11,11 @@ type Finding struct {
 	// Rule names the rule that the problem breaks, such as the linter that
 	// reported it.
 	Rule string
-	// File is the file's path, as the tool that found the problem gave it.
+	// File is the file's path, as the tool that found the problem gave it,
+	// or empty when it gave none.
 	File string
-	// Line is the line number, counting from 1.
+	// Line is the line number, counting from 1, or 0 when the tool gave
+	// none.
 	Line int
 	// Column is the column number, counting from 1, or 0 when the tool gave
 	// none.
