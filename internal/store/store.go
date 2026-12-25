@@ -1,7 +1,8 @@
 // Package store is zk's own database, which the flows share: what zk follows,
-// the issues that it has seen, and when Linear last answered. All of zk's SQL
-// is here. It asks no service and does not choose what to ask one: a flow does
-// that, and hands the answers to this package.
+// the issues that it has seen, and when a service last answered. All of zk's
+// SQL is here. It asks no service and does not choose what to ask one: a flow
+// does that, and hands the answers to this package, which imports nothing else
+// of zk.
 //
 // The database is one SQLite file, Library/Application Support/zk/zk.db below
 // the user's home folder, and only the user can read it. Each write is one

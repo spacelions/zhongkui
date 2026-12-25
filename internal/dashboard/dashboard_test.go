@@ -102,7 +102,7 @@ func TestEmptyID(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "zk.db") {
 		t.Fatal(err)
 	}
-	view, err := opened(t, home).View(t.Context())
+	view, err := store.ReadView[linear.Issue](t.Context(), opened(t, home))
 	if err != nil || len(view.Issues) != 0 || !view.Linear.Answered.IsZero() {
 		t.Error("something was written:", view, err)
 	}

@@ -49,12 +49,12 @@ func New(
 type Followed = store.Followed
 
 // Stored is one stored issue.
-type Stored = store.Stored
+type Stored = store.Stored[linear.Issue]
 
 // View is what zk dashboard shows. Its issues come with the latest status
 // change first.
 type View struct {
-	store.View
+	store.View[linear.Issue]
 	// Failure is why Linear gave no answer this time, or nil.
 	Failure error
 }
@@ -81,7 +81,7 @@ func (f Flow) Look(ctx context.Context, id string) (view View, err error) {
 		return View{}, err
 	}
 	defer func() { err = errors.Join(err, s.Close()) }()
-	before, err := s.View(ctx)
+	before, err := store.ReadView[linear.Issue](ctx, s)
 	if err != nil {
 		return View{}, err
 	}
@@ -103,11 +103,11 @@ func (f Flow) Look(ctx context.Context, id string) (view View, err error) {
 // shown reads from s what Look returns.
 func shown(
 	ctx context.Context, s store.Store, id string,
-) (store.View, error) {
+) (store.View[linear.Issue], error) {
 	if id != "" {
-		return s.Issue(ctx, id)
+		return store.ReadIssue[linear.Issue](ctx, s, id)
 	}
-	view, err := s.View(ctx)
+	view, err := store.ReadView[linear.Issue](ctx, s)
 	slices.SortFunc(view.Issues, func(a, b linear.Issue) int {
 		return cmp.Or(
 			b.Since().Compare(a.Since()),
@@ -121,7 +121,7 @@ func shown(
 // the answers. When Linear gives no answer, nothing is written and failure
 // says why.
 func (f Flow) refresh(
-	ctx context.Context, s store.Store, stored store.View,
+	ctx context.Context, s store.Store, stored store.View[linear.Issue],
 ) (failure, err error) {
 	var issues []linear.Issue
 	var at time.Time
@@ -138,7 +138,7 @@ func (f Flow) refresh(
 	if failure != nil {
 		return failure, nil
 	}
-	return nil, s.Keep(ctx, issues, at)
+	return nil, s.Keep(ctx, toKeep(issues), at)
 }
 
 // key returns the Linear key that zk uses.
@@ -198,4 +198,28 @@ func without(a, b []linear.Issue) []linear.Issue {
 		}
 	}
 	return rest
+}
+
+// closed says why an issue is not an open one any more, or "".
+func closed(issue linear.Issue) string {
+	switch issue.State.Type {
+	case "completed", "canceled", "duplicate":
+		return "finished"
+	}
+	if issue.ArchivedAt != "" {
+		return "archived or deleted"
+	}
+	return ""
+}
+
+// toKeep returns issues as the database takes them.
+func toKeep(issues []linear.Issue) []store.Issue {
+	keep := make([]store.Issue, 0, len(issues))
+	for _, i := range issues {
+		keep = append(keep, store.Issue{
+			ID: i.ID, Identifier: i.Identifier, Project: i.Project.ID,
+			Closed: closed(i), Answer: i,
+		})
+	}
+	return keep
 }

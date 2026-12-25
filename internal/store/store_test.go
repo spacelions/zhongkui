@@ -9,8 +9,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/spacelions/zhongkui/internal/linear"
 )
 
 // opened returns the store in home.
@@ -28,19 +26,52 @@ func opened(t *testing.T, home string) Store {
 	return s
 }
 
+// answer stands for what a service answered about an issue: what a read
+// decodes into.
+type answer struct {
+	Title    string    `json:"title"`
+	Comments [2]string `json:"comments"`
+}
+
+// TestAnswerComesBack checks that each read gives back a kept answer whole.
+func TestAnswerComesBack(t *testing.T) {
+	ctx := t.Context()
+	s := opened(t, t.TempDir())
+	want := answer{Title: "First", Comments: [2]string{"one", "two"}}
+	err := s.Follow(ctx, "o/r",
+		[]Followed{{Repository: "o/r", Project: "p", Name: "one"}},
+		[]Issue{{ID: "a", Identifier: "SPA-1", Project: "p", Answer: want}},
+		time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, err := ReadView[answer](ctx, s)
+	if err != nil || !slices.Equal(view.Issues, []answer{want}) {
+		t.Error("ReadView:", view.Issues, err)
+	}
+	one, err := ReadIssue[answer](ctx, s, "spa-1")
+	if err != nil || one.One == nil || one.One.Issue != want {
+		t.Error("ReadIssue:", one.One, err)
+	}
+	open, err := ReadOpenIssues[answer](ctx, s, []string{"p"})
+	if err != nil || !slices.Equal(open, []answer{want}) {
+		t.Error("ReadOpenIssues:", open, err)
+	}
+}
+
 // TestWriteAllOrNothing checks that a write that fails halfway, or at its end,
 // leaves the database as it was.
 func TestWriteAllOrNothing(t *testing.T) {
 	ctx := t.Context()
 	s := opened(t, t.TempDir())
-	good := linear.Issue{ID: "a", Identifier: "SPA-1"}
+	good := Issue{ID: "a", Identifier: "SPA-1"}
 	for name, last := range map[string]change{
 		"not SQL":         {statement: "nonsense"},
 		"not JSON":        {`select ?`, []any{document{func() {}}}},
-		"an empty ID":     kept([]linear.Issue{{}}, time.Now())[1],
+		"an empty ID":     kept([]Issue{{}}, time.Now())[1],
 		"a missing value": {`insert into state values ('x', null)`, nil},
 	} {
-		all := append(kept([]linear.Issue{good}, time.Now()), last)
+		all := append(kept([]Issue{good}, time.Now()), last)
 		if err := s.write(ctx, all...); err == nil {
 			t.Error(name, "went through")
 		}
@@ -53,13 +84,13 @@ func TestWriteAllOrNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	all := append(kept([]linear.Issue{good}, time.Now()),
+	all := append(kept([]Issue{good}, time.Now()),
 		change{statement: `insert into c values (1)`})
 	err = s.write(ctx, all...)
 	if err == nil || !strings.Contains(err.Error(), s.path) {
 		t.Error("a write that fails at its end:", err)
 	}
-	view, err := s.View(ctx)
+	view, err := ReadView[answer](ctx, s)
 	var rows int
 	scanned := s.db.QueryRowContext(ctx,
 		`select (select count(*) from issues) + (select count(*) from state)`,

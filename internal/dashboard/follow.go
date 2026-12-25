@@ -56,7 +56,7 @@ func (f Flow) Add(
 		return Added{}, err
 	}
 	defer func() { err = errors.Join(err, s.Close()) }()
-	before, err := s.View(ctx)
+	before, err := store.ReadView[linear.Issue](ctx, s)
 	if err != nil {
 		return Added{}, err
 	}
@@ -72,7 +72,7 @@ func (f Flow) Add(
 		return strings.EqualFold(o.Repository, repository)
 	})
 	asked := projects(append(others, added.Following...))
-	stored, err := s.OpenIssues(ctx, asked)
+	stored, err := store.ReadOpenIssues[linear.Issue](ctx, s, asked)
 	if err != nil {
 		return Added{}, err
 	}
@@ -80,7 +80,9 @@ func (f Flow) Add(
 	if err != nil {
 		return Added{}, err
 	}
-	return added, s.Follow(ctx, repository, added.Following, issues, at)
+	return added, s.Follow(
+		ctx, repository, added.Following, toKeep(issues), at,
+	)
 }
 
 // Remove ends following the repository of folder, and returns the repository.
