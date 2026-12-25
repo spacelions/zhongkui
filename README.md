@@ -6,17 +6,21 @@ See [AGENTS.md](AGENTS.md) for what it is, who it is for, and what it will not d
 
 ## Install
 
-You need Nix with flakes enabled. Install `zk`:
+You need Go. In a checkout, build `zk` into `bin/`:
 
 ```sh
-nix profile add github:spacelions/zhongkui
+make build
 ```
 
-Update it to main's newest version:
+Put that folder into your PATH, or copy `bin/zk` to a folder that is in it. For the newest version, run `git pull` and `make build` again.
+
+Without a checkout:
 
 ```sh
-nix profile upgrade zhongkui
+go install github.com/spacelions/zhongkui/cmd/zk@main
 ```
+
+`zk verify` runs a repository's checks in its Nix dev shell, so that command also needs Nix.
 
 ## Why "zhongkui"
 

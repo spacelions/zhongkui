@@ -1,9 +1,7 @@
 # SPA-149 AC1: zk --version prints the version and exits 0.
-# A local build is version dev.
+# The version is the one Go writes into a build from a checkout: it names the
+# commit, and ends in +dirty when the checkout had uncommitted changes.
 
 exitcode 0 zk --version
-cmp stdout want.txt
+stdout '\Azk version v0\.0\.0-[0-9]{14}-[0-9a-f]{12}(\+dirty)?\n\z'
 ! stderr .
-
--- want.txt --
-zk version dev

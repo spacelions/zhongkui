@@ -29,7 +29,7 @@ cmp stdout want_request.txt
 # --verbose adds logs, but never the token.
 exitcode 2 zk --verbose verdict --head main
 ! stdout .
-stderr 'level=DEBUG msg="zk started" version=dev command="zk verdict"'
+stderr 'level=DEBUG msg="zk started" version=v0\.0\.0-[0-9]{14}-[0-9a-f]{12}(\+dirty)? command="zk verdict"'
 stderr '^zk: creating the check run: 403 Forbidden: Resource not accessible by integration$'
 ! stderr 'token-for-tests'
 github requests

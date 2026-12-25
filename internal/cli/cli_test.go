@@ -21,7 +21,8 @@ func run(t *testing.T, args ...string) (stdout, stderr string, err error) {
 
 // TestOptions checks that Execute reports the version it is given and
 // writes to the streams it is given. The end-to-end scripts cannot: their
-// zk is a local build, version dev, writing to the process's own streams.
+// zk has the version Go wrote into it, and writes to the process's own
+// streams.
 func TestOptions(t *testing.T) {
 	stdout, stderr, err := run(t, "--version")
 	if err != nil || stdout != "zk version 1.2.3\n" || stderr != "" {

@@ -9,12 +9,14 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/spacelions/zhongkui/internal/testutil"
 )
 
 // newRepo makes a repository with one commit on main, holding a/b.txt.
 func newRepo(t *testing.T) Repo {
 	t.Helper()
-	clearRepoEnv(t)
+	testutil.ClearRepoEnv(t)
 	dir := t.TempDir()
 	for name, value := range map[string]string{
 		"GIT_AUTHOR_NAME":     "zk test",
@@ -54,25 +56,6 @@ func writeFile(t *testing.T, dir, name, content string) {
 	file := filepath.Join(dir, name)
 	if err := os.WriteFile(file, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
-	}
-}
-
-// clearRepoEnv unsets, for the test, every variable that git calls local
-// to a repository. A git hook, such as the pre-push hook that runs these
-// tests, exports GIT_DIR and others, which would point the commands below at
-// the repository being pushed instead of the temporary one.
-func clearRepoEnv(t *testing.T) {
-	t.Helper()
-	out, err := exec.CommandContext(t.Context(),
-		"git", "rev-parse", "--local-env-vars").Output()
-	if err != nil {
-		t.Fatalf("git rev-parse --local-env-vars: %v", err)
-	}
-	for name := range strings.FieldsSeq(string(out)) {
-		t.Setenv(name, "") // restores the old value after the test
-		if err := os.Unsetenv(name); err != nil {
-			t.Fatal(err)
-		}
 	}
 }
 

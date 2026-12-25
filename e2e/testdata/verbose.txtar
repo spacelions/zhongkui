@@ -7,4 +7,4 @@ cp stdout plain.txt
 
 exitcode 0 zk --verbose
 cmp stdout plain.txt
-stderr 'level=DEBUG msg="zk started" version=dev command=zk'
+stderr 'level=DEBUG msg="zk started" version=v0\.0\.0-[0-9]{14}-[0-9a-f]{12}(\+dirty)? command=zk'
