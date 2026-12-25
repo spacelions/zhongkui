@@ -1,0 +1,150 @@
+// Package httpapi is what the clients of HTTP APIs share: it checks an
+// address, sends a request, reads the whole answer, hides the token and turns
+// a refusal into an error that gives its status. It belongs to no outside
+// system and decides nothing. A client keeps what is its own: its setting's
+// name and public address, its arguments, its headers, the status it expects,
+// where its service puts the message in an error answer, and its token.
+//
+// An address is an http or https one with a host, without a query or a
+// fragment, and without an @ anywhere, as an address with a user or a
+// password has one. A refused address is not repeated in the error, since it
+// can hold a password. Nothing is sent to it.
+//
+// The token is hidden in every error made from what the server answered or
+// from sending the request: a server may repeat it, and the error has *** in
+// its place.
+//
+// The whole answer is read, so the next call through the same http.Client can
+// reuse the connection. A call whose answer cannot be read to its end fails
+// with that error, even when the status was the expected one.
+package httpapi
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"maps"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strings"
+	"time"
+)
+
+// Timeout is how long a request may take, answer included. A client gives it
+// to its http.Client.
+const Timeout = 30 * time.Second
+
+// ErrAddress is the error for an address that no request may go to. A client
+// puts its setting's name before it.
+var ErrAddress = errors.New("is not a web address")
+
+// addressPattern matches an http or https address that a request may go to.
+// It needs a host: http://:8080 has a port and no host, and would reach the
+// local machine. It has no query and no fragment, and no @ anywhere, since an
+// address with a user or a password always has one. Anything else that is
+// wrong, Go finds when it parses the address.
+var addressPattern = regexp.MustCompile(`(?i)^https?://[^:/?#@][^?#@]*$`)
+
+// Call is one POST request and the answer that it expects.
+type Call struct {
+	// Address is the API's address, and Path is what follows it.
+	Address string
+	Path    string
+	// Header holds the headers besides Content-Type, which is always JSON.
+	Header http.Header
+	// Body is the value that is sent as JSON.
+	Body any
+	// Token is hidden in the errors. It is never empty: the header that holds
+	// it is the client's own.
+	Token string
+	// Status is the answer's status when the call succeeds.
+	Status int
+	// Message returns the message in an answer that has another status, or ""
+	// when there is none.
+	Message func(answer []byte) string
+}
+
+// StatusError is the error for an answer that has another status than the
+// call expects.
+type StatusError struct {
+	// Code is the answer's status code.
+	Code int
+	// text is the status and the message, with the token hidden.
+	text string
+}
+
+func (e *StatusError) Error() string { return e.text }
+
+// Host returns the host name, without the port, of an address that a request
+// may go to. For any other address it returns ErrAddress.
+func Host(address string) (string, error) {
+	// Go's error is dropped: it can repeat the address.
+	u, err := url.Parse(address)
+	if err != nil || !addressPattern.MatchString(address) {
+		return "", ErrAddress
+	}
+	return u.Hostname(), nil
+}
+
+// Mask returns text with *** in place of token, which must not be empty.
+func Mask(text, token string) string {
+	return strings.ReplaceAll(text, token, "***")
+}
+
+// Post makes call through client, and returns the answer when it has the
+// status that the call expects. Any other status gives a *StatusError.
+func Post(
+	ctx context.Context, client *http.Client, call Call,
+) ([]byte, error) {
+	if _, err := Host(call.Address); err != nil {
+		return nil, err
+	}
+	data, err := json.Marshal(call.Body)
+	if err != nil {
+		return nil, fmt.Errorf("encoding the request: %w", err)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
+		call.Address+call.Path, bytes.NewReader(data))
+	if err != nil {
+		return nil, ErrAddress
+	}
+	maps.Copy(req.Header, call.Header)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, maskError(err, call.Token)
+	}
+	answer, err := io.ReadAll(resp.Body)
+	broken := maskError(errors.Join(err, resp.Body.Close()), call.Token)
+	if resp.StatusCode != call.Status {
+		return nil, errors.Join(refusal(resp, answer, call), broken)
+	}
+	if broken != nil {
+		return nil, broken
+	}
+	return answer, nil
+}
+
+// refusal describes resp, an answer the call did not expect: its status, and
+// the message in it when there is one.
+func refusal(resp *http.Response, answer []byte, call Call) error {
+	text := resp.Status
+	if message := call.Message(answer); message != "" {
+		text += ": " + message
+	}
+	return &StatusError{Code: resp.StatusCode, text: Mask(text, call.Token)}
+}
+
+// maskError returns err, which may repeat the token. An error that holds it is
+// replaced by one with *** in its place, and any other is returned as it is,
+// so that errors.Is still finds its cause.
+func maskError(err error, token string) error {
+	if err == nil || !strings.Contains(err.Error(), token) {
+		return err
+	}
+	return errors.New(Mask(err.Error(), token))
+}

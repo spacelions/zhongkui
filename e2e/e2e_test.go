@@ -25,6 +25,7 @@
 // Created until the github command says otherwise:
 //
 //	github respond 403 '{"message": "..."}'  answer so from now on
+//	github respond-once 401 '{...}'  answer so to the next request only
 //	github requests  print the requests received since the last time
 //	github stop      shut the fake down, so connecting to it fails
 //
@@ -36,7 +37,8 @@
 // No script runs the machine's own gh, which holds a real login. A fake gh
 // sits next to zk, first on every script's PATH: it notes its arguments and
 // GH_HOST in $WORK/gh.log and prints FAKE_GH_TOKEN for a host in
-// FAKE_GH_HOSTS, or else fails as gh does without a login.
+// FAKE_GH_HOSTS, or else fails as gh does without a login. With several
+// tokens in FAKE_GH_TOKEN, each call prints the next one.
 //
 // Each script also gets copies of the repository's hk.pkl and, as
 // zhongkui.toml, of its .zhongkui/config.toml in $WORK, so that the titles
@@ -296,7 +298,7 @@ func startGitHub(env *testscript.Env) {
 }
 
 // github controls the script's fake GitHub: github respond, github
-// requests or github stop.
+// respond-once, github requests or github stop.
 func github(ts *testscript.TestScript, neg bool, args []string) {
 	if neg {
 		ts.Fatalf("github does not support !")
@@ -306,10 +308,14 @@ func github(ts *testscript.TestScript, neg bool, args []string) {
 		ts.Fatalf("the script has no fake GitHub")
 	}
 	switch {
-	case len(args) == 3 && args[0] == "respond":
+	case len(args) == 3 && (args[0] == "respond" || args[0] == "respond-once"):
 		status, err := strconv.Atoi(args[1])
 		ts.Check(err)
-		fake.api.Respond(status, args[2])
+		respond := fake.api.Respond
+		if args[0] == "respond-once" {
+			respond = fake.api.RespondOnce
+		}
+		respond(status, args[2])
 	case len(args) == 1 && args[0] == "requests":
 		// Always set stdout, even to nothing.
 		out := ts.Stdout()
@@ -320,7 +326,7 @@ func github(ts *testscript.TestScript, neg bool, args []string) {
 	case len(args) == 1 && args[0] == "stop":
 		fake.server.Close()
 	default:
-		ts.Fatalf("usage: github respond status body | github requests | " +
-			"github stop")
+		ts.Fatalf("usage: github respond|respond-once status body | " +
+			"github requests | github stop")
 	}
 }

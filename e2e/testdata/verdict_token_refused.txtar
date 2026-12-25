@@ -1,0 +1,98 @@
+# SPA-242 AC8: when GitHub refuses the token as unauthorized (401), zk gets
+# the token once more and, when it is a new one, tries again, once. When the
+# new one is refused too, or the token is still the same, zk fails with
+# GitHub's answer.
+
+# gh hands out a new token each time it is asked.
+env GITHUB_TOKEN=
+env FAKE_GH_TOKEN='first-token second-token'
+env FAKE_GH_HOSTS=127.0.0.1
+env GITHUB_REPOSITORY=owner/name
+# Fixed dates give the commit a fixed SHA, which the requests name.
+env GIT_AUTHOR_DATE=2026-01-01T00:00:00Z
+env GIT_COMMITTER_DATE=2026-01-01T00:00:00Z
+
+exec git init -q -b main
+mkdir .zhongkui
+cp settings.toml .zhongkui/config.toml
+exec git add .zhongkui
+exec git commit -q -m 'first'
+exec git update-ref refs/remotes/origin/main main
+
+# The first request is refused: the second one, with the new token, succeeds.
+github respond-once 401 '{"message": "Bad credentials"}'
+exitcode 0 zk --verbose verdict --head main
+! stdout .
+! stderr '-token'
+github requests
+cmp stdout want_both.txt
+cmp gh.log want_gh_log.txt
+
+# Both are refused: GitHub's answer to the second is the error, and there is
+# no third request. The answer repeats the second token, which is hidden.
+rm gh.log
+github respond 401 '{"message": "Bad credentials: Bearer second-token"}'
+exitcode 2 zk --verbose verdict --head main
+! stdout .
+stderr '^zk: creating the check run: 401 Unauthorized: Bad credentials: Bearer \*\*\*$'
+! stderr '-token'
+github requests
+cmp stdout want_both.txt
+cmp gh.log want_gh_log.txt
+
+# gh hands out the same token again: it is not sent a second time.
+rm gh.log
+env FAKE_GH_TOKEN=first-token
+github respond 401 '{"message": "Bad credentials"}'
+exitcode 2 zk --verbose verdict --head main
+! stdout .
+stderr '^zk: creating the check run: 401 Unauthorized: Bad credentials$'
+! stderr '-token'
+github requests
+cmp stdout want_first.txt
+cmp gh.log want_gh_log.txt
+
+-- settings.toml --
+[protected]
+documents = ["AGENTS.md"]
+-- want_gh_log.txt --
+auth token GH_HOST=127.0.0.1
+auth token GH_HOST=127.0.0.1
+-- want_both.txt --
+POST /repos/owner/name/check-runs
+Authorization: Bearer first-token
+{
+  "conclusion": "success",
+  "head_sha": "05ca691722358c70b2a9011c2beea41d6aeb08bd",
+  "name": "Protected files",
+  "output": {
+    "summary": "None of the files on the protected lists changed.",
+    "title": "No protected files changed"
+  },
+  "status": "completed"
+}
+POST /repos/owner/name/check-runs
+Authorization: Bearer second-token
+{
+  "conclusion": "success",
+  "head_sha": "05ca691722358c70b2a9011c2beea41d6aeb08bd",
+  "name": "Protected files",
+  "output": {
+    "summary": "None of the files on the protected lists changed.",
+    "title": "No protected files changed"
+  },
+  "status": "completed"
+}
+-- want_first.txt --
+POST /repos/owner/name/check-runs
+Authorization: Bearer first-token
+{
+  "conclusion": "success",
+  "head_sha": "05ca691722358c70b2a9011c2beea41d6aeb08bd",
+  "name": "Protected files",
+  "output": {
+    "summary": "None of the files on the protected lists changed.",
+    "title": "No protected files changed"
+  },
+  "status": "completed"
+}

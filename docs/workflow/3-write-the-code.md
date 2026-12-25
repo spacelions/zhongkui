@@ -30,13 +30,13 @@ A change to `zk`'s own settings in `.zhongkui/` is checked by a local run before
 
 ## A client of an outside service
 
-A client that calls an outside service's API follows the GitHub client, `internal/github`:
+A client that calls an outside service's API follows the GitHub client, `internal/github`, and sends its requests through `internal/httpapi`:
 
 - **Settings.** Its constructor takes the API's address, and an empty one means the public address. Each call checks the address, and its own arguments that go into it, such as the repository, before it gets the token. A bad setting never stops a command that does not call the API.
-- **Token.** It comes from the environment or, when the system has a login tool, from that tool, such as `gh auth token`. The client gets it when the first request needs it, and keeps it.
+- **Token.** It comes from the environment or, when the system has a login tool, from that tool, such as `gh auth token`. The client gets it when the first request needs it, and keeps it until a request is refused as unauthorized (401). It then gets it once more and, when it is a new one, tries again, once. It never tracks when a token expires. A client whose command checks keys from more than one place, such as `zk auth`, is handed the key with each call instead, checks its settings before the key is sent, and leaves a refusal to its caller.
 - **Errors.** An error says which setting is wrong and what it should be. When callers can take a value from different places, the client says only what is wrong with the value, and the caller adds where it came from. An error never holds the token, what the login tool printed, or an address that was refused, which can hold a password.
 - **Not made with its constructor.** Its calls return an error, and never panic.
-- **Tests.** They show that a bad setting sends no request, and that two calls get the token once. No test runs the machine's own login tool.
+- **Tests.** They show that a bad setting sends no request and, when the client gets its token itself, that two calls get it once and that a refused request gets it once more. No test runs the machine's own login tool.
 
 ## Commits and pushes
 

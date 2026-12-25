@@ -16,8 +16,8 @@ import (
 // noLogin starts every error that says why there is no token.
 const noLogin = "no GitHub token: GITHUB_TOKEN is not set, and gh auth token"
 
-// tokenSource gets the token once and keeps it. It is safe for concurrent
-// use.
+// tokenSource gets the token and keeps it until it is refused. It is safe for
+// concurrent use.
 type tokenSource struct {
 	mu    sync.Mutex
 	token string
@@ -27,6 +27,27 @@ type tokenSource struct {
 func (s *tokenSource) get(ctx context.Context, host string) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.keptOrFetched(ctx, host)
+}
+
+// renew forgets refused, a token that the server refused, and returns the one
+// to use now. When another call has already kept a newer token, that is the
+// one, so calls refused at the same moment fetch once between them.
+func (s *tokenSource) renew(
+	ctx context.Context, host, refused string,
+) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.token == refused {
+		s.token = ""
+	}
+	return s.keptOrFetched(ctx, host)
+}
+
+// keptOrFetched is get for a caller that holds mu.
+func (s *tokenSource) keptOrFetched(
+	ctx context.Context, host string,
+) (string, error) {
 	if s.token != "" {
 		return s.token, nil
 	}

@@ -5,6 +5,9 @@ package testutil
 // $WORK/gh.log. It is logged in to the hosts in FAKE_GH_HOSTS, separated by
 // spaces: for one of them it prints FAKE_GH_TOKEN. For any other host, or
 // when the token is empty or not set, it fails as gh does without a login.
+// FAKE_GH_TOKEN may hold several tokens, separated by spaces: each call
+// prints the next one, counted by the lines in gh.log, and the last one
+// stays.
 const FakeGh = `#!/bin/sh
 printf '%s GH_HOST=%s\n' "$*" "$GH_HOST" >> "$WORK/gh.log"
 case " $FAKE_GH_HOSTS " in
@@ -15,5 +18,11 @@ if [ -z "$FAKE_GH_TOKEN" ]; then
 	echo "no oauth token found for $GH_HOST" >&2
 	exit 1
 fi
-printf '%s\n' "$FAKE_GH_TOKEN"
+calls=$(wc -l < "$WORK/gh.log")
+set -- $FAKE_GH_TOKEN
+while [ "$calls" -gt 1 ] && [ $# -gt 1 ]; do
+	shift
+	calls=$((calls - 1))
+done
+printf '%s\n' "$1"
 `

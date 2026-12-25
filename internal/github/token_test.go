@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"syscall"
 	"testing"
 	"time"
@@ -269,4 +270,197 @@ func TestTokenPipeHeldOpen(t *testing.T) {
 	if _, err := release.WriteString("done\n"); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// refusedBody is GitHub's answer to a token that it refuses.
+const refusedBody = `{"message": "Bad credentials"}`
+
+// refused is the error for a call that GitHub refuses so.
+const refused = "creating the check run: 401 Unauthorized: Bad credentials"
+
+// sent returns the Authorization header of each request.
+func sent(requests []testutil.Request) []string {
+	var headers []string
+	for _, r := range requests {
+		headers = append(headers, r.Header.Get("Authorization"))
+	}
+	return headers
+}
+
+// checkSent checks the tokens that GitHub got since the last check.
+func checkSent(t *testing.T, api *testutil.FakeAPI, tokens ...string) {
+	t.Helper()
+	var want []string
+	for _, token := range tokens {
+		want = append(want, "Bearer "+token)
+	}
+	if got := sent(api.Take()); !slices.Equal(got, want) {
+		t.Errorf("GitHub got %q, want %q", got, want)
+	}
+}
+
+// TestTokenRenewed checks that a refused request is sent once more with a new
+// token, and that later calls use the new one without asking gh again.
+func TestTokenRenewed(t *testing.T) {
+	log := fakeGh(t, "old-token new-token newer-token")
+	api, client := fakeGitHub(t, http.StatusCreated, "{}")
+	api.RespondOnce(http.StatusUnauthorized, refusedBody)
+	for range 2 {
+		err := client.CreateCheckRun(t.Context(), "owner/name", failed)
+		if err != nil {
+			t.Fatalf("CreateCheckRun: %v", err)
+		}
+	}
+	checkSent(t, api, "old-token", "new-token", "new-token")
+	checkLog(t, log, ghLog+ghLog)
+}
+
+// TestTokenRefusedTwice checks that a call tries once more only: the second
+// refusal is its error.
+func TestTokenRefusedTwice(t *testing.T) {
+	log := fakeGh(t, "old-token new-token newer-token")
+	api, client := fakeGitHub(t, http.StatusUnauthorized, refusedBody)
+	err := client.CreateCheckRun(t.Context(), "owner/name", failed)
+	if err == nil || err.Error() != refused {
+		t.Errorf("CreateCheckRun: %v; want %q", err, refused)
+	}
+	checkSent(t, api, "old-token", "new-token")
+	checkLog(t, log, ghLog+ghLog)
+}
+
+// TestTokenSameAgain checks that the token that was refused is not sent
+// again, whether it comes from gh or from GITHUB_TOKEN.
+func TestTokenSameAgain(t *testing.T) {
+	for _, env := range []string{"", "same-token"} {
+		log := fakeGh(t, "same-token")
+		t.Setenv("GITHUB_TOKEN", env)
+		api, client := fakeGitHub(t, http.StatusUnauthorized, refusedBody)
+		err := client.CreateCheckRun(t.Context(), "owner/name", failed)
+		if err == nil || err.Error() != refused {
+			t.Errorf("CreateCheckRun: %v; want %q", err, refused)
+		}
+		checkSent(t, api, "same-token")
+		if env == "" {
+			checkLog(t, log, ghLog+ghLog)
+		}
+	}
+}
+
+// TestTokenOnlyUnauthorized checks that no other refusal is tried again.
+func TestTokenOnlyUnauthorized(t *testing.T) {
+	log := fakeGh(t, "old-token new-token")
+	api, client := fakeGitHub(t, http.StatusForbidden, refusedBody)
+	err := client.CreateCheckRun(t.Context(), "owner/name", failed)
+	want := "creating the check run: 403 Forbidden: Bad credentials"
+	if err == nil || err.Error() != want {
+		t.Errorf("CreateCheckRun: %v; want %q", err, want)
+	}
+	checkSent(t, api, "old-token")
+	checkLog(t, log, ghLog)
+}
+
+// TestTokenRenewalFails checks that a call that cannot get the token again
+// gives both reasons, and that no token is kept then.
+func TestTokenRenewalFails(t *testing.T) {
+	log := fakeGh(t, "old-token")
+	api, client := fakeGitHub(t, http.StatusCreated, "{}")
+	err := client.CreateCheckRun(t.Context(), "owner/name", failed)
+	if err != nil {
+		t.Fatalf("CreateCheckRun: %v", err)
+	}
+	t.Setenv("FAKE_GH_TOKEN", "")
+	api.RespondOnce(http.StatusUnauthorized, refusedBody)
+	err = client.CreateCheckRun(t.Context(), "owner/name", failed)
+	want := refused + "; getting the token again: no GitHub token: " +
+		"GITHUB_TOKEN is not set, and gh auth token failed: exit status 1"
+	if err == nil || err.Error() != want {
+		t.Errorf("CreateCheckRun: %v; want %q", err, want)
+	}
+	checkSent(t, api, "old-token", "old-token")
+	t.Setenv("FAKE_GH_TOKEN", "new-token")
+	err = client.CreateCheckRun(t.Context(), "owner/name", failed)
+	if err != nil {
+		t.Fatalf("CreateCheckRun after logging in: %v", err)
+	}
+	checkSent(t, api, "new-token")
+	checkLog(t, log, ghLog+ghLog+ghLog)
+}
+
+// TestTokenRenewalInterrupted checks that canceling the context while gh
+// gets the token again keeps the cause.
+func TestTokenRenewalInterrupted(t *testing.T) {
+	fifos(t, "alive", "never")
+	t.Setenv("GITHUB_TOKEN", "")
+	// The second time, gh holds alive open for writing and waits until it is
+	// killed: nothing ever opens never for writing.
+	testutil.FakeProgram(t, "gh", "#!/bin/sh\n"+
+		"if [ -e asked ]; then exec 3>alive; read -r line <never; fi\n"+
+		": >asked\n"+
+		"echo old-token\n")
+	_, client := fakeGitHub(t, http.StatusUnauthorized, refusedBody)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		done <- client.CreateCheckRun(ctx, "owner/name", failed)
+	}()
+	// Opening a FIFO waits for its other end, so alive opens once gh waits.
+	opened := make(chan error, 1)
+	go func() {
+		alive, err := os.Open("alive")
+		if err == nil {
+			err = alive.Close()
+		}
+		opened <- err
+	}()
+	select {
+	case err := <-opened:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case err := <-done:
+		t.Fatalf("CreateCheckRun returned before gh ran again: %v", err)
+	}
+	cancel()
+	err := <-done
+	want := refused + "; getting the token again: " +
+		"gh auth token was interrupted: context canceled"
+	if !errors.Is(err, context.Canceled) || err.Error() != want {
+		t.Errorf("CreateCheckRun, canceled: %v; want %q", err, want)
+	}
+}
+
+// meanwhile refuses the first request, after putting a newer token in the
+// client, as another call that was refused at the same moment does.
+type meanwhile struct {
+	source *tokenSource
+	tokens []string
+}
+
+func (m *meanwhile) RoundTrip(req *http.Request) (*http.Response, error) {
+	m.tokens = append(m.tokens, req.Header.Get("Authorization"))
+	status := http.StatusCreated
+	if len(m.tokens) == 1 {
+		m.source.token = "another-token"
+		status = http.StatusUnauthorized
+	}
+	return &http.Response{StatusCode: status, Body: http.NoBody}, nil
+}
+
+// TestTokenRenewedByAnother checks that a call refused with a token that
+// another call has already replaced uses the new one without asking gh.
+func TestTokenRenewedByAnother(t *testing.T) {
+	log := fakeGh(t, "old-token new-token")
+	client := New("http://127.0.0.1")
+	transport := &meanwhile{source: client.token}
+	client.http.Transport = transport
+	err := client.CreateCheckRun(t.Context(), "owner/name", failed)
+	if err != nil {
+		t.Fatalf("CreateCheckRun: %v", err)
+	}
+	want := []string{"Bearer old-token", "Bearer another-token"}
+	if !slices.Equal(transport.tokens, want) {
+		t.Errorf("sent %q, want %q", transport.tokens, want)
+	}
+	checkLog(t, log, ghLog)
 }
