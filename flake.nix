@@ -45,11 +45,13 @@
             src = self;
             subPackages = [ "cmd/zk" ];
             # The checksum of the Go modules, in a file of its own that is not
-            # protected. When go.mod or go.sum change the modules, empty that
-            # file, run nix build, and put into it the value after "got:".
-            # Emptying it matters: under a stale value Nix may reuse the old
-            # modules instead of saying that the value is wrong.
+            # protected. When the modules, or the packages used from them,
+            # change, run nix build and put into it the value after "got:".
+            # If it prints none, empty the file first: go.sum stays the same
+            # when a package of a listed module is used for the first time.
             vendorHash = nixpkgs.lib.fileContents ./go.mod.sri;
+            # So that a changed go.sum builds the modules again.
+            goSum = ./go.sum;
             ldflags = [ "-X main.version=${version}" ];
             # CI runs the tests. They need git and Nix, which a build has not.
             doCheck = false;
