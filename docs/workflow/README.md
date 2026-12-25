@@ -50,7 +50,7 @@ A clarification is a question that only the maintainer can answer, or a decision
 
 Linear's GitHub automations are off (the maintainer, 2026-12-25), because they moved issues wrongly, for example to Code In Progress before any approval. Creating a branch, opening a pull request and merging one move no status: you move every status yourself, as the steps below say, Done included (step 6). If a status moves by itself, the automations are back on: move the issue back to the last status it had before, as Linear's status history shows, say so in a comment on the issue, and tell the maintainer.
 
-An issue can be split into several pull requests (the maintainer, 2026-12-25). While any of them waits for the merge, the issue is in Code Awaiting Approval, even when an agent works on another one: the moves to Code In Progress in steps 3 to 6 wait until none does. The issue is Done only after the last one planned.
+An issue can be split into several pull requests (the maintainer, 2026-12-25). While any of them waits for the merge, the issue is in Code Awaiting Approval, even when an agent works on another one: where a step below moves it to Code In Progress, move it to Code Awaiting Approval instead. A clarification comes first: until the maintainer answers it, the issue is in Code Needs Input. A pull request that goes back to fixing no longer waits for the merge. The issue is Done only after the last one planned.
 
 ### Comments
 
