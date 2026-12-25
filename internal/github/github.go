@@ -18,8 +18,11 @@
 // api.github.com is github.com to gh. zk tells gh the host in GH_HOST, in
 // place of any the user has set. So one server never gets another's login
 // from gh, and without a login for the host nothing is sent. The first call
-// that needs the token gets it, and the Client and its copies keep it; a
-// failure is not kept.
+// that needs the token gets it, and the Client and its copies keep it until
+// GitHub refuses it as unauthorized (401); a failure is not kept. The call
+// that was refused then gets the token once more and, when it is a new one,
+// tries again, once. The same token, as GITHUB_TOKEN always is, is not sent
+// again. No expiry time is read or kept.
 // gh runs in its own process group, which is killed when the context is
 // canceled, and gets no time limit: it may be renewing an expiring login,
 // and killing it then can lose the login. In CI, the workflow mints a
@@ -95,7 +98,10 @@ func New(baseURL string) Client {
 
 // post sends body, as JSON, to path under the repository repo, and fails
 // unless GitHub answers 201 Created and the whole answer can be read. It
-// gets the token only once the settings are known to be good.
+// gets the token only once the settings are known to be good. When GitHub
+// refuses the token as unauthorized, it gets the token once more and, when it
+// is a new one, sends the request once more. GitHub did not act on a refused
+// request, so sending it again cannot create anything twice.
 func (c Client) post(
 	ctx context.Context, repo, path string, body any,
 ) error {
@@ -120,7 +126,24 @@ func (c Client) post(
 		Status:  http.StatusCreated,
 		Message: message,
 	}
-	return c.send(ctx, call, token)
+	refusal := c.send(ctx, call, token)
+	if !unauthorized(refusal) {
+		return refusal
+	}
+	renewed, err := c.token.renew(ctx, host, token)
+	if err != nil {
+		return fmt.Errorf("%w; getting the token again: %w", refusal, err)
+	}
+	if renewed == token {
+		return refusal
+	}
+	return c.send(ctx, call, renewed)
+}
+
+// unauthorized reports whether err is GitHub's refusal of the token.
+func unauthorized(err error) bool {
+	status, ok := errors.AsType[*httpapi.StatusError](err)
+	return ok && status.Code == http.StatusUnauthorized
 }
 
 // send makes call with token.
