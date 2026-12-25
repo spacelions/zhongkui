@@ -248,6 +248,8 @@ linters:
               desc: dependencies only point down
             - pkg: "github.com/spacelions/zhongkui/internal/auth"
               desc: dependencies only point down
+            - pkg: "github.com/spacelions/zhongkui/internal/dashboard"
+              desc: dependencies only point down
             - pkg: "github.com/spacelions/zhongkui/internal/cli"
               desc: dependencies only point down
 
@@ -291,6 +293,8 @@ linters:
             - pkg: "github.com/spacelions/zhongkui/internal/verdict"
               desc: dependencies only point down
             - pkg: "github.com/spacelions/zhongkui/internal/auth"
+              desc: dependencies only point down
+            - pkg: "github.com/spacelions/zhongkui/internal/dashboard"
               desc: dependencies only point down
             - pkg: "github.com/spacelions/zhongkui/internal/cli"
               desc: dependencies only point down
@@ -413,13 +417,14 @@ linters:
             - pkg: "net/http"
               desc: only the outside-world packages make HTTP calls
 
-        # Flow: verify, verdict, auth.
+        # Flow: verify, verdict, auth, dashboard.
         flows-stay-below-cli:
           list-mode: lax
           files:
             - "${base-path}/internal/verify/**"
             - "${base-path}/internal/verdict/**"
             - "${base-path}/internal/auth/**"
+            - "${base-path}/internal/dashboard/**"
           deny:
             - pkg: "github.com/spacelions/zhongkui/internal/cli"
               desc: dependencies only point down
@@ -431,6 +436,8 @@ linters:
               desc: flow packages never import each other
             - pkg: "github.com/spacelions/zhongkui/internal/auth"
               desc: flow packages never import each other
+            - pkg: "github.com/spacelions/zhongkui/internal/dashboard"
+              desc: flow packages never import each other
         verdict-alone:
           list-mode: lax
           files: ["${base-path}/internal/verdict/**"]
@@ -439,6 +446,8 @@ linters:
               desc: flow packages never import each other
             - pkg: "github.com/spacelions/zhongkui/internal/auth"
               desc: flow packages never import each other
+            - pkg: "github.com/spacelions/zhongkui/internal/dashboard"
+              desc: flow packages never import each other
         auth-alone:
           list-mode: lax
           files: ["${base-path}/internal/auth/**"]
@@ -446,6 +455,18 @@ linters:
             - pkg: "github.com/spacelions/zhongkui/internal/verify"
               desc: flow packages never import each other
             - pkg: "github.com/spacelions/zhongkui/internal/verdict"
+              desc: flow packages never import each other
+            - pkg: "github.com/spacelions/zhongkui/internal/dashboard"
+              desc: flow packages never import each other
+        dashboard-alone:
+          list-mode: lax
+          files: ["${base-path}/internal/dashboard/**"]
+          deny:
+            - pkg: "github.com/spacelions/zhongkui/internal/verify"
+              desc: flow packages never import each other
+            - pkg: "github.com/spacelions/zhongkui/internal/verdict"
+              desc: flow packages never import each other
+            - pkg: "github.com/spacelions/zhongkui/internal/auth"
               desc: flow packages never import each other
 
         # Support.
@@ -506,6 +527,8 @@ linters:
             - pkg: "github.com/spacelions/zhongkui/internal/linear"
               desc: testutil holds generic helpers, not product code
             - pkg: "github.com/spacelions/zhongkui/internal/auth"
+              desc: testutil holds generic helpers, not product code
+            - pkg: "github.com/spacelions/zhongkui/internal/dashboard"
               desc: testutil holds generic helpers, not product code
 
         # Entry: cli defines commands and calls flows. cmd/zk builds the
@@ -584,6 +607,7 @@ linters:
             - "!${base-path}/internal/keychain/**"
             - "!${base-path}/internal/linear/**"
             - "!${base-path}/internal/auth/**"
+            - "!${base-path}/internal/dashboard/**"
             - "!${base-path}/internal/testutil/**"
             - "!${base-path}/analyzers/**"
             - "!${base-path}/e2e/**"
@@ -639,6 +663,8 @@ linters:
             - "github.com/spacelions/zhongkui/internal/linear/"
             - "github.com/spacelions/zhongkui/internal/auth$"
             - "github.com/spacelions/zhongkui/internal/auth/"
+            - "github.com/spacelions/zhongkui/internal/dashboard$"
+            - "github.com/spacelions/zhongkui/internal/dashboard/"
             - "github.com/spacelions/zhongkui/internal/testutil$"
             - "github.com/spacelions/zhongkui/internal/testutil/"
             - "github.com/spacelions/zhongkui/analyzers$"
