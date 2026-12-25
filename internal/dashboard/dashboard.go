@@ -73,7 +73,8 @@ func projects(following []Followed) []string {
 // and returns what the database then holds: the list or, when id is not "",
 // the issue with that ID, whatever its case. When zk follows nothing, it asks
 // Linear nothing. Only an error of zk's own, and Ctrl-C, are returned: when
-// Linear gives no answer, the view says why.
+// Linear gives no answer, the view says why. An error in reading what to show
+// then says it too, since an unknown ID may be of an issue not fetched yet.
 func (f Flow) Look(ctx context.Context, id string) (view View, err error) {
 	s, err := store.Open(ctx, f.home)
 	if err != nil {
@@ -92,6 +93,9 @@ func (f Flow) Look(ctx context.Context, id string) (view View, err error) {
 		}
 	}
 	view.View, err = shown(ctx, s, id)
+	if err != nil && failure != nil {
+		err = fmt.Errorf("%w; Linear gave no answer: %w", err, failure)
+	}
 	view.Failure = failure
 	return view, err
 }

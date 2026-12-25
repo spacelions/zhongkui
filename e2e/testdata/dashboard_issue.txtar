@@ -33,8 +33,10 @@ linear answers bare.json whole.json
 exitcode 0 zk dashboard SPA-8
 cmp stdout bare.txt
 
-# An ID that the store does not have. It cannot forge a line either.
-linear answers cut.json whole.json
+# An ID that the store does not have. It cannot forge a line either. Linear
+# answers all three questions, the last one about SPA-8, which is not among
+# the open issues.
+linear answers cut.json whole.json bare.json
 exitcode 2 zk dashboard SPA-99
 stderr '^zk: zk''s database has no issue SPA-99$'
 ! stdout .
