@@ -1,4 +1,13 @@
-package dashboard
+// Package store is zk's own database, which the flows share: what zk follows,
+// the issues that it has seen, and when Linear last answered. All of zk's SQL
+// is here. It asks no service and does not choose what to ask one: a flow does
+// that, and hands the answers to this package.
+//
+// The database is one SQLite file, Library/Application Support/zk/zk.db below
+// the user's home folder, in a folder that only the user can enter. Each write
+// is one transaction, so the database has all of it or nothing. Nothing is ever
+// cleared out of the issues. A service's key is never stored.
+package store
 
 import (
 	"context"
@@ -35,39 +44,9 @@ create table if not exists state (
 	value text not null
 ) strict`
 
-// viewQuery reads all that the list is made of in one statement, so a zk that
-// writes meanwhile cannot mix two states. A list inside the text needs its
-// json, or it comes as a string.
-const viewQuery = `
-select json_object(
-	'following', json((
-		select json_group_array(json_object(
-			'repository', repository, 'project', project, 'name', name
-		) order by repository, name) from following)),
-	'linear', json((select value from state where name = 'linear')),
-	'issues', json((
-		select json_group_array(json(issue)) from issues
-		where closed = '' and project in (select project from following))))`
-
-// issueQuery reads one issue by the ID that people use, and the time that is
-// printed with it, also in one statement.
-const issueQuery = `
-select json_object(
-	'linear', json((select value from state where name = 'linear')),
-	'one', json_object('issue', json(issue), 'left', case
-		when closed <> '' then closed
-		when project in (select project from following) then ''
-		else 'not followed' end))
-from issues where identifier = ?`
-
-// openQuery reads the stored open issues of the projects in a JSON list, the
-// projects that zk does not follow yet included.
-const openQuery = `
-select json_group_array(json(issue)) from issues
-where closed = '' and project in (select value from json_each(?))`
-
-// store is zk's database, one file in the user's Library.
-type store struct {
+// Store is zk's database, one file in the user's Library. Use Open; the zero
+// value can do nothing.
+type Store struct {
 	db   *sql.DB
 	path string
 }
@@ -87,19 +66,19 @@ func (d document) Value() (driver.Value, error) {
 	return string(text), err
 }
 
-// open opens the database below home, and makes it when it is missing. Only
+// Open opens the database below home, and makes it when it is missing. Only
 // the user can enter its folder. A second zk waits for the first one's write,
 // up to 5 seconds, instead of failing.
-func open(ctx context.Context, home string) (store, error) {
+func Open(ctx context.Context, home string) (Store, error) {
 	if home == "" {
-		return store{}, errors.New("HOME is not set: zk keeps its database " +
+		return Store{}, errors.New("HOME is not set: zk keeps its database " +
 			"in the user's Library")
 	}
 	dir := filepath.Join(home, "Library", "Application Support", "zk")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return store{}, err
+		return Store{}, err
 	}
-	s := store{path: filepath.Join(dir, "zk.db")}
+	s := Store{path: filepath.Join(dir, "zk.db")}
 	address := url.URL{
 		Scheme: "file", Path: s.path,
 		RawQuery: "_busy_timeout=5000&_txlock=immediate",
@@ -108,28 +87,28 @@ func open(ctx context.Context, home string) (store, error) {
 	if err == nil {
 		s.db = db
 		if _, err = db.ExecContext(ctx, schema); err != nil {
-			err = errors.Join(err, s.close())
+			err = errors.Join(err, s.Close())
 		}
 	}
 	if err != nil {
-		return store{}, s.failed(err)
+		return Store{}, s.failed(err)
 	}
 	return s, nil
 }
 
-// close closes the database.
-func (s store) close() error {
+// Close closes the database.
+func (s Store) Close() error {
 	return s.db.Close()
 }
 
 // failed adds the database's path to err.
-func (s store) failed(err error) error {
+func (s Store) failed(err error) error {
 	return fmt.Errorf("zk's database %s: %w", s.path, err)
 }
 
 // read decodes the JSON text that query gives as its only row.
 func read[T any](
-	ctx context.Context, s store, query string, args ...any,
+	ctx context.Context, s Store, query string, args ...any,
 ) (T, error) {
 	var text string
 	var value T
@@ -144,7 +123,7 @@ func read[T any](
 }
 
 // write makes all changes, or none.
-func (s store) write(ctx context.Context, changes ...change) error {
+func (s Store) write(ctx context.Context, changes ...change) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return s.failed(err)

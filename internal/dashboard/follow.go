@@ -12,6 +12,7 @@ import (
 	"github.com/spacelions/zhongkui/internal/git"
 	"github.com/spacelions/zhongkui/internal/github"
 	"github.com/spacelions/zhongkui/internal/linear"
+	"github.com/spacelions/zhongkui/internal/store"
 )
 
 // Added is what Add made zk follow.
@@ -50,12 +51,12 @@ func (f Flow) Add(
 	if err != nil {
 		return Added{}, err
 	}
-	s, err := open(ctx, f.home)
+	s, err := store.Open(ctx, f.home)
 	if err != nil {
 		return Added{}, err
 	}
-	defer func() { err = errors.Join(err, s.close()) }()
-	before, err := read[View](ctx, s, viewQuery)
+	defer func() { err = errors.Join(err, s.Close()) }()
+	before, err := s.View(ctx)
 	if err != nil {
 		return Added{}, err
 	}
@@ -70,23 +71,16 @@ func (f Flow) Add(
 	others := slices.DeleteFunc(before.Following, func(o Followed) bool {
 		return strings.EqualFold(o.Repository, repository)
 	})
-	projects := View{Following: append(others, added.Following...)}.projects()
-	stored, err := read[[]linear.Issue](ctx, s, openQuery, document{projects})
+	asked := projects(append(others, added.Following...))
+	stored, err := s.OpenIssues(ctx, asked)
 	if err != nil {
 		return Added{}, err
 	}
-	changes, err := f.ask(ctx, key, projects, stored)
+	issues, at, err := f.ask(ctx, key, asked, stored)
 	if err != nil {
 		return Added{}, err
 	}
-	changes = append(changes, unfollow(repository))
-	for _, p := range added.Following {
-		changes = append(changes, change{
-			`insert into following values (?, ?, ?)`,
-			[]any{p.Repository, p.Project, p.Name},
-		})
-	}
-	return added, s.write(ctx, changes...)
+	return added, s.Follow(ctx, repository, added.Following, issues, at)
 }
 
 // Remove ends following the repository of folder, and returns the repository.
@@ -98,19 +92,12 @@ func (f Flow) Remove(
 	if err != nil {
 		return "", err
 	}
-	s, err := open(ctx, f.home)
+	s, err := store.Open(ctx, f.home)
 	if err != nil {
 		return "", err
 	}
-	defer func() { err = errors.Join(err, s.close()) }()
-	return repository, s.write(ctx, unfollow(repository))
-}
-
-// unfollow is the change that ends following a repository.
-func unfollow(repository string) change {
-	return change{
-		`delete from following where repository = ?`, []any{repository},
-	}
+	defer func() { err = errors.Join(err, s.Close()) }()
+	return repository, s.Unfollow(ctx, repository)
 }
 
 // repositoryOf returns the repository on GitHub, as owner/name, of the remote
@@ -152,8 +139,9 @@ func (f Flow) named(
 			known = true
 			if !taken[p.ID] {
 				taken[p.ID] = true
-				added.Following = append(added.Following,
-					Followed{repository, p.ID, p.Name})
+				added.Following = append(added.Following, Followed{
+					Repository: repository, Project: p.ID, Name: p.Name,
+				})
 			}
 		}
 		if !known {
@@ -197,7 +185,9 @@ func (f Flow) found(
 			)
 		})
 	return Added{
-		Following: []Followed{{repository, most.ID, most.Name}},
+		Following: []Followed{{
+			Repository: repository, Project: most.ID, Name: most.Name,
+		}},
 		Linking:   len(linking),
 		InProject: count[most],
 	}, nil

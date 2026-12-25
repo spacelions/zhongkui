@@ -2,19 +2,28 @@ package dashboard
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/spacelions/zhongkui/internal/keychain"
 	"github.com/spacelions/zhongkui/internal/linear"
+	"github.com/spacelions/zhongkui/internal/store"
 	"github.com/spacelions/zhongkui/internal/testutil"
 )
+
+// TestMain puts the fake security first on PATH before any test runs, so none
+// can read the machine's own keys.
+func TestMain(m *testing.M) {
+	os.Exit(testutil.RunWithFakeSecurity(m))
+}
 
 // following is a stored row that follows project p.
 const following = `insert into following values ('o/r', 'p', 'one')`
@@ -25,14 +34,38 @@ func broken(project string) string {
 		`', '', 'not JSON')`
 }
 
-// run makes each statement on the store in home.
+// opened returns the store in home.
+func opened(t *testing.T, home string) store.Store {
+	t.Helper()
+	s, err := store.Open(t.Context(), home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := s.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	return s
+}
+
+// run makes each statement on the database in home, past the store, which lets
+// no flow do what these tests do to it.
 func run(t *testing.T, home string, statements ...string) {
 	t.Helper()
-	s := opened(t, home)
+	opened(t, home) // makes the database and its tables
+	db, err := sql.Open("sqlite", filepath.Join(home, "Library",
+		"Application Support", "zk", "zk.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, statement := range statements {
-		if err := s.write(t.Context(), change{statement: statement}); err != nil {
+		if _, err := db.ExecContext(t.Context(), statement); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -69,7 +102,7 @@ func TestEmptyID(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "zk.db") {
 		t.Fatal(err)
 	}
-	view, err := read[View](t.Context(), opened(t, home), viewQuery)
+	view, err := opened(t, home).View(t.Context())
 	if err != nil || len(view.Issues) != 0 || !view.Linear.Answered.IsZero() {
 		t.Error("something was written:", view, err)
 	}

@@ -1,4 +1,4 @@
-package dashboard
+package store
 
 import (
 	"context"
@@ -11,24 +11,17 @@ import (
 	"time"
 
 	"github.com/spacelions/zhongkui/internal/linear"
-	"github.com/spacelions/zhongkui/internal/testutil"
 )
 
-// TestMain puts the fake security first on PATH before any test runs, so none
-// can read the machine's own keys.
-func TestMain(m *testing.M) {
-	os.Exit(testutil.RunWithFakeSecurity(m))
-}
-
 // opened returns the store in home.
-func opened(t *testing.T, home string) store {
+func opened(t *testing.T, home string) Store {
 	t.Helper()
-	s, err := open(t.Context(), home)
+	s, err := Open(t.Context(), home)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		if err := s.close(); err != nil {
+		if err := s.Close(); err != nil {
 			t.Error(err)
 		}
 	})
@@ -66,7 +59,7 @@ func TestWriteAllOrNothing(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), s.path) {
 		t.Error("a write that fails at its end:", err)
 	}
-	view, err := read[View](ctx, s, viewQuery)
+	view, err := s.View(ctx)
 	var rows int
 	scanned := s.db.QueryRowContext(ctx,
 		`select (select count(*) from issues) + (select count(*) from state)`,
@@ -76,7 +69,7 @@ func TestWriteAllOrNothing(t *testing.T) {
 	}
 	canceled, cancel := context.WithCancel(ctx)
 	cancel()
-	err = s.write(canceled, unfollow("x"))
+	err = s.Unfollow(canceled, "x")
 	if !errors.Is(err, context.Canceled) {
 		t.Error(err)
 	}
@@ -105,11 +98,11 @@ func TestOpen(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, bad := range []string{home, files[0], locked, ""} {
-		if _, err := open(t.Context(), bad); err == nil {
-			t.Errorf("open(%q) worked", bad)
+		if _, err := Open(t.Context(), bad); err == nil {
+			t.Errorf("Open(%q) worked", bad)
 		}
 	}
-	_, err = open(t.Context(), home)
+	_, err = Open(t.Context(), home)
 	if err == nil || !strings.Contains(err.Error(), files[0]) {
 		t.Errorf("a damaged database: %v", err)
 	}

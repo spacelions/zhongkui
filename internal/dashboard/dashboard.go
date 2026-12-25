@@ -1,26 +1,23 @@
 // Package dashboard is the flow behind zk dashboard: it keeps the list of what
-// zk follows, asks Linear for the open issues of its projects, keeps the
-// answers in zk's database and hands back what the database then holds.
+// zk follows, asks Linear for the open issues of its projects, hands the
+// answers to zk's database, internal/store, and returns what that then holds.
 //
 // zk follows a repository on GitHub together with Linear projects. An issue is
 // open when its status type is not completed, canceled or duplicate, it is not
 // archived, and its project is followed. A stored open issue that Linear no
 // longer lists among the unfinished ones is asked for by its ID: it was
 // finished, moved, archived or deleted. One that Linear no longer returns at
-// all counts as archived or deleted since then. Nothing is ever cleared out.
+// all counts as archived or deleted since then.
 //
-// The database is one SQLite file, Library/Application Support/zk/zk.db below
-// the user's home folder, in a folder that only the user can enter. Each
-// answer of Linear is written in one transaction, so the database has all of
-// it or nothing, and none is open while zk waits for Linear. When Linear
-// gives no answer, nothing is written, and Look hands back what is stored and
-// why. The key is chosen by keychain.Key and is never stored.
+// Each answer of Linear is written at once, and no write is under way while zk
+// waits for Linear. When Linear gives no answer, nothing is written, and Look
+// hands back what is stored and why. The key is chosen by keychain.Key and is
+// never stored.
 package dashboard
 
 import (
 	"cmp"
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"slices"
@@ -28,6 +25,7 @@ import (
 
 	"github.com/spacelions/zhongkui/internal/keychain"
 	"github.com/spacelions/zhongkui/internal/linear"
+	"github.com/spacelions/zhongkui/internal/store"
 )
 
 // Flow runs zk dashboard. Use New; the zero value can do nothing.
@@ -48,44 +46,23 @@ func New(
 }
 
 // Followed is a repository that zk follows, with one Linear project.
-type Followed struct {
-	Repository string `json:"repository"`
-	// Project is Linear's ID of the project, and Name its name.
-	Project string `json:"project"`
-	Name    string `json:"name"`
-}
-
-// answered is what the database keeps on the last answer of Linear.
-type answered struct {
-	Answered time.Time `json:"answered"`
-}
-
-// View is what zk dashboard shows.
-type View struct {
-	// Following is all that zk follows, in the order of the repositories.
-	Following []Followed `json:"following"`
-	// Linear says when Linear last answered.
-	Linear answered `json:"linear"`
-	// Issues are the open ones, the latest status change first.
-	Issues []linear.Issue `json:"issues"`
-	// One is the issue that was asked for by its ID, or nil.
-	One *Stored `json:"one"`
-	// Failure is why Linear gave no answer this time, or nil.
-	Failure error `json:"-"`
-}
+type Followed = store.Followed
 
 // Stored is one stored issue.
-type Stored struct {
-	Issue linear.Issue `json:"issue"`
-	// Left says why the issue is not in the list: finished, archived or
-	// deleted, or not followed. It is "" for one that is in the list.
-	Left string `json:"left"`
+type Stored = store.Stored
+
+// View is what zk dashboard shows. Its issues come with the latest status
+// change first.
+type View struct {
+	store.View
+	// Failure is why Linear gave no answer this time, or nil.
+	Failure error
 }
 
-// projects returns the IDs of the followed projects, each once.
-func (v View) projects() []string {
-	ids := make([]string, 0, len(v.Following))
-	for _, f := range v.Following {
+// projects returns the IDs of the projects in following, each once.
+func projects(following []Followed) []string {
+	ids := make([]string, 0, len(following))
+	for _, f := range following {
 		ids = append(ids, f.Project)
 	}
 	slices.Sort(ids)
@@ -98,12 +75,12 @@ func (v View) projects() []string {
 // Linear nothing. Only an error of zk's own, and Ctrl-C, are returned: when
 // Linear gives no answer, the view says why.
 func (f Flow) Look(ctx context.Context, id string) (view View, err error) {
-	s, err := open(ctx, f.home)
+	s, err := store.Open(ctx, f.home)
 	if err != nil {
 		return View{}, err
 	}
-	defer func() { err = errors.Join(err, s.close()) }()
-	before, err := read[View](ctx, s, viewQuery)
+	defer func() { err = errors.Join(err, s.Close()) }()
+	before, err := s.View(ctx)
 	if err != nil {
 		return View{}, err
 	}
@@ -114,21 +91,19 @@ func (f Flow) Look(ctx context.Context, id string) (view View, err error) {
 			return View{}, err
 		}
 	}
-	view, err = shown(ctx, s, id)
+	view.View, err = shown(ctx, s, id)
 	view.Failure = failure
 	return view, err
 }
 
-// shown reads from s, in one statement, what Look returns.
-func shown(ctx context.Context, s store, id string) (View, error) {
+// shown reads from s what Look returns.
+func shown(
+	ctx context.Context, s store.Store, id string,
+) (store.View, error) {
 	if id != "" {
-		view, err := read[View](ctx, s, issueQuery, id)
-		if errors.Is(err, sql.ErrNoRows) {
-			return View{}, fmt.Errorf("zk's database has no issue %s", id)
-		}
-		return view, err
+		return s.Issue(ctx, id)
 	}
-	view, err := read[View](ctx, s, viewQuery)
+	view, err := s.View(ctx)
 	slices.SortFunc(view.Issues, func(a, b linear.Issue) int {
 		return cmp.Or(
 			b.Since().Compare(a.Since()),
@@ -142,12 +117,15 @@ func shown(ctx context.Context, s store, id string) (View, error) {
 // the answers. When Linear gives no answer, nothing is written and failure
 // says why.
 func (f Flow) refresh(
-	ctx context.Context, s store, stored View,
+	ctx context.Context, s store.Store, stored store.View,
 ) (failure, err error) {
-	var changes []change
+	var issues []linear.Issue
+	var at time.Time
 	key, failure := f.key(ctx)
 	if failure == nil {
-		changes, failure = f.ask(ctx, key, stored.projects(), stored.Issues)
+		issues, at, failure = f.ask(
+			ctx, key, projects(stored.Following), stored.Issues,
+		)
 	}
 	// Ctrl-C is an error, not a failure of Linear.
 	if ctx.Err() != nil {
@@ -156,7 +134,7 @@ func (f Flow) refresh(
 	if failure != nil {
 		return failure, nil
 	}
-	return nil, s.write(ctx, changes...)
+	return nil, s.Keep(ctx, issues, at)
 }
 
 // key returns the Linear key that zk uses.
@@ -175,15 +153,15 @@ func (f Flow) key(ctx context.Context) (string, error) {
 }
 
 // ask asks Linear for the open issues of projects, and by ID for those of
-// stored, the stored open ones, that are not among them. It returns the
-// changes that keep the answers and their time.
+// stored, the stored open ones, that are not among them. It returns the issues
+// in the answers, and when it asked.
 func (f Flow) ask(
 	ctx context.Context, key string, projects []string, stored []linear.Issue,
-) ([]change, error) {
+) ([]linear.Issue, time.Time, error) {
 	at := time.Now()
 	issues, err := f.linear.OpenIssues(ctx, key, projects)
 	if err != nil {
-		return nil, err
+		return nil, at, err
 	}
 	if left := without(stored, issues); len(left) > 0 {
 		ids := make([]string, 0, len(left))
@@ -192,7 +170,7 @@ func (f Flow) ask(
 		}
 		again, err := f.linear.IssuesByID(ctx, key, ids...)
 		if err != nil {
-			return nil, err
+			return nil, at, err
 		}
 		issues = append(issues, again...)
 		for _, gone := range without(left, again) {
@@ -200,7 +178,7 @@ func (f Flow) ask(
 			issues = append(issues, gone)
 		}
 	}
-	return kept(issues, at), nil
+	return issues, at, nil
 }
 
 // without returns the issues of a that are not among those of b.
@@ -216,31 +194,4 @@ func without(a, b []linear.Issue) []linear.Issue {
 		}
 	}
 	return rest
-}
-
-// closed says why an issue is not an open one any more, or "".
-func closed(issue linear.Issue) string {
-	switch issue.State.Type {
-	case "completed", "canceled", "duplicate":
-		return "finished"
-	}
-	if issue.ArchivedAt != "" {
-		return "archived or deleted"
-	}
-	return ""
-}
-
-// kept are the changes that keep an answer of Linear from the time at.
-func kept(issues []linear.Issue, at time.Time) []change {
-	changes := []change{{
-		`replace into state values ('linear', ?)`,
-		[]any{document{answered{at}}},
-	}}
-	for _, i := range issues {
-		changes = append(changes, change{
-			`replace into issues values (?, ?, ?, ?, ?)`,
-			[]any{i.ID, i.Identifier, i.Project.ID, closed(i), document{i}},
-		})
-	}
-	return changes
 }
