@@ -99,16 +99,22 @@ func issue(id, name string, more bool, nodes string) string {
 // its lists it is, is asked for again alone, with more of each list, archived
 // or not.
 func TestListsThatGoOn(t *testing.T) {
-	for _, name := range []string{
-		"relations", "inverseRelations", "attachments", "comments",
+	for name, entries := range map[string]func(Issue) int{
+		"relations": func(i Issue) int { return len(i.Relations.Nodes) },
+		"inverseRelations": func(i Issue) int {
+			return len(i.InverseRelations.Nodes)
+		},
+		"attachments": func(i Issue) int { return len(i.Attachments.Nodes) },
+		"comments":    func(i Issue) int { return len(i.Comments.Nodes) },
 	} {
 		api, client := fake(t)
 		api.RespondOnce(200, list(
-			issue("1", name, false, "")+","+issue("2", name, true, ""), last,
+			issue("1", name, false, "")+","+issue("2", name, true, "{}"), last,
 		))
-		api.RespondOnce(200, list(issue("2", name, false, ""), last))
+		api.RespondOnce(200, list(issue("2", name, false, "{},{}"), last))
 		got, err := client.OpenIssues(t.Context(), "a-key", []string{"p"})
-		if err != nil || len(got) != 2 || got[1].Identifier != "SPA-2" {
+		if err != nil || len(got) != 2 || got[1].Identifier != "SPA-2" ||
+			entries(got[1]) != 2 {
 			t.Errorf("%s: OpenIssues = %v, %v", name, got, err)
 		}
 		requests := api.Take()
