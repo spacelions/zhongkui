@@ -8,7 +8,12 @@
   inputs.nixpkgs-go.url = "github:NixOS/nixpkgs/nixos-26.05";
 
   outputs =
-    { nixpkgs, nixpkgs-go, ... }:
+    {
+      self,
+      nixpkgs,
+      nixpkgs-go,
+      ...
+    }:
     let
       systems = [
         "aarch64-darwin"
@@ -16,15 +21,47 @@
         "x86_64-linux"
       ];
       forAllSystems = f: nixpkgs.lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
+      # The Go of the dev shell and of the installed zk. See the nixpkgs-go
+      # input above.
+      goFor = pkgs: nixpkgs-go.legacyPackages.${pkgs.stdenv.hostPlatform.system}.go_1_27;
     in
     {
       formatter = forAllSystems (pkgs: pkgs.nixfmt);
 
+      # The zk that gets installed: nix profile add github:spacelions/zhongkui
+      packages = forAllSystems (
+        pkgs:
+        let
+          # The commit it is built from. A checkout with uncommitted changes
+          # has no shortRev, and its dirtyShortRev ends in -dirty.
+          version = self.shortRev or self.dirtyShortRev or "dirty";
+        in
+        {
+          # nixpkgs's builder with the dev shell's Go. nixpkgs-go's own builder
+          # would download a second set of build tools.
+          default = pkgs.buildGoModule.override { go = goFor pkgs; } {
+            pname = "zk";
+            inherit version;
+            src = self;
+            subPackages = [ "cmd/zk" ];
+            # The checksum of the Go modules, in a file of its own that is not
+            # protected. When go.mod or go.sum change the modules, empty that
+            # file, run nix build, and put into it the value after "got:".
+            # Emptying it matters: under a stale value Nix may reuse the old
+            # modules instead of saying that the value is wrong.
+            vendorHash = nixpkgs.lib.fileContents ./go.mod.sri;
+            ldflags = [ "-X main.version=${version}" ];
+            # CI runs the tests. They need git and Nix, which a build has not.
+            doCheck = false;
+            meta.mainProgram = "zk";
+          };
+        }
+      );
+
       devShells = forAllSystems (pkgs: {
         default = pkgs.mkShell {
           packages = with pkgs; [
-            # See the nixpkgs-go input above.
-            nixpkgs-go.legacyPackages.${stdenv.hostPlatform.system}.go_1_27
+            (goFor pkgs)
             # Without it, git here is whatever the host has: on a Mac, one
             # that may print in the system's language and fail the tests.
             gitMinimal
