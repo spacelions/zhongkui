@@ -14,15 +14,6 @@ import (
 	"github.com/spacelions/zhongkui/internal/dashboard"
 )
 
-// dashboardHelp is the help of zk dashboard.
-const dashboardHelp = "zk dashboard lists every open issue of the Linear " +
-	"projects that zk follows, the latest status change first. With an " +
-	"issue's ID, such as SPA-7, it shows all that zk has on that issue.\n\n" +
-	"zk asks Linear when you type the command, with the key that zk auth " +
-	"keeps, or the one in LINEAR_API_KEY, and writes the answers down in " +
-	"Library/Application Support/zk in your home folder. When Linear gives " +
-	"no answer, zk says why, and shows what it knew last."
-
 // printed is what zk dashboard and zk dashboard add print. Every text in the
 // data is cleaned before a template gets it.
 var printed = template.Must(template.New("").Parse(
@@ -80,8 +71,15 @@ func newDashboard(flow dashboard.Flow) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "dashboard [issue]",
 		Short: "List every open issue",
-		Long:  dashboardHelp,
-		Args:  cobra.MaximumNArgs(1),
+		Long: "zk dashboard lists every open issue of the Linear " +
+			"projects that zk follows, the latest status change first. With an " +
+			"issue's ID, such as SPA-7, it shows all that zk has on that " +
+			"issue.\n\n" +
+			"zk asks Linear when you type the command, with the key that zk " +
+			"auth keeps, or the one in LINEAR_API_KEY, and writes the answers " +
+			"down in Library/Application Support/zk in your home folder. When " +
+			"Linear gives no answer, zk says why, and shows what it knew last.",
+		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			var id string
 			if len(args) > 0 {
