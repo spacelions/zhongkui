@@ -12,7 +12,13 @@ You need Go. In a checkout, build `zk` into `bin/`:
 make build
 ```
 
-Put that folder into your PATH, or copy `bin/zk` to a folder that is in it. For the newest version, run `git pull` and `make build` again.
+Link it once into a folder that is in your PATH, such as `~/.local/bin`:
+
+```sh
+ln -s "$PWD/bin/zk" ~/.local/bin/zk
+```
+
+For the newest version, run `git pull` and `make build` again.
 
 Without a checkout:
 

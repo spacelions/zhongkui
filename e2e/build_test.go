@@ -1,6 +1,7 @@
 package e2e_test
 
 import (
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
@@ -16,6 +17,11 @@ import (
 // the zk in this checkout's bin/.
 func TestMakeBuild(t *testing.T) {
 	testutil.ClearRepoEnv(t)
+	// Only other programs read the Makefile. Reading it here makes go test run
+	// this again when it changes, instead of using a cached result.
+	if _, err := os.ReadFile("../Makefile"); err != nil {
+		t.Fatal(err)
+	}
 	clone := filepath.Join(t.TempDir(), "clone")
 	output(t, ".", "git", "clone", "-q", "..", clone)
 	output(t, clone, "make", "build")
