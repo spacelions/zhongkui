@@ -2,16 +2,17 @@
 // only service, says whether Linear accepts the key that zk would use, and
 // removes the kept one.
 //
-// zk uses the key in LINEAR_API_KEY, which cmd/zk reads, when it is not
-// empty, and otherwise the one in the keychain. A key is kept only after
-// Linear accepted it and the keychain took it, so a refused one leaves the
-// kept one as it was. No error holds a key.
+// zk uses the key in LINEAR_API_KEY, which cmd/zk reads, when it is more
+// than blanks, and otherwise the one in the keychain. A key is kept only
+// after Linear accepted it and the keychain took it, so a refused one leaves
+// the kept one as it was. No error holds a key.
 package auth
 
 import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/spacelions/zhongkui/internal/keychain"
 	"github.com/spacelions/zhongkui/internal/linear"
@@ -24,14 +25,18 @@ const service = "linear"
 type Flow struct {
 	keychain keychain.Keychain
 	linear   linear.Client
-	// envKey is the value of LINEAR_API_KEY.
+	// envKey is the value of LINEAR_API_KEY without the blanks around it.
 	envKey string
 }
 
 // New returns a flow that keeps keys in kc and asks client about them. envKey
-// is the value of LINEAR_API_KEY.
+// is the value of LINEAR_API_KEY. New trims it, since HTTP drops the blanks
+// around a header's value: an answer that repeats the key holds it without
+// them, and masking must look for that.
 func New(kc keychain.Keychain, client linear.Client, envKey string) Flow {
-	return Flow{keychain: kc, linear: client, envKey: envKey}
+	return Flow{
+		keychain: kc, linear: client, envKey: strings.TrimSpace(envKey),
+	}
 }
 
 // Status is what zk auth status reports.
@@ -71,7 +76,7 @@ func (f Flow) Login(ctx context.Context, key string) (string, error) {
 }
 
 // Status asks Linear about the key that zk would use. It reads the keychain
-// only when LINEAR_API_KEY is empty.
+// only when LINEAR_API_KEY is empty or only blanks.
 func (f Flow) Status(ctx context.Context) (Status, error) {
 	status := Status{Found: true, FromEnv: f.envKey != ""}
 	key := f.envKey

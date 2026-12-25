@@ -23,6 +23,14 @@ cmp stdout want_kept.txt
 linear requests
 cmp stdout want_kept_request.txt
 
+# So does a variable of blanks only.
+env LINEAR_API_KEY='   '
+exitcode 0 zk auth status
+cmp stdout want_kept.txt
+! stderr .
+linear requests
+cmp stdout want_kept_request.txt
+
 -- kept.txt --
 lin_api_fake_kept
 -- want_env.txt --

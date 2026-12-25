@@ -6,6 +6,8 @@ env FAKE=$LINEAR_API_URL
 # A bad LINEAR_API_URL: nothing is sent and nothing is kept, and the address
 # is not repeated, since it can hold a password.
 env LINEAR_API_URL=$FAKE?query=1
+# It stops no command that does not call Linear.
+exitcode 0 zk --version
 stdin key.txt
 exitcode 2 zk auth login linear --with-token
 ! stdout .
