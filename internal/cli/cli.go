@@ -19,9 +19,14 @@
 // before anything runs.
 //
 // Each command gets the flow it runs from cmd/zk through Options, so this
-// package reaches git, nix, GitHub, Linear, the keychain and the settings
-// only through those flows. zk auth login reads its key from the standard
-// input that Options gives, never from the process's own.
+// package reaches git, nix, GitHub, Linear, the keychain, zk's database and
+// the settings only through those flows. zk auth login reads its key from the
+// standard input that Options gives, never from the process's own.
+//
+// zk dashboard prints text that others wrote in Linear. Each such text is
+// cleaned before it is printed, or repeated in an error: control and format
+// characters are dropped, tabs become spaces, and a line end stays only in a
+// description or a comment, whose lines are all indented.
 //
 // Logs go to the standard error stream through log/slog, as text: warnings
 // and errors only, or debug detail as well with the global --verbose flag.
@@ -37,6 +42,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/spacelions/zhongkui/internal/auth"
+	"github.com/spacelions/zhongkui/internal/dashboard"
 	"github.com/spacelions/zhongkui/internal/verdict"
 	"github.com/spacelions/zhongkui/internal/verify"
 )
@@ -66,6 +72,8 @@ type Options struct {
 	Verdict verdict.Flow
 	// Auth is the flow behind zk auth.
 	Auth auth.Flow
+	// Dashboard is the flow behind zk dashboard.
+	Dashboard dashboard.Flow
 }
 
 // Execute runs the command line in opts and returns the command's error.
@@ -103,6 +111,7 @@ func newRoot(opts Options) *cobra.Command {
 	root.AddCommand(newVerify(opts.Verify))
 	root.AddCommand(newVerdict(opts.Verdict))
 	root.AddCommand(newAuth(opts.Auth, opts.Stdin))
+	root.AddCommand(newDashboard(opts.Dashboard))
 	return root
 }
 
