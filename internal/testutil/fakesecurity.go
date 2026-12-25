@@ -83,11 +83,13 @@ func RunWithFakeSecurity(m *testing.M) int {
 	if err != nil {
 		return reportSetup(err)
 	}
-	// An empty entry in PATH would mean the current directory.
+	// An empty entry in PATH would mean the current directory. dir stays as
+	// it is: the deferred removal takes it.
+	search := dir
 	if old := os.Getenv("PATH"); old != "" {
-		dir += string(os.PathListSeparator) + old
+		search += string(os.PathListSeparator) + old
 	}
-	if err := os.Setenv("PATH", dir); err != nil {
+	if err := os.Setenv("PATH", search); err != nil {
 		return reportSetup(err)
 	}
 	if err := os.Unsetenv("WORK"); err != nil {
