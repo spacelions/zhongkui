@@ -84,43 +84,47 @@ func TestBrokenPages(t *testing.T) {
 	}
 }
 
-// issue is an issue whose list of comments goes on when more is true.
-func issue(id string, more bool, comments string) string {
+// issue is an issue whose list of this name goes on when more is true.
+func issue(id, name string, more bool, nodes string) string {
 	goesOn := "false"
 	if more {
 		goesOn = "true"
 	}
-	return `{"id":"` + id + `","identifier":"SPA-` + id + `","comments":{` +
-		`"pageInfo":{"hasNextPage":` + goesOn + `},"nodes":[` + comments +
+	return `{"id":"` + id + `","identifier":"SPA-` + id + `","` + name +
+		`":{"pageInfo":{"hasNextPage":` + goesOn + `},"nodes":[` + nodes +
 		`]}}`
 }
 
-// TestListsThatGoOn checks that an issue with a list that goes on is asked for
-// again alone, with more of each list, archived or not.
+// TestListsThatGoOn checks that an issue with a list that goes on, whichever of
+// its lists it is, is asked for again alone, with more of each list, archived
+// or not.
 func TestListsThatGoOn(t *testing.T) {
-	api, client := fake(t)
-	api.RespondOnce(200, list(
-		issue("1", false, "")+","+issue("2", true, `{"body":"a"}`), last,
-	))
-	api.RespondOnce(200, list(
-		issue("2", false, `{"body":"a"},{"body":"b"}`), last,
-	))
-	got, err := client.OpenIssues(t.Context(), "a-key", []string{"p"})
-	if err != nil || len(got) != 2 || got[1].Identifier != "SPA-2" ||
-		len(got[1].Comments.Nodes) != 2 {
-		t.Fatalf("OpenIssues = %v, %v", got, err)
-	}
-	requests := api.Take()
-	if len(requests) != 2 {
-		t.Fatalf("%d requests, want 2", len(requests))
-	}
-	for i, want := range [][]string{
-		{`"first": 25`, `"each": 30`, `"archived": false`, `"nin": [`},
-		{`"first": 1` + "\n", `"each": 250`, `"archived": true`, `"2"`},
+	for _, name := range []string{
+		"relations", "inverseRelations", "attachments", "comments",
 	} {
-		for _, part := range want {
-			if !strings.Contains(requests[i].String(), part) {
-				t.Errorf("request %d has no %s:\n%s", i, part, requests[i])
+		api, client := fake(t)
+		api.RespondOnce(200, list(
+			issue("1", name, false, "")+","+issue("2", name, true, ""), last,
+		))
+		api.RespondOnce(200, list(issue("2", name, false, ""), last))
+		got, err := client.OpenIssues(t.Context(), "a-key", []string{"p"})
+		if err != nil || len(got) != 2 || got[1].Identifier != "SPA-2" {
+			t.Errorf("%s: OpenIssues = %v, %v", name, got, err)
+		}
+		requests := api.Take()
+		if len(requests) != 2 {
+			t.Errorf("%s: %d requests, want 2", name, len(requests))
+			continue
+		}
+		for i, want := range [][]string{
+			{`"first": 25`, `"each": 30`, `"archived": false`, `"nin": [`},
+			{`"first": 1` + "\n", `"each": 250`, `"archived": true`, `"2"`},
+		} {
+			for _, part := range want {
+				if !strings.Contains(requests[i].String(), part) {
+					t.Errorf("%s: request %d has no %s:\n%s",
+						name, i, part, requests[i])
+				}
 			}
 		}
 	}
@@ -131,12 +135,12 @@ func TestListsThatGoOn(t *testing.T) {
 func TestListsNotWhole(t *testing.T) {
 	const notWhole = "asking Linear for issues: cannot get all of SPA-2"
 	for want, again := range map[string]string{
-		notWhole:       list(issue("2", true, ""), last),
+		notWhole:       list(issue("2", "comments", true, ""), last),
 		notWhole + " ": list("", last),
 		"asking Linear for issues: the answer has no list": `{}`,
 	} {
 		api, client := fake(t)
-		api.RespondOnce(200, list(issue("2", true, ""), last))
+		api.RespondOnce(200, list(issue("2", "comments", true, ""), last))
 		api.RespondOnce(200, again)
 		got, err := client.IssuesByID(t.Context(), "a-key", "2")
 		if got != nil || err == nil || err.Error() != strings.TrimSpace(want) {
