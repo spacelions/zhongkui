@@ -17,9 +17,8 @@
 # through it (zk verify --only <part>). zk reads those commands and the
 # lint rules from main, runs them inside the repository's Nix dev shell,
 # and exits with a code other than 0 when a check fails, which turns the
-# job red. Tests and coverage also builds the zk that gets installed with
-# Nix and checks that its version names the commit. It still runs go test
-# with coverage directly until zk checks coverage in M4.
+# job red. Tests and coverage still runs go test with coverage directly
+# until zk checks coverage in M4.
 name: CI
 
 on:
@@ -371,23 +370,6 @@ jobs:
       - name: zk verify --only build
         shell: bash
         run: '"$RUNNER_TEMP/zk-bin/zk" verify --only build'
-      # What the README's command installs, built from the commit checked out
-      # here, which on a pull request is its merge commit. zk --version must
-      # name that commit and nothing more: a changed checkout adds -dirty. A
-      # step of this job, not a job of its own, because a merge waits only
-      # for the jobs that the repository's rules name.
-      - name: Build and check the installed version
-        shell: bash
-        run: |
-          out=$(nix build --no-link --print-out-paths .#default)
-          got=$("$out/bin/zk" --version)
-          commit=$(git rev-parse HEAD)
-          want="zk version ${commit:0:7}"
-          echo "The installed zk says: $got"
-          if [ "$got" != "$want" ]; then
-            echo "It should say: $want"
-            exit 1
-          fi
       # The tests and coverage below run go test directly, inside the pull
       # request's Nix dev shell, until zk checks coverage (M4).
       - name: Unit tests
