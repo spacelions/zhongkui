@@ -3,7 +3,8 @@
 // removes the kept one.
 //
 // zk uses the key in LINEAR_API_KEY, which cmd/zk reads, when it is more
-// than blanks, and otherwise the one in the keychain. A key is kept only
+// than blanks, and otherwise the one in the keychain, as keychain.Key chooses
+// for every command. A key is kept only
 // after Linear accepted it and the keychain took it, so a refused one leaves
 // the kept one as it was. No error holds a key.
 package auth
@@ -12,31 +13,23 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/spacelions/zhongkui/internal/keychain"
 	"github.com/spacelions/zhongkui/internal/linear"
 )
 
-// service names Linear's key in the keychain.
-const service = "linear"
-
 // Flow runs zk auth. Use New; the zero value can ask Linear nothing.
 type Flow struct {
 	keychain keychain.Keychain
 	linear   linear.Client
-	// envKey is the value of LINEAR_API_KEY without the blanks around it.
+	// envKey is the value of LINEAR_API_KEY.
 	envKey string
 }
 
 // New returns a flow that keeps keys in kc and asks client about them. envKey
-// is the value of LINEAR_API_KEY. New trims it, since HTTP drops the blanks
-// around a header's value: an answer that repeats the key holds it without
-// them, and masking must look for that.
+// is the value of LINEAR_API_KEY.
 func New(kc keychain.Keychain, client linear.Client, envKey string) Flow {
-	return Flow{
-		keychain: kc, linear: client, envKey: strings.TrimSpace(envKey),
-	}
+	return Flow{keychain: kc, linear: client, envKey: envKey}
 }
 
 // Status is what zk auth status reports.
@@ -69,7 +62,7 @@ func (f Flow) Login(ctx context.Context, key string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := f.keychain.Set(ctx, service, key); err != nil {
+	if err := f.keychain.Set(ctx, keychain.Linear, key); err != nil {
 		return "", fmt.Errorf("keeping the key in the keychain: %w", err)
 	}
 	return user.Name, nil
@@ -78,20 +71,16 @@ func (f Flow) Login(ctx context.Context, key string) (string, error) {
 // Status asks Linear about the key that zk would use. It reads the keychain
 // only when LINEAR_API_KEY is empty or only blanks.
 func (f Flow) Status(ctx context.Context) (Status, error) {
-	status := Status{Found: true, FromEnv: f.envKey != ""}
-	key := f.envKey
-	if !status.FromEnv {
-		kept, err := f.keychain.Get(ctx, service)
-		if errors.Is(err, keychain.ErrNotFound) {
-			return Status{}, nil
-		}
-		if err != nil {
-			return Status{}, fmt.Errorf(
-				"reading the Linear key from the keychain: %w", err,
-			)
-		}
-		key = kept
+	key, fromEnv, err := f.keychain.Key(ctx, keychain.Linear, f.envKey)
+	if errors.Is(err, keychain.ErrNotFound) {
+		return Status{}, nil
 	}
+	if err != nil {
+		return Status{}, fmt.Errorf(
+			"reading the Linear key from the keychain: %w", err,
+		)
+	}
+	status := Status{Found: true, FromEnv: fromEnv}
 	user, err := f.linear.Viewer(ctx, key)
 	if errors.Is(err, linear.ErrRefused) {
 		status.Refused = true
@@ -106,7 +95,7 @@ func (f Flow) Status(ctx context.Context) (Status, error) {
 
 // Logout removes the key from the keychain.
 func (f Flow) Logout(ctx context.Context) error {
-	err := f.keychain.Delete(ctx, service)
+	err := f.keychain.Delete(ctx, keychain.Linear)
 	if errors.Is(err, keychain.ErrNotFound) {
 		return errors.New("the keychain holds no Linear key")
 	}

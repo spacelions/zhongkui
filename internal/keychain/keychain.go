@@ -5,6 +5,8 @@
 // An entry is a generic password with the service name zk:<service>, such as
 // zk:linear, and the account name zk, so that
 // security find-generic-password -a zk -s zk:linear finds it from any shell.
+// Key gives the key that zk uses: the one in the service's environment
+// variable, which the caller hands it, before the kept one.
 //
 // security runs by name, from PATH. A key is written through security -i,
 // which reads the command from standard input, so it is never on a command
@@ -24,6 +26,9 @@ import (
 	"strings"
 	"time"
 )
+
+// Linear is the service name of Linear's key.
+const Linear = "linear"
 
 const (
 	// account is the account name of every entry.
@@ -79,6 +84,22 @@ func (Keychain) Get(ctx context.Context, service string) (string, error) {
 		return "", errors.New("security printed no key")
 	}
 	return key, nil
+}
+
+// Key returns the key that zk uses for service: envKey, the value of its
+// environment variable, when that is more than blanks, and otherwise the kept
+// one. It also reports whether the key is envKey. The blanks around envKey are
+// dropped, since HTTP drops those around a header's value: an answer that
+// repeats the key holds it without them, and masking must look for that. The
+// keychain is read only when envKey gives no key.
+func (k Keychain) Key(
+	ctx context.Context, service, envKey string,
+) (string, bool, error) {
+	if key := strings.TrimSpace(envKey); key != "" {
+		return key, true, nil
+	}
+	key, err := k.Get(ctx, service)
+	return key, false, err
 }
 
 // Delete removes the key of service.

@@ -62,6 +62,28 @@ func TestSetGetDelete(t *testing.T) {
 	}
 }
 
+// TestKey checks that the environment's key comes before the kept one, without
+// its blanks, and that the keychain is read only without one.
+func TestKey(t *testing.T) {
+	dir := workDir(t)
+	var k Keychain
+	ctx := t.Context()
+	key, fromEnv, err := k.Key(ctx, Linear, " from-env \n")
+	if err != nil || key != "from-env" || !fromEnv || calls(t, dir) != "" {
+		t.Errorf("Key with an environment key = %q, %v, %v", key, fromEnv, err)
+	}
+	if _, _, err := k.Key(ctx, Linear, " "); !errors.Is(err, ErrNotFound) {
+		t.Errorf("Key without any: %v, want ErrNotFound", err)
+	}
+	if err := k.Set(ctx, Linear, "kept-key"); err != nil {
+		t.Fatalf("Set: %v", err)
+	}
+	key, fromEnv, err = k.Key(ctx, Linear, "")
+	if err != nil || key != "kept-key" || fromEnv {
+		t.Errorf("Key with a kept key = %q, %v, %v", key, fromEnv, err)
+	}
+}
+
 // TestSetRefuses checks every service and key that security -i would split,
 // cut or stop on, and that security does not run for them.
 func TestSetRefuses(t *testing.T) {
