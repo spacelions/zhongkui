@@ -83,7 +83,7 @@ exitcode 2 zk dashboard add zhongkui
 stderr '^zk: HOME is not set'
 exitcode 2 zk dashboard remove zhongkui
 stderr '^zk: HOME is not set'
-exitcode 0 zk version --help
+exitcode 0 zk --version
 
 # A damaged database stops the command, and the error names it.
 env HOME=$WORK/damaged
