@@ -1,0 +1,26 @@
+# SPA-242 AC7: a kept key that Linear now refuses shows as refused in zk auth
+# status.
+
+stdin key.txt
+exitcode 0 zk auth login linear --with-token
+
+linear respond 401 '{"errors":[{"message":"Authentication required, not authenticated"}]}'
+exitcode 1 zk auth status
+cmp stdout want_keychain.txt
+! stderr .
+
+# The same for the key in the environment.
+env LINEAR_API_KEY=lin_api_fake_env
+exitcode 1 zk auth status
+cmp stdout want_env.txt
+! stderr .
+
+# Refused or not, the kept key stays.
+cmp keychain/zk:linear key.txt
+
+-- key.txt --
+lin_api_fake_first
+-- want_keychain.txt --
+linear: Linear refuses the key from the keychain
+-- want_env.txt --
+linear: Linear refuses the key from the environment (LINEAR_API_KEY)

@@ -1,0 +1,35 @@
+# SPA-242 AC3: zk auth logout linear removes the key, and zk auth status then
+# lists no Linear key.
+
+stdin key.txt
+exitcode 0 zk auth login linear --with-token
+rm security.log
+
+exitcode 0 zk auth logout linear
+cmp stdout want_logout.txt
+! stderr .
+! exists keychain/zk:linear
+cmp security.log want_security.txt
+
+linear requests
+exitcode 0 zk auth status
+cmp stdout want_none.txt
+! stderr .
+# With no key, Linear is not asked.
+linear requests
+! stdout .
+
+exitcode 2 zk auth logout linear
+! stdout .
+cmp stderr want_again.txt
+
+-- key.txt --
+lin_api_fake_first
+-- want_logout.txt --
+Removed the Linear key from the keychain.
+-- want_security.txt --
+delete-generic-password -a zk -s zk:linear
+-- want_none.txt --
+No service has a key.
+-- want_again.txt --
+zk: the keychain holds no Linear key

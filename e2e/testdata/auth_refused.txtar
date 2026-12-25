@@ -1,0 +1,38 @@
+# SPA-242 AC2: a key that Linear refuses is not kept, and the error says so
+# without the key.
+
+# Linear answers 401 to a key it refuses.
+linear respond 401 '{"errors":[{"message":"Authentication required, not authenticated","extensions":{"code":"AUTHENTICATION_ERROR"}}]}'
+stdin new.txt
+exitcode 2 zk auth login linear --with-token
+! stdout .
+cmp stderr want_refused.txt
+linear requests
+cmp stdout want_request.txt
+# The keychain was not touched.
+! exists security.log
+! exists keychain
+
+# With a key kept before, a refused new one leaves it in place.
+linear respond 200 '{"data":{"viewer":{"name":"Ada Lovelace"}}}'
+stdin old.txt
+exitcode 0 zk auth login linear --with-token
+linear respond 401 '{"errors":[{"message":"Authentication required, not authenticated"}]}'
+stdin new.txt
+exitcode 2 zk auth login linear --with-token
+! stdout .
+cmp stderr want_refused.txt
+cmp keychain/zk:linear old.txt
+
+-- new.txt --
+lin_api_fake_refused
+-- old.txt --
+lin_api_fake_old
+-- want_refused.txt --
+zk: the key was refused by Linear, so zk did not keep it
+-- want_request.txt --
+POST /graphql
+Authorization: lin_api_fake_refused
+{
+  "query": "{ viewer { name } }"
+}

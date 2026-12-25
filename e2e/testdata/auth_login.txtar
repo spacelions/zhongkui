@@ -1,0 +1,46 @@
+# SPA-242 AC1: zk auth login linear --with-token with a working key keeps it
+# and says that Linear accepted it, naming the Linear user; zk auth status
+# then lists Linear as working, from the keychain.
+
+# The key comes with spaces and line ends around it.
+stdin key.txt
+exitcode 0 zk auth login linear --with-token
+cmp stdout want_login.txt
+! stderr .
+linear requests
+cmp stdout want_request.txt
+cmp keychain/zk:linear want_kept.txt
+cmp security.log want_security.txt
+
+exitcode 0 zk auth status
+cmp stdout want_status.txt
+! stderr .
+linear requests
+cmp stdout want_request.txt
+
+# The help says where the key is kept.
+exitcode 0 zk auth --help
+stdout 'service name zk:linear and the account name zk\.'
+exitcode 0 zk auth
+stdout 'LINEAR_API_KEY'
+stdout 'LINEAR_API_URL'
+stdout 'zk never shows a key\.'
+
+-- key.txt --
+  lin_api_fake_first
+
+-- want_login.txt --
+Linear accepted the key of Ada Lovelace. zk keeps it in the keychain as zk:linear.
+-- want_request.txt --
+POST /graphql
+Authorization: lin_api_fake_first
+{
+  "query": "{ viewer { name } }"
+}
+-- want_kept.txt --
+lin_api_fake_first
+-- want_security.txt --
+-i
+add-generic-password -U -a zk -s zk:linear -w <key>
+-- want_status.txt --
+linear: Linear accepts the key of Ada Lovelace, from the keychain

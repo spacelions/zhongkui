@@ -2,14 +2,17 @@
 //
 // main builds the flows each command runs, on the repository in the
 // current directory, and runs internal/cli with them and the process's
-// arguments and output streams, under a context that Ctrl-C cancels. zk
-// verify's flow runs its declared commands in the Nix dev shell. zk
+// arguments, input and output streams, under a context that Ctrl-C cancels.
+// zk verify's flow runs its declared commands in the Nix dev shell. zk
 // verdict's flow posts through a GitHub client for the API at
 // GITHUB_API_URL, GitHub's public one when that is not set, on the
 // repository that GITHUB_REPOSITORY names; GitHub Actions sets both. main
-// only passes them on, so no other command needs them. When a command
-// returns cli.ErrChecksFailed, as zk verify does when a check fails, it has
-// already written its report, or logged why it could not, and main exits
+// only passes them on, so no other command needs them. zk auth's flow keeps
+// keys in the keychain and asks Linear about them, at LINEAR_API_URL, Linear's
+// own address when that is not set, and uses the key in LINEAR_API_KEY before
+// the kept one. When a command returns cli.ErrChecksFailed, as zk verify does
+// when a check fails and zk auth status when a key is refused, it has already
+// written its report, or logged why it could not, and main exits
 // with code 1. When the command fails in any other way, main prints its
 // error to the standard error stream after "zk: " and exits with code 2:
 // zk could not finish.
@@ -25,9 +28,12 @@ import (
 	"os"
 	"os/signal"
 
+	"github.com/spacelions/zhongkui/internal/auth"
 	"github.com/spacelions/zhongkui/internal/cli"
 	"github.com/spacelions/zhongkui/internal/git"
 	"github.com/spacelions/zhongkui/internal/github"
+	"github.com/spacelions/zhongkui/internal/keychain"
+	"github.com/spacelions/zhongkui/internal/linear"
 	"github.com/spacelions/zhongkui/internal/nix"
 	"github.com/spacelions/zhongkui/internal/verdict"
 	"github.com/spacelions/zhongkui/internal/verify"
@@ -43,10 +49,14 @@ func main() {
 		Args:    os.Args[1:],
 		Stdout:  os.Stdout,
 		Stderr:  os.Stderr,
+		Stdin:   os.Stdin,
 		Verify:  verify.New(git.Repo{Dir: "."}, nix.Shell{}),
 		Verdict: verdict.New(git.Repo{Dir: "."},
 			github.New(os.Getenv("GITHUB_API_URL")),
 			os.Getenv("GITHUB_REPOSITORY")),
+		Auth: auth.New(keychain.Keychain{},
+			linear.New(os.Getenv("LINEAR_API_URL")),
+			os.Getenv("LINEAR_API_KEY")),
 	})
 	stop()
 	if errors.Is(err, cli.ErrChecksFailed) {
