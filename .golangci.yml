@@ -238,9 +238,15 @@ linters:
               desc: judging never imports the outside world
             - pkg: "github.com/spacelions/zhongkui/internal/nix"
               desc: judging never imports the outside world
+            - pkg: "github.com/spacelions/zhongkui/internal/keychain"
+              desc: judging never imports the outside world
+            - pkg: "github.com/spacelions/zhongkui/internal/linear"
+              desc: judging never imports the outside world
             - pkg: "github.com/spacelions/zhongkui/internal/verify"
               desc: dependencies only point down
             - pkg: "github.com/spacelions/zhongkui/internal/verdict"
+              desc: dependencies only point down
+            - pkg: "github.com/spacelions/zhongkui/internal/auth"
               desc: dependencies only point down
             - pkg: "github.com/spacelions/zhongkui/internal/cli"
               desc: dependencies only point down
@@ -262,13 +268,15 @@ linters:
             - pkg: "github.com/spacelions/zhongkui/internal/check"
               desc: check uses language packs, not the other way
 
-        # Outside world: github, git, nix.
+        # Outside world: github, git, nix, keychain, linear.
         outside-world-stays-thin:
           list-mode: lax
           files:
             - "${base-path}/internal/github/**"
             - "${base-path}/internal/git/**"
             - "${base-path}/internal/nix/**"
+            - "${base-path}/internal/keychain/**"
+            - "${base-path}/internal/linear/**"
           deny:
             - pkg: "github.com/spacelions/zhongkui/internal/check"
               desc: the outside world never imports judging
@@ -282,6 +290,8 @@ linters:
               desc: dependencies only point down
             - pkg: "github.com/spacelions/zhongkui/internal/verdict"
               desc: dependencies only point down
+            - pkg: "github.com/spacelions/zhongkui/internal/auth"
+              desc: dependencies only point down
             - pkg: "github.com/spacelions/zhongkui/internal/cli"
               desc: dependencies only point down
         github-alone:
@@ -294,6 +304,10 @@ linters:
               desc: outside-world packages never import each other
             - pkg: "github.com/spacelions/zhongkui/internal/nix"
               desc: outside-world packages never import each other
+            - pkg: "github.com/spacelions/zhongkui/internal/keychain"
+              desc: outside-world packages never import each other
+            - pkg: "github.com/spacelions/zhongkui/internal/linear"
+              desc: outside-world packages never import each other
         git-alone:
           list-mode: lax
           files: ["${base-path}/internal/git/**"]
@@ -301,6 +315,10 @@ linters:
             - pkg: "github.com/spacelions/zhongkui/internal/github"
               desc: outside-world packages never import each other
             - pkg: "github.com/spacelions/zhongkui/internal/nix"
+              desc: outside-world packages never import each other
+            - pkg: "github.com/spacelions/zhongkui/internal/keychain"
+              desc: outside-world packages never import each other
+            - pkg: "github.com/spacelions/zhongkui/internal/linear"
               desc: outside-world packages never import each other
         nix-alone:
           list-mode: lax
@@ -312,8 +330,70 @@ linters:
               desc: outside-world packages never import each other
             - pkg: "github.com/spacelions/zhongkui/internal/git/"
               desc: outside-world packages never import each other
+            - pkg: "github.com/spacelions/zhongkui/internal/keychain"
+              desc: outside-world packages never import each other
+            - pkg: "github.com/spacelions/zhongkui/internal/linear"
+              desc: outside-world packages never import each other
+        keychain-alone:
+          list-mode: lax
+          files: ["${base-path}/internal/keychain/**"]
+          deny:
+            - pkg: "github.com/spacelions/zhongkui/internal/github"
+              desc: outside-world packages never import each other
+            - pkg: "github.com/spacelions/zhongkui/internal/git$"
+              desc: outside-world packages never import each other
+            - pkg: "github.com/spacelions/zhongkui/internal/git/"
+              desc: outside-world packages never import each other
+            - pkg: "github.com/spacelions/zhongkui/internal/nix"
+              desc: outside-world packages never import each other
+            - pkg: "github.com/spacelions/zhongkui/internal/linear"
+              desc: outside-world packages never import each other
+        linear-alone:
+          list-mode: lax
+          files: ["${base-path}/internal/linear/**"]
+          deny:
+            - pkg: "github.com/spacelions/zhongkui/internal/github"
+              desc: outside-world packages never import each other
+            - pkg: "github.com/spacelions/zhongkui/internal/git$"
+              desc: outside-world packages never import each other
+            - pkg: "github.com/spacelions/zhongkui/internal/git/"
+              desc: outside-world packages never import each other
+            - pkg: "github.com/spacelions/zhongkui/internal/nix"
+              desc: outside-world packages never import each other
+            - pkg: "github.com/spacelions/zhongkui/internal/keychain"
+              desc: outside-world packages never import each other
 
-        # Only the outside world starts processes or makes HTTP calls.
+        # Shared by the API clients: httpapi.
+        httpapi-only-in-clients:
+          list-mode: lax
+          files:
+            - "!${base-path}/internal/github/**"
+            - "!${base-path}/internal/linear/**"
+            - "!${base-path}/internal/httpapi/**"
+          deny:
+            - pkg: "github.com/spacelions/zhongkui/internal/httpapi"
+              desc: only the API clients import the shared request code
+        httpapi-alone:
+          list-mode: lax
+          files: ["${base-path}/internal/httpapi/**"]
+          # testutil-only-in-tests keeps testutil to the tests.
+          allow:
+            - "github.com/spacelions/zhongkui/internal/httpapi$"
+            - "github.com/spacelions/zhongkui/internal/httpapi/"
+            - "github.com/spacelions/zhongkui/internal/testutil$"
+            - "github.com/spacelions/zhongkui/internal/testutil/"
+          deny:
+            - pkg: "github.com/spacelions/zhongkui$"
+              desc: the shared request code imports nothing else of zk
+            - pkg: "github.com/spacelions/zhongkui/"
+              desc: the shared request code imports nothing else of zk
+            - pkg: "os/exec"
+              desc: the shared request code never starts a process
+            - pkg: "golang.org/x/sys/execabs"
+              desc: the shared request code never starts a process
+
+        # Only the outside world starts processes or makes HTTP calls;
+        # httpapi makes the calls of its API clients.
         processes-and-http-stay-outside:
           list-mode: lax
           files:
@@ -321,6 +401,9 @@ linters:
             - "!${base-path}/internal/github/**"
             - "!${base-path}/internal/git/**"
             - "!${base-path}/internal/nix/**"
+            - "!${base-path}/internal/keychain/**"
+            - "!${base-path}/internal/linear/**"
+            - "!${base-path}/internal/httpapi/**"
             - "!${base-path}/internal/testutil/**"
           deny:
             - pkg: "os/exec"
@@ -330,12 +413,13 @@ linters:
             - pkg: "net/http"
               desc: only the outside-world packages make HTTP calls
 
-        # Flow: verify, verdict.
+        # Flow: verify, verdict, auth.
         flows-stay-below-cli:
           list-mode: lax
           files:
             - "${base-path}/internal/verify/**"
             - "${base-path}/internal/verdict/**"
+            - "${base-path}/internal/auth/**"
           deny:
             - pkg: "github.com/spacelions/zhongkui/internal/cli"
               desc: dependencies only point down
@@ -345,11 +429,23 @@ linters:
           deny:
             - pkg: "github.com/spacelions/zhongkui/internal/verdict"
               desc: flow packages never import each other
+            - pkg: "github.com/spacelions/zhongkui/internal/auth"
+              desc: flow packages never import each other
         verdict-alone:
           list-mode: lax
           files: ["${base-path}/internal/verdict/**"]
           deny:
             - pkg: "github.com/spacelions/zhongkui/internal/verify"
+              desc: flow packages never import each other
+            - pkg: "github.com/spacelions/zhongkui/internal/auth"
+              desc: flow packages never import each other
+        auth-alone:
+          list-mode: lax
+          files: ["${base-path}/internal/auth/**"]
+          deny:
+            - pkg: "github.com/spacelions/zhongkui/internal/verify"
+              desc: flow packages never import each other
+            - pkg: "github.com/spacelions/zhongkui/internal/verdict"
               desc: flow packages never import each other
 
         # Support.
@@ -405,6 +501,12 @@ linters:
               desc: testutil holds generic helpers, not product code
             - pkg: "github.com/spacelions/zhongkui/internal/nix"
               desc: testutil holds generic helpers, not product code
+            - pkg: "github.com/spacelions/zhongkui/internal/keychain"
+              desc: testutil holds generic helpers, not product code
+            - pkg: "github.com/spacelions/zhongkui/internal/linear"
+              desc: testutil holds generic helpers, not product code
+            - pkg: "github.com/spacelions/zhongkui/internal/auth"
+              desc: testutil holds generic helpers, not product code
 
         # Entry: cli defines commands and calls flows. cmd/zk builds the
         # outside-world clients and the flows and hands them to cli.
@@ -421,6 +523,10 @@ linters:
             - pkg: "github.com/spacelions/zhongkui/internal/git/"
               desc: cli reaches the outside world only through flows
             - pkg: "github.com/spacelions/zhongkui/internal/nix"
+              desc: cli reaches the outside world only through flows
+            - pkg: "github.com/spacelions/zhongkui/internal/keychain"
+              desc: cli reaches the outside world only through flows
+            - pkg: "github.com/spacelions/zhongkui/internal/linear"
               desc: cli reaches the outside world only through flows
             - pkg: "github.com/spacelions/zhongkui/internal/check"
               desc: cli reaches judging only through flows
@@ -452,6 +558,9 @@ linters:
         # - Outside world: one package per outside system, named after it,
         #   such as internal/git, github and nix. It makes no decisions.
         #   These never import each other or judging.
+        # - Shared by the API clients: internal/httpapi, the request code that
+        #   internal/github and internal/linear share, below the outside world.
+        #   Nothing else may import it.
         # - Support: internal/testutil for shared test helpers, and e2e/ for
         #   the end-to-end tests.
         # A new directory is registered here and in the rules of its layer.
@@ -471,6 +580,10 @@ linters:
             - "!${base-path}/internal/github/**"
             - "!${base-path}/internal/git/**"
             - "!${base-path}/internal/nix/**"
+            - "!${base-path}/internal/httpapi/**"
+            - "!${base-path}/internal/keychain/**"
+            - "!${base-path}/internal/linear/**"
+            - "!${base-path}/internal/auth/**"
             - "!${base-path}/internal/testutil/**"
             - "!${base-path}/analyzers/**"
             - "!${base-path}/e2e/**"
@@ -518,6 +631,14 @@ linters:
             - "github.com/spacelions/zhongkui/internal/git/"
             - "github.com/spacelions/zhongkui/internal/nix$"
             - "github.com/spacelions/zhongkui/internal/nix/"
+            - "github.com/spacelions/zhongkui/internal/httpapi$"
+            - "github.com/spacelions/zhongkui/internal/httpapi/"
+            - "github.com/spacelions/zhongkui/internal/keychain$"
+            - "github.com/spacelions/zhongkui/internal/keychain/"
+            - "github.com/spacelions/zhongkui/internal/linear$"
+            - "github.com/spacelions/zhongkui/internal/linear/"
+            - "github.com/spacelions/zhongkui/internal/auth$"
+            - "github.com/spacelions/zhongkui/internal/auth/"
             - "github.com/spacelions/zhongkui/internal/testutil$"
             - "github.com/spacelions/zhongkui/internal/testutil/"
             - "github.com/spacelions/zhongkui/analyzers$"
@@ -565,7 +686,7 @@ linters:
       # packages; G204 would flag every call.
       - linters: [gosec]
         text: "G204"
-        path: "^internal/(git|nix)/"
+        path: "^internal/(git|keychain|nix)/"
       # Flow, outside-world and test-helper packages read files at paths
       # they are given.
       - linters: [gosec]
