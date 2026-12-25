@@ -2,7 +2,21 @@
 
 zhongkui verifies code written by AI agents. It checks for evidence of two things: that every acceptance criterion works, and that the structure hasn't drifted.
 
-See [AGENTS.md](AGENTS.md) for what it is, who it is for, and what it will not do. zhongkui is a work in progress: there is nothing to install yet.
+See [AGENTS.md](AGENTS.md) for what it is, who it is for, and what it will not do. zhongkui is a work in progress.
+
+## Install
+
+You need Nix with flakes enabled. Install `zk`:
+
+```sh
+nix profile add github:spacelions/zhongkui
+```
+
+Update it to main's newest version:
+
+```sh
+nix profile upgrade zhongkui
+```
 
 ## Why "zhongkui"
 
