@@ -2,6 +2,6 @@ The sensitive areas are listed under "Security" in `AGENTS.md`.
 
 A change matches the scan rules when it:
 
-- changes `.github/workflows/**`, `.zhongkui/**`, `.golangci.yml`, `analyzers/**`, `.gitleaks.toml`, `.gitleaksignore`, `**/.gitattributes`, `hk.pkl`, `flake.nix`, `flake.lock`, `go.mod` or `go.sum`;
+- changes `.github/workflows/**`, `.zhongkui/**`, `.golangci.yml`, `analyzers/**`, `.gitleaks.toml`, `.gitleaksignore`, `**/.gitattributes`, `hk.pkl`, `flake.nix`, `flake.lock`, `go.mod`, `go.sum` or `go.mod.sri`;
 - changes `internal/github`, `internal/git`, `internal/verdict`, `internal/nix`, `internal/config`, `internal/httpapi`, `internal/keychain`, `internal/linear`, `internal/auth` or `internal/check/protected.go`;
 - adds or changes code that uses `os/exec`, `net/http`, `os.Getenv` or `os.LookupEnv`, or that reads a token or a file the pull request supplies.
