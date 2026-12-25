@@ -1,0 +1,54 @@
+# SPA-260 AC2: zk dashboard lists every unfinished issue of the followed
+# projects, those in Backlog included, over as many pages as Linear answers,
+# the latest status change first.
+
+env HOME=$WORK/home
+env TZ=UTC
+env LINEAR_API_KEY=lin_api_fake_env
+exec git init -q zhongkui
+exec git -C zhongkui remote add origin git@github.com:spacelions/zhongkui.git
+
+linear answers projects.json page1.json page2.json
+exitcode 0 zk dashboard add zhongkui --project zhongkui --project infra
+linear requests
+
+linear answers page1.json page2.json
+exitcode 0 zk dashboard
+cmp stdout list.txt
+! stderr .
+
+# zk asked for what is not finished, in both projects, and for the second page
+# from where the first ended.
+linear requests
+cp stdout requests.txt
+grep '"nin": \[\n +"completed",\n +"canceled",\n +"duplicate"' requests.txt
+grep '"in": \[\n +"p1",\n +"p2"\n' requests.txt
+grep '"after": "c1"' requests.txt
+
+# The times are in the user's time zone.
+env TZ=Asia/Tokyo
+linear answers page1.json page2.json
+exitcode 0 zk dashboard
+stdout '^SPA-12 +infra +Spec +2026-12-24 18:00 +Second page$'
+
+-- list.txt --
+zk follows spacelions/zhongkui with the Linear project infra
+zk follows spacelions/zhongkui with the Linear project zhongkui
+
+SPA-4   zhongkui  In Progress  2026-12-25 09:00  Newest
+SPA-12  infra     Spec         2026-12-24 09:00  Second page
+SPA-3   zhongkui  Backlog      2026-12-22 09:00  Same time, later ID
+SPA-7   zhongkui  Backlog      2026-12-22 09:00  Same time, later still
+SPA-9   zhongkui  Todo                           No history
+-- projects.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[
+{"id":"p1","name":"zhongkui"},{"id":"p2","name":"infra"}]}}}
+-- page1.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":true,"endCursor":"c1"},"nodes":[
+{"id":"i7","identifier":"SPA-7","title":"Same time, later still","project":{"id":"p1","name":"zhongkui"},"state":{"name":"Backlog","type":"backlog"},"stateHistory":{"nodes":[{"startedAt":"2026-12-22T09:00:00Z"}]}},
+{"id":"i9","identifier":"SPA-9","title":"No history","project":{"id":"p1","name":"zhongkui"},"state":{"name":"Todo","type":"unstarted"},"stateHistory":{"nodes":[]}},
+{"id":"i4","identifier":"SPA-4","title":"Newest","project":{"id":"p1","name":"zhongkui"},"state":{"name":"In Progress","type":"started"},"stateHistory":{"nodes":[{"startedAt":"2026-12-25T09:00:00Z"}]}}]}}}
+-- page2.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[
+{"id":"i3","identifier":"SPA-3","title":"Same time, later ID","project":{"id":"p1","name":"zhongkui"},"state":{"name":"Backlog","type":"backlog"},"stateHistory":{"nodes":[{"startedAt":"2026-12-22T09:00:00Z"}]}},
+{"id":"i12","identifier":"SPA-12","title":"Second page","project":{"id":"p2","name":"infra"},"state":{"name":"Spec","type":"backlog"},"stateHistory":{"nodes":[{"startedAt":"2026-12-24T09:00:00Z"}]}}]}}}

@@ -104,12 +104,14 @@ func open(ctx context.Context, home string) (store, error) {
 		RawQuery: "_busy_timeout=5000&_txlock=immediate",
 	}
 	db, err := sql.Open("sqlite", address.String())
+	if err == nil {
+		s.db = db
+		if _, err = db.ExecContext(ctx, schema); err != nil {
+			err = errors.Join(err, s.close())
+		}
+	}
 	if err != nil {
 		return store{}, s.failed(err)
-	}
-	s.db = db
-	if _, err := db.ExecContext(ctx, schema); err != nil {
-		return store{}, errors.Join(s.failed(err), s.close())
 	}
 	return s, nil
 }

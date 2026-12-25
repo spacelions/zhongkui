@@ -109,7 +109,7 @@ func (f Flow) Look(ctx context.Context, id string) (view View, err error) {
 	}
 	var failure error
 	if len(before.Following) > 0 {
-		failure, err = f.refresh(ctx, s, before.projects())
+		failure, err = f.refresh(ctx, s, before)
 		if err != nil {
 			return View{}, err
 		}
@@ -142,19 +142,16 @@ func shown(ctx context.Context, s store, id string) (View, error) {
 	return view, err
 }
 
-// refresh asks Linear about the open issues of projects and keeps the answers.
-// When Linear gives no answer, nothing is written and failure says why.
+// refresh asks Linear about the open issues of what stored follows, and keeps
+// the answers. When Linear gives no answer, nothing is written and failure
+// says why.
 func (f Flow) refresh(
-	ctx context.Context, s store, projects []string,
+	ctx context.Context, s store, stored View,
 ) (failure, err error) {
-	stored, err := read[[]linear.Issue](ctx, s, openQuery, document{projects})
-	if err != nil {
-		return nil, err
-	}
 	var changes []change
 	key, failure := f.key(ctx)
 	if failure == nil {
-		changes, failure = f.ask(ctx, key, projects, stored)
+		changes, failure = f.ask(ctx, key, stored.projects(), stored.Issues)
 	}
 	// Ctrl-C is an error, not a failure of Linear.
 	if ctx.Err() != nil {

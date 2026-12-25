@@ -1,0 +1,116 @@
+# SPA-260 AC1: zk dashboard add follows the repository of a folder with the
+# Linear project that most of the issues linking its pull requests are in, says
+# how many are, and replaces the repository's projects when typed again. zk
+# dashboard remove ends following it, and what the store has stays. zk
+# dashboard names all that is followed, and says how to add while nothing is.
+
+env HOME=$WORK/home
+env TZ=UTC
+env LINEAR_API_KEY=lin_api_fake_env
+exec git init -q zhongkui
+exec git -C zhongkui remote add origin git@github.com:spacelions/zhongkui.git
+exec git init -q infra
+exec git -C infra remote add origin https://github.com/spacelions/infra
+
+# Nothing is followed: zk says how to add, and asks Linear nothing.
+exitcode 0 zk dashboard
+cmp stdout nothing.txt
+! stderr .
+linear requests
+! stdout .
+
+# The current folder. Issue a links two pull requests and counts once; d is in
+# no project.
+cd zhongkui
+linear answers $WORK/links.json $WORK/open.json
+exitcode 0 zk dashboard add
+cmp stdout $WORK/added.txt
+! stderr .
+cd $WORK
+linear requests
+stdout '"url": "//github.com/spacelions/zhongkui/pull/"'
+
+# A folder named after the command. Two projects have as many: the first by
+# name is taken.
+linear answers tie.json open.json
+exitcode 0 zk dashboard add infra
+cmp stdout tied.txt
+
+linear answers open.json
+exitcode 0 zk dashboard
+cmp stdout both.txt
+
+# Typed again, add replaces the repository's projects.
+linear answers moved.json open.json
+exitcode 0 zk dashboard add zhongkui
+stdout '^zk follows spacelions/zhongkui with the Linear project next$'
+stdout '^1 of the 1 issues that link its pull requests are in that project\.$'
+store
+stdout '^following: spacelions/zhongkui\|p9\|next$'
+! stdout '^following: spacelions/zhongkui\|p1\|'
+stdout '^following: spacelions/infra\|p2\|infra$'
+
+# remove ends following, whatever the case of the name, asks Linear nothing
+# and keeps the issues. Typed again, it says the same.
+exec git -C zhongkui remote set-url origin git@github.com:SpaceLions/ZhongKui.git
+linear requests
+cd zhongkui
+exitcode 0 zk dashboard remove
+stdout '^zk does not follow SpaceLions/ZhongKui now\.$'
+exitcode 0 zk dashboard remove
+stdout '^zk does not follow SpaceLions/ZhongKui now\.$'
+cd $WORK
+linear requests
+! stdout .
+exitcode 0 zk dashboard remove infra
+stdout '^zk does not follow spacelions/infra now\.$'
+exitcode 0 zk dashboard
+cmp stdout nothing.txt
+store
+! stdout '^following:'
+stdout '^issues: i1\|SPA-1\|p1\|\|'
+
+# A folder whose origin is not on github.com, one without origin and one that
+# is not there. The address, which can hold a password, is not repeated.
+exec git -C infra remote set-url origin https://me:hunter2@example.com/a/b
+exitcode 2 zk --verbose dashboard add infra
+stderr '^zk: the remote origin is not a repository on github\.com$'
+! stderr hunter2
+exitcode 2 zk dashboard remove infra
+stderr '^zk: the remote origin is not a repository on github\.com$'
+exec git -C infra remote remove origin
+exitcode 2 zk dashboard add infra
+stderr '^zk: git remote: .*origin'
+exitcode 2 zk dashboard add no-such-folder
+stderr '^zk: git remote: .*no-such-folder'
+
+-- nothing.txt --
+zk follows nothing yet. Type zk dashboard add in a repository's folder, or name the folder after it.
+-- added.txt --
+zk follows spacelions/zhongkui with the Linear project zhongkui
+2 of the 4 issues that link its pull requests are in that project.
+-- tied.txt --
+zk follows spacelions/infra with the Linear project infra
+1 of the 2 issues that link its pull requests are in that project.
+-- both.txt --
+zk follows spacelions/infra with the Linear project infra
+zk follows spacelions/zhongkui with the Linear project zhongkui
+
+SPA-1  zhongkui  Backlog  2026-12-20 10:00  First
+-- links.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[
+{"issue":{"id":"a","project":{"id":"p1","name":"zhongkui"}}},
+{"issue":{"id":"a","project":{"id":"p1","name":"zhongkui"}}},
+{"issue":{"id":"b","project":{"id":"p1","name":"zhongkui"}}},
+{"issue":{"id":"c","project":{"id":"p2","name":"infra"}}},
+{"issue":{"id":"d","project":null}}]}}}
+-- tie.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[
+{"issue":{"id":"e","project":{"id":"p3","name":"zeta"}}},
+{"issue":{"id":"f","project":{"id":"p2","name":"infra"}}}]}}}
+-- moved.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[
+{"issue":{"id":"g","project":{"id":"p9","name":"next"}}}]}}}
+-- open.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[
+{"id":"i1","identifier":"SPA-1","title":"First","project":{"id":"p1","name":"zhongkui"},"state":{"name":"Backlog","type":"backlog"},"stateHistory":{"nodes":[{"startedAt":"2026-12-20T10:00:00Z"}]}}]}}}

@@ -1,0 +1,157 @@
+package dashboard
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"strings"
+	"testing"
+
+	"github.com/spacelions/zhongkui/internal/keychain"
+	"github.com/spacelions/zhongkui/internal/linear"
+	"github.com/spacelions/zhongkui/internal/testutil"
+)
+
+// following is a stored row that follows project p.
+const following = `insert into following values ('o/r', 'p', 'one')`
+
+// broken is a stored issue of project whose text is not JSON.
+func broken(project string) string {
+	return `insert into issues values ('b', 'SPA-2', '` + project +
+		`', '', 'not JSON')`
+}
+
+// run makes each statement on the store in home.
+func run(t *testing.T, home string, statements ...string) {
+	t.Helper()
+	s := opened(t, home)
+	for _, statement := range statements {
+		if err := s.write(t.Context(), change{statement: statement}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// flow returns a flow on home whose Linear does meanwhile and then answers
+// each request with status and body.
+func flow(
+	t *testing.T, home string, status int, body string, meanwhile func(),
+) Flow {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(
+		func(w http.ResponseWriter, _ *http.Request) {
+			meanwhile()
+			w.WriteHeader(status)
+			_, _ = io.WriteString(w, body)
+		},
+	))
+	t.Cleanup(server.Close)
+	return New(keychain.Keychain{}, linear.New(server.URL),
+		"lin_api_fake_unit", home)
+}
+
+// one is an answer with one issue, whose ID is id.
+func one(id string) string {
+	return `{"data":{"list":{"pageInfo":{},"nodes":[{"id":"` + id +
+		`","identifier":"SPA-1","project":{"id":"p","name":"one"}}]}}}`
+}
+
+// TestEmptyID checks that an issue without an ID is an error, and that nothing
+// of its answer is written.
+func TestEmptyID(t *testing.T) {
+	home := t.TempDir()
+	run(t, home, following)
+	_, err := flow(t, home, 200, one(""), func() {}).Look(t.Context(), "")
+	if err == nil || !strings.Contains(err.Error(), "zk.db") {
+		t.Fatal(err)
+	}
+	view, err := read[View](t.Context(), opened(t, home), viewQuery)
+	if err != nil || len(view.Issues) != 0 || !view.Linear.Answered.IsZero() {
+		t.Error("something was written:", view, err)
+	}
+}
+
+// TestCtrlC checks that canceling while zk waits for Linear is an error, not
+// an answer that Linear did not give.
+func TestCtrlC(t *testing.T) {
+	home := t.TempDir()
+	run(t, home, following)
+	ctx, cancel := context.WithCancel(t.Context())
+	_, err := flow(t, home, 200, one("a"), cancel).Look(ctx, "")
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("Look: %v", err)
+	}
+}
+
+// newRepo makes a repository whose origin is o/r on GitHub, with the machine's
+// git settings kept out.
+func newRepo(t *testing.T) string {
+	t.Helper()
+	testutil.ClearRepoEnv(t)
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	dir := t.TempDir()
+	for _, args := range [][]string{
+		{"init", "-q"},
+		{"remote", "add", "origin", "git@github.com:o/r.git"},
+	} {
+		cmd := exec.CommandContext(t.Context(), "git", args...)
+		cmd.Dir = dir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	return dir
+}
+
+// TestStoreBrokenBefore checks that a stored issue that cannot be read stops
+// the commands that read it.
+func TestStoreBrokenBefore(t *testing.T) {
+	repo := newRepo(t)
+	// The issue of p is read with what is followed, and the one of q, which
+	// is not, only once add takes q.
+	for name, project := range map[string]string{
+		"followed":     "p",
+		"not followed": "q",
+	} {
+		home := t.TempDir()
+		run(t, home, following, broken(project))
+		f := flow(t, home, 200, `{"data":{"list":{"pageInfo":{},"nodes":[`+
+			`{"id":"`+project+`","name":"one"}]}}}`, func() {})
+		_, err := f.Add(t.Context(), repo, []string{"one"})
+		if err == nil || !strings.Contains(err.Error(), "JSON") {
+			t.Errorf("%s: Add: %v", name, err)
+		}
+		_, err = f.Look(t.Context(), "SPA-2")
+		if err == nil {
+			t.Errorf("%s: Look worked", name)
+		}
+	}
+}
+
+// TestStoreBrokenMeanwhile checks that a database that another program broke
+// while zk waited for Linear is an error, whether zk then writes or reads.
+func TestStoreBrokenMeanwhile(t *testing.T) {
+	for name, c := range map[string]struct {
+		status    int
+		statement string
+	}{
+		"write": {200, `drop table issues`},
+		"read":  {500, `update issues set issue = 'not JSON'`},
+	} {
+		home := t.TempDir()
+		run(t, home, following,
+			`insert into issues values ('a', 'SPA-1', 'p', '', '{}')`)
+		f := flow(t, home, c.status, one("a"), func() {
+			run(t, home, c.statement)
+		})
+		if _, err := f.Look(t.Context(), ""); err == nil ||
+			!strings.Contains(err.Error(), "zk.db") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}

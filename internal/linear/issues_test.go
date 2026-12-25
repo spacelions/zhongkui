@@ -100,9 +100,11 @@ func issue(id string, more bool, comments string) string {
 func TestListsThatGoOn(t *testing.T) {
 	api, client := fake(t)
 	api.RespondOnce(200, list(
-		issue("1", false, "")+","+issue("2", true, `{"body":"a"}`), last))
+		issue("1", false, "")+","+issue("2", true, `{"body":"a"}`), last,
+	))
 	api.RespondOnce(200, list(
-		issue("2", false, `{"body":"a"},{"body":"b"}`), last))
+		issue("2", false, `{"body":"a"},{"body":"b"}`), last,
+	))
 	got, err := client.OpenIssues(t.Context(), "a-key", []string{"p"})
 	if err != nil || len(got) != 2 || got[1].Identifier != "SPA-2" ||
 		len(got[1].Comments.Nodes) != 2 {
@@ -148,7 +150,8 @@ func TestLinkingIssues(t *testing.T) {
 	api, client := fake(t)
 	const one = `{"issue":{"id":"a","project":{"id":"p","name":"n"}}}`
 	api.RespondOnce(200, list(
-		one+","+one+`,{"issue":{"id":"b","project":null}}`, last))
+		one+","+one+`,{"issue":{"id":"b","project":null}}`, last,
+	))
 	got, err := client.LinkingIssues(t.Context(), "a-key", "o/r")
 	if err != nil || len(got) != 2 || got["a"] != (Project{"p", "n"}) ||
 		got["b"] != (Project{}) {

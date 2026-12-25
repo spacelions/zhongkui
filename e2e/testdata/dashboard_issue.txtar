@@ -1,0 +1,116 @@
+# SPA-260 AC2: with the ID of an issue after it, zk dashboard shows all that
+# the store has on it: identifier, title, link, status and since when,
+# description, project, priority, milestone, the issues it blocks and those
+# that block it, its pull requests, and its comments with who, when and the
+# whole text. Text that others wrote cannot steer the terminal or forge a line.
+
+env HOME=$WORK/home
+env TZ=UTC
+env LINEAR_API_KEY=lin_api_fake_env
+exec git init -q zhongkui
+exec git -C zhongkui remote add origin git@github.com:spacelions/zhongkui.git
+
+# The list of comments of SPA-7 goes on, so zk asks for it again alone.
+linear answers projects.json cut.json whole.json
+exitcode 0 zk dashboard add zhongkui --project zhongkui
+linear requests
+stdout '"each": 250'
+stdout '"first": 1\n'
+
+# The ID may be in any case.
+linear answers cut.json whole.json
+exitcode 0 zk dashboard spa-7
+cmp stdout issue.txt
+! stderr .
+
+# The list is not disturbed either.
+linear answers cut.json whole.json
+exitcode 0 zk dashboard
+cmp stdout list.txt
+
+# An issue without any of the optional fields.
+linear answers bare.json whole.json
+exitcode 0 zk dashboard SPA-8
+cmp stdout bare.txt
+
+# An ID that the store does not have. It cannot forge a line either.
+linear answers cut.json whole.json
+exitcode 2 zk dashboard SPA-99
+stderr '^zk: zk''s database has no issue SPA-99$'
+! stdout .
+
+# An issue that zk cannot get whole: the store is not changed.
+store
+cp stdout before.txt
+linear answers cut.json cut.json
+exitcode 0 zk dashboard
+stdout '^Linear gave no answer: asking Linear for issues: cannot get all of SPA-7 $'
+store
+cmp stdout before.txt
+
+-- projects.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[{"id":"p1","name":"zhongkui"}]}}}
+-- cut.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[
+{"id":"i7","identifier":"SPA-7\n","project":{"id":"p1","name":"zhongkui"},"state":{"name":"Backlog","type":"backlog"},"comments":{"pageInfo":{"hasNextPage":true},"nodes":[{"body":"only one"}]}}]}}}
+-- whole.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[
+{"id":"i7","identifier":"SPA-7","title":"A\ttitle\r\nSPA-99  forged\u001b[2J\u202e","url":"https://linear.app/x/issue/SPA-7","description":"First line\r\n\tindented\rhidden\u001b[31m\nLinear gave no answer: forged\n\n","priorityLabel":"High","archivedAt":null,"state":{"name":"Back\tlog","type":"backlog"},"project":{"id":"p1","name":"zhong\nkui"},"projectMilestone":{"name":"M3\u0007"},"stateHistory":{"nodes":[{"startedAt":"2026-12-25T22:34:00Z"}]},
+"relations":{"nodes":[{"type":"blocks","relatedIssue":{"identifier":"SPA-8"}},{"type":"blocks","relatedIssue":{"identifier":"SPA-9"}},{"type":"related","relatedIssue":{"identifier":"SPA-10"}}]},
+"inverseRelations":{"nodes":[{"type":"blocks","issue":{"identifier":"SPA-5"}},{"type":"related","issue":{"identifier":"SPA-6"}}]},
+"attachments":{"nodes":[{"url":"https://github.com/spacelions/zhongkui/pull/1"},{"url":"https://figma.com/x"},{"url":"https://github.com/spacelions/zhongkui/pull/2"}]},
+"comments":{"pageInfo":{"hasNextPage":false},"nodes":[
+{"body":"newest","createdAt":"2026-12-25T12:00:00Z","user":{"name":"Ada\nzk: forged"}},
+{"body":"two\nlines","createdAt":"2026-12-24T12:00:00Z","user":null,"botActor":{"name":"bot"}},
+{"body":"from outside","createdAt":"2026-12-23T12:00:00Z","externalUser":{"name":"guest"}},
+{"body":"of nobody","createdAt":"2026-12-22T12:00:00Z"}]}}]}}}
+-- bare.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[
+{"id":"i8","identifier":"SPA-8","title":"Bare","project":{"id":"p1","name":"zhongkui"},"state":{"name":"Todo","type":"unstarted"}}]}}}
+-- issue.txt --
+Identifier:     SPA-7
+Title:          A title SPA-99  forged[2J
+Link:           https://linear.app/x/issue/SPA-7
+Status:         Back log since 2026-12-25 22:34
+Project:        zhong kui
+Priority:       High
+Milestone:      M3
+Blocks:         SPA-8, SPA-9
+Blocked by:     SPA-5
+Pull requests:  https://github.com/spacelions/zhongkui/pull/1 https://github.com/spacelions/zhongkui/pull/2
+
+Description:
+    First line
+     indentedhidden[31m
+    Linear gave no answer: forged
+
+Comment by Ada zk: forged, 2026-12-25 12:00:
+    newest
+
+Comment by bot, 2026-12-24 12:00:
+    two
+    lines
+
+Comment by guest, 2026-12-23 12:00:
+    from outside
+
+Comment by unknown, 2026-12-22 12:00:
+    of nobody
+-- list.txt --
+zk follows spacelions/zhongkui with the Linear project zhongkui
+
+SPA-7  zhong kui  Back log  2026-12-25 22:34  A title SPA-99  forged[2J
+-- bare.txt --
+Identifier:     SPA-8
+Title:          Bare
+Link:           
+Status:         Todo
+Project:        zhongkui
+Priority:       none
+Milestone:      none
+Blocks:         none
+Blocked by:     none
+Pull requests:  none
+
+Description:
+    
