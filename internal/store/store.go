@@ -4,7 +4,7 @@
 // that, and hands the answers to this package.
 //
 // The database is one SQLite file, Library/Application Support/zk/zk.db below
-// the user's home folder, in a folder that only the user can enter. Each write
+// the user's home folder, and only the user can read it. Each write
 // is one transaction, so the database has all of it or nothing. Nothing is ever
 // cleared out of the issues. A service's key is never stored.
 package store
@@ -66,13 +66,14 @@ func (d document) Value() (driver.Value, error) {
 	return string(text), err
 }
 
-// Open opens the database below home, and makes it when it is missing. Only
-// the user can enter its folder. A second zk waits for the first one's write,
-// up to 5 seconds, instead of failing.
+// Open opens the database below home, an absolute path, and makes it when it
+// is missing. Only the user can enter the folder that Open makes, or read the
+// file, whatever the folder's mode is. A second zk waits for the first one's
+// write, up to 5 seconds, instead of failing.
 func Open(ctx context.Context, home string) (Store, error) {
-	if home == "" {
-		return Store{}, errors.New("HOME is not set: zk keeps its database " +
-			"in the user's Library")
+	if !filepath.IsAbs(home) {
+		return Store{}, errors.New("HOME is not set to an absolute path: zk " +
+			"keeps its database in the user's Library")
 	}
 	dir := filepath.Join(home, "Library", "Application Support", "zk")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -86,7 +87,10 @@ func Open(ctx context.Context, home string) (Store, error) {
 	db, err := sql.Open("sqlite", address.String())
 	if err == nil {
 		s.db = db
-		if _, err = db.ExecContext(ctx, schema); err != nil {
+		if _, err = db.ExecContext(ctx, schema); err == nil {
+			err = os.Chmod(s.path, 0o600)
+		}
+		if err != nil {
 			err = errors.Join(err, s.Close())
 		}
 	}

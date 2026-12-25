@@ -75,6 +75,31 @@ func TestWriteAllOrNothing(t *testing.T) {
 	}
 }
 
+// TestOpenPrivate checks that only the user can read the database, also in a
+// folder that was there before and is open to all, and that a home that is not
+// an absolute path is refused like an empty one.
+func TestOpenPrivate(t *testing.T) {
+	home := t.TempDir()
+	dir := filepath.Join(home, "Library", "Application Support", "zk")
+	// Chmod, since the umask may take bits from what MkdirAll makes.
+	err := errors.Join(os.MkdirAll(dir, 0o755), os.Chmod(dir, 0o755))
+	if err != nil {
+		t.Fatal(err)
+	}
+	opened(t, home)
+	info, err := os.Stat(filepath.Join(dir, "zk.db"))
+	if err != nil || info.Mode().Perm() != 0o600 {
+		t.Error("the database:", info.Mode(), err)
+	}
+	t.Chdir(t.TempDir())
+	for _, bad := range []string{"", "localhost"} {
+		_, err := Open(t.Context(), bad)
+		if err == nil || !strings.HasPrefix(err.Error(), "HOME is not set") {
+			t.Errorf("Open(%q): %v", bad, err)
+		}
+	}
+}
+
 // TestOpen checks that a home folder whose name has ? and # is taken as it is,
 // that only the user can enter zk's folder, and that a database that is
 // damaged, or cannot be made, is an error.
@@ -97,7 +122,7 @@ func TestOpen(t *testing.T) {
 	if err := os.Chmod(locked, 0o500); err != nil {
 		t.Fatal(err)
 	}
-	for _, bad := range []string{home, files[0], locked, ""} {
+	for _, bad := range []string{home, files[0], locked} {
 		if _, err := Open(t.Context(), bad); err == nil {
 			t.Errorf("Open(%q) worked", bad)
 		}
