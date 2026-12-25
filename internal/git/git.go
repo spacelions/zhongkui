@@ -1,9 +1,10 @@
 // Package git reads a repository through the local git program: whether a
 // commit exists and its full SHA, which branch the base branch is and its
 // latest commit, what a file holds at a commit, which files one commit
-// changed since it forked from another, and where the repository's top
-// directory is. It reads commits, never the files in the working tree, and
-// it only reports what git says; the flows decide what that means.
+// changed since it forked from another, where the repository's top directory
+// is, and the address of its remote origin. It reads commits and settings,
+// never the files in the working tree, and it only reports what git says; the
+// flows decide what that means.
 //
 // Every call runs git in Repo.Dir, so the repository is the one that
 // contains that directory, and paths start at the repository's top
@@ -141,6 +142,16 @@ func (r Repo) Root(ctx context.Context) (string, error) {
 		return "", err
 	}
 	// git ends the path with a newline.
+	return strings.TrimSuffix(string(out), "\n"), nil
+}
+
+// Origin returns the address of the repository's remote origin, as git would
+// use it. It can hold a password, so the caller does not repeat it.
+func (r Repo) Origin(ctx context.Context) (string, error) {
+	out, _, err := r.git(ctx, "remote", "get-url", "origin")
+	if err != nil {
+		return "", err
+	}
 	return strings.TrimSuffix(string(out), "\n"), nil
 }
 
