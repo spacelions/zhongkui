@@ -2,7 +2,31 @@
 
 zhongkui verifies code written by AI agents. It checks for evidence of two things: that every acceptance criterion works, and that the structure hasn't drifted.
 
-See [AGENTS.md](AGENTS.md) for what it is, who it is for, and what it will not do. zhongkui is a work in progress: there is nothing to install yet.
+See [AGENTS.md](AGENTS.md) for what it is, who it is for, and what it will not do. zhongkui is a work in progress.
+
+## Install
+
+You need Go. In a checkout, build `zk` into `bin/`:
+
+```sh
+make build
+```
+
+Link it once into a folder that is in your PATH, such as `~/.local/bin`:
+
+```sh
+ln -s "$PWD/bin/zk" ~/.local/bin/zk
+```
+
+For the newest version, run `git pull` and `make build` again.
+
+Without a checkout:
+
+```sh
+go install github.com/spacelions/zhongkui/cmd/zk@main
+```
+
+`zk verify` runs a repository's checks in its Nix dev shell, so that command also needs Nix.
 
 ## Why "zhongkui"
 

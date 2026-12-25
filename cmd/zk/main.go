@@ -17,8 +17,8 @@
 // error to the standard error stream after "zk: " and exits with code 2:
 // zk could not finish.
 //
-// The version comes from the version variable, dev unless a build sets it
-// with -ldflags "-X main.version=<version>".
+// The version is the main module's, which Go writes into every build: in a
+// build from a git checkout, it names the commit.
 package main
 
 import (
@@ -27,6 +27,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"runtime/debug"
 
 	"github.com/spacelions/zhongkui/internal/auth"
 	"github.com/spacelions/zhongkui/internal/cli"
@@ -39,13 +40,12 @@ import (
 	"github.com/spacelions/zhongkui/internal/verify"
 )
 
-// version is set at build time with -ldflags "-X main.version=...".
-var version = "dev"
-
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	// Go puts build information into every binary it builds, so it is there.
+	info, _ := debug.ReadBuildInfo()
 	err := cli.Execute(ctx, cli.Options{
-		Version: version,
+		Version: info.Main.Version,
 		Args:    os.Args[1:],
 		Stdout:  os.Stdout,
 		Stderr:  os.Stderr,
