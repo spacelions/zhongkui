@@ -1,6 +1,8 @@
-// Package linear talks to Linear over its GraphQL API. It asks one thing,
-// whose key this is, and decides nothing beyond telling a refused key from
-// other failures.
+// Package linear talks to Linear over its GraphQL API. It asks whose a key is,
+// what projects there are, which issues link a repository's pull requests, and
+// for issues, and it only reads: there is no code for a mutation. It decides
+// nothing beyond telling a refused key from other failures, and an answer that
+// is not whole from one that is.
 //
 // A Client calls the API at the address it is built with, the value of
 // LINEAR_API_URL. An empty address means Linear's own,

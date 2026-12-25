@@ -15,14 +15,14 @@ import (
 // it in httptest.NewServer, points the real client at the server's URL,
 // and reads back the requests it received. It records every request and
 // answers each with the same status and body, until Respond changes them;
-// RespondOnce changes the answer to the next request only. It needs no
+// RespondOnce queues an answer for one request, ahead of that one. It needs no
 // *testing.T, so testscript commands, which get none, use it as well as Go
 // tests. It is safe for concurrent use.
 type FakeAPI struct {
 	mu     sync.Mutex
 	answer reply
-	// once, when set, answers the next request instead of answer.
-	once     *reply
+	// once holds the answers that are given once each, in turn, before answer.
+	once     []reply
 	requests []Request
 }
 
@@ -53,12 +53,12 @@ func (f *FakeAPI) Respond(status int, body string) {
 	f.answer = reply{status, body}
 }
 
-// RespondOnce makes f answer the next request, and only that one, with status
-// and body.
+// RespondOnce makes f answer one request with status and body: the next one,
+// or the one after those that earlier calls queued answers for.
 func (f *FakeAPI) RespondOnce(status int, body string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.once = &reply{status, body}
+	f.once = append(f.once, reply{status, body})
 }
 
 // Take returns the requests that f received since the last Take, oldest
@@ -86,8 +86,8 @@ func (f *FakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		Body:   body,
 	})
 	answer := f.answer
-	if f.once != nil {
-		answer, f.once = *f.once, nil
+	if len(f.once) > 0 {
+		answer, f.once = f.once[0], f.once[1:]
 	}
 	f.mu.Unlock()
 	w.WriteHeader(answer.status)
