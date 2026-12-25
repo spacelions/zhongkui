@@ -49,14 +49,15 @@ select json_object(
 		select json_group_array(json(issue)) from issues
 		where closed = '' and project in (select project from following))))`
 
-// issueQuery reads one issue by the ID that people use, and all else that is
-// printed with it.
+// issueQuery reads one issue by the ID that people use, and the time that is
+// printed with it, also in one statement.
 const issueQuery = `
-select json_object('issue', json(issue), 'left', case
-	when closed <> '' then closed
-	when project in (select project from following) then ''
-	else 'not followed' end,
-	'linear', json((select value from state where name = 'linear')))
+select json_object(
+	'linear', json((select value from state where name = 'linear')),
+	'one', json_object('issue', json(issue), 'left', case
+		when closed <> '' then closed
+		when project in (select project from following) then ''
+		else 'not followed' end))
 from issues where identifier = ?`
 
 // openQuery reads the stored open issues of the projects in a JSON list, the

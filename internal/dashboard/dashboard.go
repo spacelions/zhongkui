@@ -69,7 +69,7 @@ type View struct {
 	// Issues are the open ones, the latest status change first.
 	Issues []linear.Issue `json:"issues"`
 	// One is the issue that was asked for by its ID, or nil.
-	One *Stored `json:"-"`
+	One *Stored `json:"one"`
 	// Failure is why Linear gave no answer this time, or nil.
 	Failure error `json:"-"`
 }
@@ -119,26 +119,22 @@ func (f Flow) Look(ctx context.Context, id string) (view View, err error) {
 	return view, err
 }
 
-// shown reads from s what Look returns.
+// shown reads from s, in one statement, what Look returns.
 func shown(ctx context.Context, s store, id string) (View, error) {
-	view, err := read[View](ctx, s, viewQuery)
-	if err != nil {
-		return View{}, err
+	if id != "" {
+		view, err := read[View](ctx, s, issueQuery, id)
+		if errors.Is(err, sql.ErrNoRows) {
+			return View{}, fmt.Errorf("zk's database has no issue %s", id)
+		}
+		return view, err
 	}
+	view, err := read[View](ctx, s, viewQuery)
 	slices.SortFunc(view.Issues, func(a, b linear.Issue) int {
 		return cmp.Or(
 			b.Since().Compare(a.Since()),
 			cmp.Compare(a.Identifier, b.Identifier),
 		)
 	})
-	if id == "" {
-		return view, nil
-	}
-	one, err := read[Stored](ctx, s, issueQuery, id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return View{}, fmt.Errorf("zk's database has no issue %s", id)
-	}
-	view.One = &one
 	return view, err
 }
 
