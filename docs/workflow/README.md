@@ -23,7 +23,7 @@ Agents other than you and the reviewers never write to Linear: they report to yo
 
 ### What to look for
 
-Look in Linear for issues and tech specs that the maintainer approved with a comment and that have not moved on yet, approved issues to start, issues due for a round of the issue review or the tech spec review, answered clarifications, maintainer comments with no reply, issues in Code In Progress with no pull request or only draft pull requests, and issues in Code Awaiting Approval whose pull request is merged. Look in GitHub for open pull requests, and move the work on, one pull request at a time.
+Look in Linear for issues and tech specs that the maintainer approved with a comment and that have not moved on yet, approved issues to start, issues due for a round of the issue review or the tech spec review, answered clarifications, maintainer comments with no reply, issues in Code In Progress with no open pull request or only drafts, and issues in Code Awaiting Approval with a pull request merged since the hand-over. Look in GitHub for open pull requests, and move the work on, one pull request at a time.
 
 ### Statuses
 
@@ -49,6 +49,8 @@ The first word of a status says the stage: Spec is the issue (step 1), Design is
 A clarification is a question that only the maintainer can answer, or a decision that only the maintainer can make. While it waits, the issue is in its stage's Needs Input status; once the maintainer answers in a comment, move the issue back to its stage's In Progress status. Only the maintainer approves an issue, approves a tech spec, merges, or cancels an issue.
 
 Linear's GitHub automations are off (the maintainer, 2026-12-25), because they moved issues wrongly, for example to Code In Progress before any approval. Creating a branch, opening a pull request and merging one move no status: you move every status yourself, as the steps below say, Done included (step 6). If a status moves by itself, the automations are back on: move the issue back to the last status it had before, as Linear's status history shows, say so in a comment on the issue, and tell the maintainer.
+
+An issue can be split into several pull requests (the maintainer, 2026-12-25). While any of them waits for the merge, the issue is in Code Awaiting Approval, even when an agent works on another one: the moves to Code In Progress in steps 3 to 6 wait until none does. The issue is Done only after the last one planned.
 
 ### Comments
 
@@ -161,7 +163,7 @@ Take the time of the latest pick from Linear's status history, which records whe
 
 ## 3. The code
 
-For an issue in Code In Progress with no pull request, or only draft pull requests, first check that its tech spec is approved, or that it has none. If neither holds, move the issue back to the last status it had before it entered the Code stage, as Linear's status history shows, such as a Spec status, Todo or a Design status, and say so in a comment on the issue. Otherwise the issue stays in Code In Progress, and when it has no pull request at all, open the coding session with the sheet for writing the code.
+For an issue in Code In Progress with no open pull request, or only drafts, first check that its tech spec is approved, or that it has none. If neither holds, move the issue back to the last status it had before it entered the Code stage, as Linear's status history shows, such as a Spec status, Todo or a Design status, and say so in a comment on the issue. Otherwise the issue stays in Code In Progress, and when it has no open pull request at all, open the coding session with the sheet for writing the code, for the next one planned.
 
 - When the coding agent stops and asks, the question becomes a clarification: move the issue to Code Needs Input, and once the maintainer answers, back to Code In Progress, where the work goes on.
 - When the work needs something that no issue covers, mark the issue as blocked. The work goes on once the dependency is merged.
@@ -212,6 +214,6 @@ Start the hand-over with the sheet for handing over, and link the pull request f
 
 CI never checks these, so it never waits for the maintainer's machine.
 
-The maintainer merges the pull request, with a normal merge or an admin merge, and you then move the issue to Done. For a change that only GitHub can run or enforce, the work is done once the maintainer confirms the evidence: move the issue to Done only then.
+The maintainer merges the pull request, with a normal merge or an admin merge. After the last pull request planned for the issue, you then move the issue to Done; after an earlier one, move it to Code In Progress and go on with the next. For a change that only GitHub can run or enforce, the maintainer also confirms the evidence before you move the issue to Done.
 
 When the maintainer comments instead of merging, handle the comments like review items: move the issue back to Code In Progress. The work goes back to fixing, and then through steps 4, 5 and 6 again.
