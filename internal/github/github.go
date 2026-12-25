@@ -30,13 +30,13 @@
 // its answer, the error has *** in its place.
 //
 // Every request asks for API version 2026-03-10 and sends its body as
-// JSON. Each request gives up after 30 seconds, so a stalled connection
-// cannot hang zk, and reads GitHub's whole answer, so the next call
-// through the same Client can reuse the connection. A call whose answer
-// cannot be read to its end fails with that error, even after 201 Created,
-// and so does one whose value cannot be sent as JSON. When GitHub answers
-// with a status other than the one the call expects, the error gives the
-// status and the message from GitHub's JSON reply, if it has one.
+// JSON, through internal/httpapi, which checks the address, reads the whole
+// answer and hides the token. Each request gives up after 30 seconds, so a
+// stalled connection cannot hang zk. A call whose answer cannot be read to
+// its end fails with that error, even after 201 Created, and so does one
+// whose value cannot be sent as JSON. When GitHub answers with a status other
+// than the one the call expects, the error gives the status and the message
+// from GitHub's JSON reply, if it has one.
 package github
 
 import (
@@ -45,18 +45,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"regexp"
 	"strings"
-	"time"
+
+	"github.com/spacelions/zhongkui/internal/httpapi"
 )
 
 // apiVersion is the REST API version that every request asks for.
 const apiVersion = "2026-03-10"
-
-// timeout is how long a request may take, answer included.
-const timeout = 30 * time.Second
 
 // defaultBaseURL is the address of GitHub's public API.
 const defaultBaseURL = "https://api.github.com"
@@ -71,13 +68,6 @@ var ErrRepository = errors.New("is not a repository like owner/name")
 var repositoryPattern = regexp.MustCompile(
 	`^\.*[\w-][\w.-]*/\.*[\w-][\w.-]*$`,
 )
-
-// addressPattern matches an http or https address that a request may go to.
-// It needs a host: http://:8080 has a port and no host, and would reach the
-// local machine. It has no query and no fragment, and no @ anywhere, since an
-// address with a user or a password always has one. Anything else that is
-// wrong, Go finds when it builds the request.
-var addressPattern = regexp.MustCompile(`(?i)^https?://[^:/?#@][^?#@]*$`)
 
 // Client calls GitHub's REST API. New makes one; the calls of a Client that
 // New did not make return an error.
@@ -98,7 +88,7 @@ func New(baseURL string) Client {
 	}
 	return Client{
 		baseURL: strings.TrimRight(baseURL, "/"),
-		http:    &http.Client{Timeout: timeout},
+		http:    &http.Client{Timeout: httpapi.Timeout},
 		token:   &tokenSource{},
 	}
 }
@@ -108,70 +98,53 @@ func New(baseURL string) Client {
 // gets the token only once the settings are known to be good.
 func (c Client) post(
 	ctx context.Context, repo, path string, body any,
-) (err error) {
+) error {
 	if c.http == nil {
 		return errors.New("the GitHub client was not made with New")
 	}
 	if !repositoryPattern.MatchString(repo) {
 		return fmt.Errorf("%q %w", repo, ErrRepository)
 	}
-	data, err := json.Marshal(body)
+	host, err := httpapi.Host(c.baseURL)
 	if err != nil {
-		return fmt.Errorf("encoding the request: %w", err)
+		return fmt.Errorf("GITHUB_API_URL %w like %s", err, defaultBaseURL)
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
-		c.baseURL+"/repos/"+repo+path, bytes.NewReader(data))
-	// Neither the error nor the address is repeated: either can hold a
-	// password.
-	if err != nil || !addressPattern.MatchString(c.baseURL) {
-		return errors.New(
-			"GITHUB_API_URL is not a web address like " + defaultBaseURL,
-		)
-	}
-	token, err := c.token.get(ctx, req.URL.Hostname())
+	token, err := c.token.get(ctx, host)
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-GitHub-Api-Version", apiVersion)
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return err
+	call := httpapi.Call{
+		Address: c.baseURL,
+		Path:    "/repos/" + repo + path,
+		Body:    body,
+		Status:  http.StatusCreated,
+		Message: message,
 	}
-	defer func() {
-		// Read the rest of the answer, so that the next call can reuse the
-		// connection.
-		_, rest := io.Copy(io.Discard, resp.Body)
-		broken := errors.Join(rest, resp.Body.Close())
-		err = errors.Join(err, redact(broken, token))
-	}()
-	if resp.StatusCode != http.StatusCreated {
-		return redact(failure(resp), token)
-	}
-	return nil
+	return c.send(ctx, call, token)
 }
 
-// redact returns err, an error made from what the server answered, which may
-// repeat the token. An error that holds it is replaced by one with *** in its
-// place, and any other is returned as it is.
-func redact(err error, token string) error {
-	if err == nil || !strings.Contains(err.Error(), token) {
-		return err
-	}
-	return errors.New(strings.ReplaceAll(err.Error(), token, "***"))
+// send makes call with token.
+func (c Client) send(
+	ctx context.Context, call httpapi.Call, token string,
+) error {
+	call.Token = token
+	call.Header = http.Header{}
+	call.Header.Set("Accept", "application/vnd.github+json")
+	call.Header.Set("Authorization", "Bearer "+token)
+	call.Header.Set("X-GitHub-Api-Version", apiVersion)
+	_, err := httpapi.Post(ctx, c.http, call)
+	return err
 }
 
-// failure describes resp, an answer the call did not expect: its status,
-// and the message in GitHub's JSON reply when there is one.
-func failure(resp *http.Response) error {
+// message returns the message in GitHub's JSON reply, or "" when there is
+// none.
+func message(answer []byte) string {
 	var reply struct {
 		Message string `json:"message"`
 	}
-	err := json.NewDecoder(resp.Body).Decode(&reply)
-	if err != nil || reply.Message == "" {
-		return errors.New(resp.Status)
+	err := json.NewDecoder(bytes.NewReader(answer)).Decode(&reply)
+	if err != nil {
+		return ""
 	}
-	return fmt.Errorf("%s: %s", resp.Status, reply.Message)
+	return reply.Message
 }
