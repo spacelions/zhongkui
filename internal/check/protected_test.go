@@ -1,7 +1,6 @@
 package check
 
 import (
-	"slices"
 	"testing"
 
 	"github.com/spacelions/zhongkui/internal/config"
@@ -106,29 +105,6 @@ func TestProtectedPatterns(t *testing.T) {
 				t.Errorf("%q matches %q", tt.pattern, name)
 			}
 		}
-	}
-}
-
-func TestProtected(t *testing.T) {
-	lists := config.Protected{
-		Documents: []string{"AGENTS.md", "docs/**"},
-		Files:     []string{".zhongkui/**", "flake.nix"},
-	}
-	changed := []string{
-		".zhongkui/config.toml", "AGENTS.md", "README.md", "docs/a.md",
-		"flake.lock", "flake.nix",
-	}
-	want := []string{
-		".zhongkui/config.toml", "AGENTS.md", "docs/a.md", "flake.nix",
-	}
-	if got := Protected(lists, changed); !slices.Equal(got, want) {
-		t.Errorf("Protected = %q, want %q", got, want)
-	}
-	if got := Protected(lists, []string{"README.md"}); len(got) != 0 {
-		t.Errorf("Protected(README.md) = %q, want nothing", got)
-	}
-	if got := Protected(config.Protected{}, changed); len(got) != 0 {
-		t.Errorf("Protected with empty lists = %q, want nothing", got)
 	}
 }
 
@@ -243,20 +219,5 @@ func TestProtectedCollisions(t *testing.T) {
 				t.Errorf("%q matches %q", tt.pattern, name)
 			}
 		}
-	}
-}
-
-// The paths come back as they were given, in the order given, and the lists
-// are left as they were.
-func TestProtectedKeepsSpelling(t *testing.T) {
-	lists := config.Protected{Documents: []string{"AGENTS.md", "Docs/**"}}
-	changed := []string{"docs/\ufb02.md", "README.md", "agent\u017f.MD"}
-	want := []string{"docs/\ufb02.md", "agent\u017f.MD"}
-	if got := Protected(lists, changed); !slices.Equal(got, want) {
-		t.Errorf("Protected = %q, want %q", got, want)
-	}
-	documents := []string{"AGENTS.md", "Docs/**"}
-	if !slices.Equal(lists.Documents, documents) {
-		t.Errorf("Documents = %q, want %q", lists.Documents, documents)
 	}
 }

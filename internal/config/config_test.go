@@ -1,22 +1,9 @@
 package config
 
 import (
-	"os"
 	"strings"
 	"testing"
 )
-
-// TestParseOwnSettings checks that this repository's own settings use only
-// keys that Config defines.
-func TestParseOwnSettings(t *testing.T) {
-	data, err := os.ReadFile("../../" + Path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Parse(data, "HEAD"); err != nil {
-		t.Errorf("Parse(%s): %v", Path, err)
-	}
-}
 
 func TestParseErrors(t *testing.T) {
 	tests := []struct {

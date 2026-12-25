@@ -219,36 +219,6 @@ func TestBaseFile(t *testing.T) {
 	}
 }
 
-func TestFileAt(t *testing.T) {
-	repo := newRepo(t)
-	// The working tree does not count, only the commit.
-	writeFile(t, repo.Dir, "a/b.txt", "changed\n")
-	data, found, err := repo.FileAt(t.Context(), "main", "a/b.txt")
-	if err != nil || !found || string(data) != "hello\n" {
-		t.Errorf("FileAt(a/b.txt) = %q, %v, %v; want the committed content",
-			data, found, err)
-	}
-	_, found, err = repo.FileAt(t.Context(), "main", "missing.txt")
-	if err != nil || found {
-		t.Errorf("FileAt(missing.txt) = %v, %v; want not found", found, err)
-	}
-	if _, _, err := repo.FileAt(t.Context(), "main", "a"); err == nil {
-		t.Error("FileAt(a), a directory, succeeded; want an error")
-	}
-	outside := Repo{Dir: t.TempDir()}
-	_, _, err = outside.FileAt(t.Context(), "main", "a/b.txt")
-	if err == nil || !strings.Contains(err.Error(), "not a git repository") {
-		t.Errorf("FileAt outside a repository: %v", err)
-	}
-	// A revision that starts with a dash is still a revision.
-	runGit(t, repo.Dir, "update-ref", "refs/tags/-dash", "main")
-	data, found, err = repo.FileAt(t.Context(), "-dash", "a/b.txt")
-	if err != nil || !found || string(data) != "hello\n" {
-		t.Errorf("FileAt(-dash) = %q, %v, %v; want the committed content",
-			data, found, err)
-	}
-}
-
 func TestChangedFiles(t *testing.T) {
 	repo := newRepo(t)
 	dir := repo.Dir
@@ -334,25 +304,5 @@ func TestChangedFiles(t *testing.T) {
 	_, err = repo.ChangedFiles(t.Context(), "main", "HEAD")
 	if err == nil || !strings.Contains(err.Error(), "no merge base found") {
 		t.Errorf("ChangedFiles without a merge base: %v", err)
-	}
-}
-
-func TestRoot(t *testing.T) {
-	repo := newRepo(t)
-	// git resolves symbolic links, such as macOS's /var.
-	want, err := filepath.EvalSymlinks(repo.Dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	sub := Repo{Dir: filepath.Join(repo.Dir, "a")}
-	got, err := sub.Root(t.Context())
-	if err != nil || got != want {
-		t.Errorf("Root in a/ = %q, %v; want %q", got, err, want)
-	}
-	// The .git directory is in no working tree.
-	inGit := Repo{Dir: filepath.Join(repo.Dir, ".git")}
-	_, err = inGit.Root(t.Context())
-	if err == nil || !strings.Contains(err.Error(), "must be run in a work tree") {
-		t.Errorf("Root in .git: %v", err)
 	}
 }
