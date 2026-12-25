@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 	"testing/iotest"
+	"time"
 
 	"github.com/spacelions/zhongkui/internal/auth"
 	"github.com/spacelions/zhongkui/internal/keychain"
@@ -59,12 +60,21 @@ func TestCanceledRead(t *testing.T) {
 	defer func() { _ = writer.Close() }()
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	err := Execute(ctx, Options{
-		Args:   []string{"auth", "login", "linear", "--with-token"},
-		Stdin:  reader,
-		Stdout: io.Discard,
-		Stderr: io.Discard,
-	})
+	done := make(chan error, 1)
+	go func() {
+		done <- Execute(ctx, Options{
+			Args:   []string{"auth", "login", "linear", "--with-token"},
+			Stdin:  reader,
+			Stdout: io.Discard,
+			Stderr: io.Discard,
+		})
+	}()
+	var err error
+	select {
+	case err = <-done:
+	case <-time.After(time.Minute):
+		t.Fatal("login is still waiting for standard input")
+	}
 	if !errors.Is(err, context.Canceled) || !strings.HasPrefix(err.Error(),
 		"reading the key from standard input was interrupted: ") {
 		t.Errorf("login: %v", err)
