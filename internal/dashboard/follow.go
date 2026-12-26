@@ -61,7 +61,7 @@ func (f Flow) Add(
 	if err != nil {
 		return Added{}, err
 	}
-	key, err := f.key(ctx)
+	key, err := f.keychain.LinearKey(ctx, f.envKey)
 	if err != nil {
 		return Added{}, err
 	}

@@ -102,6 +102,24 @@ func (k Keychain) Key(
 	return key, false, err
 }
 
+// LinearKey returns the Linear key that zk uses, which Key chooses with
+// envKey, the value of LINEAR_API_KEY. Its error says why there is none.
+func (k Keychain) LinearKey(
+	ctx context.Context, envKey string,
+) (string, error) {
+	key, _, err := k.Key(ctx, Linear, envKey)
+	if errors.Is(err, ErrNotFound) {
+		return "", errors.New("no Linear key: LINEAR_API_KEY is not set, " +
+			"and the keychain holds none; see zk auth login --help")
+	}
+	if err != nil {
+		return "", fmt.Errorf(
+			"reading the Linear key from the keychain: %w", err,
+		)
+	}
+	return key, nil
+}
+
 // Delete removes the key of service.
 func (Keychain) Delete(ctx context.Context, service string) error {
 	if service == "" {

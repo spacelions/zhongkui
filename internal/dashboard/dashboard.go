@@ -23,7 +23,6 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"fmt"
 	"slices"
 	"sync"
 	"time"
@@ -176,7 +175,7 @@ func (f Flow) refresh(
 func (f Flow) lookLinear(
 	ctx context.Context, projects []string, stored []linear.Issue,
 ) answer[store.Issue] {
-	key, err := f.key(ctx)
+	key, err := f.keychain.LinearKey(ctx, f.envKey)
 	if err != nil {
 		return answer[store.Issue]{failure: err}
 	}
@@ -188,21 +187,6 @@ func toWrite(
 	issues []linear.Issue, at time.Time, failure error,
 ) answer[store.Issue] {
 	return answer[store.Issue]{rows: toKeep(issues), at: at, failure: failure}
-}
-
-// key returns the Linear key that zk uses.
-func (f Flow) key(ctx context.Context) (string, error) {
-	key, _, err := f.keychain.Key(ctx, keychain.Linear, f.envKey)
-	if errors.Is(err, keychain.ErrNotFound) {
-		return "", errors.New("no Linear key: LINEAR_API_KEY is not set, " +
-			"and the keychain holds none; see zk auth login --help")
-	}
-	if err != nil {
-		return "", fmt.Errorf(
-			"reading the Linear key from the keychain: %w", err,
-		)
-	}
-	return key, nil
 }
 
 // ask asks Linear for the open issues of projects, and by ID for those of
