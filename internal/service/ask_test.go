@@ -15,10 +15,10 @@ import (
 	"github.com/spacelions/zhongkui/internal/testutil"
 )
 
-// followed is what the looks of these tests are for.
-var followed = []store.Followed{
+// followed is the look that these tests make, the first one.
+var followed = store.Look{Following: []store.Followed{
 	{Repository: "o/r", Project: "p", Name: "one"},
-}
+}}
 
 // TestAskLinear checks what a look at Linear brings: changes since an hour
 // before the last answer, and by ID the stored open issues that are no longer
@@ -161,12 +161,15 @@ func TestAskGitHub(t *testing.T) {
 	}
 	f := served(t, home, api, api)
 	s := opened(t, home)
-	first, err := f.marks(t.Context(), []string{"o/r"}, time.Time{})
+	first, _, err := f.marks(t.Context(), []string{"o/r"}, nil, time.Time{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	last := store.Look{Seen: map[string]string{"P1": first["P1"], "P2": "old"}}
-	answer, err := f.askGitHub(t.Context(), s, followed, last)
+	// Its repository has been looked at before, so what was seen counts.
+	look := followed
+	look.FollowedSince = map[string]time.Time{"o/r": {}}
+	answer, err := f.askGitHub(t.Context(), s, look, last)
 	if err == nil && answer.failure == nil {
 		err = s.KeepLook(t.Context(), store.GitHub, last, answer.answers...)
 	}

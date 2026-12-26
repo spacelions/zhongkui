@@ -1,6 +1,7 @@
 package linear
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"maps"
@@ -30,8 +31,8 @@ type Issue struct {
 		Type string `json:"type"`
 	} `json:"state"`
 	// Project is zero for an issue that is in none.
-	Project          Project `json:"project"`
-	ProjectMilestone named   `json:"projectMilestone"`
+	Project          Project   `json:"project"`
+	ProjectMilestone milestone `json:"projectMilestone"`
 	StateHistory     struct {
 		Nodes []struct {
 			StartedAt time.Time `json:"startedAt"`
@@ -41,11 +42,21 @@ type Issue struct {
 	InverseRelations page[relation]   `json:"inverseRelations"`
 	Attachments      page[attachment] `json:"attachments"`
 	Comments         page[Comment]    `json:"comments"`
+	CreatedAt        time.Time        `json:"createdAt"`
+	// AddedToProjectAt is when it last came into its project.
+	AddedToProjectAt time.Time `json:"addedToProjectAt"`
+	Creator          named     `json:"creator"`
 }
 
 // named is something of which zk asks the name only.
 type named struct {
 	Name string `json:"name"`
+}
+
+// milestone is the milestone of an issue's project.
+type milestone struct {
+	Name string `json:"name"`
+	ID   string `json:"id"`
 }
 
 // relation links an issue to another one: RelatedIssue in a relation of the
@@ -64,6 +75,7 @@ type identified struct {
 // attachment is a link on an issue.
 type attachment struct {
 	URL string `json:"url"`
+	ID  string `json:"id"`
 }
 
 // Comment is one comment on an issue.
@@ -73,6 +85,18 @@ type Comment struct {
 	User         named     `json:"user"`
 	BotActor     named     `json:"botActor"`
 	ExternalUser named     `json:"externalUser"`
+	ID           string    `json:"id"`
+	URL          string    `json:"url"`
+	// EditedAt is when its author last edited it, or zero.
+	EditedAt time.Time `json:"editedAt"`
+	// SourceActor is the program that it came through, or nil.
+	SourceActor *named `json:"sourceActor"`
+}
+
+// Author returns the name of who wrote the comment, or "" when Linear names
+// nobody.
+func (c Comment) Author() string {
+	return cmp.Or(c.User.Name, c.BotActor.Name, c.ExternalUser.Name)
 }
 
 // Since returns when the issue got its status, or the zero time when Linear
@@ -113,7 +137,8 @@ const issuesQuery = `query($filter: IssueFilter!, $archived: Boolean!,
     pageInfo { hasNextPage endCursor }
     nodes {
       id identifier title url description priorityLabel archivedAt
-      state { name type } project { id name } projectMilestone { name }
+      state { name type } project { id name } projectMilestone { name id }
+      createdAt addedToProjectAt creator { name }
       stateHistory(last: 1) { nodes { startedAt } }
       relations(first: $each) {
         pageInfo { hasNextPage } nodes { type relatedIssue { identifier } }
@@ -121,12 +146,13 @@ const issuesQuery = `query($filter: IssueFilter!, $archived: Boolean!,
       inverseRelations(first: $each) {
         pageInfo { hasNextPage } nodes { type issue { identifier } }
       }
-      attachments(first: $each) { pageInfo { hasNextPage } nodes { url } }
+      attachments(first: $each) { pageInfo { hasNextPage } nodes { url id } }
       comments(first: $each) {
         pageInfo { hasNextPage }
         nodes {
           body createdAt
           user { name } botActor { name } externalUser { name }
+          id url editedAt sourceActor { name }
         }
       }
     }

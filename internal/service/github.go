@@ -27,68 +27,107 @@ func (f Flow) githubSide() side {
 	return side{
 		name: store.GitHub, title: "GitHub", interval: GitHubInterval,
 		last: func(s store.State) store.Look { return s.GitHub },
-		ask:  f.askGitHub,
+		keys: repositoryKeys, ask: f.askGitHub,
 	}
 }
 
-// askGitHub asks GitHub about the repositories in following. Its error is one
-// of the database.
+// repositoryKeys returns the key of each repository in following.
+func repositoryKeys(following []store.Followed) []string {
+	keys := repositories(following)
+	for i := range keys {
+		keys[i] = strings.ToLower(keys[i])
+	}
+	return keys
+}
+
+// askGitHub asks GitHub about the repositories that look follows, and compares
+// the answer with what is stored. Its error is one of the database.
 func (f Flow) askGitHub(
-	ctx context.Context, s store.Store, following []store.Followed,
-	last store.Look,
+	ctx context.Context, s store.Store, look, last store.Look,
 ) (got, error) {
-	names := repositories(following)
-	stored, err := store.ReadOpenPullRequests[github.PullRequest](ctx, s, names)
+	names := repositories(look.Following)
+	open, err := store.ReadOpenPullRequests[github.PullRequest](ctx, s, names)
 	if err != nil {
 		return got{}, err
 	}
-	return f.fromGitHub(ctx, names, last, stored), nil
+	seen, first, err := f.marks(ctx, names, look.FollowedSince, since(last))
+	if err != nil {
+		return failed(err)
+	}
+	// The marks of a repository that is looked at for the first time do not
+	// count: every one of its pull requests is asked for in full.
+	before := maps.Clone(last.Seen)
+	for id := range first {
+		delete(before, id)
+	}
+	pulls, err := f.pullRequests(ctx, seen, before, open)
+	if err != nil {
+		return failed(err)
+	}
+	stored, err := store.ReadPullRequests[github.PullRequest](
+		ctx, s, toRows(pulls),
+	)
+	if err != nil {
+		return got{}, err
+	}
+	changes := pullRequestChanges(watching(look, last), pulls, stored)
+	keepMergeable(pulls, stored)
+	return got{answers: []store.Answer{
+		store.PullRequestAnswer(toRows(pulls)), store.ChangeAnswer(changes),
+	}, seen: seen}, nil
 }
 
-// fromGitHub is what GitHub answers about repositories, or why it gives
-// nothing.
-func (f Flow) fromGitHub(
-	ctx context.Context, repositories []string, last store.Look,
-	stored []github.PullRequest,
-) got {
-	seen, err := f.marks(ctx, repositories, since(last))
-	if err != nil {
-		return got{failure: err}
+// keepMergeable keeps what was stored of whether an open pull request can be
+// merged while GitHub does not know: it says so as it works it out, and the
+// same conflict would be noted again.
+func keepMergeable(pulls, stored []github.PullRequest) {
+	before := map[string]string{}
+	for _, p := range stored {
+		before[p.Key()] = p.Mergeable
 	}
-	rows, err := f.pullRequests(ctx, seen, last.Seen, stored)
-	if err != nil {
-		return got{failure: err}
-	}
-	return got{
-		answers: []store.Answer{store.PullRequestAnswer(rows)}, seen: seen,
+	for i, p := range pulls {
+		known := before[p.Key()]
+		if p.State == "OPEN" && p.Mergeable == "UNKNOWN" && known != "" {
+			pulls[i].Mergeable = known
+		}
 	}
 }
 
 // marks asks GitHub, one repository after the other, for a mark of each pull
-// request that is open or changed since from.
+// request that is open or changed since from. A repository that followed does
+// not have is looked at for the first time: for it, only the open ones and the
+// newest few are asked for, and first holds their IDs.
 func (f Flow) marks(
-	ctx context.Context, repositories []string, from time.Time,
-) (map[string]string, error) {
-	all := map[string]string{}
+	ctx context.Context, repositories []string,
+	followed map[string]time.Time, from time.Time,
+) (all, first map[string]string, err error) {
+	all, first = map[string]string{}, map[string]string{}
 	for _, repository := range repositories {
-		marks, err := f.github.PullRequestMarks(ctx, repository, from)
+		_, before := followed[strings.ToLower(repository)]
+		since := from
+		if !before {
+			since = time.Time{}
+		}
+		marks, err := f.github.PullRequestMarks(ctx, repository, since)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		maps.Copy(all, marks)
+		if !before {
+			maps.Copy(first, marks)
+		}
 	}
-	return all, nil
+	return all, first, nil
 }
 
 // pullRequests asks GitHub in full for each pull request whose mark in seen is
 // not the one in before, and for those of stored, the stored open ones, that
-// have no mark: they were probably merged or closed a while ago. It returns
-// them as the database takes them. One that GitHub does not return loses its
-// mark in seen, so it is asked for again.
+// have no mark: they were probably merged or closed a while ago. One that
+// GitHub does not return loses its mark in seen, so it is asked for again.
 func (f Flow) pullRequests(
 	ctx context.Context, seen, before map[string]string,
 	stored []github.PullRequest,
-) ([]store.PullRequest, error) {
+) ([]github.PullRequest, error) {
 	var ids []string
 	for _, id := range slices.Sorted(maps.Keys(seen)) {
 		if seen[id] != before[id] {
@@ -122,7 +161,7 @@ func (f Flow) pullRequests(
 			all = append(all, p)
 		}
 	}
-	return toRows(all), nil
+	return all, nil
 }
 
 // toRows returns pull requests as the database takes them.

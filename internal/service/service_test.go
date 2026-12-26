@@ -480,7 +480,7 @@ func turned(
 	asked := new(int)
 	side := Flow{}.linearSide()
 	side.ask = func(
-		context.Context, store.Store, []store.Followed, store.Look,
+		context.Context, store.Store, store.Look, store.Look,
 	) (got, error) {
 		*asked++
 		return answer(), nil

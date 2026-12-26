@@ -51,6 +51,7 @@ stdout '^zhongkui#1 '
 exitcode 0 zk dashboard stop
 env FAKE_GH_TOKEN=
 linear on 'issues(' two.json
+linear on 'history(' history.json
 exitcode 0 zk dashboard
 stdout '^GitHub gave no answer: asking GitHub for the pull requests of spacelions/zhongkui: no GitHub token: GITHUB_TOKEN is not set, and gh auth token failed: exit status 1\nIts pull requests below are from \d{4}-\d\d-\d\d \d\d:\d\d, when it last did\.\n\nzk follows'
 stdout '^SPA-1 '
@@ -156,6 +157,10 @@ insert into following values ('spacelions/zhongkui', 'p1', 'zhongkui');
 {"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[
 {"id":"i1","identifier":"SPA-1","title":"First","project":{"id":"p1","name":"zhongkui"},"state":{"name":"Todo","type":"unstarted"}},
 {"id":"i2","identifier":"SPA-2","title":"Second","project":{"id":"p1","name":"zhongkui"},"state":{"name":"Todo","type":"unstarted"}}]}}}
+-- history.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[
+{"id":"i1","history":{"nodes":[]}},
+{"id":"i2","history":{"nodes":[]}}]}}}
 -- slow.json --
 {"errors":[{"message":"Rate limit exceeded"}]}
 -- notfound.json --

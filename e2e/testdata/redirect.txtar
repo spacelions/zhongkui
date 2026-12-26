@@ -141,7 +141,7 @@ github requests
 # Calls without a redirect work as before.
 exitcode 0 zk dashboard stop
 github respond 200 '{"data":{"repository":{"open":{"pageInfo":{},"nodes":[]},"recent":{"pageInfo":{},"nodes":[]}}}}'
-linear answers one.json
+linear answers one.json history.json
 exitcode 0 zk dashboard
 stdout '^SPA-1 '
 github requests
@@ -160,7 +160,7 @@ github requests
 # Nor from GitHub. What Linear answered at the same time is kept.
 exitcode 0 zk dashboard stop
 linear respond 200 '{"data":{"list":{"pageInfo":{},"nodes":[]}}}'
-linear answers two.json
+linear answers two.json history.json
 github redirect 301 $LINEAR_API_URL/elsewhere ''
 exitcode 2 zk dashboard
 ! stdout .
@@ -189,6 +189,10 @@ lin_api_fake_kept
 -- one.json --
 {"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[
 {"id":"i1","identifier":"SPA-1","title":"First","project":{"id":"p1","name":"zhongkui"},"state":{"name":"Todo","type":"unstarted"}}]}}}
+-- history.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[
+{"id":"i1","history":{"nodes":[]}},
+{"id":"i2","history":{"nodes":[]}}]}}}
 -- two.json --
 {"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[
 {"id":"i1","identifier":"SPA-1","title":"First","project":{"id":"p1","name":"zhongkui"},"state":{"name":"Todo","type":"unstarted"}},

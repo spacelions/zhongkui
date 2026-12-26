@@ -18,7 +18,7 @@ func (f Flow) linearSide() side {
 	return side{
 		name: store.Linear, title: "Linear", interval: LinearInterval,
 		last: func(s store.State) store.Look { return s.Linear },
-		ask:  f.askLinear,
+		keys: projects, ask: f.askLinear,
 	}
 }
 
@@ -31,35 +31,48 @@ func since(last store.Look) time.Time {
 	return last.Answered.Add(-overlap)
 }
 
-// askLinear asks Linear about the projects in following, with the key that zk
-// uses. Its error is one of the database.
+// askLinear asks Linear about the projects that look follows, with the key that
+// zk uses, and compares the answer with what is stored. Its error is one of the
+// database.
 func (f Flow) askLinear(
-	ctx context.Context, s store.Store, following []store.Followed,
-	last store.Look,
+	ctx context.Context, s store.Store, look, last store.Look,
 ) (got, error) {
-	ids := projects(following)
-	stored, err := store.ReadOpenIssues[linear.Issue](ctx, s, ids)
+	ids := projects(look.Following)
+	open, err := store.ReadOpenIssues[linear.Issue](ctx, s, ids)
 	if err != nil {
 		return got{}, err
 	}
-	return f.fromLinear(ctx, ids, since(last), stored), nil
-}
-
-// fromLinear is what Linear answers about projects, or why it gives nothing.
-func (f Flow) fromLinear(
-	ctx context.Context, projects []string, from time.Time,
-	stored []linear.Issue,
-) got {
 	// The service has no LINEAR_API_KEY: launchd passes on nothing.
 	key, err := f.keychain.LinearKey(ctx, "")
 	if err != nil {
-		return got{failure: err}
+		return failed(err)
 	}
-	issues, err := f.issues(ctx, key, projects, from, stored)
+	issues, err := f.issues(ctx, key, ids, since(last), open)
 	if err != nil {
-		return got{failure: err}
+		return failed(err)
 	}
-	return got{answers: []store.Answer{store.IssueAnswer(toKeep(issues))}}
+	came := make([]string, 0, len(issues))
+	for _, i := range issues {
+		came = append(came, i.ID)
+	}
+	stored, err := store.ReadIssues[linear.Issue](ctx, s, came)
+	if err != nil {
+		return got{}, err
+	}
+	diffs := issueDiffs(watching(look, last), ids, issues, stored)
+	changes, err := f.issueChanges(ctx, key, diffs)
+	if err != nil {
+		return failed(err)
+	}
+	return got{answers: []store.Answer{
+		store.IssueAnswer(toKeep(issues)), store.ChangeAnswer(changes),
+	}}, nil
+}
+
+// failed is what a look comes to when an outside service gives no answer: no
+// failure of the database.
+func failed(why error) (got, error) {
+	return got{failure: why}, nil
 }
 
 // issues asks Linear for the open issues of projects and those that changed

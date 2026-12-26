@@ -143,7 +143,8 @@ func TestReadBack(t *testing.T) {
 		t.Error("ReadIssues:", issues, err)
 	}
 	pulls, err := ReadPullRequests[answer](ctx, s, []PullRequest{
-		{Repository: "O/R", Number: 2}, {Repository: "o/s", Number: 1},
+		{Repository: "O/R", Number: 2},
+		{Repository: "o/s", Number: 1},
 		{Repository: "o/r", Number: 9},
 	})
 	if err != nil || !slices.Equal(titles(pulls), []string{"r2", "s1"}) {
