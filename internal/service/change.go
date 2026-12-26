@@ -2,10 +2,17 @@ package service
 
 import (
 	"maps"
+	"strings"
 	"time"
 
 	"github.com/spacelions/zhongkui/internal/github"
 	"github.com/spacelions/zhongkui/internal/store"
+)
+
+// The most that a change keeps of a long text.
+const (
+	linesKept = 2
+	runesKept = 200
 )
 
 // watched is what the look that is being made writes down the changes of.
@@ -54,6 +61,32 @@ func (w watched) counted() map[string]github.Watch {
 		all[key] = github.Watch{Followed: w.since[key], From: from}
 	}
 	return all
+}
+
+// value returns what is kept of a new value and the long text that belongs to
+// it: with both, the value, a colon and the text's first lines.
+func value(short, long string) string {
+	lines := firstLines(long)
+	if short == "" || lines == "" {
+		return short + lines
+	}
+	return short + ": " + lines
+}
+
+// firstLines returns the first two lines of text that have something in them,
+// 200 characters at most.
+func firstLines(text string) string {
+	var lines []string
+	for line := range strings.Lines(text) {
+		if line = strings.TrimSpace(line); line != "" {
+			lines = append(lines, line)
+		}
+		if len(lines) == linesKept {
+			break
+		}
+	}
+	runes := []rune(strings.Join(lines, "\n"))
+	return string(runes[:min(len(runes), runesKept)])
 }
 
 // stillFollowed returns what of since is for one of keys.
