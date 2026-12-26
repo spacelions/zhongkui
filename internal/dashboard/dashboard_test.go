@@ -217,6 +217,34 @@ func TestShowHalfLooked(t *testing.T) {
 	}
 }
 
+// TestShowEarlierLooks checks that the looks of an earlier service are not
+// counted: Show waits for those of the service that runs.
+func TestShowEarlierLooks(t *testing.T) {
+	home := t.TempDir()
+	run(t, home, following)
+	// The stand-in writes no look of its own.
+	write(t, home, looksFile, "")
+	s := opened(t, home)
+	state, err := store.ReadState(t.Context(), s)
+	for _, name := range []string{store.Linear, store.GitHub} {
+		if err == nil {
+			err = s.KeepLook(t.Context(), name, store.Look{
+				Service:   time.Now().Add(-time.Hour).Round(0),
+				Following: state.Following,
+			})
+		}
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, _ := flow(t, home)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	if _, err := f.Show(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Error(err)
+	}
+}
+
 // TestShowErrors checks the errors of a home that is not one, of a database
 // and a lock that cannot be read, of a zk that does not know its path and of a
 // launchctl that refuses.

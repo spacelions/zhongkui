@@ -2,6 +2,7 @@ package service
 
 import (
 	"database/sql"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -153,6 +154,30 @@ func TestLogUnusable(t *testing.T) {
 	err = New(Options{Home: home}).Run(t.Context(), other)
 	if err == nil || !strings.Contains(err.Error(), "not a directory") {
 		t.Error(err)
+	}
+}
+
+// TestLogNeedsLock checks that a service that does not get the lock leaves the
+// log, which is another's, as it is.
+func TestLogNeedsLock(t *testing.T) {
+	home := t.TempDir()
+	apply(t, home) // makes the database's folder
+	path := filepath.Join(home, "Library", "Logs", "zk", "service.log")
+	err := os.MkdirAll(filepath.Dir(path), 0o700)
+	if err == nil {
+		err = os.WriteFile(path, make([]byte, logLimit+1), 0o600)
+	}
+	if err == nil {
+		err = os.Mkdir(filepath.Join(home, "Library",
+			"Application Support", "zk", "service.lock"), 0o700)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = New(Options{Home: home}).Run(t.Context(), appending(t, path))
+	_, statErr := os.Stat(path + ".1")
+	if err == nil || !errors.Is(statErr, os.ErrNotExist) {
+		t.Error(err, statErr)
 	}
 }
 
