@@ -129,14 +129,16 @@ func (s Store) run(ctx context.Context, known *migrate.Migrations) error {
 	if err != nil || first == "" {
 		return err
 	}
+	// The copy is made first: neither it nor a database that could not be copied
+	// gets bun's tables.
+	if err := s.copyBefore(ctx, first); err != nil {
+		return err
+	}
 	// A migration is noted once it has run, so one that fails runs again.
 	migrator := migrate.NewMigrator(
 		s.db, known, migrate.WithMarkAppliedOnSuccess(true),
 	)
 	err = migrator.Init(ctx)
-	if err == nil {
-		err = s.copyBefore(ctx, first)
-	}
 	if err == nil {
 		_, err = migrator.Migrate(ctx)
 	}

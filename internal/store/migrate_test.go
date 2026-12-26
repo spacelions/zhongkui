@@ -97,6 +97,9 @@ const data = `select repository || project || name from following
 union all select id || identifier || issue from issues
 union all select name || value from state`
 
+// bunTables are the names of bun's tables that a database holds.
+const bunTables = `select name from sqlite_schema where name like 'bun%'`
+
 // checkKept checks that the data of listSchema is still in s, and reads well.
 func checkKept(t *testing.T, s Store) {
 	t.Helper()
@@ -140,6 +143,9 @@ func TestMigrateList(t *testing.T) {
 	}
 	if got := column(t, raw(t, copied), data); !slices.Equal(got, before) {
 		t.Error("the copy holds", got, "want", before)
+	}
+	if got := column(t, raw(t, copied), bunTables); len(got) != 0 {
+		t.Error("the copy got", got)
 	}
 	ran := column(t, raw(t, path), `select name from bun_migrations`)
 	if err := os.Remove(copied); err != nil {
@@ -242,10 +248,8 @@ func TestCopyFails(t *testing.T) {
 		if _, err := Open(t.Context(), home); err == nil {
 			t.Fatal("Open worked with", blocked)
 		}
-		left := column(t, db, `select name from bun_migrations
-			union all select table_name from bun_migration_locks`)
-		if len(left) != 0 {
-			t.Error("noted or locked:", left)
+		if got := column(t, db, bunTables); len(got) != 0 {
+			t.Error("the database got", got)
 		}
 		if err := os.RemoveAll(path + blocked); err != nil {
 			t.Fatal(err)
