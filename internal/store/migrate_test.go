@@ -1,7 +1,6 @@
 package store
 
 import (
-	"context"
 	"database/sql"
 	"errors"
 	"io/fs"
@@ -11,7 +10,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/uptrace/bun"
 	"github.com/uptrace/bun/dialect/sqlitedialect"
@@ -185,12 +183,14 @@ func TestNewerRefused(t *testing.T) {
 }
 
 // TestOpenAtOnce checks that several zk that open a database at once all get
-// it, and that each migration ran once.
+// it, whether it is new or there already, and that each migration ran once.
 func TestOpenAtOnce(t *testing.T) {
-	for _, schema := range []string{listSchema, "select 1"} {
+	for _, schema := range []string{listSchema, ""} {
 		home := t.TempDir()
 		path := databaseFile(t, home)
-		raw(t, path, schema)
+		if schema != "" {
+			raw(t, path, schema)
+		}
 		var wg sync.WaitGroup
 		for range 8 {
 			wg.Go(func() {
@@ -222,40 +222,10 @@ func TestRanMeanwhile(t *testing.T) {
 	if err := known.Discover(files); err != nil {
 		t.Fatal(err)
 	}
-	err := s.run(t.Context(), migrate.NewMigrator(s.db, known))
+	err := s.run(t.Context(), known)
 	if err != nil || len(copies(t, databaseFile(t, home))) != 0 {
 		t.Error("run:", err, copies(t, databaseFile(t, home)))
 	}
-}
-
-// TestLock checks that zk waits while another zk holds bun's lock, and that
-// one that is never released ends in an error that says what to do.
-func TestLock(t *testing.T) {
-	home := t.TempDir()
-	path := databaseFile(t, home)
-	other := migrate.NewMigrator(raw(t, path, listSchema),
-		migrate.NewMigrations())
-	if err := errors.Join(
-		other.Init(t.Context()), other.Lock(t.Context()),
-	); err != nil {
-		t.Fatal(err)
-	}
-	short, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
-	defer cancel()
-	_, err := Open(short, home)
-	if err == nil || !strings.Contains(err.Error(),
-		"delete the rows of its table bun_migration_locks") {
-		t.Error("a held lock:", err)
-	}
-	var wg sync.WaitGroup
-	wg.Go(func() {
-		<-time.After(200 * time.Millisecond)
-		if err := other.Unlock(t.Context()); err != nil {
-			t.Error(err)
-		}
-	})
-	checkKept(t, opened(t, home))
-	wg.Wait()
 }
 
 // TestCopyFails checks that nothing is migrated when the database cannot be

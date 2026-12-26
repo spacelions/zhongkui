@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
-	"time"
+	"sync"
+	"syscall"
 
 	"github.com/uptrace/bun/migrate"
 )
@@ -20,83 +22,115 @@ import (
 var files embed.FS
 
 const (
-	// lockWait is how long zk waits for another zk that is migrating, and
-	// lockPause how long it waits before it looks again.
-	lockWait  = 10 * time.Second
-	lockPause = 50 * time.Millisecond
+	// lockFile is the file beside the database that a zk locks while it
+	// migrates.
+	lockFile = "migrate.lock"
 	// ran is the table in which bun notes the migrations that ran.
 	ran = "bun_migrations"
 )
 
+// migrating lets one goroutine at a time hold the lock on lockFile: the
+// system's lock belongs to the process, so it does not keep the process's own
+// goroutines apart.
+var migrating sync.Mutex
+
 // migrate runs the migrations that the database has not run yet, in the order
-// of their names. A database that records a migration that zk does not know
-// is refused, and nothing is written to it.
+// of their names. It takes the lock only when one waits.
 func (s Store) migrate(ctx context.Context) error {
 	known := migrate.NewMigrations()
-	err := errors.Join(known.Discover(files), s.refuseNewer(ctx, known))
+	var first string
+	err := known.Discover(files)
+	if err == nil {
+		first, err = s.waiting(ctx, known)
+	}
+	if err != nil || first == "" {
+		return err
+	}
+	return s.locked(func() error { return s.run(ctx, known) })
+}
+
+// waiting returns the name of the first migration among known that has not
+// run, or "" when all have. A database that records one that is not among known
+// is refused: a newer zk made it. It only reads.
+func (s Store) waiting(
+	ctx context.Context, known *migrate.Migrations,
+) (string, error) {
+	tables, err := s.tables(ctx)
+	var names []string
+	if err == nil && slices.Contains(tables, ran) {
+		err = s.db.NewSelect().Table(ran).Column("name").Order("name").
+			Scan(ctx, &names)
+	}
 	if err != nil {
+		return "", err
+	}
+	all := known.Sorted()
+	for _, name := range names {
+		if !slices.ContainsFunc(all, func(m migrate.Migration) bool {
+			return m.Name == name
+		}) {
+			return "", fmt.Errorf("a newer zk made it, with the migration %s "+
+				"that this one does not know: update zk", name)
+		}
+	}
+	for _, m := range all {
+		if !slices.Contains(names, m.Name) {
+			return m.String(), nil
+		}
+	}
+	return "", nil
+}
+
+// locked runs do while zk holds the lock on lockFile, and waits as long as
+// another zk holds it. The system drops the lock when the file is closed, and
+// so however zk ends.
+func (s Store) locked(do func() error) error {
+	migrating.Lock()
+	defer migrating.Unlock()
+	file, err := openIn(
+		filepath.Dir(s.path), lockFile, os.O_CREATE|os.O_RDWR,
+	)
+	if err != nil {
+		return err
+	}
+	err = syscall.FcntlFlock(file.Fd(), syscall.F_SETLKW,
+		&syscall.Flock_t{Type: syscall.F_WRLCK})
+	if err == nil {
+		err = do()
+	}
+	return errors.Join(err, file.Close())
+}
+
+// openIn opens the file name in the folder dir, and nothing outside of it. A
+// file that it makes is for the user alone.
+func openIn(dir, name string, flag int) (*os.File, error) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	file, err := root.OpenFile(name, flag, 0o600)
+	return file, errors.Join(err, root.Close())
+}
+
+// run runs the migrations that wait, for a caller that holds the lock. It asks
+// again which ones those are: another zk may have run them meanwhile.
+func (s Store) run(ctx context.Context, known *migrate.Migrations) error {
+	first, err := s.waiting(ctx, known)
+	if err != nil || first == "" {
 		return err
 	}
 	// A migration is noted once it has run, so one that fails runs again.
 	migrator := migrate.NewMigrator(
 		s.db, known, migrate.WithMarkAppliedOnSuccess(true),
 	)
-	waiting, err := unapplied(ctx, migrator)
-	if err != nil || len(waiting) == 0 {
-		return err
-	}
-	if err := lock(ctx, migrator); err != nil {
-		return err
-	}
-	err = s.run(ctx, migrator)
-	// Also after Ctrl-C: a lock that stays would stop every later zk.
-	return errors.Join(err, migrator.Unlock(context.WithoutCancel(ctx)))
-}
-
-// run runs the migrations that wait, for a caller that holds bun's lock. It
-// asks again which ones those are: another zk may have run them meanwhile.
-func (s Store) run(ctx context.Context, migrator *migrate.Migrator) error {
-	waiting, err := unapplied(ctx, migrator)
-	if err != nil || len(waiting) == 0 {
-		return err
-	}
-	if err := s.copyBefore(ctx, waiting[0].String()); err != nil {
-		return err
-	}
-	_, err = migrator.Migrate(ctx)
-	return err
-}
-
-// unapplied returns the migrations that have not run, after making bun's
-// tables when they are missing.
-func unapplied(
-	ctx context.Context, migrator *migrate.Migrator,
-) (migrate.MigrationSlice, error) {
-	var all migrate.MigrationSlice
-	err := migrator.Init(ctx)
+	err = migrator.Init(ctx)
 	if err == nil {
-		all, err = migrator.MigrationsWithStatus(ctx)
+		err = s.copyBefore(ctx, first)
 	}
-	return all.Unapplied(), err
-}
-
-// lock takes bun's lock, and waits while another zk holds it.
-func lock(ctx context.Context, migrator *migrate.Migrator) error {
-	ctx, cancel := context.WithTimeout(ctx, lockWait)
-	defer cancel()
-	for {
-		err := migrator.Lock(ctx)
-		if err == nil {
-			return nil
-		}
-		select {
-		case <-ctx.Done():
-			return fmt.Errorf("%w; when no other zk is running, one was "+
-				"stopped while it changed the database: delete the rows of "+
-				"its table bun_migration_locks", err)
-		case <-time.After(lockPause):
-		}
+	if err == nil {
+		_, err = migrator.Migrate(ctx)
 	}
+	return err
 }
 
 // tables returns the names of the database's tables.
@@ -105,30 +139,6 @@ func (s Store) tables(ctx context.Context) ([]string, error) {
 	err := s.db.NewSelect().Table("sqlite_schema").Column("name").
 		Where("type = 'table'").Scan(ctx, &names)
 	return names, err
-}
-
-// refuseNewer returns an error when the database records a migration that is
-// not among known: a newer zk made it. It only reads.
-func (s Store) refuseNewer(
-	ctx context.Context, known *migrate.Migrations,
-) error {
-	tables, err := s.tables(ctx)
-	if err != nil || !slices.Contains(tables, ran) {
-		return err
-	}
-	var names []string
-	err = s.db.NewSelect().Table(ran).Column("name").Order("name").
-		Scan(ctx, &names)
-	all := known.Sorted()
-	for _, name := range names {
-		if !slices.ContainsFunc(all, func(m migrate.Migration) bool {
-			return m.Name == name
-		}) {
-			return fmt.Errorf("a newer zk made it, with the migration %s "+
-				"that this one does not know: update zk", name)
-		}
-	}
-	return err
 }
 
 // copyBefore copies a database that holds tables already, before the

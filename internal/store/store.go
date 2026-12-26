@@ -70,7 +70,7 @@ func (d document) Value() (driver.Value, error) {
 // missing, and runs the migrations that it has not run. Only the user can
 // enter the folder that Open makes, or read the file, whatever the folder's
 // mode is. A second zk waits for the first one's write, up to 5 seconds, and
-// for its migrations, up to 10, instead of failing.
+// for its migrations, as long as they take, instead of failing.
 func Open(ctx context.Context, home string) (Store, error) {
 	if !filepath.IsAbs(home) {
 		return Store{}, errors.New("HOME is not set to an absolute path: zk " +

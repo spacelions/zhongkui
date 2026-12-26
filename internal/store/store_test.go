@@ -141,26 +141,27 @@ func TestOpen(t *testing.T) {
 	dir := filepath.Join(home, "Library", "Application Support", "zk")
 	files, err := filepath.Glob(filepath.Join(dir, "*"))
 	info, statErr := os.Stat(dir)
-	want := []string{filepath.Join(dir, "zk.db")}
+	database := filepath.Join(dir, "zk.db")
+	want := []string{filepath.Join(dir, "migrate.lock"), database}
 	if err != nil || statErr != nil || info.Mode().Perm() != 0o700 ||
 		!slices.Equal(files, want) {
 		t.Fatal(files, info, err, statErr)
 	}
 	damaged := []byte(strings.Repeat("no database ", 200))
-	if err := os.WriteFile(files[0], damaged, 0o600); err != nil {
+	if err := os.WriteFile(database, damaged, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	locked := t.TempDir()
 	if err := os.Chmod(locked, 0o500); err != nil {
 		t.Fatal(err)
 	}
-	for _, bad := range []string{home, files[0], locked} {
+	for _, bad := range []string{home, database, locked} {
 		if _, err := Open(t.Context(), bad); err == nil {
 			t.Errorf("Open(%q) worked", bad)
 		}
 	}
 	_, err = Open(t.Context(), home)
-	if err == nil || !strings.Contains(err.Error(), files[0]) {
+	if err == nil || !strings.Contains(err.Error(), database) {
 		t.Errorf("a damaged database: %v", err)
 	}
 }
