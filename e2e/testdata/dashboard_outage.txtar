@@ -36,6 +36,7 @@ grep -count=1 'level=WARN msg="Linear gives no answer" error="the key was refuse
 # Linear answers again, and the service catches up.
 exitcode 0 zk dashboard stop
 linear on 'issues(' two.json
+linear on 'history(' history.json
 exitcode 0 zk dashboard
 ! stdout 'gave no answer'
 stdout '^SPA-2 '
@@ -44,6 +45,7 @@ grep -count=1 'level=INFO msg="Linear answers again"' home/Library/Logs/zk/servi
 # GitHub refuses, while Linear brings a new issue.
 exitcode 0 zk dashboard stop
 linear on 'issues(' three.json
+linear on 'history(' history.json
 github on 'open: pullRequests' refusal.json 403
 exitcode 0 zk dashboard
 stdout '^GitHub gave no answer: .*403 Forbidden: not yours\nIts pull requests below are from \d{4}-'
@@ -115,6 +117,11 @@ lin_api_fake_kept
 {"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[
 {"id":"i1","identifier":"SPA-1","title":"First","project":{"id":"p1","name":"zhongkui"},"state":{"name":"Todo","type":"unstarted"}},
 {"id":"i2","identifier":"SPA-2","title":"Second","project":{"id":"p1","name":"zhongkui"},"state":{"name":"Todo","type":"unstarted"}}]}}}
+-- history.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[
+{"id":"i1","history":{"nodes":[]}},
+{"id":"i2","history":{"nodes":[]}},
+{"id":"i3","history":{"nodes":[]}}]}}}
 -- three.json --
 {"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[
 {"id":"i1","identifier":"SPA-1","title":"First","project":{"id":"p1","name":"zhongkui"},"state":{"name":"Todo","type":"unstarted"}},

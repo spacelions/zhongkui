@@ -42,7 +42,7 @@ stdout '"description":"First line\\r\\n\\tindented\\rhidden\\u001b\[31m\\nLinear
 stdout '"priorityLabel":"High"'
 stdout '"state":\{"name":"Back\\tlog","type":"backlog"\}'
 stdout '"project":\{"id":"p1","name":"zhong\\nkui"\}'
-stdout '"projectMilestone":\{"name":"M3\\u0007"\}'
+stdout '"projectMilestone":\{"name":"M3\\u0007","id":""\}'
 stdout '"stateHistory":\{"nodes":\[\{"startedAt":"2026-12-25T22:34:00Z"\}\]\}'
 stdout '"type":"blocks","issue":\{"identifier":""\},"relatedIssue":\{"identifier":"SPA-8"\}'
 stdout '"type":"blocks","issue":\{"identifier":""\},"relatedIssue":\{"identifier":"SPA-9"\}'

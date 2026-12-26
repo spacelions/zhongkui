@@ -3,6 +3,8 @@ package store
 import (
 	"context"
 	"errors"
+	"maps"
+	"slices"
 
 	"github.com/uptrace/bun"
 )
@@ -80,19 +82,50 @@ func ReadOpenPullRequests[P any](
 	return pullRequests, err
 }
 
-// keptPullRequests are the changes that keep an answer on pull requests. A row
-// that would stay the same is left alone.
-func keptPullRequests(pullRequests []PullRequest) []change {
-	changes := make([]change, 0, len(pullRequests))
+// ReadPullRequests returns the stored pull requests, open or not, that have the
+// repository, whatever its case, and the number of one of these. With none it
+// does not ask the database.
+func ReadPullRequests[P any](
+	ctx context.Context, s Store, these []PullRequest,
+) ([]P, error) {
+	numbers := map[string][]int{}
+	for _, p := range these {
+		numbers[p.Repository] = append(numbers[p.Repository], p.Number)
+	}
+	if len(numbers) == 0 {
+		return nil, nil
+	}
+	var pullRequests []P
+	err := s.reading(ctx, func(ctx context.Context, tx bun.Tx) error {
+		var texts []string
+		query := tx.NewSelect().Model((*pullRequestRow)(nil)).
+			Column("pull_request")
+		// One condition for a repository: SQLite limits how many there are.
+		for _, repository := range slices.Sorted(maps.Keys(numbers)) {
+			query = query.WhereOr("repository = ? and number in (?)",
+				repository, bun.List(numbers[repository]))
+		}
+		err := query.Scan(ctx, &texts)
+		var broken error
+		pullRequests, broken = decoded[P](texts)
+		return errors.Join(err, broken)
+	})
+	return pullRequests, err
+}
+
+// keptPullRequests are the statements that keep an answer on pull requests. A
+// row that would stay the same is left alone.
+func keptPullRequests(pullRequests []PullRequest) []statement {
+	statements := make([]statement, 0, len(pullRequests))
 	for _, p := range pullRequests {
 		row := pullRequestRow{
 			Repository: p.Repository, Number: p.Number,
 			Closed: p.Closed, PullRequest: document{p.Answer},
 		}
-		changes = append(changes, does(queries.NewInsert().Model(&row).
+		statements = append(statements, does(queries.NewInsert().Model(&row).
 			On("CONFLICT (repository, number) DO UPDATE").
 			Where("pull_request_row.closed <> excluded.closed "+
 				"or pull_request_row.pull_request <> excluded.pull_request")))
 	}
-	return changes
+	return statements
 }

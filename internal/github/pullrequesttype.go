@@ -1,6 +1,10 @@
 package github
 
-import "time"
+import (
+	"strconv"
+	"strings"
+	"time"
+)
 
 // PullRequest is a pull request as GitHub answers it. Its JSON form has the
 // field names of that answer.
@@ -29,7 +33,24 @@ type PullRequest struct {
 	Reviews  List[Review]     `json:"reviews"`
 	Commits  List[headCommit] `json:"commits"`
 	// MergeCommit is nil for a pull request that has not been merged.
-	MergeCommit *commit `json:"mergeCommit"`
+	MergeCommit *Commit   `json:"mergeCommit"`
+	CreatedAt   time.Time `json:"createdAt"`
+	// TimelineItems holds the last time that it was closed or merged.
+	TimelineItems List[ClosedEvent] `json:"timelineItems"`
+}
+
+// Key returns the name that zk knows the pull request by, owner/name#number in
+// lower case: GitHub does not tell capitals apart in these names.
+func (p PullRequest) Key() string {
+	return strings.ToLower(p.Repository.NameWithOwner) + "#" +
+		strconv.Itoa(p.Number)
+}
+
+// ClosedEvent is a closing of a pull request, by hand or by merging it.
+type ClosedEvent struct {
+	Actor     Actor     `json:"actor"`
+	CreatedAt time.Time `json:"createdAt"`
+	URL       string    `json:"url"`
 }
 
 // List is the newest entries of a list, and how many there are in all.
@@ -71,6 +92,8 @@ type Comment struct {
 	Line      *int      `json:"line"`
 	Body      string    `json:"body"`
 	Author    Actor     `json:"author"`
+	ID        string    `json:"id"`
+	URL       string    `json:"url"`
 }
 
 // Review is a review, with its comments on code.
@@ -80,18 +103,30 @@ type Review struct {
 	Body        string        `json:"body"`
 	Author      Actor         `json:"author"`
 	Comments    List[Comment] `json:"comments"`
+	ID          string        `json:"id"`
+	URL         string        `json:"url"`
 }
 
 // headCommit is the latest commit, with its checks.
 type headCommit struct {
-	Commit commit `json:"commit"`
+	Commit Commit `json:"commit"`
 }
 
-// commit is a commit, with its checks.
-type commit struct {
+// Commit is a commit, with its checks. zk asks the rest of the latest commit
+// only, not of a merge commit.
+type Commit struct {
 	StatusCheckRollup *struct {
 		Contexts List[Check] `json:"contexts"`
 	} `json:"statusCheckRollup"`
+	OID             string    `json:"oid"`
+	URL             string    `json:"url"`
+	MessageHeadline string    `json:"messageHeadline"`
+	CommittedDate   time.Time `json:"committedDate"`
+	// Author is who wrote it, with the account when GitHub knows one.
+	Author struct {
+		Name string `json:"name"`
+		User Actor  `json:"user"`
+	} `json:"author"`
 }
 
 // Check is a check run or a commit status. A check run has a Name, a Status,
@@ -118,4 +153,11 @@ type Check struct {
 	Context   string    `json:"context"`
 	State     string    `json:"state"`
 	CreatedAt time.Time `json:"createdAt"`
+	ID        string    `json:"id"`
+	// Permalink is a check run's page, and TargetURL what a commit status
+	// links, which may be none.
+	Permalink string `json:"permalink"`
+	TargetURL string `json:"targetUrl"`
+	// Creator is who made a commit status.
+	Creator Actor `json:"creator"`
 }

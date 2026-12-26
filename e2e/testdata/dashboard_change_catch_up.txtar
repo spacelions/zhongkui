@@ -1,0 +1,86 @@
+# SPA-261 AC5: what changed while the service was stopped, or was killed in the
+# middle of a look, is in the store after the next start, each change once. Of
+# something that changed several times in between, the last state counts.
+
+env HOME=$WORK/home
+env TZ=UTC
+env LINEAR_API_KEY=lin_api_fake_env
+env FAKE_GH_TOKEN=token-for-tests
+env FAKE_GH_HOSTS=127.0.0.1
+linear on 'issues(' one.json
+linear on 'history(' history.json
+github on 'open: pullRequests' marks.json
+github on 'nodes(' open.json
+exec git init -q zhongkui
+exec git -C zhongkui remote add origin git@github.com:spacelions/zhongkui.git
+
+linear answers projects.json
+exitcode 0 zk dashboard add zhongkui --project zhongkui
+exitcode 0 zk dashboard
+
+# Two renames and a merge while the service is stopped.
+exitcode 0 zk dashboard stop
+linear on 'issues(' third.json
+linear on 'history(' history.json
+github on 'open: pullRequests' marks-merged.json
+github on 'nodes(' merged.json
+exitcode 0 zk dashboard
+store
+stdout '^changes: \d+\|linear\|i1\|title\|First\|Third\|Ada\|0\|2099-01-03T00:00:00Z\|'
+stdout '^changes: \d+\|github\|spacelions/zhongkui#1\|merged\|\|\|ada\|0\|2099-01-03T00:00:00Z\|'
+! stdout 'Second'
+cp stdout store.txt
+exec grep -c '^changes:' store.txt
+stdout '^2$'
+
+# Killed while Linear's list is on its way: the next one asks again.
+exitcode 0 zk dashboard stop
+linear requests
+linear on 'issues(' fourth.json
+linear on 'history(' history.json
+linear hold
+exec zk dashboard &
+linear wait 1
+cp launchd/child killed
+exec sh -c 'kill -9 "$(cat launchd/child)"'
+linear wait 2
+! cmp launchd/child killed
+linear release
+wait
+exitcode 0 zk dashboard stop
+exitcode 0 zk dashboard
+store
+# The history has no entry for this title yet: nobody, not who named it Third.
+stdout '^changes: \d+\|linear\|i1\|title\|Third\|Fourth\|\|0\|\|'
+cp stdout store.txt
+exec grep -c '^changes:' store.txt
+stdout '^3$'
+
+-- keychain/zk:linear --
+lin_api_fake_kept
+-- projects.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[{"id":"p1","name":"zhongkui"}]}}}
+-- one.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[
+{"id":"i1","identifier":"SPA-1","title":"First","project":{"id":"p1","name":"zhongkui"},"state":{"name":"Todo","type":"unstarted"}}]}}}
+-- third.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[
+{"id":"i1","identifier":"SPA-1","title":"Third","project":{"id":"p1","name":"zhongkui"},"state":{"name":"Todo","type":"unstarted"}}]}}}
+-- fourth.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[
+{"id":"i1","identifier":"SPA-1","title":"Fourth","project":{"id":"p1","name":"zhongkui"},"state":{"name":"Todo","type":"unstarted"}}]}}}
+-- history.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[
+{"id":"i1","history":{"nodes":[
+{"createdAt":"2099-01-03T00:00:00Z","actor":{"name":"Ada"},"toTitle":"Third"},
+{"createdAt":"2099-01-02T00:00:00Z","actor":{"name":"Bo"},"toTitle":"Second"}]}}]}}}
+-- marks.json --
+{"data":{"repository":{"open":{"pageInfo":{},"nodes":[{"id":"a"}]},"recent":{"pageInfo":{},"nodes":[]}}}}
+-- marks-merged.json --
+{"data":{"repository":{"open":{"pageInfo":{},"nodes":[]},"recent":{"pageInfo":{},"nodes":[{"id":"a","state":"MERGED"}]}}}}
+-- open.json --
+{"data":{"nodes":[
+{"id":"a","number":1,"title":"One","state":"OPEN","createdAt":"2026-01-01T00:00:00Z","repository":{"nameWithOwner":"spacelions/zhongkui"}}]}}
+-- merged.json --
+{"data":{"nodes":[
+{"id":"a","number":1,"title":"One","state":"MERGED","createdAt":"2026-01-01T00:00:00Z","repository":{"nameWithOwner":"spacelions/zhongkui"},"timelineItems":{"nodes":[{"actor":{"login":"ada"},"createdAt":"2099-01-03T00:00:00Z","url":"https://gh/event"}]}}]}}

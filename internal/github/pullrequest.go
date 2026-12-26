@@ -27,20 +27,27 @@ fragment pullRequest on PullRequest {
   }
   author { login }
   comments(last: 100) {
-    totalCount nodes { createdAt body author { login } }
+    totalCount nodes { createdAt body author { login } id url }
   }
   reviews(last: 100,
     states: [APPROVED, CHANGES_REQUESTED, COMMENTED, DISMISSED]) {
     totalCount
     nodes {
-      submittedAt state body author { login }
+      submittedAt state body author { login } id url
       comments(last: 100) {
-        totalCount nodes { createdAt path line body author { login } }
+        totalCount nodes { createdAt path line body author { login } id url }
       }
     }
   }
-  commits(last: 1) { nodes { commit { statusCheckRollup { ...checks } } } }
+  commits(last: 1) { nodes { commit {
+    statusCheckRollup { ...checks }
+    oid url messageHeadline committedDate author { name user { login } }
+  } } }
   mergeCommit { statusCheckRollup { ...checks } }
+  createdAt
+  timelineItems(last: 1, itemTypes: [CLOSED_EVENT]) {
+    nodes { ... on ClosedEvent { actor { login } createdAt url } }
+  }
 }
 fragment checks on StatusCheckRollup {
   contexts(last: 100) {
@@ -49,8 +56,11 @@ fragment checks on StatusCheckRollup {
       ... on CheckRun {
         name status conclusion startedAt completedAt
         checkSuite { app { slug } workflowRun { event workflow { name } } }
+        id permalink
       }
-      ... on StatusContext { context state createdAt }
+      ... on StatusContext {
+        context state createdAt id targetUrl creator { login }
+      }
     }
   }
 }`
