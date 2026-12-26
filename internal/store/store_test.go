@@ -2,12 +2,15 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/uptrace/bun"
 )
 
 // opened returns the store in home.
@@ -123,6 +126,73 @@ func TestWriteAllOrNothing(t *testing.T) {
 	err = s.Unfollow(canceled, "x")
 	if !errors.Is(err, context.Canceled) {
 		t.Error(err)
+	}
+}
+
+// wantCancelled checks that err says that the context was canceled, and not
+// that the transaction was done, and names the database.
+func wantCancelled(t *testing.T, s Store, err error) {
+	t.Helper()
+	if !errors.Is(err, context.Canceled) || errors.Is(err, sql.ErrTxDone) ||
+		!strings.Contains(err.Error(), s.path) {
+		t.Error(err)
+	}
+}
+
+// TestReadCancelled checks a read whose context ends after its last query, and
+// whose transaction is rolled back before it can be committed.
+func TestReadCancelled(t *testing.T) {
+	s := opened(t, t.TempDir())
+	ctx, cancel := context.WithCancel(t.Context())
+	err := s.reading(ctx, func(_ context.Context, tx bun.Tx) error {
+		cancel()
+		// database/sql rolls back on a goroutine of its own.
+		for {
+			_, err := tx.Tx.ExecContext(t.Context(), "select 1")
+			if errors.Is(err, sql.ErrTxDone) {
+				return nil
+			}
+		}
+	})
+	wantCancelled(t, s, err)
+}
+
+// before is a bun.QueryHook that calls do before a query that starts with word.
+type before struct {
+	word string
+	do   func()
+}
+
+func (b before) BeforeQuery(
+	ctx context.Context, query *bun.QueryEvent,
+) context.Context {
+	if query.Operation() == b.word {
+		b.do()
+	}
+	return ctx
+}
+
+func (before) AfterQuery(context.Context, *bun.QueryEvent) {}
+
+// TestWriteCancelled checks a write whose context ends, and whose transaction
+// is rolled back, before a statement of it or before it is committed.
+func TestWriteCancelled(t *testing.T) {
+	for _, word := range []string{"select", "COMMIT"} {
+		s := opened(t, t.TempDir())
+		ctx, cancel := context.WithCancel(t.Context())
+		s.db = s.db.WithQueryHook(before{word, func() {
+			cancel()
+			// The transaction holds the only connection until it is rolled
+			// back.
+			conn, err := s.db.Conn(t.Context())
+			if err == nil {
+				err = conn.Close()
+			}
+			if err != nil {
+				t.Error(err)
+			}
+		}})
+		wantCancelled(t, s, s.write(ctx, change{statement: "select 1"}))
 	}
 }
 
