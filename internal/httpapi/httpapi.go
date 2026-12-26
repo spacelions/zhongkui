@@ -96,8 +96,8 @@ func (e *StatusError) RetryAt() time.Time { return e.retryAt }
 
 // retryAt reads when header says that the server may be asked again: after
 // the seconds in Retry-After, or at the time in X-RateLimit-Reset when no
-// request remains. A value that is not a number, or is more than a day ahead,
-// says nothing.
+// request remains. A value that is not a number, names no time after now, or is
+// more than a day ahead, says nothing.
 func retryAt(header http.Header, now time.Time) time.Time {
 	const day = 24 * time.Hour
 	after, err := strconv.ParseInt(header.Get("Retry-After"), 10, 64)
@@ -108,11 +108,12 @@ func retryAt(header http.Header, now time.Time) time.Time {
 		return time.Time{}
 	}
 	reset, err := strconv.ParseInt(header.Get("X-RateLimit-Reset"), 10, 64)
-	at := time.Unix(reset, 0)
-	if err != nil || at.Sub(now) > day {
+	// The bounds are on the number: a huge one wraps around in a time.
+	from := now.Unix()
+	if err != nil || reset <= from || reset > from+int64(day/time.Second) {
 		return time.Time{}
 	}
-	return at
+	return time.Unix(reset, 0)
 }
 
 // Host returns the host name, without the port, of an address that a request

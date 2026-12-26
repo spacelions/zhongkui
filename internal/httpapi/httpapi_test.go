@@ -213,6 +213,7 @@ func TestRetryAt(t *testing.T) {
 	soon := time.Now().Add(time.Hour).Truncate(time.Second)
 	reset := strconv.FormatInt(soon.Unix(), 10)
 	late := strconv.FormatInt(soon.Add(25*time.Hour).Unix(), 10)
+	past := strconv.FormatInt(soon.Add(-2*time.Hour).Unix(), 10)
 	// after is how long from now the answer says, and at the time it names.
 	for _, c := range []struct {
 		header []string
@@ -235,6 +236,19 @@ func TestRetryAt(t *testing.T) {
 		}},
 		{header: []string{
 			"X-RateLimit-Remaining", "0", "X-RateLimit-Reset", "soon",
+		}},
+		{header: []string{
+			"X-RateLimit-Remaining", "0", "X-RateLimit-Reset", "0",
+		}},
+		{header: []string{
+			"X-RateLimit-Remaining", "0", "X-RateLimit-Reset", past,
+		}},
+		{header: []string{
+			"X-RateLimit-Remaining", "0", "X-RateLimit-Reset", "-100000000000",
+		}},
+		{header: []string{
+			"X-RateLimit-Remaining", "0",
+			"X-RateLimit-Reset", "9223372036854775807",
 		}},
 		{},
 	} {
