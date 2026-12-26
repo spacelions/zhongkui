@@ -62,7 +62,26 @@ func TestOddValues(t *testing.T) {
 	if err != nil || !slices.Equal(open, []answer{want}) {
 		t.Error("ReadOpenPullRequests:", open, err)
 	}
+	checkOddChange(t, s)
 	checkNoNUL(t, s, project, repository)
+}
+
+// checkOddChange checks that a change keeps the odd text, without its NUL bytes
+// in the columns with text by others.
+func checkOddChange(t *testing.T, s Store) {
+	t.Helper()
+	text := odd + "\x00 after"
+	err := s.KeepLook(t.Context(), Linear, Look{}, ChangeAnswer([]Change{{
+		Service: Linear, Item: "a" + odd, Kind: "title",
+		Old: text, New: text, Who: text, Link: text,
+	}}))
+	got := column(t, s.db, `select item || kind || old_value || new_value ||
+		who || link from changes`)
+	left := odd + " after"
+	want := "a" + odd + "title" + left + left + left + left
+	if err != nil || !slices.Equal(got, []string{want}) {
+		t.Errorf("a change: %q, %v", got, err)
+	}
 }
 
 // checkNoNUL checks that a NUL byte in a value that the database looks a row up
@@ -72,7 +91,8 @@ func checkNoNUL(t *testing.T, s Store, project, repository string) {
 	t.Helper()
 	ctx := t.Context()
 	const rows = `select id from issues
-		union all select repository from pull_requests`
+		union all select repository from pull_requests
+		union all select item from changes`
 	before := column(t, s.db, rows)
 	_, lookedUp := ReadOpenIssues[answer](ctx, s, []string{project + "\x00"})
 	_, asked := ReadOpenPullRequests[answer](ctx, s, []string{repository + "\x00"})
@@ -81,6 +101,8 @@ func checkNoNUL(t *testing.T, s Store, project, repository string) {
 			IssueAnswer([]Issue{{ID: "c\x00"}})),
 		"a pull request": s.KeepLook(ctx, GitHub, Look{},
 			PullRequestAnswer([]PullRequest{{Repository: "o/r\x00", Number: 3}})),
+		"a change's item": s.KeepLook(ctx, Linear, Look{},
+			ChangeAnswer([]Change{{Service: Linear, Item: "c\x00"}})),
 		"a project looked up":    lookedUp,
 		"a repository looked up": asked,
 	} {

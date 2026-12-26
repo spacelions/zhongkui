@@ -93,6 +93,27 @@ func ReadOpenIssues[I any](
 	return issues, err
 }
 
+// ReadIssues returns the stored issues with these IDs, open or not. With no ID
+// it does not ask the database.
+func ReadIssues[I any](
+	ctx context.Context, s Store, ids []string,
+) ([]I, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	var issues []I
+	err := s.reading(ctx, func(ctx context.Context, tx bun.Tx) error {
+		var texts []string
+		err := tx.NewSelect().Model((*issueRow)(nil)).Column("issue").
+			Where("id in (?)", bun.List(ids)).
+			Scan(ctx, &texts)
+		var broken error
+		issues, broken = decoded[I](texts)
+		return errors.Join(err, broken)
+	})
+	return issues, err
+}
+
 // Answer is what a service answered, to keep.
 type Answer struct{ statements []statement }
 

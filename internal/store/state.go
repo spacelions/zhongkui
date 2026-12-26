@@ -49,6 +49,9 @@ type Look struct {
 	Until time.Time `json:"until"`
 	// Seen is the caller's mark of each thing that it has seen, by its ID.
 	Seen map[string]string `json:"seen,omitempty"`
+	// FollowedSince is the caller's time from which it writes down the changes
+	// of each thing that it follows, by the thing's key.
+	FollowedSince map[string]time.Time `json:"followedSince,omitempty"`
 }
 
 // State is what zk follows and how its service stands.
