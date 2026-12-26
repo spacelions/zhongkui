@@ -541,7 +541,8 @@ func TestWhenToLook(t *testing.T) {
 }
 
 // TestNothingFollowed checks that with nothing to follow a loop asks nothing,
-// and writes a look without a failure that keeps when the last answer was.
+// and, once no wait lasts, writes a look without a failure that keeps when the
+// last answer was.
 func TestNothingFollowed(t *testing.T) {
 	answered := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	until := answered.Add(time.Hour)
@@ -572,6 +573,37 @@ func TestNothingFollowed(t *testing.T) {
 	again, err := store.ReadState(ctx, l.store)
 	if err != nil || !again.Linear.Asked.Equal(look.Asked) {
 		t.Error(again.Linear, err)
+	}
+}
+
+// TestWaitOutlastsTheList checks that while a wait that a server told lasts,
+// its failure stays, also when all of what zk follows is removed and another
+// added, and that the server is not asked.
+func TestWaitOutlastsTheList(t *testing.T) {
+	until := time.Now().Add(time.Hour).Round(0)
+	started := time.Now().Round(0)
+	l, asked, _ := turned(t, started, func() got { return got{} })
+	ctx := t.Context()
+	err := l.store.KeepLook(ctx, store.Linear,
+		store.Look{Failure: "slow down", Until: until})
+	if err == nil {
+		err = l.store.Unfollow(ctx, "o/r")
+	}
+	for _, another := range []bool{false, true} {
+		if err == nil && another {
+			err = l.store.Follow(ctx, "o/s", []store.Followed{
+				{Repository: "o/s", Project: "q", Name: "two"},
+			})
+		}
+		if err == nil {
+			err = l.turn(ctx)
+		}
+		state, readErr := store.ReadState(ctx, l.store)
+		look := state.Linear
+		if err != nil || readErr != nil || *asked != 0 ||
+			look.Failure != "slow down" || !look.Until.Equal(until) {
+			t.Error(another, *asked, look, err, readErr)
+		}
 	}
 }
 

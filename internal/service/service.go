@@ -209,6 +209,10 @@ func (l *loop) turn(ctx context.Context) error {
 			return nil
 		}
 		look.Asked = now
+		// While a wait lasts, why stays for what is followed next.
+		if now.Before(last.Until) {
+			look.Failure = last.Failure
+		}
 	case now.Before(last.Until):
 		if !changed {
 			return nil
