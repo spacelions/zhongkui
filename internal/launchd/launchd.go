@@ -79,11 +79,16 @@ func path() string {
 }
 
 // ownerOnly makes the file at path readable by its owner only, making an empty
-// one when none is there.
+// one when none is there. One that another start makes meanwhile is not cut.
 func ownerOnly(path string) error {
 	err := os.Chmod(path, 0o600)
 	if errors.Is(err, fs.ErrNotExist) {
-		err = os.WriteFile(path, nil, 0o600)
+		var file *os.File
+		file, err = os.OpenFile(filepath.Clean(path),
+			os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+		if err == nil {
+			err = file.Close()
+		}
 	}
 	return err
 }
