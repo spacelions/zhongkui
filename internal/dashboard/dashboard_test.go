@@ -170,27 +170,24 @@ func TestShowStartsOnce(t *testing.T) {
 	}
 }
 
-// TestShowWaitsForBoth checks that Show waits until the service has looked at
-// both outside services for what zk follows now, and gives up after 2 minutes.
+// TestShowWaitsForBoth checks that Show gives up after 2 minutes when no
+// service looks at what zk follows.
 func TestShowWaitsForBoth(t *testing.T) {
-	for _, looks := range []string{"", store.Linear, store.GitHub} {
-		home := t.TempDir()
-		run(t, home, following)
-		write(t, home, looksFile, looks)
-		f, _ := flow(t, home)
-		// A program that ends at once takes no lock, so none of its own starts.
-		f.executable = func() (string, error) { return "/usr/bin/true", nil }
-		synctest.Test(t, func(t *testing.T) {
-			before := time.Now()
-			_, err := f.Show(t.Context())
-			want := "zk's background service gave no first answer within " +
-				"2m0s; see " + store.LogFile(home)
-			if took := time.Since(before); err == nil || err.Error() != want ||
-				took != firstAnswers {
-				t.Error(err, "after", took)
-			}
-		})
-	}
+	home := t.TempDir()
+	run(t, home, following)
+	f, _ := flow(t, home)
+	// A program that ends at once takes no lock, so none of its own starts.
+	f.executable = func() (string, error) { return "/usr/bin/true", nil }
+	synctest.Test(t, func(t *testing.T) {
+		before := time.Now()
+		_, err := f.Show(t.Context())
+		want := "zk's background service gave no first answer within " +
+			"2m0s; see " + store.LogFile(home)
+		if took := time.Since(before); err == nil || err.Error() != want ||
+			took != firstAnswers {
+			t.Error(err, "after", took)
+		}
+	})
 }
 
 // TestShowHalfLooked checks that a service that has looked at one outside

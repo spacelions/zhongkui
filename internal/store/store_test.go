@@ -32,6 +32,12 @@ type answer struct {
 	Comments [2]string `json:"comments"`
 }
 
+// readView returns the state and the open issues that ReadList gives.
+func readView(ctx context.Context, s Store) (View[answer], error) {
+	view, _, err := ReadList[answer, answer](ctx, s)
+	return view, err
+}
+
 // TestAnswerComesBack checks that each read gives back a kept answer whole.
 func TestAnswerComesBack(t *testing.T) {
 	ctx := t.Context()
@@ -47,9 +53,9 @@ func TestAnswerComesBack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	view, err := ReadView[answer](ctx, s)
+	view, err := readView(ctx, s)
 	if err != nil || !slices.Equal(view.Issues, []answer{want}) {
-		t.Error("ReadView:", view.Issues, err)
+		t.Error("ReadList:", view.Issues, err)
 	}
 	open, err := ReadOpenIssues[answer](ctx, s, []string{"p"})
 	if err != nil || !slices.Equal(open, []answer{want}) {
@@ -104,7 +110,7 @@ func TestWriteAllOrNothing(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), s.path) {
 		t.Error("a write that fails at its end:", err)
 	}
-	view, err := ReadView[answer](ctx, s)
+	view, err := readView(ctx, s)
 	var rows int
 	scanned := s.db.QueryRowContext(ctx,
 		`select (select count(*) from issues) + (select count(*) from state)`,

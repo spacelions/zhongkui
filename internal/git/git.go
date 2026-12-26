@@ -51,9 +51,9 @@ func (r Repo) Commit(ctx context.Context, rev string) (string, bool, error) {
 	return r.resolve(ctx, rev+"^{commit}")
 }
 
-// FileAt returns the content of the file at path in the commit rev, and
+// fileAt returns the content of the file at path in the commit rev, and
 // whether the commit has a file there.
-func (r Repo) FileAt(
+func (r Repo) fileAt(
 	ctx context.Context, rev, path string,
 ) ([]byte, bool, error) {
 	object := rev + ":" + path
@@ -97,12 +97,12 @@ func (r Repo) BaseBranch(ctx context.Context, name string) (Branch, error) {
 }
 
 // BaseFile returns the content of the file at path on base's latest
-// commit, the one that BaseBranch found. Unlike FileAt, it fails when there
+// commit, the one that BaseBranch found. Unlike fileAt, it fails when there
 // is no such file, with an error that names the file and the branch.
 func (r Repo) BaseFile(
 	ctx context.Context, base Branch, path string,
 ) ([]byte, error) {
-	data, found, err := r.FileAt(ctx, base.SHA, path)
+	data, found, err := r.fileAt(ctx, base.SHA, path)
 	if err != nil {
 		return nil, err
 	}
