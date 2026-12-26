@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"cmp"
 	"errors"
 	"strings"
 	"text/tabwriter"
@@ -21,22 +20,17 @@ var printed = template.Must(template.New("").Parse(
 		`with the Linear project {{.Name}}
 {{end}}{{end}}` +
 
-		`{{define "dashboard"}}{{with .Reason}}Linear gave no answer: {{.}}
-What follows is from {{$.Since}}, when it last did.
+		`{{define "dashboard"}}{{range .Failures}}` +
+		`{{.Service}} gave no answer: {{.Reason}}
+{{if .Since}}Its {{.Kind}} below are from {{.Since}}, when it last did.` +
+		`{{else}}zk has no {{.Kind}} from it yet.{{end}}
 
-{{end}}{{with .Issue}}{{range .Fields}}{{index . 0}}:{{"\t"}}{{index . 1}}
-{{end}}
-Description:
-{{.Description}}
-{{range .Comments}}
-Comment by {{.Author}}, {{.At}}:
-{{.Body}}
-{{end}}{{else}}{{template "follows" .Following}}{{if not .Following}}` +
+{{end}}{{template "follows" .Following}}{{if not .Following}}` +
 		`zk follows nothing yet. Type zk dashboard add in a repository's ` +
 		`folder, or name the folder after it.
 {{end}}{{if .Rows}}
 {{range .Rows}}{{.}}
-{{end}}{{end}}{{end}}{{end}}` +
+{{end}}{{end}}{{end}}` +
 
 		`{{define "added"}}{{template "follows" .Following}}` +
 		`{{if .Linking}}{{.InProject}} of the {{.Linking}} issues that link ` +
@@ -46,52 +40,41 @@ Comment by {{.Author}}, {{.At}}:
 
 // TODO(SPA-221): once zk dashboard opens the board, this text list is no
 // longer what it shows. Keep it as the plain text that zk dashboard prints
-// when it does not write to a terminal, renamed to say so (printout,
-// newPrintout, issuePrintout), or remove it. Keep line and indented either
-// way: the board shows the same text in a terminal.
+// when it does not write to a terminal, with screen, screenOf and the template
+// renamed to say so, or remove it. Keep line either way: the board shows the
+// same text in a terminal.
 
 // screen is what zk dashboard prints.
 type screen struct {
-	// Reason is why Linear gave no answer, or "", and Since when it last did.
-	Reason, Since string
-	Following     []dashboard.Followed
+	// Failures are the services that gave no answer this time.
+	Failures  []failureScreen
+	Following []dashboard.Followed
 	// Rows are the lines of the list, their cells parted by tabs.
 	Rows []string
-	// Issue is the one that was asked for, or nil for the list.
-	Issue *issueScreen
 }
 
-// issueScreen is one issue.
-type issueScreen struct {
-	// Fields are pairs of a name and a value.
-	Fields      [][2]string
-	Description string
-	Comments    []commentScreen
-}
-
-// commentScreen is one comment.
-type commentScreen struct{ Author, At, Body string }
+// failureScreen is a service that gave no answer: why, what zk keeps of its
+// answers, and when it last gave one, or "".
+type failureScreen struct{ Service, Reason, Kind, Since string }
 
 // newDashboard builds zk dashboard and its commands, which run flow.
 func newDashboard(flow dashboard.Flow) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "dashboard [issue]",
-		Short: "List every open issue",
+		Use:   "dashboard",
+		Short: "List every open issue and pull request",
 		Long: "zk dashboard lists every open issue of the Linear " +
-			"projects that zk follows, the latest status change first. With an " +
-			"issue's ID, such as SPA-7, it shows all that zk has on that " +
-			"issue.\n\n" +
-			"zk asks Linear when you type the command, with the key that zk " +
-			"auth keeps, or the one in LINEAR_API_KEY, and writes the answers " +
-			"down in Library/Application Support/zk in your home folder. When " +
-			"Linear gives no answer, zk says why, and shows what it knew last.",
-		Args: cobra.MaximumNArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			var id string
-			if len(args) > 0 {
-				id = args[0]
-			}
-			view, err := flow.Look(cmd.Context(), id)
+			"projects that zk follows, the latest status change first, and " +
+			"every open pull request of its repositories on GitHub, the latest " +
+			"update first.\n\n" +
+			"zk asks Linear and GitHub when you type the command, Linear with " +
+			"the key that zk auth keeps, or the one in LINEAR_API_KEY, and " +
+			"GitHub with the token that gh has, or the one in GITHUB_TOKEN. " +
+			"It only reads from them, and writes the answers down in " +
+			"Library/Application Support/zk in your home folder. When one " +
+			"gives no answer, zk says why, and shows what it knew last.",
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			view, err := flow.Look(cmd.Context())
 			if err != nil {
 				return cleaned(err)
 			}
@@ -168,9 +151,16 @@ func show(cmd *cobra.Command, name string, data any) error {
 // screenOf lays out view.
 func screenOf(view dashboard.View) screen {
 	s := screen{Following: cleanedFollowing(view.Following)}
-	if view.Failure != nil {
-		s.Reason = line(view.Failure.Error())
-		s.Since = at(view.Linear.Answered)
+	if err := view.LinearFailure; err != nil {
+		s.Failures = append(s.Failures, failureScreen{
+			"Linear", line(err.Error()), "issues", at(view.Linear.Answered),
+		})
+	}
+	if err := view.GitHubFailure; err != nil {
+		s.Failures = append(s.Failures, failureScreen{
+			"GitHub", line(err.Error()), "pull requests",
+			at(view.GitHub.Answered),
+		})
 	}
 	for _, i := range view.Issues {
 		s.Rows = append(s.Rows, strings.Join([]string{
@@ -178,44 +168,9 @@ func screenOf(view dashboard.View) screen {
 			at(i.Since()), line(i.Title),
 		}, "\t"))
 	}
-	if view.One != nil {
-		s.Issue = issueOf(*view.One)
-	}
-	return s
-}
-
-// issueOf lays out one issue.
-func issueOf(one dashboard.Stored) *issueScreen {
-	i := one.Issue
-	id := line(i.Identifier)
-	if one.Left != "" {
-		id += " (" + one.Left + ")"
-	}
-	status := line(i.State.Name)
-	if since := at(i.Since()); since != "" {
-		status += " since " + since
-	}
-	s := &issueScreen{
-		Fields: [][2]string{
-			{"Identifier", id},
-			{"Title", line(i.Title)},
-			{"Link", line(i.URL)},
-			{"Status", status},
-			{"Project", value(i.Project.Name)},
-			{"Priority", value(i.PriorityLabel)},
-			{"Milestone", value(i.ProjectMilestone.Name)},
-			{"Blocks", value(strings.Join(i.Blocks(), ", "))},
-			{"Blocked by", value(strings.Join(i.BlockedBy(), ", "))},
-			{"Pull requests", value(strings.Join(i.PullRequests(), " "))},
-		},
-		Description: indented(i.Description),
-	}
-	for _, c := range i.Comments.Nodes {
-		s.Comments = append(s.Comments, commentScreen{
-			Author: cmp.Or(line(c.Author()), "unknown"),
-			At:     at(c.CreatedAt),
-			Body:   indented(c.Body),
-		})
+	shared := shortNames(view.Following)
+	for _, p := range view.PullRequests {
+		s.Rows = append(s.Rows, pullRequestRow(p, shared))
 	}
 	return s
 }
@@ -265,18 +220,6 @@ func block(text string) string {
 // own.
 func line(text string) string {
 	return strings.ReplaceAll(block(text), "\n", " ")
-}
-
-// indented returns block's text with every line indented, so none can pass
-// for a line of zk's own.
-func indented(text string) string {
-	text = strings.TrimRight(block(text), "\n")
-	return "    " + strings.ReplaceAll(text, "\n", "\n    ")
-}
-
-// value returns text as one line, or "none" when there is none.
-func value(text string) string {
-	return cmp.Or(line(text), "none")
 }
 
 // at returns t in the user's time zone, or "" for the zero time.

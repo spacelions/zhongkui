@@ -34,7 +34,7 @@
 // linear answers FILE... also queues the content of each file as the answer,
 // with status 200, to one of the next requests, in turn. store prints every
 // row of every table of zk's database below $WORK/home, or nothing when there
-// is none.
+// is none, and sql FILE runs the statements in FILE on it.
 //
 // github requests prints each request's method, path and Authorization
 // header and its JSON body, indented with the keys sorted, for cmp to
@@ -215,6 +215,7 @@ func TestScripts(t *testing.T) {
 			"fakenix":  fakeNix,
 			"github":   apiCommand("github"),
 			"linear":   apiCommand("linear"),
+			"sql":      runSQL,
 			"store":    printStore,
 		},
 	})

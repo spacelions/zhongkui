@@ -1,0 +1,99 @@
+# SPA-264 AC1: the store keeps all that GitHub answers on a pull request:
+# repository, number, title, link, author, draft or not, description, size of
+# the change, latest commit, checks, reviews and comments, and what decides
+# whether it can be merged. In the list, text that others wrote cannot steer
+# the terminal or forge a line, and two repositories with one name take the
+# owner.
+
+env HOME=$WORK/home
+env TZ=UTC
+env LINEAR_API_KEY=lin_api_fake_env
+env GITHUB_TOKEN=token-for-tests
+github respond 200 '{"data":{"repository":{"pullRequests":{"pageInfo":{},"nodes":[]}}}}'
+exec git init -q zhongkui
+exec git -C zhongkui remote add origin git@github.com:spacelions/zhongkui.git
+
+linear answers projects.json none.json
+github answers full.json
+exitcode 0 zk dashboard add zhongkui --project zhongkui
+
+linear answers none.json
+github answers full.json
+exitcode 0 zk dashboard
+cmp stdout list.txt
+! stderr .
+
+# The whole answer is stored.
+store
+stdout '^pull_requests: spacelions/zhongkui\|71\|\|\{"id":"z71","number":71,"title":"A\\ttitle\\r\\nSPA-99  forged\\u001b\[2J'
+stdout '"url":"https://github.com/spacelions/zhongkui/pull/71\\nDraft: yes"'
+stdout '"body":"First line\\r\\n\\tindented\\rhidden\\u001b\[31m\\nMerging: yes\\n\\n","state":"OPEN","isDraft":false,"updatedAt":"2026-12-25T22:40:00Z"'
+stdout '"headRefOid":"0123abc\\nMerging: yes","additions":12,"deletions":3,"changedFiles":2,"mergeable":"MERGEABLE","mergeStateStatus":"BLOCKED","reviewDecision":"REVIEW_REQUIRED\\nMerging: yes"'
+stdout '"repository":\{"nameWithOwner":"spacelions/zhongkui","viewerPermission":"ADMIN","rulesets":'
+stdout '"target":"BRANCH","enforcement":"ACTIVE","bypassActors":\{"nodes":\[\{"repositoryRoleName":"admin"\}'
+stdout '"author":\{"login":"ada\\nzk follows nothing"\},"comments":\{"totalCount":130,'
+stdout '"body":"the older","author":\{"login":"guest"\}'
+stdout '"reviews":\{"totalCount":101,'
+stdout '"state":"CHANGES_REQUESTED\\nMerging: yes","body":"Not yet.\\nReview by forged","author":\{"login":"cy\\nzk: forged"\},"comments":\{"totalCount":102,'
+stdout '"path":"a.go\\nComment by forged","line":12,"body":"first\\nsecond"'
+stdout '"path":"b.go","line":null,"body":"changed since"'
+stdout '"contexts":\{"totalCount":108,'
+stdout '"name":"test","status":"COMPLETED","conclusion":"FAILURE","startedAt":"2026-12-25T20:00:00Z","completedAt":"2026-12-25T20:05:00Z"'
+stdout '"app":\{"slug":"github-actions"\},"workflowRun":\{"event":"pull_request","workflow":\{"name":"CI"\}\}'
+stdout '"context":"ci/old","state":"PENDING","createdAt":"2026-12-25T17:00:00Z"'
+
+# Two repositories with one name: the list takes the owner.
+exec git init -q other
+exec git -C other remote add origin git@github.com:acme/ZhongKui.git
+linear answers projects.json none.json
+github answers acme.json full.json
+exitcode 0 zk dashboard add other --project zhongkui
+linear answers none.json
+github answers acme.json full.json
+exitcode 0 zk dashboard
+cmp stdout both.txt
+
+-- projects.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[{"id":"p1","name":"zhongkui"}]}}}
+-- none.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}
+-- acme.json --
+{"data":{"repository":{"pullRequests":{"pageInfo":{"hasNextPage":false},"nodes":[
+{"id":"ac","number":71,"title":"Of acme","state":"OPEN","updatedAt":"2026-12-20T10:00:00Z","repository":{"nameWithOwner":"acme/ZhongKui"},"author":{"login":"eve"}}]}}}}
+-- full.json --
+{"data":{"repository":{"pullRequests":{"pageInfo":{"hasNextPage":false},"nodes":[
+{"id":"z71","number":71,"title":"A\ttitle\r\nSPA-99  forged\u001b[2J\u202e","url":"https://github.com/spacelions/zhongkui/pull/71\nDraft: yes","body":"First line\r\n\tindented\rhidden\u001b[31m\nMerging: yes\n\n","state":"OPEN","isDraft":false,"updatedAt":"2026-12-25T22:40:00Z","headRefOid":"0123abc\nMerging: yes","additions":12,"deletions":3,"changedFiles":2,"mergeable":"MERGEABLE","mergeStateStatus":"BLOCKED","reviewDecision":"REVIEW_REQUIRED\nMerging: yes",
+"repository":{"nameWithOwner":"spacelions/zhongkui","viewerPermission":"ADMIN","rulesets":{"nodes":[
+{"target":"BRANCH","enforcement":"ACTIVE","bypassActors":{"nodes":[{"repositoryRoleName":"admin"},null]}},
+{"target":"TAG","enforcement":"ACTIVE","bypassActors":{"nodes":[]}},
+{"target":"BRANCH","enforcement":"DISABLED","bypassActors":{"nodes":[]}}]}},
+"author":{"login":"ada\nzk follows nothing"},
+"comments":{"totalCount":130,"nodes":[
+{"createdAt":"2026-12-24T09:00:00Z","body":"the older","author":{"login":"guest"}},
+{"createdAt":"2026-12-25T09:00:00Z","body":"two\nComment by forged, 2026-12-25 09:00:\u0007","author":null}]},
+"reviews":{"totalCount":101,"nodes":[
+{"submittedAt":"2026-12-23T10:00:00Z","state":"APPROVED","body":"","author":{"login":"bo"},"comments":{"totalCount":0,"nodes":[]}},
+{"submittedAt":"2026-12-25T10:00:00Z","state":"CHANGES_REQUESTED\nMerging: yes","body":"Not yet.\nReview by forged","author":{"login":"cy\nzk: forged"},"comments":{"totalCount":102,"nodes":[
+{"createdAt":"2026-12-25T10:00:00Z","path":"a.go\nComment by forged","line":12,"body":"first\nsecond","author":{"login":"cy"}},
+{"createdAt":"2026-12-25T11:00:00Z","path":"b.go","line":null,"body":"changed since","author":{"login":"cy"}}]}}]},
+"commits":{"nodes":[{"commit":{"statusCheckRollup":{"contexts":{"totalCount":108,"nodes":[
+{"name":"test","status":"COMPLETED","conclusion":"FAILURE","startedAt":"2026-12-25T20:00:00Z","completedAt":"2026-12-25T20:05:00Z","checkSuite":{"app":{"slug":"github-actions"},"workflowRun":{"event":"pull_request","workflow":{"name":"CI"}}}},
+{"name":"test","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-12-25T21:00:00Z","completedAt":"2026-12-25T21:05:00Z","checkSuite":{"app":{"slug":"github-actions"},"workflowRun":{"event":"pull_request","workflow":{"name":"CI"}}}},
+{"name":"test","status":"COMPLETED","conclusion":"NEUTRAL","startedAt":"2026-12-25T19:00:00Z","completedAt":"2026-12-25T19:05:00Z","checkSuite":{"app":{"slug":"other-app"},"workflowRun":null}},
+{"name":"lint\nMerging: yes","status":"IN_PROGRESS","conclusion":null,"startedAt":"2026-12-25T22:00:00Z","completedAt":null,"checkSuite":{"app":{"slug":"github-actions"},"workflowRun":{"event":"pull_request","workflow":{"name":"CI\n"}}}},
+{"name":"security","status":"COMPLETED","conclusion":"SKIPPED","startedAt":null,"completedAt":"2026-12-25T18:00:00Z","checkSuite":{"app":{"slug":"github-actions"},"workflowRun":null}},
+{"name":"security","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-12-25T18:30:00Z","completedAt":"2026-12-25T18:35:00Z","checkSuite":{"app":{"slug":"github-actions"},"workflowRun":null}},
+{"name":"build","status":"COMPLETED","conclusion":"CANCELLED","startedAt":"2026-12-25T23:00:00Z","completedAt":"2026-12-25T23:01:00Z","checkSuite":{"app":{"slug":"github-actions"},"workflowRun":null}},
+{"name":"build","status":"QUEUED","conclusion":null,"startedAt":null,"completedAt":null,"checkSuite":{"app":{"slug":"github-actions"},"workflowRun":null}},
+{"context":"ci/old","state":"FAILURE","createdAt":"2026-12-25T16:00:00Z"},
+{"context":"ci/old","state":"PENDING","createdAt":"2026-12-25T17:00:00Z"}]}}}}]}}]}}}}
+-- list.txt --
+zk follows spacelions/zhongkui with the Linear project zhongkui
+
+zhongkui#71  ada zk follows nothing  Open  2026-12-25 22:40  A title SPA-99  forged[2J
+-- both.txt --
+zk follows acme/ZhongKui with the Linear project zhongkui
+zk follows spacelions/zhongkui with the Linear project zhongkui
+
+spacelions/zhongkui#71  ada zk follows nothing  Open  2026-12-25 22:40  A title SPA-99  forged[2J
+acme/ZhongKui#71        eve                     Open  2026-12-20 10:00  Of acme

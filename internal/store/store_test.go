@@ -40,8 +40,9 @@ func TestAnswerComesBack(t *testing.T) {
 	want := answer{Title: "First", Comments: [2]string{"one", "two"}}
 	err := s.Follow(ctx, "o/r",
 		[]Followed{{Repository: "o/r", Project: "p", Name: "one"}},
-		[]Issue{{ID: "a", Identifier: "SPA-1", Project: "p", Answer: want}},
-		time.Now())
+		IssueAnswer([]Issue{
+			{ID: "a", Identifier: "SPA-1", Project: "p", Answer: want},
+		}, time.Now()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,13 +50,25 @@ func TestAnswerComesBack(t *testing.T) {
 	if err != nil || !slices.Equal(view.Issues, []answer{want}) {
 		t.Error("ReadView:", view.Issues, err)
 	}
-	one, err := ReadIssue[answer](ctx, s, "spa-1")
-	if err != nil || one.One == nil || one.One.Issue != want {
-		t.Error("ReadIssue:", one.One, err)
-	}
 	open, err := ReadOpenIssues[answer](ctx, s, []string{"p"})
 	if err != nil || !slices.Equal(open, []answer{want}) {
 		t.Error("ReadOpenIssues:", open, err)
+	}
+}
+
+// TestBrokenPullRequest checks that a stored pull request that cannot be
+// decoded is an error that names the database.
+func TestBrokenPullRequest(t *testing.T) {
+	s := opened(t, t.TempDir())
+	_, err := s.db.ExecContext(t.Context(),
+		`insert into pull_requests values ('o/r', 1, '', 'not JSON')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = ReadOpenPullRequests[answer](t.Context(), s, []string{"o/r"})
+	if err == nil || !strings.Contains(err.Error(), s.path) ||
+		!strings.Contains(err.Error(), "a stored JSON text") {
+		t.Error("ReadOpenPullRequests:", err)
 	}
 }
 
@@ -140,26 +153,27 @@ func TestOpen(t *testing.T) {
 	dir := filepath.Join(home, "Library", "Application Support", "zk")
 	files, err := filepath.Glob(filepath.Join(dir, "*"))
 	info, statErr := os.Stat(dir)
-	want := []string{filepath.Join(dir, "zk.db")}
+	database := filepath.Join(dir, "zk.db")
+	want := []string{filepath.Join(dir, "migrate.lock"), database}
 	if err != nil || statErr != nil || info.Mode().Perm() != 0o700 ||
 		!slices.Equal(files, want) {
 		t.Fatal(files, info, err, statErr)
 	}
 	damaged := []byte(strings.Repeat("no database ", 200))
-	if err := os.WriteFile(files[0], damaged, 0o600); err != nil {
+	if err := os.WriteFile(database, damaged, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	locked := t.TempDir()
 	if err := os.Chmod(locked, 0o500); err != nil {
 		t.Fatal(err)
 	}
-	for _, bad := range []string{home, files[0], locked} {
+	for _, bad := range []string{home, database, locked} {
 		if _, err := Open(t.Context(), bad); err == nil {
 			t.Errorf("Open(%q) worked", bad)
 		}
 	}
 	_, err = Open(t.Context(), home)
-	if err == nil || !strings.Contains(err.Error(), files[0]) {
+	if err == nil || !strings.Contains(err.Error(), database) {
 		t.Errorf("a damaged database: %v", err)
 	}
 }

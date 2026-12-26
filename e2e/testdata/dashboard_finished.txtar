@@ -5,6 +5,8 @@
 env HOME=$WORK/home
 env TZ=UTC
 env LINEAR_API_KEY=lin_api_fake_env
+env GITHUB_TOKEN=token-for-tests
+github respond 200 '{"data":{"repository":{"pullRequests":{"pageInfo":{},"nodes":[]}}}}'
 exec git init -q zhongkui
 exec git -C zhongkui remote add origin git@github.com:spacelions/zhongkui.git
 
@@ -34,31 +36,27 @@ stdout '^issues: i5\|SPA-5\|p1\|finished\|'
 stdout '^issues: i7\|SPA-7\|p1\|finished\|'
 
 # None of them is asked for again.
+linear requests
 linear answers one.json
-exitcode 0 zk dashboard SPA-1
-stdout '^Identifier: +SPA-1 \(finished\)$'
-linear answers one.json
-exitcode 0 zk dashboard SPA-2
-stdout '^Identifier: +SPA-2 \(archived or deleted\)$'
-linear answers one.json
-exitcode 0 zk dashboard SPA-3
-stdout '^Identifier: +SPA-3 \(not followed\)$'
-linear answers one.json
-exitcode 0 zk dashboard SPA-4
-stdout '^Identifier: +SPA-4 \(archived or deleted\)$'
-linear answers one.json
-exitcode 0 zk dashboard SPA-6
-stdout '^Identifier: +SPA-6$'
+exitcode 0 zk dashboard
+cmp stdout list.txt
+linear requests
+! stdout '"i[1-57]"'
 
-# After remove, an issue is not followed, and with nothing followed zk asks
-# Linear nothing and still shows what it has.
+# After remove, an issue is not followed: it stays open in the store, which
+# follows nothing, and leaves the list. With nothing followed, zk asks Linear
+# nothing.
 exitcode 0 zk dashboard remove zhongkui
 linear requests
-exitcode 0 zk dashboard SPA-6
-stdout '^Identifier: +SPA-6 \(not followed\)$'
-! stdout 'zk follows'
+exitcode 0 zk dashboard
+stdout '^zk follows nothing yet\.'
+! stdout 'SPA-'
 linear requests
 ! stdout .
+store
+! stdout '^following:'
+stdout '^issues: i6\|SPA-6\|p1\|\|'
+stdout '^issues: i1\|SPA-1\|p1\|finished\|'
 
 # add again asks by ID about the stored open issues of the project that zk did
 # not follow meanwhile.

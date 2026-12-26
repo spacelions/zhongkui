@@ -23,10 +23,9 @@
 // the settings only through those flows. zk auth login reads its key from the
 // standard input that Options gives, never from the process's own.
 //
-// zk dashboard prints text that others wrote in Linear. Each such text is
-// cleaned before it is printed, or repeated in an error: control and format
-// characters are dropped, tabs become spaces, and a line end stays only in a
-// description or a comment, whose lines are all indented.
+// zk dashboard prints text that others wrote in Linear and on GitHub. Each
+// such text is cleaned before it is printed, or repeated in an error: control
+// and format characters are dropped, and tabs and line ends become spaces.
 //
 // Logs go to the standard error stream through log/slog, as text: warnings
 // and errors only, or debug detail as well with the global --verbose flag.

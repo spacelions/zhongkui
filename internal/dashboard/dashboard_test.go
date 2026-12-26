@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/spacelions/zhongkui/internal/github"
 	"github.com/spacelions/zhongkui/internal/keychain"
 	"github.com/spacelions/zhongkui/internal/linear"
 	"github.com/spacelions/zhongkui/internal/store"
@@ -83,9 +84,19 @@ func flow(
 		},
 	))
 	t.Cleanup(server.Close)
+	// GitHub lists no open pull request. Its token is a fake one, so no
+	// test runs the machine's gh.
+	t.Setenv("GITHUB_TOKEN", "token-for-tests")
+	hub := httptest.NewServer(testutil.NewFakeAPI(200, noPullRequests))
+	t.Cleanup(hub.Close)
 	return New(keychain.Keychain{}, linear.New(server.URL),
-		"lin_api_fake_unit", home)
+		github.New(hub.URL), "lin_api_fake_unit", home)
 }
+
+// noPullRequests is GitHub's answer for a repository without an open pull
+// request.
+const noPullRequests = `{"data":{"repository":{"pullRequests":` +
+	`{"pageInfo":{},"nodes":[]}}}}`
 
 // one is an answer with one issue, whose ID is id.
 func one(id string) string {
@@ -98,7 +109,7 @@ func one(id string) string {
 func TestEmptyID(t *testing.T) {
 	home := t.TempDir()
 	run(t, home, following)
-	_, err := flow(t, home, 200, one(""), func() {}).Look(t.Context(), "")
+	_, err := flow(t, home, 200, one(""), func() {}).Look(t.Context())
 	if err == nil || !strings.Contains(err.Error(), "zk.db") {
 		t.Fatal(err)
 	}
@@ -114,7 +125,7 @@ func TestCtrlC(t *testing.T) {
 	home := t.TempDir()
 	run(t, home, following)
 	ctx, cancel := context.WithCancel(t.Context())
-	_, err := flow(t, home, 200, one("a"), cancel).Look(ctx, "")
+	_, err := flow(t, home, 200, one("a"), cancel).Look(ctx)
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("Look: %v", err)
 	}
@@ -159,10 +170,20 @@ func TestStoreBrokenBefore(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "JSON") {
 			t.Errorf("%s: Add: %v", name, err)
 		}
-		_, err = f.Look(t.Context(), "SPA-2")
-		if err == nil {
-			t.Errorf("%s: Look worked", name)
+		// The list shows the issues of what is followed only.
+		_, err = f.Look(t.Context())
+		if (err == nil) == (project == "p") {
+			t.Errorf("%s: Look: %v", name, err)
 		}
+	}
+	// A stored pull request is read once add takes its repository.
+	home := t.TempDir()
+	run(t, home, `insert into pull_requests values ('o/r', 1, '', 'not JSON')`)
+	f := flow(t, home, 200, `{"data":{"list":{"pageInfo":{},"nodes":[`+
+		`{"id":"p","name":"one"}]}}}`, func() {})
+	_, err := f.Add(t.Context(), repo, []string{"one"})
+	if err == nil || !strings.Contains(err.Error(), "JSON") {
+		t.Errorf("a broken pull request: Add: %v", err)
 	}
 }
 
@@ -173,16 +194,19 @@ func TestStoreBrokenMeanwhile(t *testing.T) {
 		status    int
 		statement string
 	}{
-		"write": {200, `drop table issues`},
+		"write": {200, `drop table if exists issues`},
 		"read":  {500, `update issues set issue = 'not JSON'`},
+		"read the pull requests": {
+			200, `drop table if exists pull_requests`,
+		},
 	} {
 		home := t.TempDir()
 		run(t, home, following,
-			`insert into issues values ('a', 'SPA-1', 'p', '', '{}')`)
+			`insert into issues values ('a', 'SPA-1', 'p', '', '{"id":"a"}')`)
 		f := flow(t, home, c.status, one("a"), func() {
 			run(t, home, c.statement)
 		})
-		if _, err := f.Look(t.Context(), ""); err == nil ||
+		if _, err := f.Look(t.Context()); err == nil ||
 			!strings.Contains(err.Error(), "zk.db") {
 			t.Errorf("%s: %v", name, err)
 		}

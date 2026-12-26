@@ -11,7 +11,8 @@
 // keys in the keychain and asks Linear about them, at LINEAR_API_URL, Linear's
 // own address when that is not set, and uses the key in LINEAR_API_KEY before
 // the kept one. zk dashboard's flow asks the same Linear with the same key,
-// and keeps its database below HOME. When a command returns
+// asks the same GitHub as zk verdict, and keeps its database below HOME. When
+// a command returns
 // cli.ErrChecksFailed, as zk verify does when a check fails and zk auth status
 // when a key is refused, it has already written its report, or logged why it
 // could not, and main exits with code 1. When the command fails in any other
@@ -49,6 +50,8 @@ func main() {
 	// zk auth and zk dashboard ask the same Linear with the same key.
 	linearClient := linear.New(os.Getenv("LINEAR_API_URL"))
 	linearKey := os.Getenv("LINEAR_API_KEY")
+	// zk verdict posts to the GitHub that zk dashboard asks.
+	githubClient := github.New(os.Getenv("GITHUB_API_URL"))
 	err := cli.Execute(ctx, cli.Options{
 		Version: info.Main.Version,
 		Args:    os.Args[1:],
@@ -57,11 +60,10 @@ func main() {
 		Stdin:   os.Stdin,
 		Verify:  verify.New(git.Repo{Dir: "."}, nix.Shell{}),
 		Verdict: verdict.New(git.Repo{Dir: "."},
-			github.New(os.Getenv("GITHUB_API_URL")),
-			os.Getenv("GITHUB_REPOSITORY")),
+			githubClient, os.Getenv("GITHUB_REPOSITORY")),
 		Auth: auth.New(keychain.Keychain{}, linearClient, linearKey),
 		Dashboard: dashboard.New(keychain.Keychain{},
-			linearClient, linearKey, os.Getenv("HOME")),
+			linearClient, githubClient, linearKey, os.Getenv("HOME")),
 	})
 	stop()
 	if errors.Is(err, cli.ErrChecksFailed) {

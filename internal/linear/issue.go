@@ -3,7 +3,6 @@ package linear
 import (
 	"context"
 	"errors"
-	"strings"
 	"time"
 )
 
@@ -74,18 +73,6 @@ type Comment struct {
 	ExternalUser named     `json:"externalUser"`
 }
 
-// Author returns the name of whoever wrote the comment, or "".
-func (c Comment) Author() string {
-	for _, name := range []string{
-		c.User.Name, c.BotActor.Name, c.ExternalUser.Name,
-	} {
-		if name != "" {
-			return name
-		}
-	}
-	return ""
-}
-
 // Since returns when the issue got its status, or the zero time when Linear
 // did not say.
 func (i Issue) Since() time.Time {
@@ -93,40 +80,6 @@ func (i Issue) Since() time.Time {
 		return time.Time{}
 	}
 	return i.StateHistory.Nodes[0].StartedAt
-}
-
-// Blocks returns the IDs of the issues that this one blocks.
-func (i Issue) Blocks() []string {
-	var ids []string
-	for _, r := range i.Relations.Nodes {
-		if r.Type == "blocks" {
-			ids = append(ids, r.RelatedIssue.Identifier)
-		}
-	}
-	return ids
-}
-
-// BlockedBy returns the IDs of the issues that block this one.
-func (i Issue) BlockedBy() []string {
-	var ids []string
-	for _, r := range i.InverseRelations.Nodes {
-		if r.Type == "blocks" {
-			ids = append(ids, r.Issue.Identifier)
-		}
-	}
-	return ids
-}
-
-// PullRequests returns the addresses of the issue's pull requests on GitHub.
-func (i Issue) PullRequests() []string {
-	var urls []string
-	for _, a := range i.Attachments.Nodes {
-		if strings.HasPrefix(a.URL, "https://github.com/") &&
-			strings.Contains(a.URL, "/pull/") {
-			urls = append(urls, a.URL)
-		}
-	}
-	return urls
 }
 
 // goesOn reports whether one of the issue's lists has more than came.
