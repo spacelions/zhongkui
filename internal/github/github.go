@@ -97,45 +97,54 @@ func New(baseURL string) Client {
 }
 
 // post sends body, as JSON, to path under the repository repo, and fails
-// unless GitHub answers 201 Created and the whole answer can be read. It
-// gets the token only once the settings are known to be good. When GitHub
-// refuses the token as unauthorized, it gets the token once more and, when it
-// is a new one, sends the request once more. GitHub did not act on a refused
-// request, so sending it again cannot create anything twice.
+// unless GitHub answers 201 Created and the whole answer can be read.
 func (c Client) post(
 	ctx context.Context, repo, path string, body any,
 ) error {
-	if c.http == nil {
-		return errors.New("the GitHub client was not made with New")
-	}
 	if !repositoryPattern.MatchString(repo) {
 		return fmt.Errorf("%q %w", repo, ErrRepository)
 	}
-	host, err := httpapi.Host(c.baseURL)
-	if err != nil {
-		return fmt.Errorf("GITHUB_API_URL %w like %s", err, defaultBaseURL)
-	}
-	token, err := c.token.get(ctx, host)
-	if err != nil {
-		return err
-	}
-	call := httpapi.Call{
-		Address: c.baseURL,
+	_, err := c.call(ctx, httpapi.Call{
 		Path:    "/repos/" + repo + path,
 		Body:    body,
 		Status:  http.StatusCreated,
 		Message: message,
+	})
+	return err
+}
+
+// call makes call at the client's address, and returns the answer. It gets the
+// token only once the settings are known to be good. When GitHub refuses the
+// token as unauthorized, it gets the token once more and, when it is a new
+// one, sends the request once more. GitHub did not act on a refused request,
+// so sending it again cannot create anything twice.
+func (c Client) call(
+	ctx context.Context, call httpapi.Call,
+) ([]byte, error) {
+	if c.http == nil {
+		return nil, errors.New("the GitHub client was not made with New")
 	}
-	refusal := c.send(ctx, call, token)
+	host, err := httpapi.Host(c.baseURL)
+	if err != nil {
+		return nil, fmt.Errorf(
+			"GITHUB_API_URL %w like %s", err, defaultBaseURL,
+		)
+	}
+	call.Address = c.baseURL
+	token, err := c.token.get(ctx, host)
+	if err != nil {
+		return nil, err
+	}
+	answer, refusal := c.send(ctx, call, token)
 	if !unauthorized(refusal) {
-		return refusal
+		return answer, refusal
 	}
 	renewed, err := c.token.renew(ctx, host, token)
 	if err != nil {
-		return fmt.Errorf("%w; getting the token again: %w", refusal, err)
+		return nil, fmt.Errorf("%w; getting the token again: %w", refusal, err)
 	}
 	if renewed == token {
-		return refusal
+		return nil, refusal
 	}
 	return c.send(ctx, call, renewed)
 }
@@ -149,14 +158,13 @@ func unauthorized(err error) bool {
 // send makes call with token.
 func (c Client) send(
 	ctx context.Context, call httpapi.Call, token string,
-) error {
+) ([]byte, error) {
 	call.Token = token
 	call.Header = http.Header{}
 	call.Header.Set("Accept", "application/vnd.github+json")
 	call.Header.Set("Authorization", "Bearer "+token)
 	call.Header.Set("X-GitHub-Api-Version", apiVersion)
-	_, err := httpapi.Post(ctx, c.http, call)
-	return err
+	return httpapi.Post(ctx, c.http, call)
 }
 
 // message returns the message in GitHub's JSON reply, or "" when there is
