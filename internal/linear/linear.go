@@ -103,14 +103,10 @@ func (c Client) ask(
 		return fmt.Errorf("%s: %w", q.doing, err)
 	}
 	reply := struct {
-		Data   any       `json:"data"`
-		Errors errorList `json:"errors"`
+		Data any `json:"data"`
 	}{Data: data}
 	if err := json.Unmarshal(answer, &reply); err != nil {
 		return errors.New(q.doing + ": the answer is not Linear's JSON")
-	}
-	if len(reply.Errors) > 0 {
-		return errors.New(q.doing + ": " + reply.Errors[0].Message)
 	}
 	return nil
 }
@@ -133,6 +129,7 @@ func (c Client) post(
 		Token:   key,
 		Status:  http.StatusOK,
 		Message: message,
+		Refused: refused,
 	})
 }
 
@@ -159,12 +156,19 @@ func (c Client) Viewer(ctx context.Context, key string) (User, error) {
 // message returns the first message in Linear's errors, or "" when there is
 // none.
 func message(answer []byte) string {
+	text, _ := refused(answer)
+	return text
+}
+
+// refused returns the first message in Linear's errors, and whether there is
+// an error at all.
+func refused(answer []byte) (string, bool) {
 	var reply struct {
 		Errors errorList `json:"errors"`
 	}
 	err := json.Unmarshal(answer, &reply)
 	if err != nil || len(reply.Errors) == 0 {
-		return ""
+		return "", false
 	}
-	return reply.Errors[0].Message
+	return reply.Errors[0].Message, true
 }

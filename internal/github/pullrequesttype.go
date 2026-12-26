@@ -28,6 +28,8 @@ type PullRequest struct {
 	Comments List[Comment]    `json:"comments"`
 	Reviews  List[Review]     `json:"reviews"`
 	Commits  List[headCommit] `json:"commits"`
+	// MergeCommit is nil for a pull request that has not been merged.
+	MergeCommit *commit `json:"mergeCommit"`
 }
 
 // List is the newest entries of a list, and how many there are in all.
@@ -82,11 +84,14 @@ type Review struct {
 
 // headCommit is the latest commit, with its checks.
 type headCommit struct {
-	Commit struct {
-		StatusCheckRollup *struct {
-			Contexts List[Check] `json:"contexts"`
-		} `json:"statusCheckRollup"`
-	} `json:"commit"`
+	Commit commit `json:"commit"`
+}
+
+// commit is a commit, with its checks.
+type commit struct {
+	StatusCheckRollup *struct {
+		Contexts List[Check] `json:"contexts"`
+	} `json:"statusCheckRollup"`
 }
 
 // Check is a check run or a commit status. A check run has a Name, a Status,

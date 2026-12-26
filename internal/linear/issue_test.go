@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/spacelions/zhongkui/internal/testutil"
 )
@@ -112,7 +113,9 @@ func TestListsThatGoOn(t *testing.T) {
 			issue("1", name, false, "")+","+issue("2", name, true, "{}"), last,
 		))
 		api.RespondOnce(200, list(issue("2", name, false, "{},{}"), last))
-		got, err := client.OpenIssues(t.Context(), "a-key", []string{"p"})
+		got, err := client.OpenIssues(
+			t.Context(), "a-key", []string{"p"}, time.Time{},
+		)
 		if err != nil || len(got) != 2 || got[1].Identifier != "SPA-2" ||
 			entries(got[1]) != 2 {
 			t.Errorf("%s: OpenIssues = %v, %v", name, got, err)
@@ -151,6 +154,64 @@ func TestListsNotWhole(t *testing.T) {
 		got, err := client.IssuesByID(t.Context(), "a-key", "2")
 		if got != nil || err == nil || err.Error() != strings.TrimSpace(want) {
 			t.Errorf("%s: %v, %v; want %q", again, got, err, want)
+		}
+	}
+}
+
+// TestIssuesNotWhole checks that an issue that is null or has no ID makes the
+// answer an error, never a shorter list.
+func TestIssuesNotWhole(t *testing.T) {
+	const want = "asking Linear for issues: the answer has an issue without an ID"
+	for _, node := range []string{"null", "{}", `{"id":""}`} {
+		api := testutil.NewFakeAPI(200, `{"data":{"list":{"pageInfo":{},`+
+			`"nodes":[{"id":"a"},`+node+`]}}}`)
+		server := httptest.NewServer(api)
+		t.Cleanup(server.Close)
+		client := New(server.URL)
+		open, err := client.OpenIssues(
+			t.Context(), "a-key", []string{"p"}, time.Time{},
+		)
+		if open != nil || err == nil || err.Error() != want {
+			t.Error(node, open, err)
+		}
+		byID, err := client.IssuesByID(t.Context(), "a-key", "a")
+		if byID != nil || err == nil || err.Error() != want {
+			t.Error(node, byID, err)
+		}
+	}
+}
+
+// TestChangedIssues checks that without a time only the unfinished issues are
+// asked for, and with one also those that changed, or got a comment or a change
+// to one, since then.
+func TestChangedIssues(t *testing.T) {
+	since := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	const (
+		project    = `"project":{"id":{"in":["p"]}}`
+		unfinished = `{"state":{"type":{"nin":["completed","canceled",` +
+			`"duplicate"]}}}`
+		changed = `{"updatedAt":{"gte":"2026-01-02T03:04:05Z"}}`
+	)
+	for _, c := range []struct {
+		since time.Time
+		want  string
+	}{
+		{time.Time{}, `{` + project + `,` + strings.TrimPrefix(unfinished, "{")},
+		{since, `{"or":[` + unfinished + `,` + changed +
+			`,{"comments":{"some":` + changed + `}}],` + project + `}`},
+	} {
+		api, client := fake(t)
+		api.RespondOnce(200, list("", last))
+		_, err := client.OpenIssues(t.Context(), "a-key", []string{"p"}, c.since)
+		requests := api.Take()
+		if err != nil || len(requests) != 1 {
+			t.Fatal(requests, err)
+		}
+		_, body, _ := strings.Cut(requests[0].String(), "\n{")
+		if got := strings.Join(strings.Fields(body), ""); !strings.Contains(
+			got, `"filter":`+c.want,
+		) {
+			t.Errorf("want the filter %s in {%s", c.want, got)
 		}
 	}
 }
@@ -196,7 +257,9 @@ func TestIssue(t *testing.T) {
 		"comments":{"nodes":[{"user":{"name":"Ada"}},
 			{"user":null,"botActor":{"name":"bot"}},
 			{"externalUser":{"name":"guest"}},{}]}}`, last))
-	got, err := client.OpenIssues(t.Context(), "a-key", []string{"p"})
+	got, err := client.OpenIssues(
+		t.Context(), "a-key", []string{"p"}, time.Time{},
+	)
 	if err != nil || len(got) != 1 {
 		t.Fatalf("OpenIssues = %v, %v", got, err)
 	}

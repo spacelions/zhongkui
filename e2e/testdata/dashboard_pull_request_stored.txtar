@@ -8,19 +8,18 @@
 env HOME=$WORK/home
 env TZ=UTC
 env LINEAR_API_KEY=lin_api_fake_env
-env GITHUB_TOKEN=token-for-tests
-github respond 200 '{"data":{"repository":{"pullRequests":{"pageInfo":{},"nodes":[]}}}}'
+env FAKE_GH_TOKEN=token-for-tests
+env FAKE_GH_HOSTS=127.0.0.1
+linear on 'issues(' none.json
 exec git init -q zhongkui
 exec git -C zhongkui remote add origin git@github.com:spacelions/zhongkui.git
 
-linear answers projects.json none.json
-github answers full.json
+linear answers projects.json
 exitcode 0 zk dashboard add zhongkui --project zhongkui
 
-linear answers none.json
-github answers full.json
+github answers marks.json full.json
 exitcode 0 zk dashboard
-cmp stdout list.txt
+cmpenv stdout list.txt
 ! stderr .
 
 # The whole answer is stored.
@@ -43,25 +42,30 @@ stdout '"app":\{"slug":"github-actions"\},"workflowRun":\{"event":"pull_request"
 stdout '"context":"ci/old","state":"PENDING","createdAt":"2026-12-25T17:00:00Z"'
 
 # Two repositories with one name: the list takes the owner.
+exitcode 0 zk dashboard stop
 exec git init -q other
 exec git -C other remote add origin git@github.com:acme/ZhongKui.git
-linear answers projects.json none.json
-github answers acme.json full.json
+linear answers projects.json
 exitcode 0 zk dashboard add other --project zhongkui
-linear answers none.json
-github answers acme.json full.json
+github answers acme-marks.json marks.json acme.json
 exitcode 0 zk dashboard
-cmp stdout both.txt
+cmpenv stdout both.txt
 
+-- keychain/zk:linear --
+lin_api_fake_kept
 -- projects.json --
 {"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[{"id":"p1","name":"zhongkui"}]}}}
 -- none.json --
 {"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}
+-- marks.json --
+{"data":{"repository":{"open":{"pageInfo":{"hasNextPage":false},"nodes":[{"id":"z71"}]},"recent":{"pageInfo":{},"nodes":[]}}}}
+-- acme-marks.json --
+{"data":{"repository":{"open":{"pageInfo":{"hasNextPage":false},"nodes":[{"id":"ac"}]},"recent":{"pageInfo":{},"nodes":[]}}}}
 -- acme.json --
-{"data":{"repository":{"pullRequests":{"pageInfo":{"hasNextPage":false},"nodes":[
-{"id":"ac","number":71,"title":"Of acme","state":"OPEN","updatedAt":"2026-12-20T10:00:00Z","repository":{"nameWithOwner":"acme/ZhongKui"},"author":{"login":"eve"}}]}}}}
+{"data":{"nodes":[
+{"id":"ac","number":71,"title":"Of acme","state":"OPEN","updatedAt":"2026-12-20T10:00:00Z","repository":{"nameWithOwner":"acme/ZhongKui"},"author":{"login":"eve"}}]}}
 -- full.json --
-{"data":{"repository":{"pullRequests":{"pageInfo":{"hasNextPage":false},"nodes":[
+{"data":{"nodes":[
 {"id":"z71","number":71,"title":"A\ttitle\r\nSPA-99  forged\u001b[2J\u202e","url":"https://github.com/spacelions/zhongkui/pull/71\nDraft: yes","body":"First line\r\n\tindented\rhidden\u001b[31m\nMerging: yes\n\n","state":"OPEN","isDraft":false,"updatedAt":"2026-12-25T22:40:00Z","headRefOid":"0123abc\nMerging: yes","additions":12,"deletions":3,"changedFiles":2,"mergeable":"MERGEABLE","mergeStateStatus":"BLOCKED","reviewDecision":"REVIEW_REQUIRED\nMerging: yes",
 "repository":{"nameWithOwner":"spacelions/zhongkui","viewerPermission":"ADMIN","rulesets":{"nodes":[
 {"target":"BRANCH","enforcement":"ACTIVE","bypassActors":{"nodes":[{"repositoryRoleName":"admin"},null]}},
@@ -86,12 +90,16 @@ cmp stdout both.txt
 {"name":"build","status":"COMPLETED","conclusion":"CANCELLED","startedAt":"2026-12-25T23:00:00Z","completedAt":"2026-12-25T23:01:00Z","checkSuite":{"app":{"slug":"github-actions"},"workflowRun":null}},
 {"name":"build","status":"QUEUED","conclusion":null,"startedAt":null,"completedAt":null,"checkSuite":{"app":{"slug":"github-actions"},"workflowRun":null}},
 {"context":"ci/old","state":"FAILURE","createdAt":"2026-12-25T16:00:00Z"},
-{"context":"ci/old","state":"PENDING","createdAt":"2026-12-25T17:00:00Z"}]}}}}]}}]}}}}
+{"context":"ci/old","state":"PENDING","createdAt":"2026-12-25T17:00:00Z"}]}}}}]}}]}}
 -- list.txt --
+zk's background service runs, version $ZK_VERSION. It asks Linear every 2m0s and GitHub every 1m0s.
+
 zk follows spacelions/zhongkui with the Linear project zhongkui
 
 zhongkui#71  ada zk follows nothing  Open  2026-12-25 22:40  A title SPA-99  forged[2J
 -- both.txt --
+zk's background service runs, version $ZK_VERSION. It asks Linear every 2m0s and GitHub every 1m0s.
+
 zk follows acme/ZhongKui with the Linear project zhongkui
 zk follows spacelions/zhongkui with the Linear project zhongkui
 

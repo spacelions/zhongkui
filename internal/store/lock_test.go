@@ -2,6 +2,7 @@ package store
 
 import (
 	"bufio"
+	"errors"
 	"io"
 	"os"
 	"os/exec"
@@ -10,38 +11,56 @@ import (
 	"time"
 )
 
-// holdIn is the variable that makes TestHoldLock hold the lock of the database
-// in the folder that it names.
-const holdIn = "ZK_TEST_HOLD_LOCK_IN"
+// The variables that make TestHoldLock hold a lock of the database in the
+// folder that holdIn names: the service's one when holdService is set, and
+// otherwise the one for migrating.
+const (
+	holdIn      = "ZK_TEST_HOLD_LOCK_IN"
+	holdService = "ZK_TEST_HOLD_SERVICE_LOCK"
+)
 
 // TestHoldLock is not a test of its own: it is the other process that the
-// tests of the lock start. It holds the lock until it is killed or its input
+// tests of the locks start. It holds the lock until it is killed or its input
 // ends.
 func TestHoldLock(t *testing.T) {
 	dir := os.Getenv(holdIn)
 	if dir == "" {
 		return
 	}
-	s := Store{path: filepath.Join(dir, "zk.db")}
-	err := s.locked(func() error {
+	hold := func() error {
 		_, err := os.Stdout.WriteString("locked\n")
 		if err == nil {
 			_, err = io.Copy(io.Discard, os.Stdin)
 		}
 		return err
-	})
+	}
+	s := Store{path: filepath.Join(dir, "zk.db")}
+	if os.Getenv(holdService) == "" {
+		if err := s.locked(hold); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	// dir is zk's folder, three below home.
+	lock, err := LockService(filepath.Dir(filepath.Dir(filepath.Dir(dir))))
+	if err == nil {
+		err = errors.Join(hold(), lock.Close())
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
 }
 
-// holder starts a process that holds the lock of the database in dir, and
-// returns once it does.
-func holder(t *testing.T, dir string) *exec.Cmd {
+// holder starts a process that holds a lock of the database in dir, and
+// returns once it does. With holdService in which, it is the service's lock.
+func holder(t *testing.T, dir string, which ...string) *exec.Cmd {
 	t.Helper()
 	cmd := exec.CommandContext(t.Context(), os.Args[0],
 		"-test.run=^TestHoldLock$")
 	cmd.Env = append(os.Environ(), holdIn+"="+dir)
+	for _, name := range which {
+		cmd.Env = append(cmd.Env, name+"=1")
+	}
 	// The pipe stays open, so the process waits.
 	if _, err := cmd.StdinPipe(); err != nil {
 		t.Fatal(err)

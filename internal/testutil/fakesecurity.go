@@ -1,12 +1,5 @@
 package testutil
 
-import (
-	"fmt"
-	"os"
-	"path/filepath"
-	"testing"
-)
-
 // FakeSecurity stands in for macOS's security, so that no test reaches the
 // machine's own keychain. It notes its arguments, never its standard input,
 // in $WORK/security.log, and keeps each entry as a file in $WORK/keychain,
@@ -62,45 +55,3 @@ case "$*" in
 	;;
 esac
 `
-
-// RunWithFakeSecurity is the body of a TestMain: it runs m's tests with
-// FakeSecurity first on PATH, so that not even a test that forgets to fake
-// security can run the real one, and returns the exit code. It unsets WORK,
-// which each test that uses the keychain sets to a directory of its own. When
-// the fake cannot be put on PATH, it runs no test.
-func RunWithFakeSecurity(m *testing.M) int {
-	dir, err := os.MkdirTemp("", "zk-security-")
-	if err != nil {
-		return reportSetup(err)
-	}
-	defer func() {
-		if err := os.RemoveAll(dir); err != nil {
-			reportSetup(err)
-		}
-	}()
-	path := filepath.Join(dir, "security")
-	err = os.WriteFile(path, []byte(FakeSecurity), 0o755)
-	if err != nil {
-		return reportSetup(err)
-	}
-	// An empty entry in PATH would mean the current directory. dir stays as
-	// it is: the deferred removal takes it.
-	search := dir
-	if old := os.Getenv("PATH"); old != "" {
-		search += string(os.PathListSeparator) + old
-	}
-	if err := os.Setenv("PATH", search); err != nil {
-		return reportSetup(err)
-	}
-	if err := os.Unsetenv("WORK"); err != nil {
-		return reportSetup(err)
-	}
-	return m.Run()
-}
-
-// reportSetup writes why the fake could not be set up, or removed, and
-// returns the exit code for it; TestMain has no *testing.T.
-func reportSetup(err error) int {
-	_, _ = fmt.Fprintln(os.Stderr, "setting up the fake security:", err)
-	return 1
-}

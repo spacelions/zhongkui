@@ -1,24 +1,33 @@
 # SPA-260 AC4: when Linear cannot be reached, refuses the key or says that it
 # was asked too often, zk dashboard names the reason and since when, and still
 # lists what the store has, which stays as it was.
+#
+# The service looks as soon as it starts, so the script stops it and types zk
+# dashboard again for each new look.
 
 env HOME=$WORK/home
 env TZ=UTC
 env LINEAR_API_KEY=lin_api_fake_env
-env GITHUB_TOKEN=token-for-tests
-github respond 200 '{"data":{"repository":{"pullRequests":{"pageInfo":{},"nodes":[]}}}}'
+env FAKE_GH_TOKEN=token-for-tests
+env FAKE_GH_HOSTS=127.0.0.1
+github respond 200 '{"data":{"repository":{"open":{"pageInfo":{},"nodes":[]},"recent":{"pageInfo":{},"nodes":[]}}}}'
 exec git init -q zhongkui
 exec git -C zhongkui remote add origin git@github.com:spacelions/zhongkui.git
 
-linear answers projects.json open.json
+linear answers projects.json
 exitcode 0 zk dashboard add zhongkui --project zhongkui
-# The store but for when GitHub last answered: GitHub goes on answering, and
-# nothing else may change.
+linear answers open.json
+exitcode 0 zk dashboard
+# When Linear last answered: nothing else of what it brought may change. Beside
+# it, the rows of the table state say how the last looks went.
 store
 cp stdout store.txt
-exec grep -v '^state: github[|]' store.txt
+exec grep -v '^state:' store.txt
 cp stdout before.txt
+exec sh -c 'grep "^state: linear|" store.txt | grep -o "\"answered\":\"[^\"]*\""'
+cp stdout answered.txt
 
+exitcode 0 zk dashboard stop
 linear respond 401 '{}'
 exitcode 0 zk dashboard
 stdout '^Linear gave no answer: the key was refused by Linear$'
@@ -26,51 +35,62 @@ stdout '^Its issues below are from \d{4}-\d\d-\d\d \d\d:\d\d, when it last did\.
 stdout '^SPA-1  zhongkui  Backlog    First$'
 ! stderr .
 
+exitcode 0 zk dashboard stop
 linear respond 429 '{"errors":[{"message":"Rate\nlimit\u001b exceeded"}]}'
 exitcode 0 zk dashboard
 stdout '^Linear gave no answer: asking Linear for issues: 429 Too Many Requests: Rate limit exceeded$'
 stdout '^SPA-1 '
 
+exitcode 0 zk dashboard stop
 linear respond 200 '{"errors":[{"message":"something broke"}]}'
 exitcode 0 zk dashboard
 stdout '^Linear gave no answer: asking Linear for issues: something broke$'
 
 # An answer without a list is not an empty list.
+exitcode 0 zk dashboard stop
 linear respond 200 '{"data":{}}'
 exitcode 0 zk dashboard
 stdout '^Linear gave no answer: asking Linear for issues: the answer has no list$'
 stdout '^SPA-1 '
 store
 cp stdout store.txt
-exec grep -v '^state: github[|]' store.txt
+exec grep -v '^state:' store.txt
 cmp stdout before.txt
+exec sh -c 'grep "^state: linear|" store.txt | grep -o "\"answered\":\"[^\"]*\""'
+cmp stdout answered.txt
 
 # The second question, about the issues that are gone, fails: the answer to
 # the first is not written either.
+exitcode 0 zk dashboard stop
 linear answers none.json
 exitcode 0 zk dashboard
 stdout '^Linear gave no answer: asking Linear for issues: the answer has no list$'
 stdout '^SPA-1 '
 store
 cp stdout store.txt
-exec grep -v '^state: github[|]' store.txt
+exec grep -v '^state:' store.txt
 cmp stdout before.txt
 
-# No key, in the environment or in the keychain.
-env LINEAR_API_KEY=
+# No key in the keychain: the service never has the one in the environment.
+exitcode 0 zk dashboard stop
+mv keychain kept
 exitcode 0 zk dashboard
 stdout '^Linear gave no answer: no Linear key: LINEAR_API_KEY is not set, and the keychain holds none; see zk auth login --help$'
 stdout '^SPA-1 '
+exitcode 0 zk dashboard stop
 env FAKE_SECURITY_FAIL=1
 exitcode 0 zk dashboard
 stdout '^Linear gave no answer: reading the Linear key from the keychain: security failed: exit status 1$'
 stdout '^SPA-1 '
 env FAKE_SECURITY_FAIL=
+env LINEAR_API_KEY=
 exitcode 2 zk dashboard add zhongkui
 stderr '^zk: no Linear key: '
 env LINEAR_API_KEY=lin_api_fake_env
+mv kept keychain
 
 # A server that is not there.
+exitcode 0 zk dashboard stop
 linear stop
 exitcode 0 zk dashboard
 stdout '^Linear gave no answer: asking Linear for issues: Post .*refused'
@@ -79,10 +99,13 @@ exitcode 2 zk dashboard add zhongkui
 stderr '^zk: asking Linear which issues link the pull requests: Post '
 store
 cp stdout store.txt
-exec grep -v '^state: github[|]' store.txt
+exec grep -v '^state:' store.txt
 cmp stdout before.txt
+exec sh -c 'grep "^state: linear|" store.txt | grep -o "\"answered\":\"[^\"]*\""'
+cmp stdout answered.txt
 
 # Without HOME there is no store.
+exitcode 0 zk dashboard stop
 env HOME=
 exitcode 2 zk dashboard
 stderr '^zk: HOME is not set'
@@ -90,6 +113,10 @@ stderr '^zk: HOME is not set'
 exitcode 2 zk dashboard add zhongkui
 stderr '^zk: HOME is not set'
 exitcode 2 zk dashboard remove zhongkui
+stderr '^zk: HOME is not set'
+exitcode 2 zk dashboard stop
+stderr '^zk: HOME is not set'
+exitcode 2 zk dashboard run
 stderr '^zk: HOME is not set'
 exitcode 0 zk --version
 
@@ -100,7 +127,10 @@ cp projects.json 'damaged/Library/Application Support/zk/zk.db'
 exitcode 2 zk dashboard
 stderr '^zk: zk''s database .*/damaged/Library/Application Support/zk/zk\.db: '
 ! stdout .
+env HOME=$WORK/home
 
+-- keychain/zk:linear --
+lin_api_fake_kept
 -- projects.json --
 {"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[{"id":"p1","name":"zhongkui"}]}}}
 -- open.json --

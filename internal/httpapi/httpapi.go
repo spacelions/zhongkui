@@ -1,9 +1,10 @@
 // Package httpapi is what the clients of HTTP APIs share: it checks an
 // address, sends a request, reads the whole answer, hides the token and turns
-// a refusal into an error that gives its status. It belongs to no outside
-// system and decides nothing. A client keeps what is its own: its setting's
-// name and public address, its arguments, its headers, the status it expects,
-// where its service puts the message in an error answer, and its token.
+// a refusal into an error that gives its status and, when the server says it,
+// when to ask again. It belongs to no outside system and decides nothing. A
+// client keeps what is its own: its setting's name and public address, its
+// arguments, its headers, the status it expects, where its service puts the
+// message in an error answer, and its token.
 //
 // An address is an http or https one with a host, without a query or a
 // fragment, and without an @ anywhere, as an address with a user or a
@@ -36,6 +37,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -76,18 +78,52 @@ type Call struct {
 	// Message returns the message in an answer that has another status, or ""
 	// when there is none.
 	Message func(answer []byte) string
+	// Refused returns the message of an error that an answer with the expected
+	// status carries, and whether it carries one. It may be nil.
+	Refused func(answer []byte) (string, bool)
 }
 
 // StatusError is the error for an answer that has another status than the
-// call expects.
+// call expects, or that carries an error all the same.
 type StatusError struct {
 	// Code is the answer's status code.
 	Code int
-	// text is the status and the message, with the token hidden.
-	text string
+	// text is the status and the message, or the message alone for an answer
+	// with the expected status, with the token hidden.
+	text    string
+	retryAt time.Time
 }
 
 func (e *StatusError) Error() string { return e.text }
+
+// StatusCode returns the answer's status code.
+func (e *StatusError) StatusCode() int { return e.Code }
+
+// RetryAt returns when the answer says that the server may be asked again, or
+// the zero time when it does not say.
+func (e *StatusError) RetryAt() time.Time { return e.retryAt }
+
+// retryAt reads when header says that the server may be asked again: after
+// the seconds in Retry-After, or at the time in X-RateLimit-Reset when no
+// request remains. A value that is not a number, names no time after now, or is
+// more than a day ahead, says nothing.
+func retryAt(header http.Header, now time.Time) time.Time {
+	const day = 24 * time.Hour
+	after, err := strconv.ParseInt(header.Get("Retry-After"), 10, 64)
+	if err == nil && after > 0 && after <= int64(day/time.Second) {
+		return now.Add(time.Duration(after) * time.Second)
+	}
+	if header.Get("X-RateLimit-Remaining") != "0" {
+		return time.Time{}
+	}
+	reset, err := strconv.ParseInt(header.Get("X-RateLimit-Reset"), 10, 64)
+	// The bounds are on the number: a huge one wraps around in a time.
+	from := now.Unix()
+	if err != nil || reset <= from || reset > from+int64(day/time.Second) {
+		return time.Time{}
+	}
+	return time.Unix(reset, 0)
+}
 
 // Host returns the host name, without the port, of an address that a request
 // may go to. For any other address it returns ErrAddress.
@@ -106,8 +142,8 @@ func mask(text, token string) string {
 }
 
 // Post makes call through client, and returns the answer, without the token,
-// when it has the status that the call expects. Any other status gives a
-// *StatusError, and a redirect one that wraps ErrRedirect too.
+// when it has the status that the call expects and carries no error. Any other
+// answer gives a *StatusError, and a redirect one that wraps ErrRedirect too.
 func Post(
 	ctx context.Context, client *http.Client, call Call,
 ) ([]byte, error) {
@@ -142,7 +178,23 @@ func Post(
 	if broken != nil {
 		return nil, broken
 	}
-	return []byte(mask(string(answer), call.Token)), nil
+	return carried(resp, []byte(mask(string(answer), call.Token)), call)
+}
+
+// carried returns answer, which has the expected status, unless the call finds
+// an error in it.
+func carried(resp *http.Response, answer []byte, call Call) ([]byte, error) {
+	if call.Refused == nil {
+		return answer, nil
+	}
+	message, refused := call.Refused(answer)
+	if !refused {
+		return answer, nil
+	}
+	return nil, &StatusError{
+		Code: resp.StatusCode, text: mask(message, call.Token),
+		retryAt: retryAt(resp.Header, time.Now()),
+	}
 }
 
 // refusal describes resp, an answer the call did not expect: its status, and
@@ -154,6 +206,7 @@ func refusal(resp *http.Response, answer []byte, call Call) error {
 	}
 	status := &StatusError{
 		Code: resp.StatusCode, text: mask(text, call.Token),
+		retryAt: retryAt(resp.Header, time.Now()),
 	}
 	if redirects(resp.StatusCode) {
 		return fmt.Errorf("%w: %w", ErrRedirect, status)

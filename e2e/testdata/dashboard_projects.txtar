@@ -6,23 +6,32 @@
 env HOME=$WORK/home
 env TZ=UTC
 env LINEAR_API_KEY=lin_api_fake_env
-env GITHUB_TOKEN=token-for-tests
-github respond 200 '{"data":{"repository":{"pullRequests":{"pageInfo":{},"nodes":[]}}}}'
+env FAKE_GH_TOKEN=token-for-tests
+env FAKE_GH_HOSTS=127.0.0.1
+github respond 200 '{"data":{"repository":{"open":{"pageInfo":{},"nodes":[]},"recent":{"pageInfo":{},"nodes":[]}}}}'
 exec git init -q zhongkui
 exec git -C zhongkui remote add origin git@github.com:spacelions/zhongkui.git
 cd zhongkui
 
 # Once, whatever the case. zk does not ask which issues link pull requests,
 # and says nothing about them.
-linear answers $WORK/projects.json $WORK/none.json
+linear answers $WORK/projects.json
 exitcode 0 zk dashboard add --project ZHONGKUI
 cmp stdout $WORK/once.txt
 linear requests
 ! stdout containsIgnoreCase
+stdout 'projects\(first: 250'
+store
+stdout '^following: spacelions/zhongkui\|p1\|zhongkui$'
+# The service asks for the issues of the project that was named.
+linear answers $WORK/none.json
+exitcode 0 zk dashboard
+linear requests
 stdout '"p1"'
+exitcode 0 zk dashboard stop
 
 # Several times, one of them twice. A comma does not split a name.
-linear answers $WORK/projects.json $WORK/none.json
+linear answers $WORK/projects.json
 exitcode 0 zk dashboard add --project infra --project 'a, b' --project Infra
 cmp stdout $WORK/several.txt
 store
@@ -53,15 +62,18 @@ exitcode 2 zk dashboard add
 stderr '^zk: asking Linear which issues link the pull requests: 429 Too Many Requests: slow down$'
 exitcode 2 zk dashboard add --project infra
 stderr '^zk: asking Linear for projects: 429 Too Many Requests: slow down$'
-linear answers $WORK/projects.json
-exitcode 2 zk dashboard add --project infra
-stderr '^zk: asking Linear for issues: 429 Too Many Requests: slow down$'
 linear answers $WORK/unlinked.json
 exitcode 2 zk dashboard add
 stderr '^zk: asking Linear for projects: 429 Too Many Requests: slow down$'
 store
 cmp stdout $WORK/before.txt
 
+# add asks for no issue: when that fails, the list says so.
+exitcode 0 zk dashboard
+stdout '^Linear gave no answer: asking Linear for issues: 429 Too Many Requests: slow down$'
+
+-- keychain/zk:linear --
+lin_api_fake_kept
 -- once.txt --
 zk follows spacelions/zhongkui with the Linear project zhongkui
 -- several.txt --

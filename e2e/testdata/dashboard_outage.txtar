@@ -1,0 +1,138 @@
+# SPA-241 AC10: when one outside service fails, the service keeps up with the
+# other, and zk dashboard names the failed one, the reason and since when. The
+# log notes losing it and getting it back, and it catches up then. A service
+# that says how long to wait is not asked before that.
+
+env HOME=$WORK/home
+env TZ=UTC
+env LINEAR_API_KEY=lin_api_fake_env
+env FAKE_GH_TOKEN=token-for-tests
+env FAKE_GH_HOSTS=127.0.0.1
+linear on 'issues(' one.json
+github on 'open: pullRequests' marks1.json
+github on 'nodes(' first.json
+exec git init -q zhongkui
+exec git -C zhongkui remote add origin git@github.com:spacelions/zhongkui.git
+exec git init -q infra
+exec git -C infra remote add origin git@github.com:spacelions/infra.git
+
+linear answers projects.json
+exitcode 0 zk dashboard add zhongkui --project zhongkui
+exitcode 0 zk dashboard
+! stdout 'gave no answer'
+
+# Linear refuses, while GitHub brings a new pull request.
+exitcode 0 zk dashboard stop
+linear on 'issues(' refusal.json 401
+github on 'open: pullRequests' marks2.json
+github on 'nodes(' second.json
+exitcode 0 zk dashboard
+stdout '^Linear gave no answer: the key was refused by Linear\nIts issues below are from \d{4}-\d\d-\d\d \d\d:\d\d, when it last did\.$'
+! stdout 'GitHub gave'
+stdout '^SPA-1 '
+stdout '^zhongkui#2 '
+grep -count=1 'level=WARN msg="Linear gives no answer" error="the key was refused by Linear"' home/Library/Logs/zk/service.log
+
+# Linear answers again, and the service catches up.
+exitcode 0 zk dashboard stop
+linear on 'issues(' two.json
+exitcode 0 zk dashboard
+! stdout 'gave no answer'
+stdout '^SPA-2 '
+grep -count=1 'level=INFO msg="Linear answers again"' home/Library/Logs/zk/service.log
+
+# GitHub refuses, while Linear brings a new issue.
+exitcode 0 zk dashboard stop
+linear on 'issues(' three.json
+github on 'open: pullRequests' refusal.json 403
+exitcode 0 zk dashboard
+stdout '^GitHub gave no answer: .*403 Forbidden: not yours\nIts pull requests below are from \d{4}-'
+! stdout 'Linear gave'
+stdout '^SPA-3 '
+stdout '^zhongkui#2 '
+grep -count=1 'level=WARN msg="GitHub gives no answer"' home/Library/Logs/zk/service.log
+exitcode 0 zk dashboard stop
+github on 'open: pullRequests' marks2.json
+exitcode 0 zk dashboard
+! stdout 'gave no answer'
+grep -count=1 'level=INFO msg="GitHub answers again"' home/Library/Logs/zk/service.log
+
+# Linear holds its answer back: GitHub is kept up with all the same.
+exitcode 0 zk dashboard stop
+linear requests
+linear hold
+github on 'open: pullRequests' marks3.json
+github on 'nodes(' third.json
+exec zk dashboard &
+linear wait 1
+exec sleep 2
+store
+stdout '^pull_requests: spacelions/zhongkui\|3\|\|'
+linear release
+wait
+stdout '^zhongkui#3 '
+
+# Linear says to wait an hour. The service that runs on asks it nothing before
+# then, also when what zk follows changes, while it asks GitHub about that.
+exitcode 0 zk dashboard stop
+linear header Retry-After 3600
+linear on 'issues(' slow.json 429
+exitcode 0 zk dashboard
+stdout '^Linear gave no answer: asking Linear for issues: 429 Too Many Requests: slow down$'
+linear header Retry-After ''
+linear requests
+github requests
+linear answers projects.json
+exitcode 0 zk dashboard add infra --project infra
+github wait 2
+exitcode 0 zk dashboard
+stdout '^Linear gave no answer: asking Linear for issues: 429 Too Many Requests: slow down$'
+stdout '^zk follows spacelions/infra with the Linear project infra$'
+linear requests
+stdout 'projects\(first: 250'
+! stdout 'issues\('
+# Nor does the next service.
+exitcode 0 zk dashboard stop
+exitcode 0 zk dashboard
+linear requests
+! stdout .
+
+# GitHub is not there at all.
+exitcode 0 zk dashboard stop
+github stop
+exitcode 0 zk dashboard
+stdout '^GitHub gave no answer: asking GitHub for the pull requests of .*refused'
+stdout '^zhongkui#3 '
+
+-- keychain/zk:linear --
+lin_api_fake_kept
+-- projects.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[{"id":"p1","name":"zhongkui"},{"id":"p2","name":"infra"}]}}}
+-- one.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[
+{"id":"i1","identifier":"SPA-1","title":"First","project":{"id":"p1","name":"zhongkui"},"state":{"name":"Todo","type":"unstarted"}}]}}}
+-- two.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[
+{"id":"i1","identifier":"SPA-1","title":"First","project":{"id":"p1","name":"zhongkui"},"state":{"name":"Todo","type":"unstarted"}},
+{"id":"i2","identifier":"SPA-2","title":"Second","project":{"id":"p1","name":"zhongkui"},"state":{"name":"Todo","type":"unstarted"}}]}}}
+-- three.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[
+{"id":"i1","identifier":"SPA-1","title":"First","project":{"id":"p1","name":"zhongkui"},"state":{"name":"Todo","type":"unstarted"}},
+{"id":"i2","identifier":"SPA-2","title":"Second","project":{"id":"p1","name":"zhongkui"},"state":{"name":"Todo","type":"unstarted"}},
+{"id":"i3","identifier":"SPA-3","title":"Third","project":{"id":"p1","name":"zhongkui"},"state":{"name":"Todo","type":"unstarted"}}]}}}
+-- refusal.json --
+{"message":"not yours","errors":[{"message":"not yours"}]}
+-- slow.json --
+{"errors":[{"message":"slow down"}]}
+-- marks1.json --
+{"data":{"repository":{"open":{"pageInfo":{},"nodes":[{"id":"a"}]},"recent":{"pageInfo":{},"nodes":[]}}}}
+-- marks2.json --
+{"data":{"repository":{"open":{"pageInfo":{},"nodes":[{"id":"a"},{"id":"b"}]},"recent":{"pageInfo":{},"nodes":[]}}}}
+-- marks3.json --
+{"data":{"repository":{"open":{"pageInfo":{},"nodes":[{"id":"a"},{"id":"b"},{"id":"c"}]},"recent":{"pageInfo":{},"nodes":[]}}}}
+-- first.json --
+{"data":{"nodes":[{"id":"a","number":1,"title":"One","state":"OPEN","repository":{"nameWithOwner":"spacelions/zhongkui"}}]}}
+-- second.json --
+{"data":{"nodes":[{"id":"b","number":2,"title":"Two","state":"OPEN","repository":{"nameWithOwner":"spacelions/zhongkui"}}]}}
+-- third.json --
+{"data":{"nodes":[{"id":"c","number":3,"title":"Three","state":"OPEN","repository":{"nameWithOwner":"spacelions/zhongkui"}}]}}

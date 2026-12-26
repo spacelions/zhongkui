@@ -14,7 +14,7 @@ import (
 // TestMain puts the fake security first on PATH before any test runs, so none
 // can reach the machine's own keychain.
 func TestMain(m *testing.M) {
-	os.Exit(testutil.RunWithFakeSecurity(m))
+	os.Exit(testutil.RunWithFakes(m))
 }
 
 // workDir gives the fake security a directory of the test's own.

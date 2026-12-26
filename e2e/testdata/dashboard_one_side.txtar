@@ -1,12 +1,13 @@
 # SPA-264 AC3: when Linear or GitHub gives no answer, zk dashboard shows what
 # the other one answered now and what the store has of the failed one, naming
 # it, the reason and since when. Nothing of a failed answer is written, and
-# zk dashboard add writes nothing at all when one of the two fails.
+# zk dashboard add writes nothing at all when Linear fails.
 
 env HOME=$WORK/home
 env TZ=UTC
 env LINEAR_API_KEY=lin_api_fake_env
-env GITHUB_TOKEN=token-for-tests
+env FAKE_GH_TOKEN=token-for-tests
+env FAKE_GH_HOSTS=127.0.0.1
 exec git init -q zhongkui
 exec git -C zhongkui remote add origin git@github.com:spacelions/zhongkui.git
 
@@ -14,70 +15,71 @@ exec git -C zhongkui remote add origin git@github.com:spacelions/zhongkui.git
 mkdir 'home/Library/Application Support/zk'
 sql old.sql
 github respond 502 ''
-linear answers one.json
+linear on 'issues(' one.json
 exitcode 0 zk dashboard
 stdout '^GitHub gave no answer: asking GitHub for the pull requests of spacelions/zhongkui: 502 Bad Gateway\nzk has no pull requests from it yet\.\n\nzk follows spacelions/zhongkui with the Linear project zhongkui$'
 stdout '^SPA-1 '
 ! stdout 'below'
 
-# add writes nothing when GitHub gives no answer, though Linear did.
+# add asks GitHub nothing, so it works while GitHub does not.
+exitcode 0 zk dashboard stop
+github on 'open: pullRequests' notfound.json
+linear answers projects.json
+exitcode 0 zk dashboard add zhongkui --project zhongkui
+exitcode 0 zk dashboard
+stdout '^GitHub gave no answer: GitHub has no repository spacelions/zhongkui that this login can read$'
+
+# add writes nothing when Linear gives no answer.
+exitcode 0 zk dashboard stop
 store
 cp stdout before.txt
-linear answers projects.json two.json
-github respond 200 '{"data":{"repository":null},"errors":[{"type":"NOT_FOUND","message":"Could not resolve"}]}'
+linear respond-once 429 '{}'
 exitcode 2 zk dashboard add zhongkui --project zhongkui
-stderr '^zk: GitHub has no repository spacelions/zhongkui that this login can read$'
-! stdout .
-store
-cmp stdout before.txt
-
-# Nor when Linear gives none, though GitHub did.
-linear respond-once 200 '{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[{"id":"p1","name":"zhongkui"}]}}}'
-linear respond 429 '{}'
-github respond 200 '{"data":{"repository":{"pullRequests":{"pageInfo":{},"nodes":[]}}}}'
-exitcode 2 zk dashboard add zhongkui --project zhongkui
-stderr '^zk: asking Linear for issues: 429 Too Many Requests'
+stderr '^zk: asking Linear for projects: 429 Too Many Requests'
 ! stdout .
 store
 cmp stdout before.txt
 
 # Both answer: the store has a pull request and an issue.
-linear answers projects.json one.json
-github answers first.json
-exitcode 0 zk dashboard add zhongkui --project zhongkui
+github on 'open: pullRequests' marks1.json
+github on 'nodes(' first.json
+exitcode 0 zk dashboard
+! stdout 'gave no answer'
+stdout '^zhongkui#1 '
 
 # GitHub without a login: Linear's new issue is there.
-env GITHUB_TOKEN=
-linear answers two.json
+exitcode 0 zk dashboard stop
+env FAKE_GH_TOKEN=
+linear on 'issues(' two.json
 exitcode 0 zk dashboard
 stdout '^GitHub gave no answer: asking GitHub for the pull requests of spacelions/zhongkui: no GitHub token: GITHUB_TOKEN is not set, and gh auth token failed: exit status 1\nIts pull requests below are from \d{4}-\d\d-\d\d \d\d:\d\d, when it last did\.\n\nzk follows'
 stdout '^SPA-1 '
 stdout '^SPA-2 '
 stdout '^zhongkui#1 '
-env GITHUB_TOKEN=token-for-tests
+env FAKE_GH_TOKEN=token-for-tests
 
 # GitHub refuses the token, or the reading, or answers with an error.
-github respond 401 '{"message":"Bad credentials"}'
-linear answers two.json
+exitcode 0 zk dashboard stop
+github on 'open: pullRequests' credentials.json 401
 exitcode 0 zk dashboard
 stdout '^GitHub gave no answer: .*401 Unauthorized: Bad credentials\nIts pull requests below are from '
 stdout '^zhongkui#1 '
-github respond 403 '{"message":"Resource not accessible"}'
-linear answers two.json
+exitcode 0 zk dashboard stop
+github on 'open: pullRequests' inaccessible.json 403
 exitcode 0 zk dashboard
 stdout '^GitHub gave no answer: .*403 Forbidden: Resource not accessible$'
 stdout '^zhongkui#1 '
-github respond 200 '{"data":{"repository":{"pullRequests":{"pageInfo":{},"nodes":[]}}},"errors":[{"type":"RATE_LIMITED","message":"API rate\nlimit\u001b exceeded"}]}'
-linear answers two.json
+exitcode 0 zk dashboard stop
+github on 'open: pullRequests' limited.json
 exitcode 0 zk dashboard
 stdout '^GitHub gave no answer: asking GitHub for the pull requests of spacelions/zhongkui: API rate limit exceeded$'
 stdout '^zhongkui#1 '
 
 # The second question, by ID, fails: the first answer is not written either.
 # GitHub's part of the store is as before all of these.
-linear answers two.json
-github answers empty.json
-github respond 502 ''
+exitcode 0 zk dashboard stop
+github on 'open: pullRequests' empty.json
+github on 'nodes(' nothing.json 502
 exitcode 0 zk dashboard
 stdout '^GitHub gave no answer: asking GitHub for pull requests: 502 Bad Gateway$'
 stdout '^zhongkui#1 '
@@ -86,9 +88,10 @@ stdout '^pull_requests: spacelions/zhongkui\|1\|\|'
 ! stdout '^pull_requests: [^|]*\|2\|'
 
 # Linear is asked too often while GitHub brings a new pull request.
-linear respond 429 '{"errors":[{"message":"Rate limit exceeded"}]}'
-github respond 200 '{"data":{"repository":null}}'
-github answers second.json
+exitcode 0 zk dashboard stop
+linear on 'issues(' slow.json 429
+github on 'open: pullRequests' marks2.json
+github on 'nodes(' second.json
 exitcode 0 zk dashboard
 stdout '^Linear gave no answer: asking Linear for issues: 429 Too Many Requests: Rate limit exceeded\nIts issues below are from \d{4}-\d\d-\d\d \d\d:\d\d, when it last did\.\n\nzk follows'
 ! stdout 'GitHub gave'
@@ -97,9 +100,14 @@ stdout '^zhongkui#2 '
 stdout '^SPA-2 '
 
 # Both fail: the list is what the store has, and it stays as it was.
+exitcode 0 zk dashboard stop
 store
+cp stdout store.txt
+exec grep -v '^state:' store.txt
 cp stdout before.txt
-github respond 502 ''
+exec sh -c 'grep "^state: [lg]" store.txt | grep -o "\"answered\":\"[^\"]*\""'
+cp stdout answered.txt
+github on 'open: pullRequests' nothing.json 502
 exitcode 0 zk dashboard
 stdout '^Linear gave no answer: .*429.*\nIts issues below are from .*\n\nGitHub gave no answer: .*502 Bad Gateway\nIts pull requests below are from .*\n\nzk follows'
 stdout '^zhongkui#2 '
@@ -107,12 +115,19 @@ stdout '^SPA-2 '
 ! stderr .
 
 # A server that is not there.
+exitcode 0 zk dashboard stop
 github stop
 exitcode 0 zk dashboard
 stdout '^GitHub gave no answer: asking GitHub for the pull requests of spacelions/zhongkui: Post .*refused'
 store
+cp stdout store.txt
+exec grep -v '^state:' store.txt
 cmp stdout before.txt
+exec sh -c 'grep "^state: [lg]" store.txt | grep -o "\"answered\":\"[^\"]*\""'
+cmp stdout answered.txt
 
+-- keychain/zk:linear --
+lin_api_fake_kept
 -- old.sql --
 create table following (
 	repository text collate nocase,
@@ -141,12 +156,27 @@ insert into following values ('spacelions/zhongkui', 'p1', 'zhongkui');
 {"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[
 {"id":"i1","identifier":"SPA-1","title":"First","project":{"id":"p1","name":"zhongkui"},"state":{"name":"Todo","type":"unstarted"}},
 {"id":"i2","identifier":"SPA-2","title":"Second","project":{"id":"p1","name":"zhongkui"},"state":{"name":"Todo","type":"unstarted"}}]}}}
--- first.json --
-{"data":{"repository":{"pullRequests":{"pageInfo":{"hasNextPage":false},"nodes":[
-{"id":"a","number":1,"title":"One","state":"OPEN","updatedAt":"2026-12-20T10:00:00Z","repository":{"nameWithOwner":"spacelions/zhongkui"},"author":{"login":"ada"}}]}}}}
--- second.json --
-{"data":{"repository":{"pullRequests":{"pageInfo":{"hasNextPage":false},"nodes":[
-{"id":"a","number":1,"title":"One","state":"OPEN","updatedAt":"2026-12-20T10:00:00Z","repository":{"nameWithOwner":"spacelions/zhongkui"},"author":{"login":"ada"}},
-{"id":"b","number":2,"title":"Two","state":"OPEN","updatedAt":"2026-12-21T10:00:00Z","repository":{"nameWithOwner":"spacelions/zhongkui"},"author":{"login":"ada"}}]}}}}
+-- slow.json --
+{"errors":[{"message":"Rate limit exceeded"}]}
+-- notfound.json --
+{"data":{"repository":null},"errors":[{"type":"NOT_FOUND","message":"Could not resolve"}]}
+-- credentials.json --
+{"message":"Bad credentials"}
+-- inaccessible.json --
+{"message":"Resource not accessible"}
+-- limited.json --
+{"data":{"repository":{"open":{"pageInfo":{},"nodes":[]},"recent":{"pageInfo":{},"nodes":[]}}},"errors":[{"type":"RATE_LIMITED","message":"API rate\nlimit\u001b exceeded"}]}
+-- nothing.json --
+{}
 -- empty.json --
-{"data":{"repository":{"pullRequests":{"pageInfo":{},"nodes":[]}}}}
+{"data":{"repository":{"open":{"pageInfo":{},"nodes":[]},"recent":{"pageInfo":{},"nodes":[]}}}}
+-- marks1.json --
+{"data":{"repository":{"open":{"pageInfo":{"hasNextPage":false},"nodes":[{"id":"a"}]},"recent":{"pageInfo":{},"nodes":[]}}}}
+-- marks2.json --
+{"data":{"repository":{"open":{"pageInfo":{"hasNextPage":false},"nodes":[{"id":"a"},{"id":"b"}]},"recent":{"pageInfo":{},"nodes":[]}}}}
+-- first.json --
+{"data":{"nodes":[
+{"id":"a","number":1,"title":"One","state":"OPEN","updatedAt":"2026-12-20T10:00:00Z","repository":{"nameWithOwner":"spacelions/zhongkui"},"author":{"login":"ada"}}]}}
+-- second.json --
+{"data":{"nodes":[
+{"id":"b","number":2,"title":"Two","state":"OPEN","updatedAt":"2026-12-21T10:00:00Z","repository":{"nameWithOwner":"spacelions/zhongkui"},"author":{"login":"ada"}}]}}

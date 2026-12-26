@@ -11,9 +11,9 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"syscall"
 
 	"github.com/uptrace/bun/migrate"
+	"golang.org/x/sys/unix"
 )
 
 // files holds the migrations, SQL files named by bun's timestamp rule, each
@@ -36,18 +36,35 @@ const (
 var migrating sync.Mutex
 
 // migrate runs the migrations that the database has not run yet, in the order
-// of their names. It takes the lock only when one waits.
+// of their names, and then puts a database that is not in WAL mode into it. It
+// takes the lock only when there is one of these to do.
+//
+// In WAL mode a reader and the writer do not wait for each other. A power cut
+// can then, with synchronous(NORMAL), lose the last writes, but never harms the
+// database. The file keeps the mode. Changing it needs the database alone, and
+// SQLite does not always wait for that, so only the zk that holds the lock
+// changes it.
 func (s Store) migrate(ctx context.Context) error {
 	known := migrate.NewMigrations()
-	var first string
+	var first, mode string
 	err := known.Discover(files)
 	if err == nil {
 		first, err = s.waiting(ctx, known)
 	}
-	if err != nil || first == "" {
+	// The connection knows the file's mode once it has read from it, as above.
+	if err == nil {
+		err = s.db.QueryRowContext(ctx, "pragma journal_mode").Scan(&mode)
+	}
+	if err != nil || first == "" && mode == "wal" {
 		return err
 	}
-	return s.locked(func() error { return s.run(ctx, known) })
+	return s.locked(func() error {
+		err := s.run(ctx, known)
+		if err == nil {
+			_, err = s.db.ExecContext(ctx, "pragma journal_mode = wal")
+		}
+		return err
+	})
 }
 
 // waiting returns the name of the first migration among known that has not
@@ -88,25 +105,25 @@ func (s Store) waiting(
 func (s Store) locked(do func() error) error {
 	migrating.Lock()
 	defer migrating.Unlock()
-	file, err := openLock(filepath.Dir(s.path))
+	file, err := openLock(filepath.Dir(s.path), lockFile)
 	if err != nil {
 		return err
 	}
-	err = syscall.FcntlFlock(file.Fd(), syscall.F_SETLKW,
-		&syscall.Flock_t{Type: syscall.F_WRLCK})
+	err = unix.FcntlFlock(file.Fd(), unix.F_SETLKW,
+		&unix.Flock_t{Type: unix.F_WRLCK})
 	if err == nil {
 		err = do()
 	}
 	return errors.Join(err, file.Close())
 }
 
-// openLock opens lockFile in dir, and makes it when it is missing. It makes it
-// with O_EXCL: without that, macOS can answer that there is no such file when
-// several zk make it at once.
-func openLock(dir string) (*os.File, error) {
-	file, err := openIn(dir, lockFile, os.O_CREATE|os.O_EXCL|os.O_RDWR)
+// openLock opens the lock file name in dir, and makes it when it is missing.
+// It makes it with O_EXCL: without that, macOS can answer that there is no such
+// file when several zk make it at once.
+func openLock(dir, name string) (*os.File, error) {
+	file, err := openIn(dir, name, os.O_CREATE|os.O_EXCL|os.O_RDWR)
 	if errors.Is(err, fs.ErrExist) {
-		file, err = openIn(dir, lockFile, os.O_RDWR)
+		file, err = openIn(dir, name, os.O_RDWR)
 	}
 	return file, err
 }

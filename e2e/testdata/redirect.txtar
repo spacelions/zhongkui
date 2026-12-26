@@ -106,10 +106,9 @@ github requests
 ! stdout .
 linear requests
 
-# zk dashboard add stops at a redirect from either one, and writes nothing.
+# zk dashboard add stops at a redirect from Linear, and writes nothing.
 exec git init -q zhongkui
 exec git -C zhongkui remote add origin git@github.com:spacelions/zhongkui.git
-github respond 200 '{"data":{"repository":{"pullRequests":{"pageInfo":{},"nodes":[]}}}}'
 
 linear redirect 307 $GITHUB_API_URL/elsewhere ''
 exitcode 2 zk dashboard add zhongkui --project zhongkui
@@ -117,30 +116,31 @@ exitcode 2 zk dashboard add zhongkui --project zhongkui
 stderr '^zk: asking Linear for projects: HTTP redirect not followed: 307 Temporary Redirect\n\z'
 github requests
 ! stdout .
+store
+! stdout '^following:'
 
+# It asks GitHub nothing. zk dashboard, whose service does, stops at a redirect
+# from there. The service takes the key from the keychain and the token from gh.
+# It looks as soon as it starts, so the script stops it before each new look.
+mv kept keychain
+env FAKE_GH_TOKEN=token-for-tests
+env FAKE_GH_HOSTS=127.0.0.1
 linear respond 200 '{"data":{"list":{"pageInfo":{},"nodes":[]}}}'
 linear answers projects.json
 github redirect 308 $LINEAR_API_URL/elsewhere ''
-exitcode 2 zk dashboard add zhongkui --project zhongkui
+exitcode 0 zk dashboard add zhongkui --project zhongkui
+store
+stdout '^following:'
+exitcode 2 zk dashboard
 ! stdout .
 stderr '^zk: asking GitHub for the pull requests of spacelions/zhongkui: HTTP redirect not followed: 308 Permanent Redirect\n\z'
 linear requests
 ! stdout /elsewhere
-store
-! stdout '^following:'
-# Also when the other one fails in another way at the same time.
-linear respond 429 '{}'
-linear answers projects.json
-exitcode 2 zk dashboard add zhongkui --project zhongkui
-stderr '^zk: asking GitHub for the pull requests of spacelions/zhongkui: HTTP redirect not followed: 308 Permanent Redirect\n\z'
-linear respond 200 '{"data":{"list":{"pageInfo":{},"nodes":[]}}}'
+github requests
 
 # Calls without a redirect work as before.
-github respond 200 '{"data":{"repository":{"pullRequests":{"pageInfo":{},"nodes":[]}}}}'
-linear answers projects.json one.json
-exitcode 0 zk dashboard add zhongkui --project zhongkui
-store
-stdout '^following:'
+exitcode 0 zk dashboard stop
+github respond 200 '{"data":{"repository":{"open":{"pageInfo":{},"nodes":[]},"recent":{"pageInfo":{},"nodes":[]}}}}'
 linear answers one.json
 exitcode 0 zk dashboard
 stdout '^SPA-1 '
@@ -149,6 +149,7 @@ linear requests
 
 # A redirect is not a service that gives no answer: zk dashboard stops, and
 # lists nothing.
+exitcode 0 zk dashboard stop
 linear redirect 302 $GITHUB_API_URL/elsewhere ''
 exitcode 2 zk dashboard
 ! stdout .
@@ -157,6 +158,7 @@ github requests
 ! stdout /elsewhere
 
 # Nor from GitHub. What Linear answered at the same time is kept.
+exitcode 0 zk dashboard stop
 linear respond 200 '{"data":{"list":{"pageInfo":{},"nodes":[]}}}'
 linear answers two.json
 github redirect 301 $LINEAR_API_URL/elsewhere ''
@@ -169,6 +171,7 @@ store
 stdout '"identifier":"SPA-2"'
 
 # A redirect is what stops zk, also when the other one fails in another way.
+exitcode 0 zk dashboard stop
 linear respond 429 '{}'
 exitcode 2 zk dashboard
 ! stdout .
@@ -179,6 +182,8 @@ stderr '^zk: asking GitHub for the pull requests of spacelions/zhongkui: HTTP re
 documents = ["AGENTS.md"]
 -- key.txt --
 lin_api_fake_first
+-- kept/zk:linear --
+lin_api_fake_kept
 -- projects.json --
 {"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[{"id":"p1","name":"zhongkui"}]}}}
 -- one.json --

@@ -5,14 +5,15 @@
 env HOME=$WORK/home
 env TZ=UTC
 env LINEAR_API_KEY=lin_api_fake_env
-env GITHUB_TOKEN=token-for-tests
-github respond 200 '{"data":{"repository":{"pullRequests":{"pageInfo":{},"nodes":[]}}}}'
+env FAKE_GH_TOKEN=token-for-tests
+env FAKE_GH_HOSTS=127.0.0.1
+github respond 200 '{"data":{"repository":{"open":{"pageInfo":{},"nodes":[]},"recent":{"pageInfo":{},"nodes":[]}}}}'
 mkdir 'home/Library/Application Support/zk'
 sql list.sql
 
 linear answers open.json
 exitcode 0 zk dashboard
-cmp stdout list.txt
+cmpenv stdout list.txt
 ! stderr .
 store
 stdout '^following: o/r\|p\|one$'
@@ -22,6 +23,7 @@ stdout '^bun_migrations: 1\|20261226000001\|'
 exec find 'home/Library/Application Support/zk' -name 'zk.db.before-20261226000001_issues' -perm 600
 stdout before
 
+exitcode 0 zk dashboard stop
 sql newer.sql
 store
 cp stdout before.txt
@@ -31,6 +33,8 @@ stderr '^zk: zk''s database .*zk\.db: a newer zk made it, with the migration 999
 store
 cmp stdout before.txt
 
+-- keychain/zk:linear --
+lin_api_fake_kept
 -- list.sql --
 create table following (
 	repository text collate nocase,
@@ -58,6 +62,8 @@ insert into bun_migrations (name, group_id) values ('99991231000000', 9);
 {"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[
 {"id":"a","identifier":"SPA-1","title":"Kept","project":{"id":"p","name":"one"},"state":{"name":"Todo","type":"unstarted"}}]}}}
 -- list.txt --
+zk's background service runs, version $ZK_VERSION. It asks Linear every 2m0s and GitHub every 1m0s.
+
 zk follows o/r with the Linear project one
 
 SPA-1  one  Todo    Kept

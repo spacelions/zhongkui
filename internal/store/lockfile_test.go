@@ -13,7 +13,7 @@ func TestOpenLockAtOnce(t *testing.T) {
 		var wg sync.WaitGroup
 		for range 8 {
 			wg.Go(func() {
-				file, err := openLock(dir)
+				file, err := openLock(dir, lockFile)
 				if err == nil {
 					err = file.Close()
 				}

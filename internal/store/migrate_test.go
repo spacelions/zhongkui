@@ -217,6 +217,44 @@ func TestOpenAtOnce(t *testing.T) {
 	}
 }
 
+// TestOpenTurnsOnWAL checks that a database as the list of pull requests made
+// it, with every migration run and not in WAL mode, is in WAL mode after the
+// next Open, and that the one after that takes no lock.
+func TestOpenTurnsOnWAL(t *testing.T) {
+	home := t.TempDir()
+	path := databaseFile(t, home)
+	open := func() {
+		t.Helper()
+		s, err := Open(t.Context(), home)
+		if err == nil {
+			err = s.Close()
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	mode := func(statement string) []string {
+		t.Helper()
+		return column(t, raw(t, path), statement)
+	}
+	open()
+	before := mode("pragma journal_mode = delete")
+	open()
+	after := mode("pragma journal_mode")
+	if !slices.Equal(before, []string{"delete"}) ||
+		!slices.Equal(after, []string{"wal"}) || len(copies(t, path)) != 0 {
+		t.Error(before, after, copies(t, path))
+	}
+	lock := filepath.Join(filepath.Dir(path), lockFile)
+	if err := os.Remove(lock); err != nil {
+		t.Fatal(err)
+	}
+	open()
+	if _, err := os.Stat(lock); !errors.Is(err, fs.ErrNotExist) {
+		t.Error("an Open with nothing to do took the lock:", err)
+	}
+}
+
 // TestRanMeanwhile checks that nothing is copied or run when another zk ran
 // the migrations while this one waited for bun's lock.
 func TestRanMeanwhile(t *testing.T) {

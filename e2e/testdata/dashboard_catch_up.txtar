@@ -1,0 +1,104 @@
+# SPA-241 AC9: an issue that was finished and a pull request that was merged
+# stay marked so and leave the list, also with a comment on each afterwards.
+# What changed while the service was stopped, or was killed, is in the store
+# after its next start.
+
+env HOME=$WORK/home
+env TZ=UTC
+env LINEAR_API_KEY=lin_api_fake_env
+env FAKE_GH_TOKEN=token-for-tests
+env FAKE_GH_HOSTS=127.0.0.1
+linear on 'issues(' open.json
+github on 'open: pullRequests' marks.json
+github on 'nodes(' full.json
+exec git init -q zhongkui
+exec git -C zhongkui remote add origin git@github.com:spacelions/zhongkui.git
+
+linear answers projects.json
+exitcode 0 zk dashboard add zhongkui --project zhongkui
+exitcode 0 zk dashboard
+stdout '^SPA-1 '
+stdout '^zhongkui#2 '
+
+# Finished and merged while the service is stopped.
+exitcode 0 zk dashboard stop
+linear requests
+github requests
+linear on 'issues(' finished.json
+github on 'open: pullRequests' marks-merged.json
+github on 'nodes(' merged.json
+exitcode 0 zk dashboard
+! stdout '^SPA-1 '
+! stdout '^zhongkui#2 '
+stdout '^SPA-2 '
+stdout '^zhongkui#1 '
+linear requests
+stdout '"updatedAt": \{\n +"gte": "\d{4}-'
+store
+stdout '^issues: i1\|SPA-1\|p1\|finished\|'
+stdout '^pull_requests: spacelions/zhongkui\|2\|merged\|'
+
+# A comment on each, afterwards.
+exitcode 0 zk dashboard stop
+linear on 'issues(' commented.json
+github on 'open: pullRequests' marks-commented.json
+github on 'nodes(' merged-commented.json
+exitcode 0 zk dashboard
+! stdout '^SPA-1 '
+! stdout '^zhongkui#2 '
+store
+stdout '^issues: i1\|SPA-1\|p1\|finished\|.*"body":"after it was finished"'
+stdout '^pull_requests: spacelions/zhongkui\|2\|merged\|.*"body":"after it was merged"'
+
+# Killed while Linear's answer is on its way: the next one asks again, and
+# nothing is lost.
+exitcode 0 zk dashboard stop
+linear requests
+linear on 'issues(' later.json
+linear hold
+exec zk dashboard &
+linear wait 1
+cp launchd/child killed
+exec sh -c 'kill -9 "$(cat launchd/child)"'
+linear wait 2
+! cmp launchd/child killed
+linear release
+wait
+! stdout '^SPA-2 '
+store
+stdout '^issues: i2\|SPA-2\|p1\|finished\|'
+stdout '^issues: i1\|SPA-1\|p1\|finished\|'
+
+-- keychain/zk:linear --
+lin_api_fake_kept
+-- projects.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[{"id":"p1","name":"zhongkui"}]}}}
+-- open.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[
+{"id":"i1","identifier":"SPA-1","title":"First","project":{"id":"p1","name":"zhongkui"},"state":{"name":"Todo","type":"unstarted"}},
+{"id":"i2","identifier":"SPA-2","title":"Second","project":{"id":"p1","name":"zhongkui"},"state":{"name":"Todo","type":"unstarted"}}]}}}
+-- finished.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[
+{"id":"i1","identifier":"SPA-1","title":"First","project":{"id":"p1","name":"zhongkui"},"state":{"name":"Done","type":"completed"}},
+{"id":"i2","identifier":"SPA-2","title":"Second","project":{"id":"p1","name":"zhongkui"},"state":{"name":"Todo","type":"unstarted"}}]}}}
+-- commented.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[
+{"id":"i1","identifier":"SPA-1","title":"First","project":{"id":"p1","name":"zhongkui"},"state":{"name":"Done","type":"completed"},"comments":{"nodes":[{"body":"after it was finished"}]}},
+{"id":"i2","identifier":"SPA-2","title":"Second","project":{"id":"p1","name":"zhongkui"},"state":{"name":"Todo","type":"unstarted"}}]}}}
+-- later.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[
+{"id":"i2","identifier":"SPA-2","title":"Second","project":{"id":"p1","name":"zhongkui"},"state":{"name":"Done","type":"completed"}}]}}}
+-- marks.json --
+{"data":{"repository":{"open":{"pageInfo":{},"nodes":[{"id":"a"},{"id":"b"}]},"recent":{"pageInfo":{},"nodes":[]}}}}
+-- full.json --
+{"data":{"nodes":[
+{"id":"a","number":1,"title":"One","state":"OPEN","repository":{"nameWithOwner":"spacelions/zhongkui"}},
+{"id":"b","number":2,"title":"Two","state":"OPEN","repository":{"nameWithOwner":"spacelions/zhongkui"}}]}}
+-- marks-merged.json --
+{"data":{"repository":{"open":{"pageInfo":{},"nodes":[{"id":"a"}]},"recent":{"pageInfo":{},"nodes":[{"id":"b","state":"MERGED","updatedAt":"2026-12-25T10:00:00Z"}]}}}}
+-- merged.json --
+{"data":{"nodes":[{"id":"b","number":2,"title":"Two","state":"MERGED","repository":{"nameWithOwner":"spacelions/zhongkui"}}]}}
+-- marks-commented.json --
+{"data":{"repository":{"open":{"pageInfo":{},"nodes":[{"id":"a"}]},"recent":{"pageInfo":{},"nodes":[{"id":"b","state":"MERGED","updatedAt":"2026-12-25T11:00:00Z"}]}}}}
+-- merged-commented.json --
+{"data":{"nodes":[{"id":"b","number":2,"title":"Two","state":"MERGED","repository":{"nameWithOwner":"spacelions/zhongkui"},"comments":{"totalCount":1,"nodes":[{"body":"after it was merged"}]}}]}}

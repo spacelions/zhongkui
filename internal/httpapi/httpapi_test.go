@@ -7,8 +7,10 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/spacelions/zhongkui/internal/testutil"
 )
@@ -206,6 +208,117 @@ func TestBadAddress(t *testing.T) {
 	if !errors.Is(err, ErrAddress) {
 		t.Errorf("Post to a path that cannot be parsed: %v", err)
 	}
+}
+
+// TestCarried checks that an answer with the expected status that carries an
+// error is one, with the message alone and the token hidden, and that any
+// other is returned.
+func TestCarried(t *testing.T) {
+	_, address := fake(t, http.StatusOK, "limited "+token)
+	for _, refused := range []bool{true, false} {
+		c := call(address)
+		c.Refused = func(answer []byte) (string, bool) {
+			return string(answer), refused
+		}
+		answer, err := Post(t.Context(), &http.Client{}, c)
+		if !refused {
+			if err != nil || string(answer) != "limited ***" {
+				t.Errorf("Post = %q, %v", answer, err)
+			}
+			continue
+		}
+		status, ok := errors.AsType[*StatusError](err)
+		if answer != nil || !ok || status.StatusCode() != http.StatusOK ||
+			err.Error() != "limited ***" {
+			t.Errorf("Post = %q, %v", answer, err)
+		}
+	}
+}
+
+// TestRetryAt checks what a refusal, or an error that an answer carries, says
+// about when to ask again.
+func TestRetryAt(t *testing.T) {
+	soon := time.Now().Add(time.Hour).Truncate(time.Second)
+	reset := strconv.FormatInt(soon.Unix(), 10)
+	late := strconv.FormatInt(soon.Add(25*time.Hour).Unix(), 10)
+	past := strconv.FormatInt(soon.Add(-2*time.Hour).Unix(), 10)
+	// after is how long from now the answer says, and at the time it names.
+	for _, c := range []struct {
+		header []string
+		after  time.Duration
+		at     time.Time
+	}{
+		{header: []string{"Retry-After", "90"}, after: 90 * time.Second},
+		{header: []string{"Retry-After", "86400"}, after: 24 * time.Hour},
+		{header: []string{"Retry-After", "86401"}},
+		{header: []string{"Retry-After", "-1"}},
+		{header: []string{"Retry-After", "Fri, 01 Jan 2027 00:00:00 GMT"}},
+		{header: []string{
+			"X-RateLimit-Remaining", "0", "X-RateLimit-Reset", reset,
+		}, at: soon},
+		{header: []string{
+			"X-RateLimit-Remaining", "1", "X-RateLimit-Reset", reset,
+		}},
+		{header: []string{
+			"X-RateLimit-Remaining", "0", "X-RateLimit-Reset", late,
+		}},
+		{header: []string{
+			"X-RateLimit-Remaining", "0", "X-RateLimit-Reset", "soon",
+		}},
+		{header: []string{
+			"X-RateLimit-Remaining", "0", "X-RateLimit-Reset", "0",
+		}},
+		{header: []string{
+			"X-RateLimit-Remaining", "0", "X-RateLimit-Reset", past,
+		}},
+		{header: []string{
+			"X-RateLimit-Remaining", "0", "X-RateLimit-Reset", "-100000000000",
+		}},
+		{header: []string{
+			"X-RateLimit-Remaining", "0",
+			"X-RateLimit-Reset", "9223372036854775807",
+		}},
+		{},
+	} {
+		for _, status := range []int{http.StatusOK, http.StatusTooManyRequests} {
+			before := time.Now()
+			got := retryAtOf(t, status, c.header)
+			ok := got.Equal(c.at)
+			if c.after > 0 {
+				ok = !got.Before(before.Add(c.after)) &&
+					!got.After(time.Now().Add(c.after))
+			}
+			if !ok {
+				t.Error(status, c.header, got)
+			}
+		}
+	}
+}
+
+// retryAtOf returns RetryAt of the error for an answer with status and the
+// headers, names and values in turn.
+func retryAtOf(t *testing.T, status int, headers []string) time.Time {
+	t.Helper()
+	header := http.Header{}
+	for i := 0; i < len(headers); i += 2 {
+		header.Set(headers[i], headers[i+1])
+	}
+	client := &http.Client{Transport: transport(
+		func(*http.Request) (*http.Response, error) {
+			return &http.Response{
+				StatusCode: status, Header: header,
+				Body: io.NopCloser(strings.NewReader("no")),
+			}, nil
+		},
+	)}
+	c := call("http://127.0.0.1")
+	c.Refused = func([]byte) (string, bool) { return "no", true }
+	_, err := Post(t.Context(), client, c)
+	refusal, ok := errors.AsType[*StatusError](err)
+	if !ok {
+		t.Fatal(err)
+	}
+	return refusal.RetryAt()
 }
 
 func TestHost(t *testing.T) {

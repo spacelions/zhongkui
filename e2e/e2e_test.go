@@ -34,9 +34,24 @@
 //	github stop      shut the fake down, so connecting to it fails
 //
 // linear answers FILE... also queues the content of each file as the answer,
-// with status 200, to one of the next requests, in turn. store prints every
-// row of every table of zk's database below $WORK/home, or nothing when there
-// is none, and sql FILE runs the statements in FILE on it.
+// with status 200, to one of the next requests, in turn. And
+//
+//	linear on TEXT FILE [STATUS]  answer so to each request that holds TEXT
+//	linear header NAME VALUE      send this header from now on, "" for none
+//	linear hold                   keep the answers back from now on
+//	linear release                let them go
+//	linear wait N                 wait for N requests since the last printed
+//
+// all of which github takes too. store prints every row of every table of zk's
+// database below $WORK/home, or nothing when there is none, and sql FILE runs
+// the statements in FILE on it.
+//
+// No script runs the machine's own launchctl, which would start a real agent.
+// A fake one sits next to zk: it runs what zk dashboard has it run, with the
+// environment of the agent's file and what the fakes need, starts it again when
+// it ends, and notes its arguments in $WORK/launchctl.log. A script's agent is
+// stopped when the script ends. $ZK_VERSION is the version of the zk on PATH,
+// and $ZK_NEXT another zk, of the version (devel), as a later one would be.
 //
 // github requests prints each request's method, path and Authorization
 // header and its JSON body, indented with the keys sorted, for cmp to
@@ -81,6 +96,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/rogpeppe/go-internal/testscript"
 
@@ -88,9 +104,11 @@ import (
 )
 
 var (
-	// binDir holds the zk binary that the scripts run, and the fake gh and
-	// security.
+	// binDir holds the zk binary that the scripts run, and the fake gh,
+	// security and launchctl.
 	binDir string
+	// version is that of the zk in binDir.
+	version string
 	// coverStage holds one coverage directory per script; it is empty when
 	// GOCOVERDIR is not set.
 	coverStage string
@@ -117,13 +135,14 @@ func run(m *testing.M) int {
 		}
 	}()
 	binDir = filepath.Join(tmp, "bin")
-	if err := build(binDir, coverDir != ""); err != nil {
+	if err := builds(binDir, coverDir != ""); err != nil {
 		report("building zk:", err)
 		return 1
 	}
 	for name, script := range map[string]string{
-		"gh":       testutil.FakeGh,
-		"security": testutil.FakeSecurity,
+		"gh":        testutil.FakeGh,
+		"security":  testutil.FakeSecurity,
+		"launchctl": testutil.FakeLaunchctl,
 	} {
 		path := filepath.Join(binDir, name)
 		if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
@@ -158,9 +177,26 @@ func coverageDir() (string, error) {
 	return filepath.Abs(dir)
 }
 
-// build compiles zk into dir, with coverage when cover is set.
-func build(dir string, cover bool) error {
-	args := []string{"build", "-o", filepath.Join(dir, "zk")}
+// builds compiles zk into dir, and a second one, without the commit in its
+// version, into dir/next, and reads the first one's version.
+func builds(dir string, cover bool) error {
+	err := build(filepath.Join(dir, "zk"), cover)
+	if err == nil {
+		err = build(filepath.Join(dir, "next", "zk"), cover, "-buildvcs=false")
+	}
+	if err != nil {
+		return err
+	}
+	out, err := exec.CommandContext(context.Background(),
+		filepath.Join(dir, "zk"), "--version").Output()
+	version = strings.TrimPrefix(strings.TrimSpace(string(out)),
+		"zk version ")
+	return err
+}
+
+// build compiles zk into the file path, with coverage when cover is set.
+func build(path string, cover bool, flags ...string) error {
+	args := append([]string{"build", "-o", path}, flags...)
 	if cover {
 		args = append(args, "-cover",
 			"-coverpkg=github.com/spacelions/zhongkui/...")
@@ -245,6 +281,10 @@ func setup(env *testscript.Env) error {
 	startFakeAPI(env, "github", "GITHUB_API_URL", http.StatusCreated, "{}")
 	startFakeAPI(env, "linear", "LINEAR_API_URL", http.StatusOK,
 		`{"data":{"viewer":{"name":"Ada Lovelace"}}}`)
+	env.Setenv("ZK_VERSION", version)
+	env.Setenv("ZK_NEXT", filepath.Join(binDir, "next", "zk"))
+	// Deferred after the fake APIs, so it runs before they close.
+	env.Defer(func() { stopAgent(env.T(), env.WorkDir) })
 	if err := copyRepoFiles(env.WorkDir); err != nil {
 		return err
 	}
@@ -257,6 +297,30 @@ func setup(env *testscript.Env) error {
 	}
 	env.Setenv("GOCOVERDIR", dir)
 	return nil
+}
+
+// stopAgent stops what the fake launchctl runs for the script in work.
+func stopAgent(t testscript.T, work string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	for {
+		cmd := exec.CommandContext(ctx, filepath.Join(binDir, "launchctl"),
+			"bootout", fmt.Sprintf("gui/%d/com.spacelions.zk", os.Getuid()))
+		cmd.Env = append(os.Environ(), "WORK="+work)
+		out, err := cmd.CombinedOutput()
+		exit, ok := errors.AsType[*exec.ExitError](err)
+		switch {
+		case ok && exit.ExitCode() == 3:
+			return
+		case ctx.Err() != nil || !ok || exit.ExitCode() != 36:
+			t.Log("stopping the agent:", string(out), err)
+			t.FailNow()
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
 }
 
 // copyRepoFiles copies the repository's files that scripts run for real
@@ -320,6 +384,7 @@ func startFakeAPI(
 	server := httptest.NewServer(api)
 	env.Defer(server.Close)
 	env.Setenv(variable, server.URL)
+	env.Defer(api.Release)
 	env.Values[fakeAPIKey{name}] = fakeAPI{api: api, server: server}
 }
 
@@ -335,8 +400,44 @@ func apiCommand(name string) func(*testscript.TestScript, bool, []string) {
 		if !ok {
 			ts.Fatalf("the script has no fake %s", name)
 		}
-		control(ts, name, fake, args)
+		if !steer(ts, fake.api, args) {
+			control(ts, name, fake, args)
+		}
 	}
+}
+
+// steer does what args ask of api when it is about matching, headers, holding
+// or waiting, and reports whether it was.
+func steer(
+	ts *testscript.TestScript, api *testutil.FakeAPI, args []string,
+) bool {
+	switch {
+	case (len(args) == 3 || len(args) == 4) && args[0] == "on":
+		status := http.StatusOK
+		if len(args) == 4 {
+			var err error
+			status, err = strconv.Atoi(args[3])
+			ts.Check(err)
+		}
+		api.On(args[1], status, ts.ReadFile(args[2]))
+	case len(args) == 3 && args[0] == "header":
+		api.Header(args[1], args[2])
+	case len(args) == 1 && args[0] == "hold":
+		api.Hold()
+	case len(args) == 1 && args[0] == "release":
+		api.Release()
+	case len(args) == 2 && args[0] == "wait":
+		count, err := strconv.Atoi(args[1])
+		ts.Check(err)
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		if !api.Wait(ctx, count) {
+			ts.Fatalf("%s requests did not come", args[1])
+		}
+	default:
+		return false
+	}
+	return true
 }
 
 // control does what args ask of fake, the script's fake API name.
