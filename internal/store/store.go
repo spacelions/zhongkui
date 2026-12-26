@@ -115,12 +115,10 @@ func Open(ctx context.Context, home string) (Store, error) {
 	if err != nil {
 		return Store{}, s.failed(err)
 	}
-	// In WAL mode a reader and the writer do not wait for each other. A power
-	// cut can then lose the last writes, but never harms the database.
 	address := url.URL{
 		Scheme: "file", Path: s.path,
 		RawQuery: "_busy_timeout=5000&_txlock=immediate" +
-			"&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)",
+			"&_pragma=synchronous(NORMAL)",
 	}
 	db, err := sql.Open("sqlite", address.String())
 	if err == nil {

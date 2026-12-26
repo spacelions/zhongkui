@@ -152,6 +152,10 @@ func TestOpen(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "a?b#c%20d")
 	s := opened(t, home)
 	dir := filepath.Join(home, "Library", "Application Support", "zk")
+	// The Open that turns WAL on makes its files at the next read.
+	if _, err := ReadState(t.Context(), s); err != nil {
+		t.Fatal(err)
+	}
 	files, err := filepath.Glob(filepath.Join(dir, "*"))
 	info, statErr := os.Stat(dir)
 	database := filepath.Join(dir, "zk.db")

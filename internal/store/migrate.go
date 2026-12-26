@@ -36,18 +36,35 @@ const (
 var migrating sync.Mutex
 
 // migrate runs the migrations that the database has not run yet, in the order
-// of their names. It takes the lock only when one waits.
+// of their names, and then puts a database that is not in WAL mode into it. It
+// takes the lock only when there is one of these to do.
+//
+// In WAL mode a reader and the writer do not wait for each other. A power cut
+// can then, with synchronous(NORMAL), lose the last writes, but never harms the
+// database. The file keeps the mode. Changing it needs the database alone, and
+// SQLite does not always wait for that, so only the zk that holds the lock
+// changes it.
 func (s Store) migrate(ctx context.Context) error {
 	known := migrate.NewMigrations()
-	var first string
+	var first, mode string
 	err := known.Discover(files)
 	if err == nil {
 		first, err = s.waiting(ctx, known)
 	}
-	if err != nil || first == "" {
+	// The connection knows the file's mode once it has read from it, as above.
+	if err == nil {
+		err = s.db.QueryRowContext(ctx, "pragma journal_mode").Scan(&mode)
+	}
+	if err != nil || first == "" && mode == "wal" {
 		return err
 	}
-	return s.locked(func() error { return s.run(ctx, known) })
+	return s.locked(func() error {
+		err := s.run(ctx, known)
+		if err == nil {
+			_, err = s.db.ExecContext(ctx, "pragma journal_mode = wal")
+		}
+		return err
+	})
 }
 
 // waiting returns the name of the first migration among known that has not
