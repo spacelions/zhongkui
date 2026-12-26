@@ -60,6 +60,22 @@ func TestAnswerComesBack(t *testing.T) {
 	}
 }
 
+// TestBrokenPullRequest checks that a stored pull request that cannot be decoded
+// is an error that names the database.
+func TestBrokenPullRequest(t *testing.T) {
+	s := opened(t, t.TempDir())
+	_, err := s.db.ExecContext(t.Context(),
+		`insert into pull_requests values ('o/r', 1, '', 'not JSON')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = ReadPullRequest[answer, answer](t.Context(), s, "o/r", 1)
+	if err == nil || !strings.Contains(err.Error(), s.path) ||
+		!strings.Contains(err.Error(), "a stored JSON text") {
+		t.Error("ReadPullRequest:", err)
+	}
+}
+
 // TestWriteAllOrNothing checks that a write that fails halfway, or at its end,
 // leaves the database as it was.
 func TestWriteAllOrNothing(t *testing.T) {

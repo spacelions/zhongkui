@@ -131,9 +131,11 @@ func ReadPullRequest[I, P any](
 		)
 	case 1:
 		stored.Left = rows[0].Gone
-		return view, stored, json.Unmarshal(
-			[]byte(rows[0].Pull), &stored.PullRequest,
-		)
+		err = json.Unmarshal([]byte(rows[0].Pull), &stored.PullRequest)
+		if err != nil {
+			err = s.failed(fmt.Errorf("a stored JSON text: %w", err))
+		}
+		return view, stored, err
 	}
 	long := make([]string, 0, len(rows))
 	for _, r := range rows {
