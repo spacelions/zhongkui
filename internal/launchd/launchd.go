@@ -11,6 +11,7 @@ package launchd
 
 import (
 	"context"
+	"embed"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -50,38 +51,15 @@ type Agent struct {
 	Log string
 }
 
+// templates holds the template of the agent's file.
+//
+//go:embed agent.plist.tmpl
+var templates embed.FS
+
 // plist is the text of the agent's file.
-var plist = template.Must(template.New("plist").Funcs(template.FuncMap{
-	"xml": escaped,
-}).Parse(`<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
-  "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>Label</key>
-  <string>{{xml .Label}}</string>
-  <key>ProgramArguments</key>
-  <array>
-    <string>{{xml .Program}}</string>
-    <string>dashboard</string>
-    <string>run</string>
-  </array>
-  <key>EnvironmentVariables</key>
-  <dict>
-    <key>HOME</key>
-    <string>{{xml .Home}}</string>
-    <key>PATH</key>
-    <string>{{xml .Path}}</string>
-  </dict>
-  <key>KeepAlive</key>
-  <true/>
-  <key>StandardErrorPath</key>
-  <string>{{xml .Log}}</string>
-  <key>Umask</key>
-  <integer>63</integer>
-</dict>
-</plist>
-`))
+var plist = template.Must(template.New("agent.plist.tmpl").
+	Funcs(template.FuncMap{"xml": escaped}).
+	ParseFS(templates, "agent.plist.tmpl"))
 
 // escaped returns text as it is written inside an element of XML.
 func escaped(text string) (string, error) {
