@@ -13,9 +13,9 @@ import (
 	"github.com/spacelions/zhongkui/internal/httpapi"
 )
 
-// pullFields is all that zk asks about a pull request.
-const pullFields = `
-fragment pull on PullRequest {
+// pullRequestFields is all that zk asks about a pull request.
+const pullRequestFields = `
+fragment pullRequest on PullRequest {
   id number title url body state isDraft updatedAt headRefOid
   additions deletions changedFiles
   mergeable mergeStateStatus reviewDecision
@@ -57,13 +57,14 @@ fragment pull on PullRequest {
 const openQuery = `query($owner: String!, $name: String!, $after: String) {
   repository(owner: $owner, name: $name, followRenames: false) {
     pullRequests(states: OPEN, first: 10, after: $after) {
-      pageInfo { hasNextPage endCursor } nodes { ...pull }
+      pageInfo { hasNextPage endCursor } nodes { ...pullRequest }
     }
   }
-}` + pullFields
+}` + pullRequestFields
 
-const byIDQuery = `query($ids: [ID!]!) { nodes(ids: $ids) { ...pull } }` +
-	pullFields
+const byIDQuery = `query($ids: [ID!]!) {
+  nodes(ids: $ids) { ...pullRequest }
+}` + pullRequestFields
 
 // atOnce is how many pull requests one question asks by ID.
 const atOnce = 10

@@ -45,16 +45,16 @@ func (f Flow) lookGitHub(
 	ctx context.Context, repositories []string, stored []PullRequest,
 ) answer[store.PullRequest] {
 	at := time.Now()
-	var pulls []PullRequest
+	var pullRequests []PullRequest
 	for _, repository := range repositories {
 		open, err := f.github.OpenPullRequests(ctx, repository)
 		if err != nil {
 			return answer[store.PullRequest]{failure: err}
 		}
-		pulls = append(pulls, open...)
+		pullRequests = append(pullRequests, open...)
 	}
 	id := func(p PullRequest) string { return p.ID }
-	if left := without(stored, pulls, id); len(left) > 0 {
+	if left := without(stored, pullRequests, id); len(left) > 0 {
 		ids := make([]string, 0, len(left))
 		for _, p := range left {
 			ids = append(ids, p.ID)
@@ -64,14 +64,14 @@ func (f Flow) lookGitHub(
 		if err != nil {
 			return answer[store.PullRequest]{failure: err}
 		}
-		pulls = append(pulls, again...)
+		pullRequests = append(pullRequests, again...)
 		for _, p := range without(left, again, id) {
 			p.State = goneState
-			pulls = append(pulls, p)
+			pullRequests = append(pullRequests, p)
 		}
 	}
-	rows := make([]store.PullRequest, 0, len(pulls))
-	for _, p := range pulls {
+	rows := make([]store.PullRequest, 0, len(pullRequests))
+	for _, p := range pullRequests {
 		rows = append(rows, store.PullRequest{
 			Repository: p.Repository.NameWithOwner, Number: p.Number,
 			Closed: closedAs[p.State], Answer: p,

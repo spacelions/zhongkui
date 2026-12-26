@@ -22,10 +22,10 @@ func node(id string) string {
 		`"repository":{"nameWithOwner":"o/r"}}`
 }
 
-// ids returns the IDs of pulls.
-func ids(pulls []PullRequest) []string {
+// ids returns the IDs of pullRequests.
+func ids(pullRequests []PullRequest) []string {
 	var all []string
-	for _, p := range pulls {
+	for _, p := range pullRequests {
 		all = append(all, p.ID)
 	}
 	return all
@@ -40,9 +40,9 @@ func TestOpenPullRequestsPages(t *testing.T) {
 	api.RespondOnce(http.StatusOK,
 		page(`{"hasNextPage":true,"endCursor":"next"}`, "["+node("a")+"]"))
 	api.RespondOnce(http.StatusOK, page("{}", "["+node("b")+"]"))
-	pulls, err := client.OpenPullRequests(t.Context(), "o/r")
-	if err != nil || !slices.Equal(ids(pulls), []string{"a", "b"}) {
-		t.Fatalf("OpenPullRequests: %q, %v", ids(pulls), err)
+	pullRequests, err := client.OpenPullRequests(t.Context(), "o/r")
+	if err != nil || !slices.Equal(ids(pullRequests), []string{"a", "b"}) {
+		t.Fatalf("OpenPullRequests: %q, %v", ids(pullRequests), err)
 	}
 	if _, err := client.OpenPullRequests(t.Context(), "o/s"); err != nil {
 		t.Fatal(err)
@@ -167,9 +167,9 @@ func TestOpenPullRequestsNotWhole(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv("GITHUB_TOKEN", testToken)
 			_, client := fakeGitHub(t, http.StatusOK, c.answer)
-			pulls, err := client.OpenPullRequests(t.Context(), "o/r")
-			if err == nil || err.Error() != c.want || pulls != nil {
-				t.Errorf("OpenPullRequests: %v, %v; want %q", pulls, err, c.want)
+			pullRequests, err := client.OpenPullRequests(t.Context(), "o/r")
+			if err == nil || err.Error() != c.want || pullRequests != nil {
+				t.Errorf("OpenPullRequests: %v, %v; want %q", pullRequests, err, c.want)
 			}
 		})
 	}
@@ -186,9 +186,9 @@ func TestPullRequestsByID(t *testing.T) {
 	for i := range 11 {
 		asked = append(asked, fmt.Sprintf("p%d", i))
 	}
-	pulls, err := client.PullRequestsByID(t.Context(), asked)
-	if err != nil || !slices.Equal(ids(pulls), []string{"p0"}) {
-		t.Fatalf("PullRequestsByID: %q, %v", ids(pulls), err)
+	pullRequests, err := client.PullRequestsByID(t.Context(), asked)
+	if err != nil || !slices.Equal(ids(pullRequests), []string{"p0"}) {
+		t.Fatalf("PullRequestsByID: %q, %v", ids(pullRequests), err)
 	}
 	var sizes []int
 	for _, r := range api.Take() {

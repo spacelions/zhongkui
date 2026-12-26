@@ -73,13 +73,13 @@ func (f Flow) Add(
 		return strings.EqualFold(o.Repository, repository)
 	})
 	all = append(all, added.Following...)
-	issues, pulls, err := f.askBoth(ctx, s, key, all)
+	issues, pullRequests, err := f.askBoth(ctx, s, key, all)
 	if err != nil {
 		return Added{}, err
 	}
 	return added, s.Follow(ctx, repository, added.Following,
 		store.IssueAnswer(issues.rows, issues.at),
-		store.PullRequestAnswer(pulls.rows, pulls.at),
+		store.PullRequestAnswer(pullRequests.rows, pullRequests.at),
 	)
 }
 
@@ -89,23 +89,23 @@ func (f Flow) Add(
 func (f Flow) askBoth(
 	ctx context.Context, s store.Store, key string, following []Followed,
 ) (
-	issues answer[store.Issue], pulls answer[store.PullRequest], err error,
+	issues answer[store.Issue], pullRequests answer[store.PullRequest], err error,
 ) {
 	asked, names := projects(following), repositories(following)
 	stored, err := store.ReadOpenIssues[linear.Issue](ctx, s, asked)
 	if err != nil {
-		return issues, pulls, err
+		return issues, pullRequests, err
 	}
 	open, err := store.ReadOpenPullRequests[PullRequest](ctx, s, names)
 	if err != nil {
-		return issues, pulls, err
+		return issues, pullRequests, err
 	}
 	atOnce(func() {
 		issues = toWrite(f.ask(ctx, key, asked, stored))
 	}, func() {
-		pulls = f.lookGitHub(ctx, names, open)
+		pullRequests = f.lookGitHub(ctx, names, open)
 	})
-	return issues, pulls, cmp.Or(issues.failure, pulls.failure)
+	return issues, pullRequests, cmp.Or(issues.failure, pullRequests.failure)
 }
 
 // Remove ends following the repository of folder, and returns the repository.

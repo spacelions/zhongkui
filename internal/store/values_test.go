@@ -33,11 +33,11 @@ func TestOddValues(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	view, pulls, err := ReadList[answer, answer](ctx, s)
+	view, pullRequests, err := ReadList[answer, answer](ctx, s)
 	if err != nil || !slices.Equal(view.Following, following) ||
 		!slices.Equal(view.Issues, []answer{want}) ||
-		!slices.Equal(pulls, []answer{want}) {
-		t.Error("ReadList:", view, pulls, err)
+		!slices.Equal(pullRequests, []answer{want}) {
+		t.Error("ReadList:", view, pullRequests, err)
 	}
 	// What the reads of the open ones leave out, as it is in its column.
 	for query, stored := range map[string]string{

@@ -87,14 +87,15 @@ func flow(
 	// GitHub lists no open pull request. Its token is a fake one, so no
 	// test runs the machine's gh.
 	t.Setenv("GITHUB_TOKEN", "token-for-tests")
-	hub := httptest.NewServer(testutil.NewFakeAPI(200, noPulls))
+	hub := httptest.NewServer(testutil.NewFakeAPI(200, noPullRequests))
 	t.Cleanup(hub.Close)
 	return New(keychain.Keychain{}, linear.New(server.URL),
 		github.New(hub.URL), "lin_api_fake_unit", home)
 }
 
-// noPulls is GitHub's answer for a repository without an open pull request.
-const noPulls = `{"data":{"repository":{"pullRequests":` +
+// noPullRequests is GitHub's answer for a repository without an open pull
+// request.
+const noPullRequests = `{"data":{"repository":{"pullRequests":` +
 	`{"pageInfo":{},"nodes":[]}}}}`
 
 // one is an answer with one issue, whose ID is id.

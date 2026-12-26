@@ -170,7 +170,7 @@ func screenOf(view dashboard.View) screen {
 	}
 	shared := shortNames(view.Following)
 	for _, p := range view.PullRequests {
-		s.Rows = append(s.Rows, pullRow(p, shared))
+		s.Rows = append(s.Rows, pullRequestRow(p, shared))
 	}
 	return s
 }

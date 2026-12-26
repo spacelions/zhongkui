@@ -107,13 +107,13 @@ func (f Flow) Look(ctx context.Context) (view View, err error) {
 		return View{}, err
 	}
 	defer func() { err = errors.Join(err, s.Close()) }()
-	before, pulls, err := store.ReadList[linear.Issue, PullRequest](ctx, s)
+	before, pullRequests, err := store.ReadList[linear.Issue, PullRequest](ctx, s)
 	if err != nil {
 		return View{}, err
 	}
 	var linearFailure, githubFailure error
 	if len(before.Following) > 0 {
-		linearFailure, githubFailure, err = f.refresh(ctx, s, before, pulls)
+		linearFailure, githubFailure, err = f.refresh(ctx, s, before, pullRequests)
 		if err != nil {
 			return View{}, err
 		}
@@ -125,14 +125,14 @@ func (f Flow) Look(ctx context.Context) (view View, err error) {
 
 // shown reads from s what Look returns.
 func shown(ctx context.Context, s store.Store) (View, error) {
-	view, pulls, err := store.ReadList[linear.Issue, PullRequest](ctx, s)
+	view, pullRequests, err := store.ReadList[linear.Issue, PullRequest](ctx, s)
 	slices.SortFunc(view.Issues, func(a, b linear.Issue) int {
 		return cmp.Or(
 			b.Since().Compare(a.Since()),
 			cmp.Compare(a.Identifier, b.Identifier),
 		)
 	})
-	slices.SortFunc(pulls, func(a, b PullRequest) int {
+	slices.SortFunc(pullRequests, func(a, b PullRequest) int {
 		return cmp.Or(
 			b.UpdatedAt.Compare(a.UpdatedAt),
 			cmp.Compare(
@@ -141,7 +141,7 @@ func shown(ctx context.Context, s store.Store) (View, error) {
 			cmp.Compare(a.Number, b.Number),
 		)
 	})
-	return View{View: view, PullRequests: pulls}, err
+	return View{View: view, PullRequests: pullRequests}, err
 }
 
 // refresh asks Linear and GitHub about what stored follows, at the same time,
@@ -149,26 +149,26 @@ func shown(ctx context.Context, s store.Store) (View, error) {
 // written and its failure says why.
 func (f Flow) refresh(
 	ctx context.Context, s store.Store, stored store.View[linear.Issue],
-	pulls []PullRequest,
+	pullRequests []PullRequest,
 ) (linearFailure, githubFailure, err error) {
 	var issues answer[store.Issue]
-	var requests answer[store.PullRequest]
+	var answered answer[store.PullRequest]
 	atOnce(func() {
 		issues = f.lookLinear(ctx, projects(stored.Following), stored.Issues)
 	}, func() {
-		requests = f.lookGitHub(ctx, repositories(stored.Following), pulls)
+		answered = f.lookGitHub(ctx, repositories(stored.Following), pullRequests)
 	})
 	// Ctrl-C is an error, not a failure of a service.
 	if ctx.Err() != nil {
-		return nil, nil, cmp.Or(issues.failure, requests.failure, ctx.Err())
+		return nil, nil, cmp.Or(issues.failure, answered.failure, ctx.Err())
 	}
 	if issues.failure == nil {
 		err = s.Keep(ctx, issues.rows, issues.at)
 	}
-	if err == nil && requests.failure == nil {
-		err = s.KeepPullRequests(ctx, requests.rows, requests.at)
+	if err == nil && answered.failure == nil {
+		err = s.KeepPullRequests(ctx, answered.rows, answered.at)
 	}
-	return issues.failure, requests.failure, err
+	return issues.failure, answered.failure, err
 }
 
 // lookLinear asks Linear about the open issues of projects, of which stored
