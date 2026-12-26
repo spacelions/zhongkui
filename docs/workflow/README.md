@@ -7,11 +7,11 @@ You are the driver: the agent session that moves the work along, until `zk` does
 | Job | Its sheet |
 | -- | -- |
 | Review an issue | `docs/workflow/1-review-an-issue.md` |
-| Write a tech spec | `docs/workflow/2-write-a-tech-spec.md` |
-| Review a tech spec | `docs/workflow/2-review-a-tech-spec.md` |
+| Write a tech spec | `docs/workflow/2a-write-a-tech-spec.md` |
+| Review a tech spec | `docs/workflow/2b-review-a-tech-spec.md` |
 | Write the code, or fix it | `docs/workflow/3-write-the-code.md` |
-| Review a pull request | `docs/workflow/5-review-a-pull-request.md` |
-| Review the security | `docs/workflow/5-review-the-security.md` |
+| Review a pull request | `docs/workflow/5a-review-a-pull-request.md` |
+| Review the security | `docs/workflow/5b-review-the-security.md` |
 | Hand over to the maintainer | `docs/workflow/6-hand-over.md` |
 | Make a rule | `docs/workflow/make-a-rule.md` |
 
