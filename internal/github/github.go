@@ -1,5 +1,7 @@
-// Package github talks to GitHub over its REST API. It sends what the flows
-// give it and reports what GitHub answers; it decides nothing.
+// Package github talks to GitHub over its REST and GraphQL APIs. It sends what
+// the flows give it, asks what they ask, and reports what GitHub answers; it
+// decides nothing beyond telling an answer that is not whole from one that is.
+// What it asks over GraphQL are queries only: there is no code for a mutation.
 //
 // A Client calls the API at the address it is built with, which GitHub
 // Actions puts in GITHUB_API_URL. An empty address means GitHub's public
@@ -12,7 +14,7 @@
 // can hold a password. A repository that is refused gives an error that
 // wraps ErrRepository, so the caller can say where the value came from.
 //
-// The token is the one in GITHUB_TOKEN, when that is set and not empty, and
+// The token is the one in GITHUB_TOKEN, when that is set and not blank, and
 // otherwise the one that gh auth token prints for the host that is called:
 // the address's host name without the port, where GitHub's public
 // api.github.com is github.com to gh. zk tells gh the host in GH_HOST, in
@@ -72,7 +74,7 @@ var repositoryPattern = regexp.MustCompile(
 	`^\.*[\w-][\w.-]*/\.*[\w-][\w.-]*$`,
 )
 
-// Client calls GitHub's REST API. New makes one; the calls of a Client that
+// Client calls GitHub's REST and GraphQL APIs. New makes one; the calls of a Client that
 // New did not make return an error.
 type Client struct {
 	baseURL string

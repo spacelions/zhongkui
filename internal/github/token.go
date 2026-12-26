@@ -62,9 +62,11 @@ func (s *tokenSource) keptOrFetched(
 // fetchToken returns the token in GITHUB_TOKEN, or else the one that gh
 // holds for host, a host name that a request goes to. gh takes the host from
 // GH_HOST. Without it, gh picks its only login, whichever server that is,
-// and one server's token would go to another.
+// and one server's token would go to another. Blanks around the variable's
+// value are dropped: HTTP drops those at the end, so an answer that repeats
+// the token without them would not be masked.
 func fetchToken(ctx context.Context, host string) (string, error) {
-	if token := os.Getenv("GITHUB_TOKEN"); token != "" {
+	if token := strings.TrimSpace(os.Getenv("GITHUB_TOKEN")); token != "" {
 		return token, nil
 	}
 	// GitHub's public API has a host of its own; gh knows it as github.com.
