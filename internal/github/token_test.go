@@ -69,6 +69,44 @@ func TestTokenFetchedOnce(t *testing.T) {
 	checkLog(t, log, ghLog)
 }
 
+// TestServiceTokenFromGhAlone checks that the background service's client uses
+// no token of the environment, and leaves none there for gh, while the
+// terminal's client uses GITHUB_TOKEN.
+func TestServiceTokenFromGhAlone(t *testing.T) {
+	work := t.TempDir()
+	t.Setenv("WORK", work)
+	for _, name := range []string{
+		"GITHUB_TOKEN", "GH_TOKEN",
+		"GITHUB_ENTERPRISE_TOKEN", "GH_ENTERPRISE_TOKEN",
+	} {
+		t.Setenv(name, "token-from-env")
+	}
+	// This gh notes what it is given of them.
+	testutil.FakeProgram(t, "gh", "#!/bin/sh\n"+
+		`echo "${GITHUB_TOKEN-}${GH_TOKEN-}${GITHUB_ENTERPRISE_TOKEN-}`+
+		`${GH_ENTERPRISE_TOKEN-}" > "$WORK/given"`+"\n"+
+		"echo token-from-gh\n")
+	api, terminal := fakeGitHub(t, http.StatusCreated, "{}")
+	for _, c := range []struct {
+		client Client
+		want   string
+	}{
+		{NewForService(terminal.baseURL), "Bearer token-from-gh"},
+		{terminal, "Bearer token-from-env"},
+	} {
+		err := c.client.CreateCheckRun(t.Context(), "owner/name", failed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		requests := api.Take()
+		if len(requests) != 1 ||
+			requests[0].Header.Get("Authorization") != c.want {
+			t.Error(requests, "want", c.want)
+		}
+	}
+	checkLog(t, filepath.Join(work, "given"), "\n")
+}
+
 // TestTokenFailureNotKept checks that a call after a failed one asks gh
 // again.
 func TestTokenFailureNotKept(t *testing.T) {

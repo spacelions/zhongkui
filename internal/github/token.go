@@ -7,14 +7,17 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
 	"time"
 )
 
-// NewForService is New for zk's background service, to which launchd passes no
-// GITHUB_TOKEN: its error for a missing token names gh auth token alone.
+// NewForService is New for zk's background service, which takes its token from
+// gh's own login alone: it reads no token from the environment, gh gets none
+// from there either, and the error for a missing token names gh auth token
+// alone.
 func NewForService(baseURL string) Client {
 	client := New(baseURL)
 	client.token.service = true
@@ -66,17 +69,31 @@ func (s *tokenSource) keptOrFetched(
 	return token, nil
 }
 
+// holdsToken reports whether variable, a name=value pair of the environment,
+// is one that gh takes a token from.
+func holdsToken(variable string) bool {
+	name, _, _ := strings.Cut(variable, "=")
+	switch name {
+	case "GITHUB_TOKEN", "GH_TOKEN",
+		"GITHUB_ENTERPRISE_TOKEN", "GH_ENTERPRISE_TOKEN":
+		return true
+	}
+	return false
+}
+
 // fetchToken returns the token in GITHUB_TOKEN, or else the one that gh
 // holds for host, a host name that a request goes to. gh takes the host from
 // GH_HOST. Without it, gh picks its only login, whichever server that is,
 // and one server's token would go to another. Blanks around the variable's
 // value are dropped: HTTP drops those at the end, so an answer that repeats
 // the token without them would not be masked. The error for no token names
-// GITHUB_TOKEN, unless the client is the service's.
+// GITHUB_TOKEN. For the service's client no variable is read, and gh is run
+// without those that hold a token.
 func fetchToken(
 	ctx context.Context, host string, service bool,
 ) (string, error) {
-	if token := strings.TrimSpace(os.Getenv("GITHUB_TOKEN")); token != "" {
+	token := strings.TrimSpace(os.Getenv("GITHUB_TOKEN"))
+	if token != "" && !service {
 		return token, nil
 	}
 	// GitHub's public API has a host of its own; gh knows it as github.com.
@@ -85,12 +102,15 @@ func fetchToken(
 	}
 	// noLogin starts every error that says why gh gave no token.
 	noLogin := "no GitHub token: GITHUB_TOKEN is not set, and gh auth token"
+	env := os.Environ()
 	if service {
 		noLogin = "no GitHub token: gh auth token"
+		env = slices.DeleteFunc(env, holdsToken)
 	}
 	cmd := exec.CommandContext(ctx, "gh", "auth", "token")
 	// The last value of a variable wins, over one that the user has set too.
-	cmd.Env = append(os.Environ(), "GH_HOST="+host)
+	env = append(env, "GH_HOST="+host)
+	cmd.Env = env
 	// What gh prints on stderr is dropped, and its stdout is only ever the
 	// token: neither is repeated in an error.
 	var stdout bytes.Buffer
@@ -108,7 +128,7 @@ func fetchToken(
 	if err != nil {
 		return "", fmt.Errorf("%s failed: %w", noLogin, err)
 	}
-	token := strings.TrimSpace(stdout.String())
+	token = strings.TrimSpace(stdout.String())
 	if token == "" {
 		return "", errors.New(noLogin + " printed nothing")
 	}

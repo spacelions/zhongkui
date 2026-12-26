@@ -24,7 +24,8 @@
 // GitHub refuses it as unauthorized (401); a failure is not kept. The call
 // that was refused then gets the token once more and, when it is a new one,
 // tries again, once. The same token, as GITHUB_TOKEN always is, is not sent
-// again. No expiry time is read or kept.
+// again. No expiry time is read or kept. The client of NewForService reads no
+// token from the environment, and runs gh without the variables that hold one.
 // gh runs in its own process group, which is killed when the context is
 // canceled, and gets no time limit: it may be renewing an expiring login,
 // and killing it then can lose the login. In CI, the workflow mints a
