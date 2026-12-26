@@ -36,8 +36,8 @@ import (
 
 // How often the service asks each outside service.
 const (
-	LinearEvery = 2 * time.Minute
-	GitHubEvery = time.Minute
+	LinearInterval = 2 * time.Minute
+	GitHubInterval = time.Minute
 )
 
 const (
@@ -144,7 +144,7 @@ func run(ctx context.Context, loops []*loop) error {
 type side struct {
 	// name is that of the look's row, and title what people call the service.
 	name, title string
-	every       time.Duration
+	interval    time.Duration
 	// last picks the last look at it out of the state.
 	last func(store.State) store.Look
 	ask  func(
@@ -198,7 +198,7 @@ func (l *loop) turn(ctx context.Context) error {
 		!slices.Equal(last.Following, state.Following)
 	// A last look in the future means that the clock was set back.
 	due := last.Asked.After(now) ||
-		now.Sub(last.Asked) >= max(l.wait, l.every)
+		now.Sub(last.Asked) >= max(l.wait, l.interval)
 	look := store.Look{
 		Service: l.started, Following: state.Following,
 		Answered: last.Answered, Until: last.Until,
@@ -274,7 +274,7 @@ func (l *loop) after(failure error) time.Time {
 	}
 	code := refused.StatusCode()
 	if code == tooManyRequests || code >= serverError {
-		l.wait = min(2*max(l.wait, l.every), longestWait)
+		l.wait = min(2*max(l.wait, l.interval), longestWait)
 	}
 	return time.Time{}
 }

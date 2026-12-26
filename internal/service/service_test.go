@@ -329,10 +329,11 @@ func (n *times) since(from time.Time) []time.Duration {
 	return after
 }
 
-// apart reports whether count requests came, each every after the one before.
-func (n *times) apart(count int, every time.Duration) bool {
+// apart reports whether count requests came, each an interval after the one
+// before.
+func (n *times) apart(count int, interval time.Duration) bool {
 	for i := 1; i < len(n.at); i++ {
-		if n.at[i].Sub(n.at[i-1]) != every {
+		if n.at[i].Sub(n.at[i-1]) != interval {
 			return false
 		}
 	}
@@ -363,9 +364,9 @@ func TestOneHangs(t *testing.T) {
 		<-r.Context().Done()
 	})
 	for name, c := range map[string]struct {
-		hangs string
-		count int
-		every time.Duration
+		hangs    string
+		count    int
+		interval time.Duration
 	}{
 		"Linear hangs": {"linear", 60, time.Minute},
 		"GitHub hangs": {"github", 30, 2 * time.Minute},
@@ -383,7 +384,7 @@ func TestOneHangs(t *testing.T) {
 					t.Error(err)
 				}
 			})
-			if !answers.apart(c.count, c.every) {
+			if !answers.apart(c.count, c.interval) {
 				t.Error("in an hour:", len(answers.at))
 			}
 		})

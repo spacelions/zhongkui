@@ -36,8 +36,8 @@ import (
 const (
 	// firstAnswers is how long Show waits for the service's first looks.
 	firstAnswers = 2 * time.Minute
-	// readEvery is how often it reads the database meanwhile.
-	readEvery = 50 * time.Millisecond
+	// readInterval is how often it reads the database meanwhile.
+	readInterval = 50 * time.Millisecond
 )
 
 // ErrNothingAdded means that zk follows no project.
@@ -143,7 +143,7 @@ func (f Flow) serve(ctx context.Context, s store.Store) error {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-time.After(readEvery):
+		case <-time.After(readInterval):
 		}
 	}
 }

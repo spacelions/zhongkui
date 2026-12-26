@@ -16,7 +16,7 @@ const overlap = time.Hour
 // linearSide is Linear, as a loop asks it.
 func (f Flow) linearSide() side {
 	return side{
-		name: store.Linear, title: "Linear", every: LinearEvery,
+		name: store.Linear, title: "Linear", interval: LinearInterval,
 		last: func(s store.State) store.Look { return s.Linear },
 		ask:  f.askLinear,
 	}

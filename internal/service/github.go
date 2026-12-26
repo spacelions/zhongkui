@@ -25,7 +25,7 @@ var closedAs = map[string]string{
 // githubSide is GitHub, as a loop asks it.
 func (f Flow) githubSide() side {
 	return side{
-		name: store.GitHub, title: "GitHub", every: GitHubEvery,
+		name: store.GitHub, title: "GitHub", interval: GitHubInterval,
 		last: func(s store.State) store.Look { return s.GitHub },
 		ask:  f.askGitHub,
 	}

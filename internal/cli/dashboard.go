@@ -24,8 +24,8 @@ var printed = template.Must(template.New("").Parse(
 {{end}}{{end}}` +
 
 		`{{define "dashboard"}}zk's background service runs, version ` +
-		`{{.Version}}. It asks Linear every {{.LinearEvery}} and GitHub ` +
-		`every {{.GitHubEvery}}.
+		`{{.Version}}. It asks Linear every {{.LinearInterval}} and GitHub ` +
+		`every {{.GitHubInterval}}.
 
 {{range .Failures}}{{.Service}} gave no answer: {{.Reason}}
 {{if .Since}}Its {{.Kind}} below are from {{.Since}}, when it last did.` +
@@ -49,10 +49,10 @@ var printed = template.Must(template.New("").Parse(
 
 // screen is what zk dashboard prints.
 type screen struct {
-	// Version is that of the background service, and LinearEvery and
-	// GitHubEvery are how often it asks.
-	Version                  string
-	LinearEvery, GitHubEvery time.Duration
+	// Version is that of the background service, and LinearInterval and
+	// GitHubInterval are how often it asks.
+	Version                        string
+	LinearInterval, GitHubInterval time.Duration
 	// Failures are the services that gave no answer the last time.
 	Failures  []failureScreen
 	Following []dashboard.Followed
@@ -201,9 +201,10 @@ func show(cmd *cobra.Command, name string, data any) error {
 // screenOf lays out view.
 func screenOf(view dashboard.View) screen {
 	s := screen{
-		Version:     line(view.Service.Version),
-		LinearEvery: service.LinearEvery, GitHubEvery: service.GitHubEvery,
-		Following: cleanedFollowing(view.Following),
+		Version:        line(view.Service.Version),
+		LinearInterval: service.LinearInterval,
+		GitHubInterval: service.GitHubInterval,
+		Following:      cleanedFollowing(view.Following),
 	}
 	if why := view.Linear.Failure; why != "" {
 		s.Failures = append(s.Failures, failureScreen{
