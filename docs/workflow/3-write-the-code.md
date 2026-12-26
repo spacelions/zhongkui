@@ -56,6 +56,8 @@ If a member disagrees with a decline, do not argue again: hand it to the owner, 
 
 Every comment that an agent posts, on Linear or on GitHub, opens with a line that says who wrote it and, for a round's comments, which round.
 
+[Include: the most important first](shared/most-important-first.md)
+
 After each round, bring the pull request description up to date: what changed, the evidence and the handoff note.
 
 [Include: marking threads resolved](shared/marking-threads-resolved.md)

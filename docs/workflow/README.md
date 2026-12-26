@@ -56,7 +56,7 @@ An issue can be split into several pull requests (the maintainer, 2026-12-25). W
 
 Every comment that an agent posts, on Linear or on GitHub, opens with a line that says who wrote it and, for a round's comments, which round. This covers the writer's replies as well as the reviewers' comments. Everyone posts under the maintainer's accounts, so a comment without that line is the maintainer's.
 
-Below that line, a comment shows only what matters most, in a few lines: for a review, its verdict and the title of each must-change item; for an answer, the outcome of each point in a word or two; for anything else, what happened and what the reader has to do. Everything else follows folded away: on Linear in a section that opens with `+++ Details` on its own line and closes with `+++` on its own line, and on GitHub in a `<details><summary>Details</summary>` block.
+[Include: the most important first](shared/most-important-first.md)
 
 The maintainer's approval comment is "批准方案" or "tech spec approved", and the comment that says no tech spec is needed is "不用技术方案" or "no tech spec needed". Either language counts, and letter case, spaces around the phrase and punctuation at its end do not matter. The comment holds only the phrase and no line that says who wrote it, so a quote or a passing mention never counts. No agent ever posts either.
 
