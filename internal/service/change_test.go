@@ -110,10 +110,26 @@ func TestIssueRules(t *testing.T) {
 	}
 	entry := `[{"createdAt":"LATER","actor":{"name":"Ada"},` +
 		`"toState":{"name":"Done"}}]`
+	// Two moves to Todo, the earlier one from before the stored status, Doing,
+	// started.
+	const earlier = `{"createdAt":"AT","actor":{"name":"Bo"},` +
+		`"toState":{"name":"Todo"}}`
+	const newest = `{"createdAt":"LATER","actor":{"name":"Ada"},` +
+		`"toState":{"name":"Todo"}}`
 	for name, c := range map[string]struct {
 		was, is, history string
 		want             []string
 	}{
+		"both moves to a status are there": {
+			inP(status("Doing", "AFTER")), inP(status("Todo", "LATER")),
+			"[" + newest + "," + earlier + "]",
+			[]string{"status|Doing|Todo|Ada|" + later},
+		},
+		"only the earlier move to a status is there": {
+			inP(status("Doing", "AFTER")), inP(status("Todo", "LATER")),
+			"[" + earlier + "]",
+			[]string{"status|Doing|Todo||" + later},
+		},
 		"a comment just before": {
 			inP(""), inP(comment("BEFORE", "")), "", nil,
 		},

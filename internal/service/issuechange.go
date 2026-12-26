@@ -219,8 +219,12 @@ func (d *issueDiff) status(before linear.Issue, from time.Time) {
 	if !changed {
 		return
 	}
+	// An entry from before the stored status started is of an earlier change
+	// to this one. Linear merges entries made close together, under the time of
+	// the first, so the start of the new status is no such bound.
 	by, _ := d.entry(func(e linear.Entry) bool {
-		return e.ToState.Name == now.State.Name
+		return e.ToState.Name == now.State.Name &&
+			!e.CreatedAt.Before(before.Since())
 	})
 	by.Happened = started
 	d.add("status", before.State.Name, now.State.Name, by)
