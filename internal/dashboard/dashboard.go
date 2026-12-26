@@ -50,10 +50,10 @@ var ErrNothingAdded = errors.New(
 type Flow struct {
 	linear linear.Client
 	// envKey is the value of LINEAR_API_KEY, and home that of HOME.
-	envKey     string
-	home       string
-	version    string
-	executable func() (string, error)
+	envKey  string
+	home    string
+	version string
+	program string
 }
 
 // Options is what New makes a Flow of.
@@ -65,16 +65,16 @@ type Options struct {
 	// Home is the value of HOME, below which the database is.
 	Home string
 	// Version is that of this zk, which the service must have too, and
-	// Executable returns the path of the zk to run it, as os.Executable does.
-	Version    string
-	Executable func() (string, error)
+	// Program the path of the zk to run it, which must not be empty.
+	Version string
+	Program string
 }
 
 // New returns a flow that works as o says.
 func New(o Options) Flow {
 	return Flow{
 		linear: o.Linear, envKey: o.EnvKey,
-		home: o.Home, version: o.Version, executable: o.Executable,
+		home: o.Home, version: o.Version, program: o.Program,
 	}
 }
 
@@ -161,12 +161,12 @@ func (f Flow) serve(ctx context.Context, s store.Store) error {
 
 // start has launchd run this zk as the service.
 func (f Flow) start(ctx context.Context) error {
-	program, err := f.executable()
-	if err != nil {
-		return fmt.Errorf("finding zk's own path: %w", err)
+	if f.program == "" {
+		return errors.New("cannot start zk's background service: the path " +
+			"of the zk to run is empty")
 	}
 	return launchd.Start(ctx, launchd.Agent{
-		Home: f.home, Program: program, Log: store.LogFile(f.home),
+		Home: f.home, Program: f.program, Log: store.LogFile(f.home),
 	})
 }
 
