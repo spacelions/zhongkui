@@ -167,8 +167,12 @@ func (s Store) copyBefore(ctx context.Context, name string) error {
 	}
 	target := s.path + ".before-" + name
 	part := target + ".part"
-	// VACUUM INTO takes an empty file, and keeps its mode.
+	// VACUUM INTO takes an empty file, and keeps its mode. A part that was there
+	// already keeps its own through WriteFile, so it is set too.
 	err = os.WriteFile(part, nil, 0o600)
+	if err == nil {
+		err = os.Chmod(part, 0o600)
+	}
 	if err == nil {
 		_, err = s.db.ExecContext(ctx, "vacuum into ?", part)
 	}

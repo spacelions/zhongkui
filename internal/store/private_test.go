@@ -24,21 +24,50 @@ func private(t *testing.T, path string) {
 	}
 }
 
-// TestPrivateFromTheStart checks that a new database is the user's alone before
-// Open has finished with it: here Open fails on the way, since a folder is
-// where its lock file is to be.
+// TestPrivateFromTheStart checks that a database, new or there already with a
+// wider mode, is the user's alone before Open has finished with it: here Open
+// fails on the way, since a folder is where its lock file is to be.
 func TestPrivateFromTheStart(t *testing.T) {
 	usualMask(t)
-	home := t.TempDir()
-	path := databaseFile(t, home)
-	lock := filepath.Join(filepath.Dir(path), lockFile)
-	if err := os.Mkdir(lock, 0o700); err != nil {
+	for _, schema := range []string{"", listSchema} {
+		home := t.TempDir()
+		path := databaseFile(t, home)
+		if schema != "" {
+			raw(t, path, schema)
+			wider(t, path)
+		}
+		lock := filepath.Join(filepath.Dir(path), lockFile)
+		if err := os.Mkdir(lock, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Open(t.Context(), home); err == nil {
+			t.Fatal("Open worked")
+		}
+		private(t, path)
+	}
+}
+
+// wider lets others read the file at path.
+func wider(t *testing.T, path string) {
+	t.Helper()
+	if err := os.Chmod(path, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Open(t.Context(), home); err == nil {
-		t.Fatal("Open worked")
+}
+
+// TestPrivateCopy checks that a copy is the user's alone when a part of one that
+// others can read was there already.
+func TestPrivateCopy(t *testing.T) {
+	home := t.TempDir()
+	path := databaseFile(t, home)
+	raw(t, path, listSchema)
+	copied := path + ".before-20261226000001_issues"
+	if err := os.WriteFile(copied+".part", nil, 0o600); err != nil {
+		t.Fatal(err)
 	}
-	private(t, path)
+	wider(t, copied+".part")
+	opened(t, home)
+	private(t, copied)
 }
 
 // TestSideFiles checks that the files that SQLite makes beside the database

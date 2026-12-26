@@ -105,7 +105,13 @@ func Open(ctx context.Context, home string) (Store, error) {
 		return Store{}, err
 	}
 	s := Store{path: filepath.Join(dir, "zk.db")}
-	if err := create(dir); err != nil {
+	// A database that was there already gets its mode before SQLite opens it,
+	// so that no file that SQLite makes beside it gets a wider one.
+	err := create(dir)
+	if err == nil {
+		err = os.Chmod(s.path, 0o600)
+	}
+	if err != nil {
 		return Store{}, s.failed(err)
 	}
 	address := url.URL{
@@ -115,10 +121,7 @@ func Open(ctx context.Context, home string) (Store, error) {
 	db, err := sql.Open("sqlite", address.String())
 	if err == nil {
 		s.db = bun.NewDB(db, sqlitedialect.New())
-		if err = s.migrate(ctx); err == nil {
-			err = os.Chmod(s.path, 0o600)
-		}
-		if err != nil {
+		if err = s.migrate(ctx); err != nil {
 			err = errors.Join(err, s.Close())
 		}
 	}

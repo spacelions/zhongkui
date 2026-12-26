@@ -153,17 +153,15 @@ func TestMigrateList(t *testing.T) {
 }
 
 // TestNewerRefused checks that a database that records a migration that zk
-// does not know is refused with a message to update zk, and that neither the
-// file nor its mode changes.
+// does not know is refused with a message to update zk, and that nothing is
+// written: only the mode of a file that others could read is set.
 func TestNewerRefused(t *testing.T) {
 	home := t.TempDir()
 	path := databaseFile(t, home)
 	opened(t, home)
 	raw(t, path, `insert into bun_migrations (name, group_id)
 		values ('99991231000000', 9)`)
-	if err := os.Chmod(path, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	wider(t, path)
 	before, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -177,7 +175,7 @@ func TestNewerRefused(t *testing.T) {
 	after, readErr := os.ReadFile(path)
 	info, statErr := os.Stat(path)
 	if readErr != nil || statErr != nil || !slices.Equal(before, after) ||
-		info.Mode().Perm() != 0o644 || len(copies(t, path)) != 0 {
+		info.Mode().Perm() != 0o600 || len(copies(t, path)) != 0 {
 		t.Error("something was written:", info.Mode(), copies(t, path))
 	}
 }
