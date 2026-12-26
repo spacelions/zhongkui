@@ -44,7 +44,9 @@
 //
 // all of which github takes too. store prints every row of every table of zk's
 // database below $WORK/home, or nothing when there is none, and sql FILE runs
-// the statements in FILE on it.
+// the statements in FILE on it. store wait REGEXP... prints it once it matches
+// each expression: a script waits for what the service writes, and never by the
+// clock.
 //
 // No script runs the machine's own launchctl, which would start a real agent.
 // A fake one sits next to zk: it runs what zk dashboard has it run, with the

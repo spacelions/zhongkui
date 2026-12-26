@@ -26,9 +26,7 @@ linear answers projects.json
 linear on 'issues(' two.json
 exitcode 0 zk dashboard add infra --project infra
 github wait 2
-exec sleep 1
-store
-stdout '^issues: i2\|SPA-2\|p2\|\|'
+store wait '^issues: i2\|SPA-2\|p2\|\|'
 github requests
 stdout '"name": "infra"'
 exitcode 0 zk dashboard
@@ -45,13 +43,14 @@ stdout '^zk follows spacelions/zhongkui with the Linear project next$'
 linear requests
 stdout '"in": \[\n +"p2",\n +"p3"\n'
 
-# Down to nothing: the service goes on, and asks nothing.
+# Down to nothing: the service goes on, and asks nothing. It has seen a change
+# once both of its looks name the list that is left.
 exitcode 0 zk dashboard remove zhongkui
-exitcode 0 zk dashboard remove infra
-exec sleep 3
+store wait '^state: github\|.*"following":\[\{"repository":"spacelions/infra",[^}]*\}\]' '^state: linear\|.*"following":\[\{"repository":"spacelions/infra",[^}]*\}\]'
 linear requests
 github requests
-exec sleep 2
+exitcode 0 zk dashboard remove infra
+store wait '^state: github\|.*"following":(null|\[\]),' '^state: linear\|.*"following":(null|\[\]),'
 linear requests
 ! stdout .
 github requests

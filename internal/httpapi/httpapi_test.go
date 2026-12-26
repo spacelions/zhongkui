@@ -157,6 +157,73 @@ type failing struct{ err error }
 
 func (f failing) Read([]byte) (int, error) { return 0, f.err }
 
+// TestUnencodableBody checks that a call whose value cannot be sent as JSON
+// fails and sends nothing.
+func TestUnencodableBody(t *testing.T) {
+	api, address := fake(t, http.StatusOK, "{}")
+	unencodable := call(address)
+	unencodable.Body = func() {}
+	_, err := Post(t.Context(), &http.Client{}, unencodable)
+	want := "encoding the request: json: unsupported type: func()"
+	if err == nil || err.Error() != want {
+		t.Errorf("Post with a func: %v; want %q", err, want)
+	}
+	if requests := api.Take(); len(requests) != 0 {
+		t.Errorf("Post with a func sent %v, want nothing", requests)
+	}
+}
+
+var (
+	errRead  = errors.New("cannot read")
+	errClose = errors.New("cannot close")
+)
+
+// broken is the body of an answer that can be neither read nor closed.
+type broken struct{ read, close error }
+
+func (b broken) Read([]byte) (int, error) { return 0, b.read }
+
+func (b broken) Close() error { return b.close }
+
+// answering is a client whose every answer is 200 with body.
+func answering(body io.ReadCloser) *http.Client {
+	return &http.Client{Transport: transport(
+		func(*http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: http.StatusOK, Body: body}, nil
+		},
+	)}
+}
+
+// TestUnreadableAnswer checks that a call fails with both errors when the
+// answer can be neither read to its end nor closed, even with the expected
+// status.
+func TestUnreadableAnswer(t *testing.T) {
+	body := broken{read: errRead, close: errClose}
+	_, err := Post(t.Context(), answering(body), call("http://127.0.0.1"))
+	want := "cannot read\ncannot close"
+	if err == nil || err.Error() != want ||
+		!errors.Is(err, errRead) || !errors.Is(err, errClose) {
+		t.Errorf("Post with an unreadable answer: %v; want %q", err, want)
+	}
+}
+
+// TestUnreadableAnswerWithToken checks that the token is not repeated when
+// the error from reading or closing the answer holds it, as one that quotes a
+// malformed trailer line can.
+func TestUnreadableAnswerWithToken(t *testing.T) {
+	echo := errors.New("malformed line: Bearer " + token)
+	for _, body := range []broken{
+		{read: echo, close: errClose},
+		{read: errRead, close: echo},
+	} {
+		_, err := Post(t.Context(), answering(body), call("http://127.0.0.1"))
+		if err == nil || strings.Contains(err.Error(), token) ||
+			!strings.Contains(err.Error(), "malformed line: Bearer ***") {
+			t.Errorf("Post with the token in its answer: %v", err)
+		}
+	}
+}
+
 // TestRequestError checks that an error from sending the request hides the
 // token, and that one without it is returned as it is.
 func TestRequestError(t *testing.T) {

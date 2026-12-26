@@ -103,7 +103,7 @@ const bunTables = `select name from sqlite_schema where name like 'bun%'`
 // checkKept checks that the data of listSchema is still in s, and reads well.
 func checkKept(t *testing.T, s Store) {
 	t.Helper()
-	view, err := ReadView[answer](t.Context(), s)
+	view, err := readView(t.Context(), s)
 	if err != nil || len(view.Following) != 1 || len(view.Issues) != 1 ||
 		view.Issues[0].Title != "Kept" || view.Linear.Answered.IsZero() {
 		t.Error("after the migrations:", view, err)

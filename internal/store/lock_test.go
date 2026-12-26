@@ -155,7 +155,7 @@ func TestReadBesideWriter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ReadView[answer](t.Context(), opened(t, home)); err != nil {
+	if _, err := readView(t.Context(), opened(t, home)); err != nil {
 		t.Error(err)
 	}
 	if _, err := writer.ExecContext(t.Context(), "rollback"); err != nil {

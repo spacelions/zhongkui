@@ -2,6 +2,9 @@
 # other, and zk dashboard names the failed one, the reason and since when. The
 # log notes losing it and getting it back, and it catches up then. A service
 # that says how long to wait is not asked before that.
+#
+# SPA-241 AC5: the first time, zk dashboard waits for the service's first
+# answers and lists them.
 
 env HOME=$WORK/home
 env TZ=UTC
@@ -18,7 +21,17 @@ exec git -C infra remote add origin git@github.com:spacelions/infra.git
 
 linear answers projects.json
 exitcode 0 zk dashboard add zhongkui --project zhongkui
-exitcode 0 zk dashboard
+linear requests
+
+# The first time, Linear holds its answer back for a while.
+linear hold
+exec zk dashboard &
+linear wait 1
+store wait '^pull_requests: spacelions/zhongkui\|1\|\|'
+linear release
+wait
+stdout '^SPA-1 +zhongkui +Todo +First$'
+stdout '^zhongkui#1 +ada +Open +One$'
 ! stdout 'gave no answer'
 
 # Linear refuses, while GitHub brings a new pull request.
@@ -67,9 +80,7 @@ github on 'open: pullRequests' marks3.json
 github on 'nodes(' third.json
 exec zk dashboard &
 linear wait 1
-exec sleep 2
-store
-stdout '^pull_requests: spacelions/zhongkui\|3\|\|'
+store wait '^pull_requests: spacelions/zhongkui\|3\|\|'
 linear release
 wait
 stdout '^zhongkui#3 '
@@ -138,7 +149,7 @@ lin_api_fake_kept
 -- marks3.json --
 {"data":{"repository":{"open":{"pageInfo":{},"nodes":[{"id":"a"},{"id":"b"},{"id":"c"}]},"recent":{"pageInfo":{},"nodes":[]}}}}
 -- first.json --
-{"data":{"nodes":[{"id":"a","number":1,"title":"One","state":"OPEN","repository":{"nameWithOwner":"spacelions/zhongkui"}}]}}
+{"data":{"nodes":[{"id":"a","number":1,"title":"One","state":"OPEN","repository":{"nameWithOwner":"spacelions/zhongkui"},"author":{"login":"ada"}}]}}
 -- second.json --
 {"data":{"nodes":[{"id":"b","number":2,"title":"Two","state":"OPEN","repository":{"nameWithOwner":"spacelions/zhongkui"}}]}}
 -- third.json --

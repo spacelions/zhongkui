@@ -9,7 +9,10 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/rogpeppe/go-internal/testscript"
 	_ "modernc.org/sqlite" // the driver of zk's database
@@ -45,29 +48,52 @@ func runSQL(ts *testscript.TestScript, neg bool, args []string) {
 
 // printStore is the store command: it prints every row of every table of zk's
 // database below $WORK/home, as table: value|value, or nothing when there is
-// no database.
+// no database. store wait REGEXP... first waits, up to a minute, until what it
+// prints matches each expression, in which ^ and $ match at the ends of lines.
 func printStore(ts *testscript.TestScript, neg bool, args []string) {
-	if neg || len(args) > 0 {
-		ts.Fatalf("usage: store")
+	if neg || len(args) == 1 || len(args) > 1 && args[0] != "wait" {
+		ts.Fatalf("usage: store [wait regexp...]")
+	}
+	var wanted []*regexp.Regexp
+	for _, arg := range args[min(1, len(args)):] {
+		expression, err := regexp.Compile("(?m)" + arg)
+		ts.Check(err)
+		wanted = append(wanted, expression)
+	}
+	text := dumpStore(ts)
+	deadline := time.Now().Add(time.Minute)
+	for slices.ContainsFunc(wanted, func(r *regexp.Regexp) bool {
+		return !r.MatchString(text)
+	}) {
+		if time.Now().After(deadline) {
+			ts.Fatalf("the store did not come to match %q:\n%s", args[1:], text)
+		}
+		<-time.After(10 * time.Millisecond)
+		text = dumpStore(ts)
 	}
 	// Always set stdout, even to nothing.
-	out := ts.Stdout()
+	_, err := io.WriteString(ts.Stdout(), text)
+	ts.Check(err)
+}
+
+// dumpStore returns what store prints.
+func dumpStore(ts *testscript.TestScript) string {
 	path := databasePath(ts)
 	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
-		_, err = io.WriteString(out, "")
-		ts.Check(err)
-		return
+		return ""
 	}
 	db := openDatabase(ts, path)
 	defer func() { ts.Check(db.Close()) }()
+	var text strings.Builder
 	for _, table := range rows(ts, db,
 		"select name from sqlite_schema where type = 'table' order by name") {
 		for _, row := range rows(ts, db,
 			"select * from "+table+" order by 1, 2") {
-			_, err := fmt.Fprintf(out, "%s: %s\n", table, row)
+			_, err := fmt.Fprintf(&text, "%s: %s\n", table, row)
 			ts.Check(err)
 		}
 	}
+	return text.String()
 }
 
 // rows returns each row that query gives, its values joined with |.

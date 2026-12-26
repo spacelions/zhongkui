@@ -78,6 +78,21 @@ func path() string {
 	return filepath.Dir(gh) + ":" + systemPath
 }
 
+// ownerOnly makes the file at path readable by its owner only, making an empty
+// one when none is there. One that another start makes meanwhile is not cut.
+func ownerOnly(path string) error {
+	err := os.Chmod(path, 0o600)
+	if errors.Is(err, fs.ErrNotExist) {
+		var file *os.File
+		file, err = os.OpenFile(filepath.Clean(path),
+			os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+		if err == nil {
+			err = file.Close()
+		}
+	}
+	return err
+}
+
 // Start stops the agent that runs, if one does, and starts agent. When launchd
 // does not take it, its file is taken away again.
 func Start(ctx context.Context, agent Agent) error {
@@ -91,6 +106,11 @@ func Start(ctx context.Context, agent Agent) error {
 	}{agent, label, path()})
 	if err == nil {
 		err = os.MkdirAll(filepath.Dir(agent.Log), 0o700)
+	}
+	if err == nil {
+		// launchd opens the log before zk runs: it makes a missing one with
+		// mode 0644, and keeps the mode of one that is there.
+		err = ownerOnly(agent.Log)
 	}
 	agents := agentsFolder(agent.Home)
 	if err == nil {

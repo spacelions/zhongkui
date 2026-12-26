@@ -48,6 +48,11 @@ import (
 )
 
 func main() {
+	// zk dashboard has this zk run as the background service.
+	program, err := os.Executable()
+	if err != nil {
+		fail(fmt.Errorf("finding zk's own path: %w", err))
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	// Go puts build information into every binary it builds, so it is there.
 	info, _ := debug.ReadBuildInfo()
@@ -55,9 +60,9 @@ func main() {
 	linearClient := linear.New(os.Getenv("LINEAR_API_URL"))
 	linearKey := os.Getenv("LINEAR_API_KEY")
 	// zk verdict posts to the GitHub that zk's background service asks.
-	githubClient := github.New(os.Getenv("GITHUB_API_URL"))
+	githubURL := os.Getenv("GITHUB_API_URL")
 	home := os.Getenv("HOME")
-	err := cli.Execute(ctx, cli.Options{
+	err = cli.Execute(ctx, cli.Options{
 		Version: info.Main.Version,
 		Args:    os.Args[1:],
 		Stdout:  os.Stdout,
@@ -65,14 +70,14 @@ func main() {
 		Stdin:   os.Stdin,
 		Verify:  verify.New(git.Repo{Dir: "."}, nix.Shell{}),
 		Verdict: verdict.New(git.Repo{Dir: "."},
-			githubClient, os.Getenv("GITHUB_REPOSITORY")),
+			github.New(githubURL), os.Getenv("GITHUB_REPOSITORY")),
 		Auth: auth.New(keychain.Keychain{}, linearClient, linearKey),
 		Dashboard: dashboard.New(dashboard.Options{
 			Linear: linearClient, EnvKey: linearKey, Home: home,
-			Version: info.Main.Version, Executable: os.Executable,
+			Version: info.Main.Version, Program: program,
 		}),
 		Service: service.New(service.Options{
-			Linear: linearClient, GitHub: githubClient,
+			Linear: linearClient, GitHub: github.NewForService(githubURL),
 			Version: info.Main.Version, Home: home,
 		}),
 	})
@@ -81,8 +86,13 @@ func main() {
 		os.Exit(1)
 	}
 	if err != nil {
-		// zk is exiting anyway; a failed write to stderr cannot be reported.
-		_, _ = fmt.Fprintf(os.Stderr, "zk: %v\n", err)
-		os.Exit(2)
+		fail(err)
 	}
+}
+
+// fail prints err and exits with code 2: zk could not finish.
+func fail(err error) {
+	// zk is exiting anyway; a failed write to stderr cannot be reported.
+	_, _ = fmt.Fprintf(os.Stderr, "zk: %v\n", err)
+	os.Exit(2)
 }

@@ -151,6 +151,16 @@ func (s Store) failed(err error) error {
 	return fmt.Errorf("zk's database %s: %w", s.path, err)
 }
 
+// ended returns why ctx is done, in place of err, when err says that the
+// transaction was over: database/sql rolls one back by itself, at any moment,
+// once its context is done.
+func ended(ctx context.Context, err error) error {
+	if errors.Is(err, sql.ErrTxDone) && ctx.Err() != nil {
+		return ctx.Err()
+	}
+	return err
+}
+
 // reading runs read inside one read transaction, so a zk that writes meanwhile
 // cannot mix two states into what it reads.
 func (s Store) reading(
@@ -158,7 +168,7 @@ func (s Store) reading(
 ) error {
 	err := s.db.RunInTx(ctx, &sql.TxOptions{ReadOnly: true}, read)
 	if err != nil {
-		return s.failed(err)
+		return s.failed(ended(ctx, err))
 	}
 	return nil
 }
@@ -182,11 +192,11 @@ func (s Store) write(ctx context.Context, statements ...statement) error {
 	}
 	for _, c := range statements {
 		if _, err := tx.ExecContext(ctx, c.text, c.args...); err != nil {
-			return s.failed(errors.Join(err, tx.Rollback()))
+			return s.failed(ended(ctx, errors.Join(err, tx.Rollback())))
 		}
 	}
 	if err := tx.Commit(); err != nil {
-		return s.failed(err)
+		return s.failed(ended(ctx, err))
 	}
 	return nil
 }

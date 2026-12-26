@@ -94,9 +94,14 @@ func flow(t *testing.T, home string) (Flow, string) {
 	t.Helper()
 	work := t.TempDir()
 	t.Setenv("WORK", work)
+	// The service is this test binary, which TestMain has stand in for it.
+	program, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
 	f := New(Options{
 		Linear: linear.New("http://127.0.0.1:9"), EnvKey: "lin_api_fake_unit",
-		Home: home, Version: testVersion, Executable: os.Executable,
+		Home: home, Version: testVersion, Program: program,
 	})
 	t.Cleanup(func() {
 		if err := f.Stop(context.Background()); err != nil {
@@ -170,27 +175,24 @@ func TestShowStartsOnce(t *testing.T) {
 	}
 }
 
-// TestShowWaitsForBoth checks that Show waits until the service has looked at
-// both outside services for what zk follows now, and gives up after 2 minutes.
+// TestShowWaitsForBoth checks that Show gives up after 2 minutes when no
+// service looks at what zk follows.
 func TestShowWaitsForBoth(t *testing.T) {
-	for _, looks := range []string{"", store.Linear, store.GitHub} {
-		home := t.TempDir()
-		run(t, home, following)
-		write(t, home, looksFile, looks)
-		f, _ := flow(t, home)
-		// A program that ends at once takes no lock, so none of its own starts.
-		f.executable = func() (string, error) { return "/usr/bin/true", nil }
-		synctest.Test(t, func(t *testing.T) {
-			before := time.Now()
-			_, err := f.Show(t.Context())
-			want := "zk's background service gave no first answer within " +
-				"2m0s; see " + store.LogFile(home)
-			if took := time.Since(before); err == nil || err.Error() != want ||
-				took != firstAnswers {
-				t.Error(err, "after", took)
-			}
-		})
-	}
+	home := t.TempDir()
+	run(t, home, following)
+	f, _ := flow(t, home)
+	// A program that ends at once takes no lock, so none of its own starts.
+	f.program = "/usr/bin/true"
+	synctest.Test(t, func(t *testing.T) {
+		before := time.Now()
+		_, err := f.Show(t.Context())
+		want := "zk's background service gave no first answer within " +
+			"2m0s; see " + store.LogFile(home)
+		if took := time.Since(before); err == nil || err.Error() != want ||
+			took != firstAnswers {
+			t.Error(err, "after", took)
+		}
+	})
 }
 
 // TestShowHalfLooked checks that a service that has looked at one outside
@@ -246,8 +248,8 @@ func TestShowEarlierLooks(t *testing.T) {
 }
 
 // TestShowErrors checks the errors of a home that is not one, of a database
-// and a lock that cannot be read, of a zk that does not know its path and of a
-// launchctl that refuses.
+// and a lock that cannot be read, of no path of a zk to run and of a launchctl
+// that refuses.
 func TestShowErrors(t *testing.T) {
 	fails := func(f Flow, want string) {
 		t.Helper()
@@ -263,8 +265,9 @@ func TestShowErrors(t *testing.T) {
 
 	run(t, f.home, following)
 	lost := f
-	lost.executable = func() (string, error) { return "", os.ErrPermission }
-	fails(lost, "finding zk's own path: permission denied")
+	lost.program = ""
+	fails(lost, "cannot start zk's background service: the path of the zk "+
+		"to run is empty")
 
 	testutil.FakeProgram(t, "launchctl",
 		"#!/bin/sh\n[ $1 = bootout ] && exit 3\necho no >&2\nexit 5\n")
@@ -285,13 +288,24 @@ func TestShowErrors(t *testing.T) {
 func TestShowStoreBreaks(t *testing.T) {
 	home := t.TempDir()
 	run(t, home, following)
-	f, _ := flow(t, home)
-	// Show asks for the path after its first look at the database.
-	f.executable = func() (string, error) {
-		run(t, home, `insert into state values ('linear', 'not JSON')`)
-		return "/usr/bin/true", nil
+	// The stand-in writes no look, so Show goes on waiting.
+	write(t, home, looksFile, "")
+	f, work := flow(t, home)
+	shown := make(chan error, 1)
+	go func() {
+		_, err := f.Show(t.Context())
+		shown <- err
+	}()
+	// The database breaks once Show has had the service started.
+	for starts(t, work) == 0 {
+		select {
+		case err := <-shown:
+			t.Fatal("Show did not wait:", err)
+		case <-time.After(readInterval):
+		}
 	}
-	_, err := f.Show(t.Context())
+	run(t, home, `insert into state values ('linear', 'not JSON')`)
+	err := <-shown
 	if err == nil || !strings.Contains(err.Error(), "a stored JSON text") {
 		t.Error(err)
 	}

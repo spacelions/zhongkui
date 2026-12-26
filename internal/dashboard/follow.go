@@ -11,6 +11,7 @@ import (
 
 	"github.com/spacelions/zhongkui/internal/git"
 	"github.com/spacelions/zhongkui/internal/github"
+	"github.com/spacelions/zhongkui/internal/keychain"
 	"github.com/spacelions/zhongkui/internal/linear"
 	"github.com/spacelions/zhongkui/internal/store"
 )
@@ -56,7 +57,7 @@ func (f Flow) Add(
 		return Added{}, err
 	}
 	defer func() { err = errors.Join(err, s.Close()) }()
-	key, err := f.keychain.LinearKey(ctx, f.envKey)
+	key, err := keychain.Keychain{}.LinearKey(ctx, f.envKey)
 	if err != nil {
 		return Added{}, err
 	}

@@ -50,14 +50,7 @@ type View[I any] struct {
 	Issues []I
 }
 
-// ReadView returns the state and the open issues.
-func ReadView[I any](ctx context.Context, s Store) (View[I], error) {
-	var view View[I]
-	err := s.reading(ctx, view.readOpen)
-	return view, err
-}
-
-// readOpen reads what ReadView returns.
+// readOpen reads the state and the open issues inside tx.
 func (v *View[I]) readOpen(ctx context.Context, tx bun.Tx) error {
 	var texts []string
 	err := tx.NewSelect().Model((*issueRow)(nil)).Column("issue").

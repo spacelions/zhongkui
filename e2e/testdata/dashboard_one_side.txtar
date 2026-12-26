@@ -53,7 +53,7 @@ env FAKE_GH_TOKEN=
 linear on 'issues(' two.json
 linear on 'history(' history.json
 exitcode 0 zk dashboard
-stdout '^GitHub gave no answer: asking GitHub for the pull requests of spacelions/zhongkui: no GitHub token: GITHUB_TOKEN is not set, and gh auth token failed: exit status 1\nIts pull requests below are from \d{4}-\d\d-\d\d \d\d:\d\d, when it last did\.\n\nzk follows'
+stdout '^GitHub gave no answer: asking GitHub for the pull requests of spacelions/zhongkui: no GitHub token: gh auth token failed: exit status 1\nIts pull requests below are from \d{4}-\d\d-\d\d \d\d:\d\d, when it last did\.\n\nzk follows'
 stdout '^SPA-1 '
 stdout '^SPA-2 '
 stdout '^zhongkui#1 '

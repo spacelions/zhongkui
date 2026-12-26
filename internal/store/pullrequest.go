@@ -32,10 +32,10 @@ type PullRequest struct {
 	Answer any
 }
 
-// ReadList returns what ReadView does and, read at the same moment, the open
-// pull requests of the followed repositories, in no set order. P is the
-// caller's type for a pull request: what was kept as its Answer is decoded
-// into it.
+// ReadList returns the state, the open issues and, read at the same moment, the
+// open pull requests of the followed repositories, in no set order. I and P are
+// the caller's types for an issue and a pull request: what was kept as each
+// Answer is decoded into them.
 func ReadList[I, P any](
 	ctx context.Context, s Store,
 ) (View[I], []P, error) {

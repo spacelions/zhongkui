@@ -9,9 +9,11 @@ package testutil
 // GOCOVERDIR, the fake APIs' addresses, which are unreachable ones when a test
 // set none, and what steers the fake gh and security. It starts the program
 // again when it ends, appending its standard error to the file's
-// StandardErrorPath. Before /usr/bin in PATH it puts a folder with the fake
-// security alone, so a wrong PATH cannot reach the machine's own. It keeps its
-// own files in $WORK/launchd: the program's process ID in child.
+// StandardErrorPath, which, as launchd does, it makes with mode 0644 when it is
+// not there, whatever Umask the file names. Before /usr/bin in PATH it puts a
+// folder with the fake security alone, so a wrong PATH cannot reach the
+// machine's own. It keeps its own files in $WORK/launchd: the program's process
+// ID in child.
 //
 // bootout gui/<uid>/<label> ends what runs, answering 36, "in progress", until
 // it has ended and 3, "No such process", after that.
@@ -93,6 +95,7 @@ supervise() {
 	done < "$dir/agent"
 	umask 077
 	while :; do
+		(umask 022 && : >> "$log")
 		env -i "$@" </dev/null >/dev/null 2>>"$log" &
 		child=$!
 		echo "$child" > "$dir/child"
