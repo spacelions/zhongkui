@@ -8,6 +8,11 @@
 // the user's home folder, and only the user can read it. Each write is one
 // transaction, so the database has all of it or nothing. Nothing is ever
 // cleared out of the issues. A service's key is never stored.
+//
+// The queries are bun's, on models of the tables. So are the migrations in
+// the folder migrations, which make the tables. Before a migration changes a
+// database that holds tables already, the database is copied beside itself. A
+// database that a newer zk migrated is refused.
 package store
 
 import (
@@ -20,42 +25,34 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 
+	"github.com/uptrace/bun"
+	"github.com/uptrace/bun/dialect/sqlitedialect"
+	"github.com/uptrace/bun/schema"
 	_ "modernc.org/sqlite" // the driver of the database
 )
-
-// schema makes the tables that are missing. A service's answer is kept as one
-// JSON text, and has columns beside it only for what a query looks for.
-const schema = `
-create table if not exists following (
-	repository text collate nocase,
-	project text,
-	name text not null,
-	primary key (repository, project)
-) strict;
-create table if not exists issues (
-	id text primary key check (id <> ''),
-	identifier text not null collate nocase,
-	project text not null,
-	closed text not null,
-	issue text not null
-) strict;
-create table if not exists state (
-	name text primary key,
-	value text not null
-) strict`
 
 // Store is zk's database, one file in the user's Library. Use Open; the zero
 // value can do nothing.
 type Store struct {
-	db   *sql.DB
+	db   *bun.DB
 	path string
 }
+
+// queries builds the statements of a write, which the write's transaction
+// runs. It has no database of its own.
+var queries = bun.NewDB(nil, sqlitedialect.New())
 
 // change is one statement of a write.
 type change struct {
 	statement string
 	args      []any
+}
+
+// does returns the change that query makes.
+func does(query schema.QueryAppender) change {
+	return change{"?", []any{query}}
 }
 
 // document is a value that the database takes as JSON text.
@@ -67,10 +64,11 @@ func (d document) Value() (driver.Value, error) {
 	return string(text), err
 }
 
-// Open opens the database below home, an absolute path, and makes it when it
-// is missing. Only the user can enter the folder that Open makes, or read the
-// file, whatever the folder's mode is. A second zk waits for the first one's
-// write, up to 5 seconds, instead of failing.
+// Open opens the database below home, an absolute path, makes it when it is
+// missing, and runs the migrations that it has not run. Only the user can
+// enter the folder that Open makes, or read the file, whatever the folder's
+// mode is. A second zk waits for the first one's write, up to 5 seconds, and
+// for its migrations, up to 10, instead of failing.
 func Open(ctx context.Context, home string) (Store, error) {
 	if !filepath.IsAbs(home) {
 		return Store{}, errors.New("HOME is not set to an absolute path: zk " +
@@ -87,8 +85,8 @@ func Open(ctx context.Context, home string) (Store, error) {
 	}
 	db, err := sql.Open("sqlite", address.String())
 	if err == nil {
-		s.db = db
-		if _, err = db.ExecContext(ctx, schema); err == nil {
+		s.db = bun.NewDB(db, sqlitedialect.New())
+		if err = s.migrate(ctx); err == nil {
 			err = os.Chmod(s.path, 0o600)
 		}
 		if err != nil {
@@ -111,20 +109,27 @@ func (s Store) failed(err error) error {
 	return fmt.Errorf("zk's database %s: %w", s.path, err)
 }
 
-// read decodes the JSON text that query gives as its only row.
-func read[T any](
-	ctx context.Context, s Store, query string, args ...any,
-) (T, error) {
-	var text string
-	var value T
-	err := s.db.QueryRowContext(ctx, query, args...).Scan(&text)
-	if err == nil {
-		err = json.Unmarshal([]byte(text), &value)
-	}
+// reading runs read inside one read transaction, so a zk that writes meanwhile
+// cannot mix two states into what it reads.
+func (s Store) reading(
+	ctx context.Context, read func(context.Context, bun.Tx) error,
+) error {
+	err := s.db.RunInTx(ctx, &sql.TxOptions{ReadOnly: true}, read)
 	if err != nil {
-		return value, s.failed(err)
+		return s.failed(err)
 	}
-	return value, nil
+	return nil
+}
+
+// decoded returns the values that texts hold, one JSON text each.
+func decoded[T any](texts []string) ([]T, error) {
+	var values []T
+	list := "[" + strings.Join(texts, ",") + "]"
+	err := json.Unmarshal([]byte(list), &values)
+	if err != nil {
+		err = fmt.Errorf("a stored JSON text: %w", err)
+	}
+	return values, err
 }
 
 // write makes all changes, or none.

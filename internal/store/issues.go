@@ -3,48 +3,41 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/uptrace/bun"
 )
-
-// viewQuery reads all that the list is made of in one statement, so a zk that
-// writes meanwhile cannot mix two states. A list inside the text needs its
-// json, or it comes as a string.
-const viewQuery = `
-select json_object(
-	'following', json((
-		select json_group_array(json_object(
-			'repository', repository, 'project', project, 'name', name
-		) order by repository, name) from following)),
-	'linear', json((select value from state where name = 'linear')),
-	'issues', json((
-		select json_group_array(json(issue)) from issues
-		where closed = '' and project in (select project from following))))`
-
-// issueQuery reads one issue by the ID that people use, and when the service
-// last answered, also in one statement.
-const issueQuery = `
-select json_object(
-	'linear', json((select value from state where name = 'linear')),
-	'one', json_object('issue', json(issue), 'left', case
-		when closed <> '' then closed
-		when project in (select project from following) then ''
-		else 'not followed' end))
-from issues where identifier = ?`
-
-// openQuery reads the stored open issues of the projects in a JSON list, the
-// projects that zk does not follow yet included.
-const openQuery = `
-select json_group_array(json(issue)) from issues
-where closed = '' and project in (select value from json_each(?))`
 
 // Followed is a repository that zk follows, with one project of its issues.
 type Followed struct {
+	bun.BaseModel `bun:"table:following" json:"-"`
+
 	Repository string `json:"repository"`
 	// Project is the service's ID of the project, and Name its name.
 	Project string `json:"project"`
 	Name    string `json:"name"`
+}
+
+// issueRow is a row of the table issues.
+type issueRow struct {
+	bun.BaseModel `bun:"table:issues"`
+
+	ID         string `bun:",pk"`
+	Identifier string
+	Project    string
+	Closed     string
+	Issue      document
+}
+
+// stateRow is a row of the table state.
+type stateRow struct {
+	bun.BaseModel `bun:"table:state"`
+
+	Name  string `bun:",pk"`
+	Value document
 }
 
 // answered is what the database keeps on the last answer of a service.
@@ -70,28 +63,59 @@ type Issue struct {
 // for an issue: what was kept as its Answer is decoded into it.
 type View[I any] struct {
 	// Following is all that zk follows, in the order of the repositories.
-	Following []Followed `json:"following"`
+	Following []Followed
 	// Linear says when Linear last answered.
-	Linear answered `json:"linear"`
+	Linear answered
 	// Issues are the open ones of the followed projects, in no set order.
-	Issues []I `json:"issues"`
+	Issues []I
 	// One is the issue that was asked for by its ID, or nil.
-	One *Stored[I] `json:"one"`
+	One *Stored[I]
 }
 
 // Stored is one stored issue.
 type Stored[I any] struct {
-	Issue I `json:"issue"`
+	Issue I
 	// Left says why the issue is not among the open ones of what zk follows:
 	// the Closed that it was kept with, or else "not followed". It is "" for
 	// one that is among them.
-	Left string `json:"left"`
+	Left string
 }
 
 // ReadView returns what zk follows, its open issues, and when the service last
 // answered.
 func ReadView[I any](ctx context.Context, s Store) (View[I], error) {
-	return read[View[I]](ctx, s, viewQuery)
+	var view View[I]
+	err := s.reading(ctx, func(ctx context.Context, tx bun.Tx) error {
+		var texts []string
+		err := tx.NewSelect().Model((*issueRow)(nil)).Column("issue").
+			Where("closed = ''").
+			Where("project in (?)", followedProjects(tx)).
+			Scan(ctx, &texts)
+		issues, broken := decoded[I](texts)
+		view.Issues = issues
+		return errors.Join(view.readAlways(ctx, tx), err, broken)
+	})
+	return view, err
+}
+
+// readAlways reads what every view holds: what zk follows, and when the
+// service last answered.
+func (v *View[I]) readAlways(ctx context.Context, tx bun.Tx) error {
+	err := tx.NewSelect().Model(&v.Following).
+		Order("repository", "name").Scan(ctx)
+	var texts []string
+	states := tx.NewSelect().Model((*stateRow)(nil)).Column("value").
+		Where("name = ?", "linear").Scan(ctx, &texts)
+	answers, broken := decoded[answered](texts)
+	for _, a := range answers {
+		v.Linear = a
+	}
+	return errors.Join(err, states, broken)
+}
+
+// followedProjects is the query for the projects that zk follows.
+func followedProjects(tx bun.Tx) *bun.SelectQuery {
+	return tx.NewSelect().Model((*Followed)(nil)).Column("project")
 }
 
 // ReadIssue returns, in One, the issue with the ID that people use, whatever
@@ -100,7 +124,21 @@ func ReadView[I any](ctx context.Context, s Store) (View[I], error) {
 func ReadIssue[I any](
 	ctx context.Context, s Store, id string,
 ) (View[I], error) {
-	view, err := read[View[I]](ctx, s, issueQuery, id)
+	var view View[I]
+	err := s.reading(ctx, func(ctx context.Context, tx bun.Tx) error {
+		var row struct{ Issue, Gone string }
+		err := tx.NewSelect().Model((*issueRow)(nil)).Column("issue").
+			ColumnExpr("case when closed <> '' then closed "+
+				"when project in (?) then '' else 'not followed' end as gone",
+				followedProjects(tx)).
+			Where("identifier = ?", id).Limit(1).Scan(ctx, &row)
+		if err != nil {
+			return err
+		}
+		view.One = &Stored[I]{Left: row.Gone}
+		return errors.Join(view.readAlways(ctx, tx),
+			json.Unmarshal([]byte(row.Issue), &view.One.Issue))
+	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return view, fmt.Errorf("zk's database has no issue %s", id)
 	}
@@ -112,7 +150,18 @@ func ReadIssue[I any](
 func ReadOpenIssues[I any](
 	ctx context.Context, s Store, projects []string,
 ) ([]I, error) {
-	return read[[]I](ctx, s, openQuery, document{projects})
+	var issues []I
+	err := s.reading(ctx, func(ctx context.Context, tx bun.Tx) error {
+		var texts []string
+		err := tx.NewSelect().Model((*issueRow)(nil)).Column("issue").
+			Where("closed = ''").
+			Where("project in (?)", bun.List(projects)).
+			Scan(ctx, &texts)
+		var broken error
+		issues, broken = decoded[I](texts)
+		return errors.Join(err, broken)
+	})
+	return issues, err
 }
 
 // Keep writes issues as the service answered them at the time at.
@@ -130,10 +179,7 @@ func (s Store) Follow(
 ) error {
 	changes := append(kept(issues, at), unfollow(repository))
 	for _, f := range following {
-		changes = append(changes, change{
-			`insert into following values (?, ?, ?)`,
-			[]any{f.Repository, f.Project, f.Name},
-		})
+		changes = append(changes, does(queries.NewInsert().Model(&f)))
 	}
 	return s.write(ctx, changes...)
 }
@@ -145,22 +191,21 @@ func (s Store) Unfollow(ctx context.Context, repository string) error {
 
 // unfollow is the change that ends following a repository.
 func unfollow(repository string) change {
-	return change{
-		`delete from following where repository = ?`, []any{repository},
-	}
+	return does(queries.NewDelete().Model((*Followed)(nil)).
+		Where("repository = ?", repository))
 }
 
 // kept are the changes that keep an answer of a service from the time at.
 func kept(issues []Issue, at time.Time) []change {
-	changes := []change{{
-		`replace into state values ('linear', ?)`,
-		[]any{document{answered{at}}},
-	}}
+	changes := []change{does(queries.NewInsert().Replace().
+		Model(&stateRow{Name: "linear", Value: document{answered{at}}}))}
 	for _, i := range issues {
-		changes = append(changes, change{
-			`replace into issues values (?, ?, ?, ?, ?)`,
-			[]any{i.ID, i.Identifier, i.Project, i.Closed, document{i.Answer}},
-		})
+		row := issueRow{
+			ID: i.ID, Identifier: i.Identifier, Project: i.Project,
+			Closed: i.Closed, Issue: document{i.Answer},
+		}
+		changes = append(changes,
+			does(queries.NewInsert().Replace().Model(&row)))
 	}
 	return changes
 }

@@ -173,7 +173,7 @@ func TestStoreBrokenMeanwhile(t *testing.T) {
 		status    int
 		statement string
 	}{
-		"write": {200, `drop table issues`},
+		"write": {200, `drop table if exists issues`},
 		"read":  {500, `update issues set issue = 'not JSON'`},
 	} {
 		home := t.TempDir()

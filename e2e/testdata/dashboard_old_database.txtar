@@ -1,0 +1,61 @@
+# SPA-264 AC1: zk dashboard runs on a database that the list of open issues
+# made, before zk had migrations: what it holds stays, after a copy of it that
+# only the user can read. A database that a newer zk made is refused.
+
+env HOME=$WORK/home
+env TZ=UTC
+env LINEAR_API_KEY=lin_api_fake_env
+mkdir 'home/Library/Application Support/zk'
+sql list.sql
+
+linear answers open.json
+exitcode 0 zk dashboard
+cmp stdout list.txt
+! stderr .
+store
+stdout '^following: o/r\|p\|one$'
+stdout '^issues: a\|SPA-1\|p\|\|'
+stdout '^bun_migrations: 1\|20261226000001\|'
+! stdout '^bun_migration_locks:'
+exec find 'home/Library/Application Support/zk' -name 'zk.db.before-20261226000001_issues' -perm 600
+stdout before
+
+sql newer.sql
+store
+cp stdout before.txt
+exitcode 2 zk dashboard
+stderr '^zk: zk''s database .*zk\.db: a newer zk made it, with the migration 99991231000000 that this one does not know: update zk$'
+! stdout .
+store
+cmp stdout before.txt
+
+-- list.sql --
+create table following (
+	repository text collate nocase,
+	project text,
+	name text not null,
+	primary key (repository, project)
+) strict;
+create table issues (
+	id text primary key check (id <> ''),
+	identifier text not null collate nocase,
+	project text not null,
+	closed text not null,
+	issue text not null
+) strict;
+create table state (
+	name text primary key,
+	value text not null
+) strict;
+insert into following values ('o/r', 'p', 'one');
+insert into issues values ('a', 'SPA-1', 'p', '', '{"id":"a","identifier":"SPA-1","title":"Kept","project":{"id":"p","name":"one"},"state":{"name":"Todo","type":"unstarted"}}');
+insert into state values ('linear', '{"answered":"2026-12-25T10:00:00Z"}');
+-- newer.sql --
+insert into bun_migrations (name, group_id) values ('99991231000000', 9);
+-- open.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[
+{"id":"a","identifier":"SPA-1","title":"Kept","project":{"id":"p","name":"one"},"state":{"name":"Todo","type":"unstarted"}}]}}}
+-- list.txt --
+zk follows o/r with the Linear project one
+
+SPA-1  one  Todo    Kept

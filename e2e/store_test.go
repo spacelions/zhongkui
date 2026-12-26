@@ -14,6 +14,21 @@ import (
 	_ "modernc.org/sqlite" // the driver of zk's database
 )
 
+// runSQL is the sql command: sql FILE runs the statements in FILE on zk's
+// database below $WORK/home, and makes the database when there is none. A
+// script uses it to make the database that an older or a newer zk would.
+func runSQL(ts *testscript.TestScript, neg bool, args []string) {
+	if neg || len(args) != 1 {
+		ts.Fatalf("usage: sql file")
+	}
+	path := ts.MkAbs("home/Library/Application Support/zk/zk.db")
+	db, err := sql.Open("sqlite", path)
+	ts.Check(err)
+	defer func() { ts.Check(db.Close()) }()
+	_, err = db.ExecContext(context.Background(), ts.ReadFile(args[0]))
+	ts.Check(err)
+}
+
 // printStore is the store command: it prints every row of every table of zk's
 // database below $WORK/home, as table: value|value, or nothing when there is
 // no database.
