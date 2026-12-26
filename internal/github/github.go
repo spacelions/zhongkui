@@ -74,8 +74,8 @@ var repositoryPattern = regexp.MustCompile(
 	`^\.*[\w-][\w.-]*/\.*[\w-][\w.-]*$`,
 )
 
-// Client calls GitHub's REST and GraphQL APIs. New makes one; the calls of a Client that
-// New did not make return an error.
+// Client calls GitHub's REST and GraphQL APIs. New makes one; the calls of a
+// Client that New did not make return an error.
 type Client struct {
 	baseURL string
 	http    *http.Client
