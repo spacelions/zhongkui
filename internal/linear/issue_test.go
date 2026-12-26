@@ -177,7 +177,8 @@ func TestLinkingIssues(t *testing.T) {
 	}
 }
 
-// TestIssue checks what zk takes from an issue's lists and names.
+// TestIssue checks that an issue's lists and names are decoded, since all of an
+// answer is stored, and when the issue got its status.
 func TestIssue(t *testing.T) {
 	api, client := fake(t)
 	api.RespondOnce(200, list(`{"id":"1",
@@ -200,17 +201,26 @@ func TestIssue(t *testing.T) {
 		t.Fatalf("OpenIssues = %v, %v", got, err)
 	}
 	i := got[0]
-	authors := make([]string, 0, 4)
+	var holds []string
+	for _, r := range i.Relations.Nodes {
+		holds = append(holds, r.Type+" "+r.RelatedIssue.Identifier)
+	}
+	for _, r := range i.InverseRelations.Nodes {
+		holds = append(holds, r.Type+" "+r.Issue.Identifier)
+	}
+	for _, a := range i.Attachments.Nodes {
+		holds = append(holds, a.URL)
+	}
 	for _, c := range i.Comments.Nodes {
-		authors = append(authors, c.Author())
+		holds = append(holds, c.User.Name+c.BotActor.Name+c.ExternalUser.Name)
+	}
+	want := []string{
+		"blocks SPA-2", "related SPA-3", "blocks SPA-4", "duplicate SPA-5",
+		"https://github.com/o/r/pull/1", "https://github.com/o/r/issues/2",
+		"https://example.com/o/r/pull/3", "Ada", "bot", "guest", "",
 	}
 	if i.Since().Hour() != 10 || !(Issue{}).Since().IsZero() ||
-		!slices.Equal(i.Blocks(), []string{"SPA-2"}) ||
-		!slices.Equal(i.BlockedBy(), []string{"SPA-4"}) ||
-		!slices.Equal(i.PullRequests(), []string{
-			"https://github.com/o/r/pull/1",
-		}) ||
-		!slices.Equal(authors, []string{"Ada", "bot", "guest", ""}) {
-		t.Errorf("issue: %+v, authors %q", i, authors)
+		!slices.Equal(holds, want) {
+		t.Errorf("issue: %+v, holds %q", i, holds)
 	}
 }
