@@ -161,7 +161,7 @@ func TestAskGitHub(t *testing.T) {
 	}
 	f := served(t, home, api, api)
 	s := opened(t, home)
-	first, _, err := f.marks(t.Context(), []string{"o/r"}, nil, time.Time{})
+	first, err := f.github.PullRequestMarks(t.Context(), "o/r", time.Time{})
 	if err != nil {
 		t.Fatal(err)
 	}

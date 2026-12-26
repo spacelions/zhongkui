@@ -32,8 +32,7 @@ func since(last store.Look) time.Time {
 }
 
 // askLinear asks Linear about the projects that look follows, with the key that
-// zk uses, and compares the answer with what is stored. Its error is one of the
-// database.
+// zk uses. Its error is one of the database.
 func (f Flow) askLinear(
 	ctx context.Context, s store.Store, look, last store.Look,
 ) (got, error) {
@@ -47,25 +46,25 @@ func (f Flow) askLinear(
 	if err != nil {
 		return failed(err)
 	}
-	issues, err := f.issues(ctx, key, ids, since(last), open)
-	if err != nil {
-		return failed(err)
+	w := watching(look, last)
+	var broken error
+	answer, err := f.linear.Query(ctx, key, linear.Look{
+		Projects: ids, From: w.froms(), ChangedSince: since(last), Open: open,
+		Stored: func(came []string) ([]linear.Issue, error) {
+			var stored []linear.Issue
+			stored, broken = store.ReadIssues[linear.Issue](ctx, s, came)
+			return stored, broken
+		},
+	})
+	if broken != nil {
+		return got{}, broken
 	}
-	came := make([]string, 0, len(issues))
-	for _, i := range issues {
-		came = append(came, i.ID)
-	}
-	stored, err := store.ReadIssues[linear.Issue](ctx, s, came)
-	if err != nil {
-		return got{}, err
-	}
-	diffs := issueDiffs(watching(look, last), issues, stored)
-	changes, err := f.issueChanges(ctx, key, diffs)
 	if err != nil {
 		return failed(err)
 	}
 	return got{answers: []store.Answer{
-		store.IssueAnswer(toKeep(issues)), store.ChangeAnswer(changes),
+		store.IssueAnswer(toKeep(answer.Issues)),
+		store.ChangeAnswer(linearRows(answer.Changes, w.asked)),
 	}}, nil
 }
 
@@ -73,39 +72,6 @@ func (f Flow) askLinear(
 // failure of the database.
 func failed(why error) (got, error) {
 	return got{failure: why}, nil
-}
-
-// issues asks Linear for the open issues of projects and those that changed
-// since from, and by ID for those of stored, the stored open ones, that are not
-// among them.
-func (f Flow) issues(
-	ctx context.Context, key string, projects []string, from time.Time,
-	stored []linear.Issue,
-) ([]linear.Issue, error) {
-	issues, err := f.linear.OpenIssues(ctx, key, projects, from)
-	if err != nil {
-		return nil, err
-	}
-	id := func(i linear.Issue) string { return i.ID }
-	left := without(stored, issues, id)
-	if len(left) == 0 {
-		return issues, nil
-	}
-	ids := make([]string, 0, len(left))
-	for _, i := range left {
-		ids = append(ids, i.ID)
-	}
-	again, err := f.linear.IssuesByID(ctx, key, ids...)
-	if err != nil {
-		return nil, err
-	}
-	issues = append(issues, again...)
-	// One that Linear no longer returns was deleted.
-	for _, gone := range without(left, again, id) {
-		gone.ArchivedAt = time.Now().UTC().Format(time.RFC3339)
-		issues = append(issues, gone)
-	}
-	return issues, nil
 }
 
 // projects returns the IDs of the projects in following, each once.
@@ -118,41 +84,29 @@ func projects(following []store.Followed) []string {
 	return slices.Compact(ids)
 }
 
-// without returns those of a whose ID, which id gives, none of b has.
-func without[T any](a, b []T, id func(T) string) []T {
-	there := map[string]bool{}
-	for _, i := range b {
-		there[id(i)] = true
-	}
-	var rest []T
-	for _, i := range a {
-		if !there[id(i)] {
-			rest = append(rest, i)
-		}
-	}
-	return rest
-}
-
-// closed says why an issue is not an open one any more, or "".
-func closed(issue linear.Issue) string {
-	switch issue.State.Type {
-	case "completed", "canceled", "duplicate":
-		return "finished"
-	}
-	if issue.ArchivedAt != "" {
-		return "archived or deleted"
-	}
-	return ""
-}
-
 // toKeep returns issues as the database takes them.
 func toKeep(issues []linear.Issue) []store.Issue {
 	keep := make([]store.Issue, 0, len(issues))
 	for _, i := range issues {
 		keep = append(keep, store.Issue{
 			ID: i.ID, Identifier: i.Identifier, Project: i.Project.ID,
-			Closed: closed(i), Answer: i,
+			Closed: i.Closed(), Answer: i,
 		})
 	}
 	return keep
+}
+
+// linearRows returns the changes of issues as the database takes them, noticed
+// by the look that began at noticed.
+func linearRows(changes []linear.Change, noticed time.Time) []store.Change {
+	rows := make([]store.Change, 0, len(changes))
+	for _, c := range changes {
+		rows = append(rows, store.Change{
+			Service: store.Linear, Item: c.Item,
+			Kind: c.Kind, Old: c.Old, New: c.New,
+			Who: c.Who, ThroughProgram: c.ThroughProgram,
+			Happened: c.Happened, Noticed: noticed, Link: c.Link,
+		})
+	}
+	return rows
 }

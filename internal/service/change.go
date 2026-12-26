@@ -2,17 +2,10 @@ package service
 
 import (
 	"maps"
-	"slices"
-	"strings"
 	"time"
 
+	"github.com/spacelions/zhongkui/internal/github"
 	"github.com/spacelions/zhongkui/internal/store"
-)
-
-// The most that a change keeps of a long text.
-const (
-	linesKept = 2
-	runesKept = 200
 )
 
 // watched is what the look that is being made writes down the changes of.
@@ -43,9 +36,24 @@ func (w watched) from(key string) (time.Time, bool) {
 	return followed, ok
 }
 
-// counts reports whether at is a time that is given and not before from.
-func counts(at, from time.Time) bool {
-	return !at.IsZero() && !at.Before(from)
+// froms returns from when a change counts of each thing whose changes zk writes
+// down, by the thing's key.
+func (w watched) froms() map[string]time.Time {
+	all := map[string]time.Time{}
+	for key := range w.since {
+		all[key], _ = w.from(key)
+	}
+	return all
+}
+
+// counted returns froms for the repositories of GitHub, each with since when zk
+// has been writing its changes down.
+func (w watched) counted() map[string]github.Watch {
+	all := map[string]github.Watch{}
+	for key, from := range w.froms() {
+		all[key] = github.Watch{Followed: w.since[key], From: from}
+	}
+	return all
 }
 
 // stillFollowed returns what of since is for one of keys.
@@ -73,29 +81,4 @@ func followedFrom(
 		}
 	}
 	return all
-}
-
-// firstLines returns the first two lines of text that have something in them,
-// 200 characters at most.
-func firstLines(text string) string {
-	var lines []string
-	for line := range strings.Lines(text) {
-		if line = strings.TrimSpace(line); line != "" {
-			lines = append(lines, line)
-		}
-		if len(lines) == linesKept {
-			break
-		}
-	}
-	runes := []rune(strings.Join(lines, "\n"))
-	return string(runes[:min(len(runes), runesKept)])
-}
-
-// missing returns those of a that b does not have, each once, in order.
-func missing(a, b []string) []string {
-	rest := slices.DeleteFunc(slices.Clone(a), func(s string) bool {
-		return slices.Contains(b, s)
-	})
-	slices.Sort(rest)
-	return slices.Compact(rest)
 }
