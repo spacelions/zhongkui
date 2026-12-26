@@ -45,6 +45,7 @@ From round 2 on, check what changed since the last round and the writer's replie
 
 - First line: `**Round {ROUND} issue review ({REVIEWER})**`.
 - Second line, the verdict: `**Changes needed**` or `**Nothing must change**`.
+- Third, `In short`: the one-line title of each must-change item, numbered, or `None`. Everything after it goes into one folded section that opens with `+++ Details` on its own line and closes with `+++` on its own line.
 - From round 2 on, `Last round`: one line for each point from the last round, saying whether it is settled.
 - In round 1, and later when your view changes, `Worth doing`: one or two sentences on whether the work is worth doing and why.
 [Include: the lists in the comment, and its URL](shared/lists-in-the-comment-and-its-url.md)
