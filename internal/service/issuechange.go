@@ -174,7 +174,9 @@ func (d *issueDiff) fields(before linear.Issue) {
 	}{
 		{
 			"title", before.Title, now.Title, before.Title != now.Title,
-			func(e linear.Entry) bool { return e.ToTitle != "" },
+			func(e linear.Entry) bool {
+				return e.ToTitle != "" && e.ToTitle == now.Title
+			},
 		},
 		{
 			"description", "", "", before.Description != now.Description,

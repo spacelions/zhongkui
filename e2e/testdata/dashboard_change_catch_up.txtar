@@ -50,7 +50,8 @@ wait
 exitcode 0 zk dashboard stop
 exitcode 0 zk dashboard
 store
-stdout '^changes: \d+\|linear\|i1\|title\|Third\|Fourth\|Ada\|0\|'
+# The history has no entry for this title yet: nobody, not who named it Third.
+stdout '^changes: \d+\|linear\|i1\|title\|Third\|Fourth\|\|0\|\|'
 cp stdout store.txt
 exec grep -c '^changes:' store.txt
 stdout '^3$'
