@@ -192,6 +192,13 @@ func TestIssueRules(t *testing.T) {
 				`"issue":{"identifier":"S-1"}}]}`), "",
 			[]string{"blocked by||S-1||"},
 		},
+		"no longer blocked by another issue": {
+			inP(`,"inverseRelations":{"nodes":[{"type":"blocks",` +
+				`"issue":{"identifier":"S-1"}}]}`), inP(""),
+			`[{"createdAt":"AFTER","actor":{"name":"Ada"},"relationChanges":` +
+				`[{"type":"rb","identifier":"S-1"}]}]`,
+			[]string{"blocked by|S-1||Ada|" + after},
+		},
 		"a renamed status": {
 			inP(status("Todo", "BEFORE")), inP(status("To do", "BEFORE")), "",
 			nil,
