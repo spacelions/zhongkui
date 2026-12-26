@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -81,11 +82,38 @@ func TestRefused(t *testing.T) {
 	_, address := fake(t, http.StatusUnauthorized, "bad "+token)
 	_, err := Post(t.Context(), &http.Client{}, call(address))
 	status, ok := errors.AsType[*StatusError](err)
-	if !ok || status.Code != http.StatusUnauthorized {
-		t.Fatalf("Post: %v; want a StatusError with 401", err)
+	if !ok || status.Code != http.StatusUnauthorized ||
+		errors.Is(err, ErrRedirect) {
+		t.Fatalf("Post: %v; want a StatusError with 401, not a redirect", err)
 	}
 	if want := "401 Unauthorized: bad ***"; err.Error() != want {
 		t.Errorf("Post: %q; want %q", err, want)
+	}
+}
+
+// TestRedirect checks that no redirect is followed, even through a client
+// that would follow it, and that the error gives its status without the
+// token.
+func TestRedirect(t *testing.T) {
+	target, elsewhere := fake(t, http.StatusOK, "{}")
+	api, address := fake(t, http.StatusOK, "{}")
+	follow := func(*http.Request, []*http.Request) error { return nil }
+	client := &http.Client{CheckRedirect: follow}
+	for _, code := range []int{301, 302, 303, 307, 308} {
+		api.Redirect(code, elsewhere, "moved "+token)
+		_, err := Post(t.Context(), client, call(address))
+		status, ok := errors.AsType[*StatusError](err)
+		if !ok || status.Code != code || !errors.Is(err, ErrRedirect) {
+			t.Fatalf("Post: %v; want a redirect with %d", err, code)
+		}
+		want := fmt.Sprintf("HTTP redirect not followed: %d %s: moved ***",
+			code, http.StatusText(code))
+		if err.Error() != want {
+			t.Errorf("Post: %q; want %q", err, want)
+		}
+	}
+	if got := target.Take(); len(got) != 0 {
+		t.Errorf("sent on: %v", got)
 	}
 }
 

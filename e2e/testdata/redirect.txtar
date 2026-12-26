@@ -1,0 +1,190 @@
+# SPA-278 AC1: when Linear or GitHub answers with a redirect (301, 302, 303,
+# 307 or 308), zk does not follow it, and nothing is sent to where it points.
+# The command exits 2 with an error that names the status, and no key or token
+# is shown.
+
+# The two fakes are on different ports of 127.0.0.1, and each redirect points
+# from one to the other. Go compares host names only, so a followed redirect
+# would take the key or the token along, and the other fake would record it.
+
+env HOME=$WORK/home
+env TZ=UTC
+env LINEAR_API_KEY=lin_api_fake_env
+env GITHUB_TOKEN=token-for-tests
+env GITHUB_REPOSITORY=owner/name
+
+exec git init -q -b main
+mkdir .zhongkui
+cp settings.toml .zhongkui/config.toml
+exec git add .zhongkui
+exec git commit -q -m 'first'
+exec git update-ref refs/remotes/origin/main main
+
+# zk verdict posts to GitHub once, and no more. The token that the answer
+# repeats is hidden, in the logs too.
+github redirect 301 $LINEAR_API_URL/elsewhere '{"message":"Moved token-for-tests"}'
+exitcode 2 zk --verbose verdict --head main
+! stdout .
+stderr '^zk: creating the check run: HTTP redirect not followed: 301 Moved Permanently: Moved \*\*\*$'
+! stderr token-for-tests
+github requests
+stdout -count=1 '^POST /repos/owner/name/check-runs$'
+linear requests
+! stdout .
+
+github redirect 302 $LINEAR_API_URL/elsewhere ''
+exitcode 2 zk verdict --head main
+! stdout .
+stderr '^zk: creating the check run: HTTP redirect not followed: 302 Found\n\z'
+linear requests
+! stdout .
+
+github redirect 303 $LINEAR_API_URL/elsewhere ''
+exitcode 2 zk verdict --head main
+! stdout .
+stderr '^zk: creating the check run: HTTP redirect not followed: 303 See Other\n\z'
+linear requests
+! stdout .
+
+# 307 and 308 keep the method and the body, so following one would send the
+# whole request again.
+github redirect 307 $LINEAR_API_URL/elsewhere ''
+exitcode 2 zk verdict --head main
+! stdout .
+stderr '^zk: creating the check run: HTTP redirect not followed: 307 Temporary Redirect\n\z'
+linear requests
+! stdout .
+
+github redirect 308 $LINEAR_API_URL/elsewhere ''
+exitcode 2 zk verdict --head main
+! stdout .
+stderr '^zk: creating the check run: HTTP redirect not followed: 308 Permanent Redirect\n\z'
+linear requests
+! stdout .
+github requests
+
+# The same from Linear: zk auth status, and zk auth login, which keeps
+# nothing.
+linear redirect 301 $GITHUB_API_URL/elsewhere '{"errors":[{"message":"Moved lin_api_fake_env"}]}'
+exitcode 2 zk --verbose auth status
+! stdout .
+stderr '^zk: asking Linear whose key it is: HTTP redirect not followed: 301 Moved Permanently: Moved \*\*\*$'
+! stderr lin_api
+linear requests
+stdout -count=1 '^POST /graphql$'
+github requests
+! stdout .
+
+linear redirect 302 $GITHUB_API_URL/elsewhere ''
+exitcode 2 zk auth status
+! stdout .
+stderr '^zk: asking Linear whose key it is: HTTP redirect not followed: 302 Found\n\z'
+github requests
+! stdout .
+
+linear redirect 303 $GITHUB_API_URL/elsewhere ''
+stdin key.txt
+exitcode 2 zk auth login linear --with-token
+! stdout .
+stderr '^zk: asking Linear whose key it is: HTTP redirect not followed: 303 See Other\n\z'
+! exists keychain
+github requests
+! stdout .
+
+linear redirect 307 $GITHUB_API_URL/elsewhere ''
+exitcode 2 zk auth status
+! stdout .
+stderr '^zk: asking Linear whose key it is: HTTP redirect not followed: 307 Temporary Redirect\n\z'
+github requests
+! stdout .
+
+linear redirect 308 $GITHUB_API_URL/elsewhere ''
+exitcode 2 zk auth status
+! stdout .
+stderr '^zk: asking Linear whose key it is: HTTP redirect not followed: 308 Permanent Redirect\n\z'
+github requests
+! stdout .
+linear requests
+
+# zk dashboard add stops at a redirect from either one, and writes nothing.
+exec git init -q zhongkui
+exec git -C zhongkui remote add origin git@github.com:spacelions/zhongkui.git
+github respond 200 '{"data":{"repository":{"pullRequests":{"pageInfo":{},"nodes":[]}}}}'
+
+linear redirect 307 $GITHUB_API_URL/elsewhere ''
+exitcode 2 zk dashboard add zhongkui --project zhongkui
+! stdout .
+stderr '^zk: asking Linear for projects: HTTP redirect not followed: 307 Temporary Redirect\n\z'
+github requests
+! stdout .
+
+linear respond 200 '{"data":{"list":{"pageInfo":{},"nodes":[]}}}'
+linear answers projects.json
+github redirect 308 $LINEAR_API_URL/elsewhere ''
+exitcode 2 zk dashboard add zhongkui --project zhongkui
+! stdout .
+stderr '^zk: asking GitHub for the pull requests of spacelions/zhongkui: HTTP redirect not followed: 308 Permanent Redirect\n\z'
+linear requests
+! stdout /elsewhere
+store
+! stdout '^following:'
+# Also when the other one fails in another way at the same time.
+linear respond 429 '{}'
+linear answers projects.json
+exitcode 2 zk dashboard add zhongkui --project zhongkui
+stderr '^zk: asking GitHub for the pull requests of spacelions/zhongkui: HTTP redirect not followed: 308 Permanent Redirect\n\z'
+linear respond 200 '{"data":{"list":{"pageInfo":{},"nodes":[]}}}'
+
+# Calls without a redirect work as before.
+github respond 200 '{"data":{"repository":{"pullRequests":{"pageInfo":{},"nodes":[]}}}}'
+linear answers projects.json one.json
+exitcode 0 zk dashboard add zhongkui --project zhongkui
+store
+stdout '^following:'
+linear answers one.json
+exitcode 0 zk dashboard
+stdout '^SPA-1 '
+github requests
+linear requests
+
+# A redirect is not a service that gives no answer: zk dashboard stops, and
+# lists nothing.
+linear redirect 302 $GITHUB_API_URL/elsewhere ''
+exitcode 2 zk dashboard
+! stdout .
+stderr '^zk: asking Linear for issues: HTTP redirect not followed: 302 Found\n\z'
+github requests
+! stdout /elsewhere
+
+# Nor from GitHub. What Linear answered at the same time is kept.
+linear respond 200 '{"data":{"list":{"pageInfo":{},"nodes":[]}}}'
+linear answers two.json
+github redirect 301 $LINEAR_API_URL/elsewhere ''
+exitcode 2 zk dashboard
+! stdout .
+stderr '^zk: asking GitHub for the pull requests of spacelions/zhongkui: HTTP redirect not followed: 301 Moved Permanently\n\z'
+linear requests
+! stdout /elsewhere
+store
+stdout '"identifier":"SPA-2"'
+
+# A redirect is what stops zk, also when the other one fails in another way.
+linear respond 429 '{}'
+exitcode 2 zk dashboard
+! stdout .
+stderr '^zk: asking GitHub for the pull requests of spacelions/zhongkui: HTTP redirect not followed: 301 Moved Permanently\n\z'
+
+-- settings.toml --
+[protected]
+documents = ["AGENTS.md"]
+-- key.txt --
+lin_api_fake_first
+-- projects.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[{"id":"p1","name":"zhongkui"}]}}}
+-- one.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[
+{"id":"i1","identifier":"SPA-1","title":"First","project":{"id":"p1","name":"zhongkui"},"state":{"name":"Todo","type":"unstarted"}}]}}}
+-- two.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[
+{"id":"i1","identifier":"SPA-1","title":"First","project":{"id":"p1","name":"zhongkui"},"state":{"name":"Todo","type":"unstarted"}},
+{"id":"i2","identifier":"SPA-2","title":"Second","project":{"id":"p1","name":"zhongkui"},"state":{"name":"Todo","type":"unstarted"}}]}}}
