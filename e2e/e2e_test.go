@@ -28,6 +28,8 @@
 //
 //	github respond 403 '{"message": "..."}'  answer so from now on
 //	github respond-once 401 '{...}'  answer so to the next request only
+//	github redirect 301 URL '{...}'  answer so from now on, with URL as
+//	                                 the Location
 //	github requests  print the requests received since the last time
 //	github stop      shut the fake down, so connecting to it fails
 //
@@ -322,7 +324,8 @@ func startFakeAPI(
 }
 
 // apiCommand is the command that controls the script's fake API name: name
-// respond, name respond-once, name answers, name requests or name stop.
+// respond, name respond-once, name redirect, name answers, name requests or
+// name stop.
 func apiCommand(name string) func(*testscript.TestScript, bool, []string) {
 	return func(ts *testscript.TestScript, neg bool, args []string) {
 		if neg {
@@ -349,6 +352,10 @@ func control(
 			respond = fake.api.RespondOnce
 		}
 		respond(status, args[2])
+	case len(args) == 4 && args[0] == "redirect":
+		status, err := strconv.Atoi(args[1])
+		ts.Check(err)
+		fake.api.Redirect(status, args[2], args[3])
 	case len(args) > 1 && args[0] == "answers":
 		for _, file := range args[1:] {
 			fake.api.RespondOnce(http.StatusOK, ts.ReadFile(file))
@@ -364,6 +371,7 @@ func control(
 		fake.server.Close()
 	default:
 		ts.Fatalf("usage: %[1]s respond|respond-once status body | "+
+			"%[1]s redirect status location body | "+
 			"%[1]s answers file... | %[1]s requests | %[1]s stop", name)
 	}
 }

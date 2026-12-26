@@ -41,7 +41,9 @@
 // its end fails with that error, even after 201 Created, and so does one
 // whose value cannot be sent as JSON. When GitHub answers with a status other
 // than the one the call expects, the error gives the status and the message
-// from GitHub's JSON reply, if it has one.
+// from GitHub's JSON reply, if it has one. No redirect is followed, such as
+// the one for a repository that was renamed: the error for one wraps
+// ErrRedirect.
 package github
 
 import (
@@ -66,6 +68,9 @@ const defaultBaseURL = "https://api.github.com"
 // ErrRepository is wrapped by the error for a repository that is missing or
 // not owner/name.
 var ErrRepository = errors.New("is not a repository like owner/name")
+
+// ErrRedirect is wrapped by the error for a redirect from GitHub.
+var ErrRedirect = httpapi.ErrRedirect
 
 // repositoryPattern matches owner/name. Neither part may be empty or made of
 // dots only, since that would change the path of the request: each needs a

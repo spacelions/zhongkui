@@ -15,8 +15,10 @@
 // Linear and GitHub are asked at the same time. Each answer is written in a
 // transaction of its own, and no write is under way while zk waits. When a
 // service gives no answer, nothing of it is written, and Look hands back what
-// is stored and why. It only reads from both. The Linear key is chosen by
-// keychain.Key and is never stored, and the GitHub client gets its own token.
+// is stored and why. A redirect is different: the clients follow none, and
+// Look returns it as an error, after writing what the other service answered.
+// It only reads from both. The Linear key is chosen by keychain.Key and is
+// never stored, and the GitHub client gets its own token.
 package dashboard
 
 import (
@@ -100,7 +102,8 @@ func projects(following []Followed) []string {
 // Look asks Linear for the open issues and GitHub for the open pull requests
 // of what zk follows, keeps the answers, and returns what the database then
 // holds. When zk follows nothing, it asks nothing. Only an error of zk's own,
-// and Ctrl-C, are returned: when a service gives no answer, the view says why.
+// Ctrl-C and a redirect are returned: when a service gives no answer, the view
+// says why.
 func (f Flow) Look(ctx context.Context) (view View, err error) {
 	s, err := store.Open(ctx, f.home)
 	if err != nil {
@@ -168,7 +171,19 @@ func (f Flow) refresh(
 	if err == nil && answered.failure == nil {
 		err = s.KeepPullRequests(ctx, answered.rows, answered.at)
 	}
+	err = cmp.Or(err, redirected(issues.failure, answered.failure))
 	return issues.failure, answered.failure, err
+}
+
+// redirected returns the failure that is a redirect, which stops zk, or nil.
+func redirected(linearFailure, githubFailure error) error {
+	if errors.Is(linearFailure, linear.ErrRedirect) {
+		return linearFailure
+	}
+	if errors.Is(githubFailure, github.ErrRedirect) {
+		return githubFailure
+	}
+	return nil
 }
 
 // lookLinear asks Linear about the open issues of projects, of which stored
