@@ -11,9 +11,9 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"syscall"
 
 	"github.com/uptrace/bun/migrate"
+	"golang.org/x/sys/unix"
 )
 
 // files holds the migrations, SQL files named by bun's timestamp rule, each
@@ -88,25 +88,25 @@ func (s Store) waiting(
 func (s Store) locked(do func() error) error {
 	migrating.Lock()
 	defer migrating.Unlock()
-	file, err := openLock(filepath.Dir(s.path))
+	file, err := openLock(filepath.Dir(s.path), lockFile)
 	if err != nil {
 		return err
 	}
-	err = syscall.FcntlFlock(file.Fd(), syscall.F_SETLKW,
-		&syscall.Flock_t{Type: syscall.F_WRLCK})
+	err = unix.FcntlFlock(file.Fd(), unix.F_SETLKW,
+		&unix.Flock_t{Type: unix.F_WRLCK})
 	if err == nil {
 		err = do()
 	}
 	return errors.Join(err, file.Close())
 }
 
-// openLock opens lockFile in dir, and makes it when it is missing. It makes it
-// with O_EXCL: without that, macOS can answer that there is no such file when
-// several zk make it at once.
-func openLock(dir string) (*os.File, error) {
-	file, err := openIn(dir, lockFile, os.O_CREATE|os.O_EXCL|os.O_RDWR)
+// openLock opens the lock file name in dir, and makes it when it is missing.
+// It makes it with O_EXCL: without that, macOS can answer that there is no such
+// file when several zk make it at once.
+func openLock(dir, name string) (*os.File, error) {
+	file, err := openIn(dir, name, os.O_CREATE|os.O_EXCL|os.O_RDWR)
 	if errors.Is(err, fs.ErrExist) {
-		file, err = openIn(dir, lockFile, os.O_RDWR)
+		file, err = openIn(dir, name, os.O_RDWR)
 	}
 	return file, err
 }

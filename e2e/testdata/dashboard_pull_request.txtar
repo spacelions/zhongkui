@@ -6,55 +6,60 @@
 env HOME=$WORK/home
 env TZ=UTC
 env LINEAR_API_KEY=lin_api_fake_env
-env GITHUB_TOKEN=token-for-tests
+env FAKE_GH_TOKEN=token-for-tests
+env FAKE_GH_HOSTS=127.0.0.1
 exec git init -q zhongkui
 exec git -C zhongkui remote add origin git@github.com:spacelions/zhongkui.git
 exec git init -q infra
 exec git -C infra remote add origin git@github.com:spacelions/infra.git
 
-linear answers projects.json issues.json
-github answers zk1.json zk2.json
+linear answers projects.json
 exitcode 0 zk dashboard add zhongkui --project zhongkui --project infra
-linear answers projects.json issues.json
-github answers infra.json zk1.json zk2.json
+linear answers projects.json
 exitcode 0 zk dashboard add infra --project infra
 github requests
 
 linear answers issues.json
-github answers infra.json zk1.json zk2.json
+github answers infra.json zk1.json zk2.json full.json
 exitcode 0 zk dashboard
-cmp stdout list.txt
+cmpenv stdout list.txt
 ! stderr .
 
 # One question for infra, and two for zhongkui: the second page from where the
-# first ended. Nothing but queries.
+# first ended. Then one for the four in full. Nothing but queries.
 github requests
 cp stdout requests.txt
 exec grep -c '^POST /graphql$' requests.txt
-stdout '^3$'
-grep '"after": "c1"' requests.txt
+stdout '^4$'
+grep '"open": "c1"' requests.txt
 grep '"owner": "spacelions"' requests.txt
 grep '"name": "infra"' requests.txt
-grep 'states: OPEN, first: 10, after: \$after' requests.txt
+grep 'states: OPEN, first: 30, after: \$open' requests.txt
 grep 'followRenames: false' requests.txt
 ! grep mutation requests.txt
 
+-- keychain/zk:linear --
+lin_api_fake_kept
 -- projects.json --
 {"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[{"id":"p1","name":"zhongkui"},{"id":"p2","name":"infra"}]}}}
 -- issues.json --
 {"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[
 {"id":"i7","identifier":"SPA-7","title":"The title","project":{"id":"p1","name":"zhongkui"},"state":{"name":"Backlog","type":"backlog"},"stateHistory":{"nodes":[{"startedAt":"2026-12-25T22:34:00Z"}]}}]}}}
--- zk1.json --
-{"data":{"repository":{"pullRequests":{"pageInfo":{"hasNextPage":true,"endCursor":"c1"},"nodes":[
-{"id":"z9","number":9,"title":"Same time, lower number","state":"OPEN","updatedAt":"2026-12-24T08:00:00Z","repository":{"nameWithOwner":"spacelions/zhongkui"},"author":{"login":"bo"}},
-{"id":"z10","number":10,"title":"Same time, higher number","state":"OPEN","updatedAt":"2026-12-24T08:00:00Z","repository":{"nameWithOwner":"spacelions/zhongkui"},"author":null}]}}}}
--- zk2.json --
-{"data":{"repository":{"pullRequests":{"pageInfo":{"hasNextPage":false},"nodes":[
-{"id":"z112","number":112,"title":"On the second page","state":"OPEN","updatedAt":"2026-12-25T23:00:00Z","repository":{"nameWithOwner":"spacelions/zhongkui"},"author":{"login":"cy"}}]}}}}
 -- infra.json --
-{"data":{"repository":{"pullRequests":{"pageInfo":{"hasNextPage":false},"nodes":[
-{"id":"n71","number":71,"title":"A draft without an issue","state":"OPEN","isDraft":true,"updatedAt":"2026-12-25T22:40:00Z","repository":{"nameWithOwner":"spacelions/infra"},"author":{"login":"ada"}}]}}}}
+{"data":{"repository":{"open":{"pageInfo":{"hasNextPage":false},"nodes":[{"id":"n71"}]},"recent":{"pageInfo":{},"nodes":[]}}}}
+-- zk1.json --
+{"data":{"repository":{"open":{"pageInfo":{"hasNextPage":true,"endCursor":"c1"},"nodes":[{"id":"z9"},{"id":"z10"}]},"recent":{"pageInfo":{},"nodes":[]}}}}
+-- zk2.json --
+{"data":{"repository":{"open":{"pageInfo":{"hasNextPage":false},"nodes":[{"id":"z112"}]},"recent":{"pageInfo":{},"nodes":[]}}}}
+-- full.json --
+{"data":{"nodes":[
+{"id":"z9","number":9,"title":"Same time, lower number","state":"OPEN","updatedAt":"2026-12-24T08:00:00Z","repository":{"nameWithOwner":"spacelions/zhongkui"},"author":{"login":"bo"}},
+{"id":"z10","number":10,"title":"Same time, higher number","state":"OPEN","updatedAt":"2026-12-24T08:00:00Z","repository":{"nameWithOwner":"spacelions/zhongkui"},"author":null},
+{"id":"z112","number":112,"title":"On the second page","state":"OPEN","updatedAt":"2026-12-25T23:00:00Z","repository":{"nameWithOwner":"spacelions/zhongkui"},"author":{"login":"cy"}},
+{"id":"n71","number":71,"title":"A draft without an issue","state":"OPEN","isDraft":true,"updatedAt":"2026-12-25T22:40:00Z","repository":{"nameWithOwner":"spacelions/infra"},"author":{"login":"ada"}}]}}
 -- list.txt --
+zk's background service runs, version $ZK_VERSION. It asks Linear every 2m0s and GitHub every 1m0s.
+
 zk follows spacelions/infra with the Linear project infra
 zk follows spacelions/zhongkui with the Linear project infra
 zk follows spacelions/zhongkui with the Linear project zhongkui

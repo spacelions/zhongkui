@@ -3,6 +3,7 @@ package linear
 import (
 	"context"
 	"errors"
+	"maps"
 	"time"
 )
 
@@ -175,16 +176,29 @@ func (c Client) LinkingIssues(
 	return projects, nil
 }
 
-// OpenIssues returns the unfinished issues of the projects.
+// OpenIssues returns the unfinished issues of the projects, and, unless since
+// is zero, those that changed or got a comment, or a change to one, since then.
 func (c Client) OpenIssues(
-	ctx context.Context, key string, projectIDs []string,
+	ctx context.Context, key string, projectIDs []string, since time.Time,
 ) ([]Issue, error) {
-	return c.wholeIssues(ctx, key, map[string]any{
+	filter := map[string]any{
 		"project": map[string]any{"id": map[string]any{"in": projectIDs}},
-		"state": map[string]any{"type": map[string]any{
+	}
+	unfinished := map[string]any{"state": map[string]any{
+		"type": map[string]any{
 			"nin": []string{"completed", "canceled", "duplicate"},
-		}},
-	}, false)
+		},
+	}}
+	if since.IsZero() {
+		maps.Copy(filter, unfinished)
+	} else {
+		changed := map[string]any{"updatedAt": map[string]any{"gte": since}}
+		filter["or"] = []any{
+			unfinished, changed,
+			map[string]any{"comments": map[string]any{"some": changed}},
+		}
+	}
+	return c.wholeIssues(ctx, key, filter, false)
 }
 
 // IssuesByID returns the issues with these IDs, finished and archived ones

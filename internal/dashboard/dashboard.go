@@ -1,70 +1,89 @@
-// Package dashboard is the flow behind zk dashboard: it keeps the list of what
-// zk follows, asks Linear for the open issues of its projects and GitHub for
-// the open pull requests of its repositories, hands the answers to zk's
-// database, internal/store, and returns what that then holds.
+// Package dashboard is the flow behind zk dashboard: it changes what zk
+// follows, sees that zk's background service runs, and returns what zk's
+// database, internal/store, holds. The service, internal/service, is what asks
+// Linear and GitHub and keeps their answers; this flow reads them.
 //
 // zk follows a repository on GitHub together with Linear projects. An issue is
 // open when its status type is not completed, canceled or duplicate, it is not
-// archived, and its project is followed. A stored open issue that Linear no
-// longer lists among the unfinished ones is asked for by its ID: it was
-// finished, moved, archived or deleted. One that Linear no longer returns at
-// all counts as archived or deleted since then. A pull request is open when
-// its state is OPEN and its repository is followed, and a stored open one that
-// GitHub no longer lists is asked for by its ID in the same way.
+// archived, and its project is followed. A pull request is open when its state
+// is OPEN and its repository is followed.
 //
-// Linear and GitHub are asked at the same time. Each answer is written in a
-// transaction of its own, and no write is under way while zk waits. When a
-// service gives no answer, nothing of it is written, and Look hands back what
-// is stored and why. It only reads from both. The Linear key is chosen by
-// keychain.Key and is never stored, and the GitHub client gets its own token.
+// Show first sees that a service of this version of zk runs, and has
+// internal/launchd start one when none does: the one that runs is the one that
+// the service's lock and its row in the database both name. It then waits until
+// that service has looked at both Linear and GitHub for all that zk follows
+// now, whether they answered or not. With nothing to follow it starts nothing.
+//
+// Only Add asks an outside service, Linear, for the projects to follow. The key
+// for that is chosen by keychain.Key and is never stored.
 package dashboard
 
 import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"slices"
-	"sync"
 	"time"
 
 	"github.com/spacelions/zhongkui/internal/github"
 	"github.com/spacelions/zhongkui/internal/keychain"
+	"github.com/spacelions/zhongkui/internal/launchd"
 	"github.com/spacelions/zhongkui/internal/linear"
 	"github.com/spacelions/zhongkui/internal/store"
+)
+
+const (
+	// firstAnswers is how long Show waits for the service's first looks.
+	firstAnswers = 2 * time.Minute
+	// readEvery is how often it reads the database meanwhile.
+	readEvery = 50 * time.Millisecond
+)
+
+// ErrNothingAdded means that zk follows no project.
+var ErrNothingAdded = errors.New(
+	"no projects added: type zk dashboard add in a repository's folder",
 )
 
 // Flow runs zk dashboard. Use New; the zero value can do nothing.
 type Flow struct {
 	keychain keychain.Keychain
 	linear   linear.Client
-	github   github.Client
 	// envKey is the value of LINEAR_API_KEY, and home that of HOME.
-	envKey string
-	home   string
+	envKey     string
+	home       string
+	version    string
+	executable func() (string, error)
 }
 
 // Options is what New makes a Flow of.
 type Options struct {
 	Keychain keychain.Keychain
 	Linear   linear.Client
-	GitHub   github.Client
 	// EnvKey is the value of LINEAR_API_KEY, which comes before the key in
 	// Keychain.
 	EnvKey string
 	// Home is the value of HOME, below which the database is.
 	Home string
+	// Version is that of this zk, which the service must have too, and
+	// Executable returns the path of the zk to run it, as os.Executable does.
+	Version    string
+	Executable func() (string, error)
 }
 
-// New returns a flow that asks Linear and GitHub as o says.
+// New returns a flow that works as o says.
 func New(o Options) Flow {
 	return Flow{
-		keychain: o.Keychain, linear: o.Linear, github: o.GitHub,
-		envKey: o.EnvKey, home: o.Home,
+		keychain: o.Keychain, linear: o.Linear, envKey: o.EnvKey,
+		home: o.Home, version: o.Version, executable: o.Executable,
 	}
 }
 
 // Followed is a repository that zk follows, with one Linear project.
 type Followed = store.Followed
+
+// PullRequest is a pull request as GitHub answered it.
+type PullRequest = github.PullRequest
 
 // View is what zk dashboard shows. Its issues come with the latest status
 // change first, and its pull requests with the latest update first.
@@ -72,64 +91,95 @@ type View struct {
 	store.View[linear.Issue]
 	// PullRequests are the open ones of the followed repositories.
 	PullRequests []PullRequest
-	// LinearFailure is why Linear gave no answer this time, or nil, and
-	// GitHubFailure the same for GitHub.
-	LinearFailure, GitHubFailure error
 }
 
-// answer is what a service answered: the rows to write and when it was asked,
-// or why it gave no answer.
-type answer[T any] struct {
-	rows    []T
-	at      time.Time
-	failure error
-}
-
-// atOnce runs one and other at the same time, and waits for both.
-func atOnce(one, other func()) {
-	var wg sync.WaitGroup
-	wg.Go(one)
-	wg.Go(other)
-	wg.Wait()
-}
-
-// projects returns the IDs of the projects in following, each once.
-func projects(following []Followed) []string {
-	ids := make([]string, 0, len(following))
-	for _, f := range following {
-		ids = append(ids, f.Project)
-	}
-	slices.Sort(ids)
-	return slices.Compact(ids)
-}
-
-// Look asks Linear for the open issues and GitHub for the open pull requests
-// of what zk follows, keeps the answers, and returns what the database then
-// holds. When zk follows nothing, it asks nothing. Only an error of zk's own,
-// and Ctrl-C, are returned: when a service gives no answer, the view says why.
-func (f Flow) Look(ctx context.Context) (view View, err error) {
+// Show sees that the service runs, waits for its first looks, and returns what
+// the database then holds. When zk follows nothing, it returns
+// ErrNothingAdded.
+func (f Flow) Show(ctx context.Context) (view View, err error) {
 	s, err := store.Open(ctx, f.home)
 	if err != nil {
 		return View{}, err
 	}
 	defer func() { err = errors.Join(err, s.Close()) }()
-	before, pullRequests, err := store.ReadList[linear.Issue, PullRequest](ctx, s)
+	state, err := store.ReadState(ctx, s)
 	if err != nil {
 		return View{}, err
 	}
-	var linearFailure, githubFailure error
-	if len(before.Following) > 0 {
-		linearFailure, githubFailure, err = f.refresh(ctx, s, before, pullRequests)
-		if err != nil {
-			return View{}, err
-		}
+	if len(state.Following) == 0 {
+		return View{}, ErrNothingAdded
 	}
-	view, err = shown(ctx, s)
-	view.LinearFailure, view.GitHubFailure = linearFailure, githubFailure
-	return view, err
+	if err := f.serve(ctx, s); err != nil {
+		return View{}, err
+	}
+	return shown(ctx, s)
 }
 
-// shown reads from s what Look returns.
+// Stop stops the service, so that it stays stopped.
+func (f Flow) Stop(ctx context.Context) error {
+	return launchd.Stop(ctx, f.home)
+}
+
+// serve starts the service when none of this version runs, and waits until the
+// one that runs has looked at what zk follows.
+func (f Flow) serve(ctx context.Context, s store.Store) error {
+	running, _, err := f.service(ctx, s)
+	if err == nil && !running {
+		err = f.start(ctx)
+	}
+	if err != nil {
+		return err
+	}
+	deadline := time.Now().Add(firstAnswers)
+	for {
+		running, looked, err := f.service(ctx, s)
+		if err != nil || running && looked {
+			return err
+		}
+		if !time.Now().Before(deadline) {
+			return fmt.Errorf("zk's background service gave no first answer "+
+				"within %v; see %s", firstAnswers, store.LogFile(f.home))
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(readEvery):
+		}
+	}
+}
+
+// start has launchd run this zk as the service.
+func (f Flow) start(ctx context.Context) error {
+	program, err := f.executable()
+	if err != nil {
+		return fmt.Errorf("finding zk's own path: %w", err)
+	}
+	return launchd.Start(ctx, launchd.Agent{
+		Home: f.home, Program: program, Log: store.LogFile(f.home),
+	})
+}
+
+// service reports whether a service of this version runs, and whether it has
+// looked at both outside services for all that zk follows.
+func (f Flow) service(
+	ctx context.Context, s store.Store,
+) (running, looked bool, err error) {
+	state, err := store.ReadState(ctx, s)
+	if err != nil {
+		return false, false, err
+	}
+	holder, err := store.ServiceHolder(f.home)
+	running = holder != 0 && holder == state.Service.PID &&
+		state.Service.Version == f.version
+	looked = true
+	for _, look := range []store.Look{state.Linear, state.GitHub} {
+		looked = looked && look.Service.Equal(state.Service.Started) &&
+			slices.Equal(look.Following, state.Following)
+	}
+	return running, looked, err
+}
+
+// shown reads from s what Show returns.
 func shown(ctx context.Context, s store.Store) (View, error) {
 	view, pullRequests, err := store.ReadList[linear.Issue, PullRequest](ctx, s)
 	slices.SortFunc(view.Issues, func(a, b linear.Issue) int {

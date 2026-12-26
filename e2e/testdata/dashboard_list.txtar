@@ -5,12 +5,13 @@
 env HOME=$WORK/home
 env TZ=UTC
 env LINEAR_API_KEY=lin_api_fake_env
-env GITHUB_TOKEN=token-for-tests
-github respond 200 '{"data":{"repository":{"pullRequests":{"pageInfo":{},"nodes":[]}}}}'
+env FAKE_GH_TOKEN=token-for-tests
+env FAKE_GH_HOSTS=127.0.0.1
+github respond 200 '{"data":{"repository":{"open":{"pageInfo":{},"nodes":[]},"recent":{"pageInfo":{},"nodes":[]}}}}'
 exec git init -q zhongkui
 exec git -C zhongkui remote add origin git@github.com:spacelions/zhongkui.git
 
-linear answers projects.json page1.json page2.json
+linear answers projects.json
 exitcode 0 zk dashboard add zhongkui --project zhongkui --project infra
 
 # zk dashboard takes no argument.
@@ -21,7 +22,7 @@ linear requests
 
 linear answers page1.json page2.json
 exitcode 0 zk dashboard
-cmp stdout list.txt
+cmpenv stdout list.txt
 ! stderr .
 
 # zk asked for what is not finished, in both projects, and for the second page
@@ -34,11 +35,14 @@ grep '"after": "c1"' requests.txt
 
 # The times are in the user's time zone.
 env TZ=Asia/Tokyo
-linear answers page1.json page2.json
 exitcode 0 zk dashboard
 stdout '^SPA-12 +infra +Spec +2026-12-24 18:00 +Second page$'
 
+-- keychain/zk:linear --
+lin_api_fake_kept
 -- list.txt --
+zk's background service runs, version $ZK_VERSION. It asks Linear every 2m0s and GitHub every 1m0s.
+
 zk follows spacelions/zhongkui with the Linear project infra
 zk follows spacelions/zhongkui with the Linear project zhongkui
 

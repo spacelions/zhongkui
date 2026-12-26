@@ -1,0 +1,221 @@
+package service
+
+import (
+	"encoding/json"
+	"io"
+	"maps"
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/spacelions/zhongkui/internal/linear"
+	"github.com/spacelions/zhongkui/internal/store"
+	"github.com/spacelions/zhongkui/internal/testutil"
+)
+
+// followed is what the looks of these tests are for.
+var followed = []store.Followed{
+	{Repository: "o/r", Project: "p", Name: "one"},
+}
+
+// TestAskLinear checks what a look at Linear brings: changes since an hour
+// before the last answer, and by ID the stored open issues that are no longer
+// listed, one that Linear does not return counting as deleted.
+func TestAskLinear(t *testing.T) {
+	home := t.TempDir()
+	apply(t, home,
+		`insert into issues values ('a', 'SPA-1', 'p', '', '{"id":"a"}')`,
+		`insert into issues values ('b', 'SPA-2', 'p', '', `+
+			`'{"id":"b","identifier":"SPA-2","project":{"id":"p"}}')`,
+		`insert into issues values ('c', 'SPA-3', 'p', '', '{"id":"c"}')`)
+	api := testutil.NewFakeAPI(500, "{}")
+	api.RespondOnce(200, issue("c"))
+	api.RespondOnce(200, `{"data":{"list":{"pageInfo":{},"nodes":[{"id":"a",`+
+		`"identifier":"SPA-1","project":{"id":"p"},`+
+		`"state":{"type":"completed"}}]}}}`)
+	f := served(t, home, api, api)
+	s := opened(t, home)
+	last := store.Look{
+		Answered: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC),
+	}
+	answer, err := f.askLinear(t.Context(), s, followed, last)
+	if err == nil && answer.failure == nil {
+		err = s.KeepLook(t.Context(), store.Linear, last, answer.answers...)
+	}
+	if err != nil || answer.failure != nil {
+		t.Fatal(err, answer.failure)
+	}
+	requests := api.Take()
+	if len(requests) != 2 ||
+		!strings.Contains(requests[0].String(), "2026-01-02T02:04:05Z") {
+		t.Error("requests:", requests)
+	}
+	// Followed or not, only the open ones are read.
+	open, err := store.ReadOpenIssues[linear.Issue](
+		t.Context(), s, []string{"p"},
+	)
+	if err != nil || len(open) != 1 || open[0].ID != "c" {
+		t.Error(open, err)
+	}
+	gone := closedIssues(t, home)
+	want := []string{"a finished", "b archived or deleted"}
+	if !slices.Equal(gone, want) {
+		t.Error(gone)
+	}
+}
+
+// closedIssues returns the ID of each stored issue that is not open, with why.
+func closedIssues(t *testing.T, home string) []string {
+	t.Helper()
+	return column(t, home, `select id || ' ' || closed from issues
+		where closed <> '' order by id`)
+}
+
+// TestAskLinearFails checks that without a key, or an answer to either
+// question, a look has its reason and nothing to keep.
+func TestAskLinearFails(t *testing.T) {
+	home := t.TempDir()
+	apply(t, home,
+		`insert into issues values ('a', 'SPA-1', 'p', '', '{"id":"a"}')`)
+	api := testutil.NewFakeAPI(500, "{}")
+	f := served(t, home, api, api)
+	s := opened(t, home)
+	for _, first := range []string{"", noIssues} {
+		if first != "" {
+			api.RespondOnce(200, first)
+		}
+		answer, err := f.askLinear(t.Context(), s, followed, store.Look{})
+		if err != nil || answer.failure == nil || answer.answers != nil ||
+			!strings.Contains(answer.failure.Error(), "500") {
+			t.Error(answer, err)
+		}
+	}
+	t.Setenv("WORK", t.TempDir())
+	answer, err := f.askLinear(t.Context(), s, followed, store.Look{})
+	if err != nil || answer.failure == nil ||
+		!strings.HasPrefix(answer.failure.Error(), "no Linear key") {
+		t.Error(answer, err)
+	}
+}
+
+// pull is a pull request of GitHub's in the state given, whose ID ends in its
+// number.
+func pull(number, state string) string {
+	return `{"id":"P` + number + `","number":` + number + `,"state":"` + state +
+		`","repository":{"nameWithOwner":"o/r"}}`
+}
+
+// hub is a GitHub with these open marks, which answers a question by ID with
+// these pull requests, and notes the IDs that it was asked for.
+type hub struct {
+	marks, pulls []string
+	asked        [][]string
+}
+
+func (h *hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	var sent struct {
+		Variables struct {
+			IDs []string `json:"ids"`
+		} `json:"variables"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&sent); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	answer := `{"data":{"repository":{"open":{"pageInfo":{},"nodes":[` +
+		strings.Join(h.marks, ",") +
+		`]},"recent":{"pageInfo":{},"nodes":[]}}}}`
+	if ids := sent.Variables.IDs; ids != nil {
+		h.asked = append(h.asked, ids)
+		answer = `{"data":{"nodes":[` + strings.Join(h.pulls, ",") + `]}}`
+	}
+	_, _ = io.WriteString(w, answer)
+}
+
+// TestAskGitHub checks that only the pull requests whose mark changed, and the
+// stored open ones without a mark, are asked for in full, that one of the
+// latter that GitHub does not return counts as gone, and that a changed one
+// that it does not return is asked for again.
+func TestAskGitHub(t *testing.T) {
+	home := t.TempDir()
+	var stored []string
+	for _, number := range []string{"1", "5", "6"} {
+		stored = append(stored, `insert into pull_requests values ('o/r', `+
+			number+`, '', '`+pull(number, "OPEN")+`')`)
+	}
+	apply(t, home, stored...)
+	api := &hub{
+		marks: []string{`{"id":"P1"}`, `{"id":"P2"}`, `{"id":"P3"}`},
+		pulls: []string{pull("2", "OPEN"), pull("5", "MERGED")},
+	}
+	f := served(t, home, api, api)
+	s := opened(t, home)
+	first, err := f.marks(t.Context(), []string{"o/r"}, time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	last := store.Look{Seen: map[string]string{"P1": first["P1"], "P2": "old"}}
+	answer, err := f.askGitHub(t.Context(), s, followed, last)
+	if err == nil && answer.failure == nil {
+		err = s.KeepLook(t.Context(), store.GitHub, last, answer.answers...)
+	}
+	if err != nil || answer.failure != nil {
+		t.Fatal(err, answer.failure)
+	}
+	want := [][]string{{"P2", "P3", "P5", "P6"}}
+	if !slices.EqualFunc(api.asked, want, slices.Equal) {
+		t.Error("asked in full for", api.asked)
+	}
+	if got := slices.Sorted(maps.Keys(answer.seen)); !slices.Equal(
+		got, []string{"P1", "P2"},
+	) {
+		t.Error("seen:", got)
+	}
+	rows := column(t, home, `select number || ' ' || closed || ' ' ||
+		json_extract(pull_request, '$.state') from pull_requests
+		order by number`)
+	wantRows := []string{
+		"1  OPEN", "2  OPEN", "5 merged MERGED", "6 gone from GitHub GONE",
+	}
+	if !slices.Equal(rows, wantRows) {
+		t.Errorf("%q", rows)
+	}
+}
+
+// TestAskGitHubFails checks that without an answer to either question, a look
+// has its reason and nothing to keep.
+func TestAskGitHubFails(t *testing.T) {
+	home := t.TempDir()
+	apply(t, home)
+	api := testutil.NewFakeAPI(500, "{}")
+	f := served(t, home, api, api)
+	s := opened(t, home)
+	open := `{"data":{"repository":{"open":{"pageInfo":{},"nodes":[` +
+		`{"id":"P1"}]},"recent":{"pageInfo":{},"nodes":[]}}}}`
+	for _, first := range []string{"", open} {
+		if first != "" {
+			api.RespondOnce(200, first)
+		}
+		answer, err := f.askGitHub(t.Context(), s, followed, store.Look{})
+		if err != nil || answer.failure == nil || answer.answers != nil ||
+			!strings.Contains(answer.failure.Error(), "500") {
+			t.Error(answer, err)
+		}
+	}
+}
+
+// TestRepositoriesAndProjects checks that each is asked about once.
+func TestRepositoriesAndProjects(t *testing.T) {
+	all := []store.Followed{
+		{Repository: "o/r", Project: "q"},
+		{Repository: "a/b", Project: "p"},
+		{Repository: "O/R", Project: "p"},
+	}
+	got := repositories(all)
+	if len(got) != 2 || got[0] != "a/b" || !strings.EqualFold(got[1], "o/r") ||
+		!slices.Equal(projects(all), []string{"p", "q"}) {
+		t.Error(got, projects(all))
+	}
+}

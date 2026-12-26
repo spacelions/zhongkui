@@ -1,7 +1,8 @@
 // Package store is zk's own database, which the flows share: what zk follows,
-// the issues and pull requests that it has seen, and when each service last
-// answered. All of zk's
-// SQL is here. It asks no service and does not choose what to ask one: a flow
+// the issues and pull requests that it has seen, which background service runs
+// and how its last look at each outside service went. Beside the database lies
+// the lock that the service holds as long as it runs. All of zk's SQL is here.
+// It asks no service and does not choose what to ask one: a flow
 // does that, and hands the answers to this package, which imports nothing else
 // of zk.
 //
@@ -100,7 +101,7 @@ func Open(ctx context.Context, home string) (Store, error) {
 		return Store{}, errors.New("HOME is not set to an absolute path: zk " +
 			"keeps its database in the user's Library")
 	}
-	dir := filepath.Join(home, "Library", "Application Support", "zk")
+	dir := folder(home)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return Store{}, err
 	}
@@ -114,12 +115,17 @@ func Open(ctx context.Context, home string) (Store, error) {
 	if err != nil {
 		return Store{}, s.failed(err)
 	}
+	// In WAL mode a reader and the writer do not wait for each other. A power
+	// cut can then lose the last writes, but never harms the database.
 	address := url.URL{
 		Scheme: "file", Path: s.path,
-		RawQuery: "_busy_timeout=5000&_txlock=immediate",
+		RawQuery: "_busy_timeout=5000&_txlock=immediate" +
+			"&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)",
 	}
 	db, err := sql.Open("sqlite", address.String())
 	if err == nil {
+		// One connection: a process's writes take turns in Go, not in SQLite.
+		db.SetMaxOpenConns(1)
 		s.db = bun.NewDB(db, sqlitedialect.New())
 		if err = s.migrate(ctx); err != nil {
 			err = errors.Join(err, s.Close())
@@ -129,6 +135,11 @@ func Open(ctx context.Context, home string) (Store, error) {
 		return Store{}, s.failed(err)
 	}
 	return s, nil
+}
+
+// folder returns zk's own folder below home.
+func folder(home string) string {
+	return filepath.Join(home, "Library", "Application Support", "zk")
 }
 
 // Close closes the database.

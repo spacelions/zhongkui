@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
-	"strings"
 
 	"github.com/spacelions/zhongkui/internal/httpapi"
 )
@@ -40,27 +39,21 @@ fragment pullRequest on PullRequest {
       }
     }
   }
-  commits(last: 1) { nodes { commit { statusCheckRollup {
-    contexts(last: 100) {
-      totalCount
-      nodes {
-        ... on CheckRun {
-          name status conclusion startedAt completedAt
-          checkSuite { app { slug } workflowRun { event workflow { name } } }
-        }
-        ... on StatusContext { context state createdAt }
+  commits(last: 1) { nodes { commit { statusCheckRollup { ...checks } } } }
+  mergeCommit { statusCheckRollup { ...checks } }
+}
+fragment checks on StatusCheckRollup {
+  contexts(last: 100) {
+    totalCount
+    nodes {
+      ... on CheckRun {
+        name status conclusion startedAt completedAt
+        checkSuite { app { slug } workflowRun { event workflow { name } } }
       }
-    }
-  } } } }
-}`
-
-const openQuery = `query($owner: String!, $name: String!, $after: String) {
-  repository(owner: $owner, name: $name, followRenames: false) {
-    pullRequests(states: OPEN, first: 10, after: $after) {
-      pageInfo { hasNextPage endCursor } nodes { ...pullRequest }
+      ... on StatusContext { context state createdAt }
     }
   }
-}` + pullRequestFields
+}`
 
 const byIDQuery = `query($ids: [ID!]!) {
   nodes(ids: $ids) { ...pullRequest }
@@ -68,79 +61,6 @@ const byIDQuery = `query($ids: [ID!]!) {
 
 // atOnce is how many pull requests one question asks by ID.
 const atOnce = 10
-
-// openPage is one page of a repository's open pull requests.
-type openPage struct {
-	PageInfo struct {
-		HasNextPage bool   `json:"hasNextPage"`
-		EndCursor   string `json:"endCursor"`
-	} `json:"pageInfo"`
-	Nodes []*PullRequest `json:"nodes"`
-}
-
-// OpenPullRequests returns the open pull requests of repository, owner/name.
-// An answer that is not whole is an error, never a shorter list: a flow would
-// take what is missing for closed.
-func (c Client) OpenPullRequests(
-	ctx context.Context, repository string,
-) ([]PullRequest, error) {
-	if !repositoryPattern.MatchString(repository) {
-		return nil, fmt.Errorf("%q %w", repository, ErrRepository)
-	}
-	doing := "asking GitHub for the pull requests of " + repository
-	owner, name, _ := strings.Cut(repository, "/")
-	variables := map[string]any{"owner": owner, "name": name}
-	var all []PullRequest
-	asked := map[string]bool{"": true}
-	for {
-		page, err := c.openPage(ctx, repository, variables)
-		if err != nil {
-			return nil, err
-		}
-		// A null among the open ones is not a pull request that is gone.
-		if slices.Contains(page.Nodes, nil) {
-			return nil, errors.New(doing + ": the answer's list has a null")
-		}
-		if all, err = whole(all, page.Nodes); err != nil {
-			return nil, fmt.Errorf("%s: %w", doing, err)
-		}
-		info := page.PageInfo
-		if !info.HasNextPage {
-			return all, nil
-		}
-		if asked[info.EndCursor] {
-			return nil, errors.New(
-				doing + ": the answer's next page has no new cursor",
-			)
-		}
-		asked[info.EndCursor] = true
-		variables["after"] = info.EndCursor
-	}
-}
-
-// openPage asks for one page of the open pull requests of repository.
-func (c Client) openPage(
-	ctx context.Context, repository string, variables map[string]any,
-) (openPage, error) {
-	doing := "asking GitHub for the pull requests of " + repository
-	var data struct {
-		Repository *struct {
-			PullRequests *openPage `json:"pullRequests"`
-		} `json:"repository"`
-	}
-	if err := c.ask(ctx, openQuery, variables, &data); err != nil {
-		return openPage{}, fmt.Errorf("%s: %w", doing, err)
-	}
-	if data.Repository == nil {
-		return openPage{}, errors.New("GitHub has no repository " +
-			repository + " that this login can read")
-	}
-	page := data.Repository.PullRequests
-	if page == nil || page.Nodes == nil {
-		return openPage{}, errors.New(doing + ": the answer has no list")
-	}
-	return *page, nil
-}
 
 // PullRequestsByID returns the pull requests with these IDs of GitHub's, open
 // or not. One that GitHub does not return is left out.
@@ -199,24 +119,36 @@ func (c Client) ask(
 		}{question, variables},
 		Status:  http.StatusOK,
 		Message: message,
+		Refused: carriedError,
 	})
 	if err != nil {
 		return err
 	}
 	reply := struct {
-		Data   any `json:"data"`
-		Errors []struct {
-			Type    string `json:"type"`
-			Message string `json:"message"`
-		} `json:"errors"`
+		Data any `json:"data"`
 	}{Data: data}
 	if err := json.Unmarshal(answer, &reply); err != nil {
 		return errors.New("the answer is not GitHub's JSON")
 	}
+	return nil
+}
+
+// carriedError returns the message of the first error in GitHub's GraphQL
+// answer that fails it, and whether there is one.
+func carriedError(answer []byte) (string, bool) {
+	var reply struct {
+		Errors []struct {
+			Type    string `json:"type"`
+			Message string `json:"message"`
+		} `json:"errors"`
+	}
+	if err := json.Unmarshal(answer, &reply); err != nil {
+		return "", false
+	}
 	for _, e := range reply.Errors {
 		if e.Type != "NOT_FOUND" {
-			return errors.New(cmp.Or(e.Message, e.Type, "an unnamed error"))
+			return cmp.Or(e.Message, e.Type, "an unnamed error"), true
 		}
 	}
-	return nil
+	return "", false
 }

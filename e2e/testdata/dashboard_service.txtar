@@ -1,0 +1,120 @@
+# SPA-241 AC3: zk dashboard starts the background service when it does not
+# run, and there is exactly one. With nothing added it says so and starts none.
+# A killed service runs again; zk dashboard stop ends it, and it stays ended. A
+# zk of another version takes its place and keeps the store. zk dashboard says
+# the version that runs.
+
+env HOME=$WORK/home
+env TZ=UTC
+env LINEAR_API_KEY=lin_api_fake_env
+env FAKE_GH_HOSTS=127.0.0.1
+linear on 'issues(' one.json
+github on 'open: pullRequests' marks.json
+github on 'nodes(' full.json
+exec git init -q zhongkui
+exec git -C zhongkui remote add origin git@github.com:spacelions/zhongkui.git
+
+exitcode 2 zk dashboard
+stderr '^zk: no projects added: type zk dashboard add in a repository''s folder$'
+! stdout .
+! exists launchctl.log
+
+# Without a key or a login for the service, zk dashboard still works, and says
+# why it has nothing.
+linear answers projects.json
+exitcode 0 zk dashboard add zhongkui --project zhongkui
+exitcode 0 zk dashboard
+cmpenv stdout nokeys.txt
+! stderr .
+
+# The second time, the same service goes on.
+exitcode 0 zk dashboard
+cmpenv stdout nokeys.txt
+exec grep -c '^bootstrap ' launchctl.log
+stdout '^1$'
+
+# zk dashboard stop ends it, once or twice, and it stays ended.
+exitcode 0 zk dashboard stop
+cmp stdout stopped.txt
+exitcode 0 zk dashboard stop
+cmp stdout stopped.txt
+! exists launchd/child home/Library/LaunchAgents/com.spacelions.zk.plist
+linear requests
+exec sleep 2
+linear requests
+! stdout .
+
+# Right after that, zk dashboard waits for the new service's answers.
+mkdir keychain
+cp kept.txt keychain/zk:linear
+env FAKE_GH_TOKEN=token-for-tests
+exitcode 0 zk dashboard
+cmpenv stdout list.txt
+
+# A killed service runs again, and looks again.
+cp launchd/child killed
+linear requests
+linear on 'issues(' two.json
+exec sh -c 'kill -9 "$(cat launchd/child)"'
+linear wait 1
+! cmp launchd/child killed
+exitcode 0 zk dashboard
+stdout '^SPA-2 '
+exec grep -c '^bootstrap ' launchctl.log
+stdout '^2$'
+
+# A second service is refused.
+exitcode 2 zk dashboard run
+stderr '^zk: zk''s background service runs already$'
+
+# A zk of another version takes the service's place and keeps what is stored,
+# here while Linear gives no answer.
+linear on 'issues(' slow.json 429
+exitcode 0 $ZK_NEXT dashboard
+stdout '^zk''s background service runs, version \(devel\)\. '
+stdout '^SPA-1 '
+stdout '^SPA-2 '
+stdout '^zhongkui#1 '
+exec grep -c '^bootstrap ' launchctl.log
+stdout '^3$'
+grep '<string>.*/next/zk</string>' home/Library/LaunchAgents/com.spacelions.zk.plist
+exitcode 0 $ZK_NEXT dashboard
+exec grep -c '^bootstrap ' launchctl.log
+stdout '^3$'
+
+-- kept.txt --
+lin_api_fake_kept
+-- projects.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[{"id":"p1","name":"zhongkui"}]}}}
+-- one.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[
+{"id":"i1","identifier":"SPA-1","title":"First","project":{"id":"p1","name":"zhongkui"},"state":{"name":"Todo","type":"unstarted"}}]}}}
+-- two.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[
+{"id":"i1","identifier":"SPA-1","title":"First","project":{"id":"p1","name":"zhongkui"},"state":{"name":"Todo","type":"unstarted"}},
+{"id":"i2","identifier":"SPA-2","title":"Second","project":{"id":"p1","name":"zhongkui"},"state":{"name":"Todo","type":"unstarted"}}]}}}
+-- slow.json --
+{"errors":[{"message":"slow down"}]}
+-- marks.json --
+{"data":{"repository":{"open":{"pageInfo":{},"nodes":[{"id":"a"}]},"recent":{"pageInfo":{},"nodes":[]}}}}
+-- full.json --
+{"data":{"nodes":[{"id":"a","number":1,"title":"One","state":"OPEN","repository":{"nameWithOwner":"spacelions/zhongkui"},"author":{"login":"ada"}}]}}
+-- stopped.txt --
+zk's background service is stopped. zk dashboard starts it again.
+-- nokeys.txt --
+zk's background service runs, version $ZK_VERSION. It asks Linear every 2m0s and GitHub every 1m0s.
+
+Linear gave no answer: no Linear key: LINEAR_API_KEY is not set, and the keychain holds none; see zk auth login --help
+zk has no issues from it yet.
+
+GitHub gave no answer: asking GitHub for the pull requests of spacelions/zhongkui: no GitHub token: GITHUB_TOKEN is not set, and gh auth token failed: exit status 1
+zk has no pull requests from it yet.
+
+zk follows spacelions/zhongkui with the Linear project zhongkui
+-- list.txt --
+zk's background service runs, version $ZK_VERSION. It asks Linear every 2m0s and GitHub every 1m0s.
+
+zk follows spacelions/zhongkui with the Linear project zhongkui
+
+SPA-1       zhongkui  Todo    First
+zhongkui#1  ada       Open    One

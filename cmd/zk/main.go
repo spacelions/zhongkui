@@ -11,7 +11,10 @@
 // keys in the keychain and asks Linear about them, at LINEAR_API_URL, Linear's
 // own address when that is not set, and uses the key in LINEAR_API_KEY before
 // the kept one. zk dashboard's flow asks the same Linear with the same key,
-// asks the same GitHub as zk verdict, and keeps its database below HOME. When
+// keeps its database below HOME, and has this zk run as the background
+// service. That service, zk dashboard run, asks the same Linear and the same
+// GitHub as zk verdict; launchd passes it neither address nor LINEAR_API_KEY,
+// so it uses their own addresses and the kept key. When
 // a command returns
 // cli.ErrChecksFailed, as zk verify does when a check fails and zk auth status
 // when a key is refused, it has already written its report, or logged why it
@@ -39,6 +42,7 @@ import (
 	"github.com/spacelions/zhongkui/internal/keychain"
 	"github.com/spacelions/zhongkui/internal/linear"
 	"github.com/spacelions/zhongkui/internal/nix"
+	"github.com/spacelions/zhongkui/internal/service"
 	"github.com/spacelions/zhongkui/internal/verdict"
 	"github.com/spacelions/zhongkui/internal/verify"
 )
@@ -50,8 +54,9 @@ func main() {
 	// zk auth and zk dashboard ask the same Linear with the same key.
 	linearClient := linear.New(os.Getenv("LINEAR_API_URL"))
 	linearKey := os.Getenv("LINEAR_API_KEY")
-	// zk verdict posts to the GitHub that zk dashboard asks.
+	// zk verdict posts to the GitHub that zk's background service asks.
 	githubClient := github.New(os.Getenv("GITHUB_API_URL"))
+	home := os.Getenv("HOME")
 	err := cli.Execute(ctx, cli.Options{
 		Version: info.Main.Version,
 		Args:    os.Args[1:],
@@ -63,8 +68,12 @@ func main() {
 			githubClient, os.Getenv("GITHUB_REPOSITORY")),
 		Auth: auth.New(keychain.Keychain{}, linearClient, linearKey),
 		Dashboard: dashboard.New(dashboard.Options{
+			Linear: linearClient, EnvKey: linearKey, Home: home,
+			Version: info.Main.Version, Executable: os.Executable,
+		}),
+		Service: service.New(service.Options{
 			Linear: linearClient, GitHub: githubClient,
-			EnvKey: linearKey, Home: os.Getenv("HOME"),
+			Version: info.Main.Version, Home: home,
 		}),
 	})
 	stop()

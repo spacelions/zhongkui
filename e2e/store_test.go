@@ -8,6 +8,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/rogpeppe/go-internal/testscript"
@@ -22,6 +23,13 @@ func openDatabase(ts *testscript.TestScript, path string) *sql.DB {
 	return db
 }
 
+// databasePath is where zk's database is for a script whose HOME is
+// $WORK/home, in whichever folder the script is.
+func databasePath(ts *testscript.TestScript) string {
+	return filepath.Join(ts.Getenv("WORK"),
+		"home", "Library", "Application Support", "zk", "zk.db")
+}
+
 // runSQL is the sql command: sql FILE runs the statements in FILE on zk's
 // database below $WORK/home, and makes the database when there is none. A
 // script uses it to make the database that an older or a newer zk would.
@@ -29,8 +37,7 @@ func runSQL(ts *testscript.TestScript, neg bool, args []string) {
 	if neg || len(args) != 1 {
 		ts.Fatalf("usage: sql file")
 	}
-	path := ts.MkAbs("home/Library/Application Support/zk/zk.db")
-	db := openDatabase(ts, path)
+	db := openDatabase(ts, databasePath(ts))
 	defer func() { ts.Check(db.Close()) }()
 	_, err := db.ExecContext(context.Background(), ts.ReadFile(args[0]))
 	ts.Check(err)
@@ -45,7 +52,7 @@ func printStore(ts *testscript.TestScript, neg bool, args []string) {
 	}
 	// Always set stdout, even to nothing.
 	out := ts.Stdout()
-	path := ts.MkAbs("home/Library/Application Support/zk/zk.db")
+	path := databasePath(ts)
 	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
 		_, err = io.WriteString(out, "")
 		ts.Check(err)

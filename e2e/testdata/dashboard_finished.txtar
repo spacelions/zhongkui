@@ -5,13 +5,17 @@
 env HOME=$WORK/home
 env TZ=UTC
 env LINEAR_API_KEY=lin_api_fake_env
-env GITHUB_TOKEN=token-for-tests
-github respond 200 '{"data":{"repository":{"pullRequests":{"pageInfo":{},"nodes":[]}}}}'
+env FAKE_GH_TOKEN=token-for-tests
+env FAKE_GH_HOSTS=127.0.0.1
+github respond 200 '{"data":{"repository":{"open":{"pageInfo":{},"nodes":[]},"recent":{"pageInfo":{},"nodes":[]}}}}'
 exec git init -q zhongkui
 exec git -C zhongkui remote add origin git@github.com:spacelions/zhongkui.git
 
-linear answers projects.json all.json
+linear answers projects.json
 exitcode 0 zk dashboard add zhongkui --project zhongkui
+linear answers all.json
+exitcode 0 zk dashboard
+exitcode 0 zk dashboard stop
 linear requests
 
 # Five issues are no longer unfinished ones of the project. zk asks for them
@@ -19,7 +23,7 @@ linear requests
 # SPA-2.
 linear answers one.json gone.json
 exitcode 0 zk dashboard
-cmp stdout list.txt
+cmpenv stdout list.txt
 linear requests
 cp stdout requests.txt
 grep '"archived": true' requests.txt
@@ -36,21 +40,23 @@ stdout '^issues: i5\|SPA-5\|p1\|finished\|'
 stdout '^issues: i7\|SPA-7\|p1\|finished\|'
 
 # None of them is asked for again.
+exitcode 0 zk dashboard stop
 linear requests
 linear answers one.json
 exitcode 0 zk dashboard
-cmp stdout list.txt
+cmpenv stdout list.txt
 linear requests
 ! stdout '"i[1-57]"'
 
 # After remove, an issue is not followed: it stays open in the store, which
-# follows nothing, and leaves the list. With nothing followed, zk asks Linear
-# nothing.
+# follows nothing, and leaves the list. With nothing followed, the service
+# that runs on asks Linear nothing.
 exitcode 0 zk dashboard remove zhongkui
 linear requests
-exitcode 0 zk dashboard
-stdout '^zk follows nothing yet\.'
-! stdout 'SPA-'
+exec sleep 2
+exitcode 2 zk dashboard
+stderr '^zk: no projects added: type zk dashboard add in a repository''s folder$'
+! stdout .
 linear requests
 ! stdout .
 store
@@ -58,17 +64,22 @@ store
 stdout '^issues: i6\|SPA-6\|p1\|\|'
 stdout '^issues: i1\|SPA-1\|p1\|finished\|'
 
-# add again asks by ID about the stored open issues of the project that zk did
-# not follow meanwhile.
+# After add again, the stored open issues of the project that zk did not follow
+# meanwhile are asked for by ID.
 linear answers projects.json none.json six.json
 exitcode 0 zk dashboard add zhongkui --project zhongkui
+exitcode 0 zk dashboard
 linear requests
 stdout '"i6"'
 ! stdout '"i1"'
 store
 stdout '^issues: i6\|SPA-6\|p1\|finished\|'
 
+-- keychain/zk:linear --
+lin_api_fake_kept
 -- list.txt --
+zk's background service runs, version $ZK_VERSION. It asks Linear every 2m0s and GitHub every 1m0s.
+
 zk follows spacelions/zhongkui with the Linear project zhongkui
 
 SPA-6  zhongkui  Todo    Stays

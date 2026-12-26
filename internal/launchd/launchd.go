@@ -1,0 +1,209 @@
+// Package launchd starts and stops zk's background service through macOS's
+// launchd, which keeps it running, starting it again when it ends, until it is
+// told to stop. It writes the agent's file and calls launchctl, and decides
+// nothing about when to.
+//
+// The agent runs zk dashboard run with HOME and a PATH of the system's folders
+// after gh's, since launchd passes on nothing from the shell. Both are written
+// down when the agent is started, so after gh or zk moves it has to be stopped
+// and started again.
+package launchd
+
+import (
+	"context"
+	"encoding/xml"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"text/template"
+	"time"
+)
+
+// label is the agent's name, which its file and launchctl know it by.
+const label = "com.spacelions.zk"
+
+// stopWithin is how long launchd may take to stop the agent.
+const stopWithin = 30 * time.Second
+
+// The exit codes of launchctl bootout that Stop knows: the agent is not loaded,
+// and it is still being stopped.
+const (
+	noSuchProcess = 3
+	inProgress    = 36
+)
+
+// systemPath is where macOS's own programs are.
+const systemPath = "/usr/bin:/bin:/usr/sbin:/sbin"
+
+// Agent is the service that launchd is to run.
+type Agent struct {
+	// Home is the user's home folder, the service's HOME.
+	Home string
+	// Program is the path of the zk to run.
+	Program string
+	// Log is the file that the service's standard error goes to.
+	Log string
+}
+
+// plist is the text of the agent's file.
+var plist = template.Must(template.New("plist").Funcs(template.FuncMap{
+	"xml": escaped,
+}).Parse(`<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
+  "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>{{xml .Label}}</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>{{xml .Program}}</string>
+    <string>dashboard</string>
+    <string>run</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>HOME</key>
+    <string>{{xml .Home}}</string>
+    <key>PATH</key>
+    <string>{{xml .Path}}</string>
+  </dict>
+  <key>KeepAlive</key>
+  <true/>
+  <key>StandardErrorPath</key>
+  <string>{{xml .Log}}</string>
+  <key>Umask</key>
+  <integer>63</integer>
+</dict>
+</plist>
+`))
+
+// escaped returns text as it is written inside an element of XML.
+func escaped(text string) (string, error) {
+	var b strings.Builder
+	err := xml.EscapeText(&b, []byte(text))
+	return b.String(), err
+}
+
+// path returns the service's PATH: the folder of the gh that is found now,
+// when one is, and the system's.
+func path() string {
+	gh, err := exec.LookPath("gh")
+	if err != nil {
+		return systemPath
+	}
+	return filepath.Dir(gh) + ":" + systemPath
+}
+
+// Start stops the agent that runs, if one does, and starts agent.
+func Start(ctx context.Context, agent Agent) error {
+	if err := Stop(ctx, agent.Home); err != nil {
+		return err
+	}
+	var text strings.Builder
+	err := plist.Execute(&text, struct {
+		Agent
+		Label, Path string
+	}{agent, label, path()})
+	if err == nil {
+		err = os.MkdirAll(filepath.Dir(agent.Log), 0o700)
+	}
+	agents := agentsFolder(agent.Home)
+	if err == nil {
+		err = os.MkdirAll(agents, 0o700)
+	}
+	if err == nil {
+		err = write(agents, label+".plist", text.String())
+	}
+	if err != nil {
+		return fmt.Errorf("writing the agent of zk's background service: %w",
+			err)
+	}
+	file := filepath.Join(agents, label+".plist")
+	code, words, err := launchctl(ctx, "bootstrap", domain(), file)
+	if err == nil && code != 0 {
+		err = fmt.Errorf("launchctl: exit code %d: %s", code, words)
+	}
+	if err != nil {
+		return fmt.Errorf("starting zk's background service: %w", err)
+	}
+	return nil
+}
+
+// Stop stops the agent of the user whose home folder home is, and returns once
+// it has ended. It takes the agent's file away, so it stays stopped.
+func Stop(ctx context.Context, home string) error {
+	if !filepath.IsAbs(home) {
+		return errors.New("HOME is not set to an absolute path: zk keeps " +
+			"its background service's agent in the user's Library")
+	}
+	err := bootOut(ctx)
+	if err == nil {
+		err = os.Remove(filepath.Join(agentsFolder(home), label+".plist"))
+		if errors.Is(err, fs.ErrNotExist) {
+			err = nil
+		}
+	}
+	if err != nil {
+		return fmt.Errorf("stopping zk's background service: %w", err)
+	}
+	return nil
+}
+
+// bootOut tells launchd to stop the agent until it says that it has none.
+func bootOut(ctx context.Context) error {
+	ctx, cancel := context.WithTimeoutCause(ctx, stopWithin,
+		fmt.Errorf("launchd still has it after %v", stopWithin))
+	defer cancel()
+	for {
+		code, words, err := launchctl(ctx, "bootout", domain()+"/"+label)
+		switch {
+		case ctx.Err() != nil:
+			return context.Cause(ctx)
+		case err != nil:
+			return err
+		case code == noSuchProcess:
+			return nil
+		case code == inProgress:
+			<-time.After(50 * time.Millisecond)
+		case code != 0:
+			return fmt.Errorf("launchctl: exit code %d: %s", code, words)
+		}
+	}
+}
+
+// launchctl runs launchctl, and returns its exit code and what it said.
+func launchctl(ctx context.Context, args ...string) (int, string, error) {
+	out, err := exec.CommandContext(ctx, "launchctl", args...).CombinedOutput()
+	words := strings.TrimSpace(string(out))
+	if exit, ok := errors.AsType[*exec.ExitError](err); ok {
+		return exit.ExitCode(), words, nil
+	}
+	return 0, words, err
+}
+
+// domain is launchd's name for the user's own agents.
+func domain() string {
+	return "gui/" + strconv.Itoa(os.Getuid())
+}
+
+// agentsFolder is where the user's agents are.
+func agentsFolder(home string) string {
+	return filepath.Join(home, "Library", "LaunchAgents")
+}
+
+// write writes text to the file name in dir, which only the user may read.
+func write(dir, name, text string) error {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	return errors.Join(
+		root.WriteFile(name, []byte(text), 0o600), root.Close(),
+	)
+}

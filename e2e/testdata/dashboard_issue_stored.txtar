@@ -7,21 +7,30 @@
 env HOME=$WORK/home
 env TZ=UTC
 env LINEAR_API_KEY=lin_api_fake_env
-env GITHUB_TOKEN=token-for-tests
-github respond 200 '{"data":{"repository":{"pullRequests":{"pageInfo":{},"nodes":[]}}}}'
+env FAKE_GH_TOKEN=token-for-tests
+env FAKE_GH_HOSTS=127.0.0.1
+github respond 200 '{"data":{"repository":{"open":{"pageInfo":{},"nodes":[]},"recent":{"pageInfo":{},"nodes":[]}}}}'
 exec git init -q zhongkui
 exec git -C zhongkui remote add origin git@github.com:spacelions/zhongkui.git
 
-# The list of comments of SPA-7 goes on, so zk asks for it again alone.
-linear answers projects.json cut.json whole.json
+linear answers projects.json
 exitcode 0 zk dashboard add zhongkui --project zhongkui
+
+# The list of comments of SPA-7 goes on, so zk asks for it again alone.
+linear requests
+linear answers cut.json whole.json
+exitcode 0 zk dashboard
+cmpenv stdout list.txt
+! stderr .
 linear requests
 stdout '"each": 250'
 stdout '"first": 1\n'
 
+# The same again, with the issue stored.
+exitcode 0 zk dashboard stop
 linear answers cut.json whole.json
 exitcode 0 zk dashboard
-cmp stdout list.txt
+cmpenv stdout list.txt
 ! stderr .
 
 # The whole answer is stored.
@@ -45,20 +54,25 @@ stdout '"body":"two\\nlines","createdAt":"2026-12-24T12:00:00Z","user":\{"name":
 stdout '"body":"from outside","createdAt":"2026-12-23T12:00:00Z",.*"externalUser":\{"name":"guest"\}'
 stdout '"body":"of nobody","createdAt":"2026-12-22T12:00:00Z"'
 
-# An issue that zk cannot get whole: the store is not changed, but for when
-# GitHub, which answers, last did.
-store
+# An issue that zk cannot get whole: what is stored of Linear is not changed.
 cp stdout store.txt
-exec grep -v '^state: github[|]' store.txt
+exec grep -v '^state:' store.txt
 cp stdout before.txt
+exec sh -c 'grep "^state: linear|" store.txt | grep -o "\"answered\":\"[^\"]*\""'
+cp stdout answered.txt
+exitcode 0 zk dashboard stop
 linear answers cut.json cut.json
 exitcode 0 zk dashboard
 stdout '^Linear gave no answer: asking Linear for issues: cannot get all of SPA-7 $'
 store
 cp stdout store.txt
-exec grep -v '^state: github[|]' store.txt
+exec grep -v '^state:' store.txt
 cmp stdout before.txt
+exec sh -c 'grep "^state: linear|" store.txt | grep -o "\"answered\":\"[^\"]*\""'
+cmp stdout answered.txt
 
+-- keychain/zk:linear --
+lin_api_fake_kept
 -- projects.json --
 {"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[{"id":"p1","name":"zhongkui"}]}}}
 -- cut.json --
@@ -76,6 +90,8 @@ cmp stdout before.txt
 {"body":"from outside","createdAt":"2026-12-23T12:00:00Z","externalUser":{"name":"guest"}},
 {"body":"of nobody","createdAt":"2026-12-22T12:00:00Z"}]}}]}}}
 -- list.txt --
+zk's background service runs, version $ZK_VERSION. It asks Linear every 2m0s and GitHub every 1m0s.
+
 zk follows spacelions/zhongkui with the Linear project zhongkui
 
 SPA-7  zhong kui  Back log  2026-12-25 22:34  A title SPA-99  forged[2J

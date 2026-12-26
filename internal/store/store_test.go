@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 )
 
 // opened returns the store in home.
@@ -39,10 +38,12 @@ func TestAnswerComesBack(t *testing.T) {
 	s := opened(t, t.TempDir())
 	want := answer{Title: "First", Comments: [2]string{"one", "two"}}
 	err := s.Follow(ctx, "o/r",
-		[]Followed{{Repository: "o/r", Project: "p", Name: "one"}},
-		IssueAnswer([]Issue{
+		[]Followed{{Repository: "o/r", Project: "p", Name: "one"}})
+	if err == nil {
+		err = s.KeepLook(ctx, Linear, Look{}, IssueAnswer([]Issue{
 			{ID: "a", Identifier: "SPA-1", Project: "p", Answer: want},
-		}, time.Now()))
+		}))
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,10 +82,10 @@ func TestWriteAllOrNothing(t *testing.T) {
 	for name, last := range map[string]change{
 		"not SQL":         {statement: "nonsense"},
 		"not JSON":        {`select ?`, []any{document{func() {}}}},
-		"an empty ID":     kept([]Issue{{}}, time.Now())[1],
+		"an empty ID":     kept([]Issue{{}})[0],
 		"a missing value": {`insert into state values ('x', null)`, nil},
 	} {
-		all := append(kept([]Issue{good}, time.Now()), last)
+		all := append(kept([]Issue{good}), rowChange(Linear, Look{}), last)
 		if err := s.write(ctx, all...); err == nil {
 			t.Error(name, "went through")
 		}
@@ -97,7 +98,7 @@ func TestWriteAllOrNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	all := append(kept([]Issue{good}, time.Now()),
+	all := append(kept([]Issue{good}), rowChange(Linear, Look{}),
 		change{statement: `insert into c values (1)`})
 	err = s.write(ctx, all...)
 	if err == nil || !strings.Contains(err.Error(), s.path) {
@@ -149,15 +150,23 @@ func TestOpenPrivate(t *testing.T) {
 // damaged, or cannot be made, is an error.
 func TestOpen(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "a?b#c%20d")
-	opened(t, home)
+	s := opened(t, home)
 	dir := filepath.Join(home, "Library", "Application Support", "zk")
 	files, err := filepath.Glob(filepath.Join(dir, "*"))
 	info, statErr := os.Stat(dir)
 	database := filepath.Join(dir, "zk.db")
-	want := []string{filepath.Join(dir, "migrate.lock"), database}
+	// The last two are the files that WAL mode keeps beside an open database.
+	want := []string{
+		filepath.Join(dir, "migrate.lock"), database,
+		database + "-shm", database + "-wal",
+	}
 	if err != nil || statErr != nil || info.Mode().Perm() != 0o700 ||
 		!slices.Equal(files, want) {
 		t.Fatal(files, info, err, statErr)
+	}
+	// Closing it takes those two away: what they hold would hide the damage.
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
 	}
 	damaged := []byte(strings.Repeat("no database ", 200))
 	if err := os.WriteFile(database, damaged, 0o600); err != nil {

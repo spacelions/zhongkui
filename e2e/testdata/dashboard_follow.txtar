@@ -7,24 +7,25 @@
 env HOME=$WORK/home
 env TZ=UTC
 env LINEAR_API_KEY=lin_api_fake_env
-env GITHUB_TOKEN=token-for-tests
-github respond 200 '{"data":{"repository":{"pullRequests":{"pageInfo":{},"nodes":[]}}}}'
+env FAKE_GH_TOKEN=token-for-tests
+env FAKE_GH_HOSTS=127.0.0.1
+github respond 200 '{"data":{"repository":{"open":{"pageInfo":{},"nodes":[]},"recent":{"pageInfo":{},"nodes":[]}}}}'
 exec git init -q zhongkui
 exec git -C zhongkui remote add origin git@github.com:spacelions/zhongkui.git
 exec git init -q infra
 exec git -C infra remote add origin https://github.com/spacelions/infra
 
 # Nothing is followed: zk says how to add, and asks Linear nothing.
-exitcode 0 zk dashboard
-cmp stdout nothing.txt
-! stderr .
+exitcode 2 zk dashboard
+cmp stderr nothing.txt
+! stdout .
 linear requests
 ! stdout .
 
 # The current folder. Issue a links two pull requests and counts once; d is in
 # no project.
 cd zhongkui
-linear answers $WORK/links.json $WORK/open.json
+linear answers $WORK/links.json
 exitcode 0 zk dashboard add
 cmp stdout $WORK/added.txt
 ! stderr .
@@ -34,16 +35,17 @@ stdout '"url": "//github.com/spacelions/zhongkui/pull/"'
 
 # A folder named after the command. Two projects have as many: the first by
 # name is taken.
-linear answers tie.json open.json
+linear answers tie.json
 exitcode 0 zk dashboard add infra
 cmp stdout tied.txt
 
 linear answers open.json
 exitcode 0 zk dashboard
-cmp stdout both.txt
+cmpenv stdout both.txt
+exitcode 0 zk dashboard stop
 
 # Typed again, add replaces the repository's projects.
-linear answers moved.json open.json
+linear answers moved.json
 exitcode 0 zk dashboard add zhongkui
 stdout '^zk follows spacelions/zhongkui with the Linear project next$'
 stdout '^1 of the 1 issues that link its pull requests are in that project\.$'
@@ -66,8 +68,8 @@ linear requests
 ! stdout .
 exitcode 0 zk dashboard remove infra
 stdout '^zk does not follow spacelions/infra now\.$'
-exitcode 0 zk dashboard
-cmp stdout nothing.txt
+exitcode 2 zk dashboard
+cmp stderr nothing.txt
 store
 ! stdout '^following:'
 stdout '^issues: i1\|SPA-1\|p1\|\|'
@@ -86,8 +88,10 @@ stderr '^zk: git remote: .*origin'
 exitcode 2 zk dashboard add no-such-folder
 stderr '^zk: git remote: .*no-such-folder'
 
+-- keychain/zk:linear --
+lin_api_fake_kept
 -- nothing.txt --
-zk follows nothing yet. Type zk dashboard add in a repository's folder, or name the folder after it.
+zk: no projects added: type zk dashboard add in a repository's folder
 -- added.txt --
 zk follows spacelions/zhongkui with the Linear project zhongkui
 2 of the 4 issues that link its pull requests are in that project.
@@ -95,6 +99,8 @@ zk follows spacelions/zhongkui with the Linear project zhongkui
 zk follows spacelions/infra with the Linear project infra
 1 of the 2 issues that link its pull requests are in that project.
 -- both.txt --
+zk's background service runs, version $ZK_VERSION. It asks Linear every 2m0s and GitHub every 1m0s.
+
 zk follows spacelions/infra with the Linear project infra
 zk follows spacelions/zhongkui with the Linear project zhongkui
 

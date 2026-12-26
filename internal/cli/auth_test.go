@@ -18,10 +18,11 @@ import (
 	"github.com/spacelions/zhongkui/internal/testutil"
 )
 
-// TestMain puts the fake security first on PATH before any test runs, so none
-// can reach the machine's own keychain.
+// TestMain puts the fake security, gh and launchctl first on PATH before any
+// test runs, so none can reach the machine's own keychain or login, or start a
+// real agent.
 func TestMain(m *testing.M) {
-	os.Exit(testutil.RunWithFakeSecurity(m))
+	os.Exit(testutil.RunWithFakes(m))
 }
 
 // failingWriter is a standard output that cannot be written to.

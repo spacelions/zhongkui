@@ -2,7 +2,9 @@ package cli
 
 import (
 	"errors"
+	"os/signal"
 	"strings"
+	"syscall"
 	"text/tabwriter"
 	"text/template"
 	"time"
@@ -11,6 +13,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/spacelions/zhongkui/internal/dashboard"
+	"github.com/spacelions/zhongkui/internal/service"
 )
 
 // printed is what zk dashboard and zk dashboard add print. Every text in the
@@ -20,15 +23,15 @@ var printed = template.Must(template.New("").Parse(
 		`with the Linear project {{.Name}}
 {{end}}{{end}}` +
 
-		`{{define "dashboard"}}{{range .Failures}}` +
-		`{{.Service}} gave no answer: {{.Reason}}
+		`{{define "dashboard"}}zk's background service runs, version ` +
+		`{{.Version}}. It asks Linear every {{.LinearEvery}} and GitHub ` +
+		`every {{.GitHubEvery}}.
+
+{{range .Failures}}{{.Service}} gave no answer: {{.Reason}}
 {{if .Since}}Its {{.Kind}} below are from {{.Since}}, when it last did.` +
 		`{{else}}zk has no {{.Kind}} from it yet.{{end}}
 
-{{end}}{{template "follows" .Following}}{{if not .Following}}` +
-		`zk follows nothing yet. Type zk dashboard add in a repository's ` +
-		`folder, or name the folder after it.
-{{end}}{{if .Rows}}
+{{end}}{{template "follows" .Following}}{{if .Rows}}
 {{range .Rows}}{{.}}
 {{end}}{{end}}{{end}}` +
 
@@ -46,7 +49,11 @@ var printed = template.Must(template.New("").Parse(
 
 // screen is what zk dashboard prints.
 type screen struct {
-	// Failures are the services that gave no answer this time.
+	// Version is that of the background service, and LinearEvery and
+	// GitHubEvery are how often it asks.
+	Version                  string
+	LinearEvery, GitHubEvery time.Duration
+	// Failures are the services that gave no answer the last time.
 	Failures  []failureScreen
 	Following []dashboard.Followed
 	// Rows are the lines of the list, their cells parted by tabs.
@@ -57,8 +64,9 @@ type screen struct {
 // answers, and when it last gave one, or "".
 type failureScreen struct{ Service, Reason, Kind, Since string }
 
-// newDashboard builds zk dashboard and its commands, which run flow.
-func newDashboard(flow dashboard.Flow) *cobra.Command {
+// newDashboard builds zk dashboard and its commands, which run flow, and, for
+// the hidden zk dashboard run, the background service.
+func newDashboard(flow dashboard.Flow, run service.Flow) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "dashboard",
 		Short: "List every open issue and pull request",
@@ -66,23 +74,65 @@ func newDashboard(flow dashboard.Flow) *cobra.Command {
 			"projects that zk follows, the latest status change first, and " +
 			"every open pull request of its repositories on GitHub, the latest " +
 			"update first.\n\n" +
-			"zk asks Linear and GitHub when you type the command, Linear with " +
-			"the key that zk auth keeps, or the one in LINEAR_API_KEY, and " +
-			"GitHub with the token that gh has, or the one in GITHUB_TOKEN. " +
-			"It only reads from them, and writes the answers down in " +
-			"Library/Application Support/zk in your home folder. When one " +
-			"gives no answer, zk says why, and shows what it knew last.",
+			"zk's background service asks Linear every 2 minutes and GitHub " +
+			"every minute, and writes the answers down in " +
+			"Library/Application Support/zk in your home folder. zk dashboard " +
+			"starts it when it does not run, and shows what is written down; " +
+			"zk dashboard stop stops it. It only reads from Linear and GitHub, " +
+			"Linear with the key that zk auth login keeps and GitHub with the " +
+			"token that gh has: it does not see LINEAR_API_KEY or " +
+			"GITHUB_TOKEN. When one gives no answer, zk says why, and shows " +
+			"what it knew last. The service logs to " +
+			"Library/Logs/zk/service.log.\n\n" +
+			"After you install or move gh or zk, type zk dashboard stop and " +
+			"then zk dashboard.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			view, err := flow.Look(cmd.Context())
+			view, err := flow.Show(cmd.Context())
 			if err != nil {
 				return cleaned(err)
 			}
 			return show(cmd, "dashboard", screenOf(view))
 		},
 	}
-	cmd.AddCommand(newAdd(flow), newRemove(flow))
+	cmd.AddCommand(newAdd(flow), newRemove(flow), newStop(flow), newRun(run))
 	return cmd
+}
+
+// newStop builds zk dashboard stop.
+func newStop(flow dashboard.Flow) *cobra.Command {
+	return &cobra.Command{
+		Use:   "stop",
+		Short: "Stop the background service",
+		Long: "zk dashboard stop stops zk's background service, which stays " +
+			"stopped until zk dashboard starts it again.",
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if err := flow.Stop(cmd.Context()); err != nil {
+				return cleaned(err)
+			}
+			return say(cmd, "zk's background service is stopped. "+
+				"zk dashboard starts it again.")
+		},
+	}
+}
+
+// newRun builds zk dashboard run, which launchd runs.
+func newRun(flow service.Flow) *cobra.Command {
+	return &cobra.Command{
+		Use:    "run",
+		Short:  "Run the background service",
+		Hidden: true,
+		Args:   cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			ctx, stop := signal.NotifyContext(cmd.Context(), syscall.SIGTERM)
+			defer stop()
+			if err := flow.Run(ctx, cmd.ErrOrStderr()); err != nil {
+				return cleaned(err)
+			}
+			return nil
+		},
+	}
 }
 
 // newAdd builds zk dashboard add.
@@ -150,16 +200,19 @@ func show(cmd *cobra.Command, name string, data any) error {
 
 // screenOf lays out view.
 func screenOf(view dashboard.View) screen {
-	s := screen{Following: cleanedFollowing(view.Following)}
-	if err := view.LinearFailure; err != nil {
+	s := screen{
+		Version:     line(view.Service.Version),
+		LinearEvery: service.LinearEvery, GitHubEvery: service.GitHubEvery,
+		Following: cleanedFollowing(view.Following),
+	}
+	if why := view.Linear.Failure; why != "" {
 		s.Failures = append(s.Failures, failureScreen{
-			"Linear", line(err.Error()), "issues", at(view.Linear.Answered),
+			"Linear", line(why), "issues", at(view.Linear.Answered),
 		})
 	}
-	if err := view.GitHubFailure; err != nil {
+	if why := view.GitHub.Failure; why != "" {
 		s.Failures = append(s.Failures, failureScreen{
-			"GitHub", line(err.Error()), "pull requests",
-			at(view.GitHub.Answered),
+			"GitHub", line(why), "pull requests", at(view.GitHub.Answered),
 		})
 	}
 	for _, i := range view.Issues {

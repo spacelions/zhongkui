@@ -3,7 +3,6 @@ package store
 import (
 	"slices"
 	"testing"
-	"time"
 )
 
 // odd would end a statement that took it as its own text, and start another.
@@ -21,15 +20,21 @@ func TestOddValues(t *testing.T) {
 	following := []Followed{
 		{Repository: repository, Project: project, Name: odd},
 	}
-	err := s.Follow(ctx, repository, following,
-		IssueAnswer([]Issue{
-			{ID: "a" + odd, Identifier: identifier, Project: project, Answer: want},
-			{ID: "b", Identifier: "SPA-2", Closed: odd, Answer: want},
-		}, time.Now()),
-		PullRequestAnswer([]PullRequest{
-			{Repository: repository, Number: 1, Answer: want},
-			{Repository: repository, Number: 2, Closed: odd, Answer: want},
-		}, time.Now()))
+	err := s.Follow(ctx, repository, following)
+	if err == nil {
+		err = s.KeepLook(ctx, Linear, Look{Following: following, Failure: odd},
+			IssueAnswer([]Issue{
+				{
+					ID: "a" + odd, Identifier: identifier, Project: project,
+					Answer: want,
+				},
+				{ID: "b", Identifier: "SPA-2", Closed: odd, Answer: want},
+			}),
+			PullRequestAnswer([]PullRequest{
+				{Repository: repository, Number: 1, Answer: want},
+				{Repository: repository, Number: 2, Closed: odd, Answer: want},
+			}))
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,9 +77,10 @@ func checkNoNUL(t *testing.T, s Store, project, repository string) {
 	_, lookedUp := ReadOpenIssues[answer](ctx, s, []string{project + "\x00"})
 	_, asked := ReadOpenPullRequests[answer](ctx, s, []string{repository + "\x00"})
 	for name, err := range map[string]error{
-		"an issue": s.Keep(ctx, []Issue{{ID: "c\x00"}}, time.Now()),
-		"a pull request": s.KeepPullRequests(ctx,
-			[]PullRequest{{Repository: "o/r\x00", Number: 3}}, time.Now()),
+		"an issue": s.KeepLook(ctx, Linear, Look{},
+			IssueAnswer([]Issue{{ID: "c\x00"}})),
+		"a pull request": s.KeepLook(ctx, GitHub, Look{},
+			PullRequestAnswer([]PullRequest{{Repository: "o/r\x00", Number: 3}})),
 		"a project looked up":    lookedUp,
 		"a repository looked up": asked,
 	} {

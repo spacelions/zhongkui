@@ -6,22 +6,25 @@
 env HOME=$WORK/home
 env TZ=UTC
 env LINEAR_API_KEY=lin_api_fake_env
-env GITHUB_TOKEN=token-for-tests
+env FAKE_GH_TOKEN=token-for-tests
+env FAKE_GH_HOSTS=127.0.0.1
+linear on 'issues(' none.json
 exec git init -q zhongkui
 exec git -C zhongkui remote add origin git@github.com:spacelions/zhongkui.git
 
-linear answers projects.json none.json
-github answers all.json
+linear answers projects.json
 exitcode 0 zk dashboard add zhongkui --project zhongkui
+github answers marks-all.json all.json
+exitcode 0 zk dashboard
+exitcode 0 zk dashboard stop
 github requests
 
 # Four are not among the open ones. zk asks for them by their IDs, in one
 # question. GitHub does not return the one that is gone, and one that slipped
 # between two pages comes back open.
-linear answers none.json
-github answers open.json left.json
+github answers marks-one.json left.json
 exitcode 0 zk dashboard
-cmp stdout list.txt
+cmpenv stdout list.txt
 ! stderr .
 github requests
 cp stdout requests.txt
@@ -31,25 +34,27 @@ grep '"ids": \[\n +"a2",\n +"a3",\n +"a4",\n +"a5"\n +\]' requests.txt
 
 store
 stdout '^pull_requests: spacelions/zhongkui\|1\|\|'
-stdout '^pull_requests: spacelions/zhongkui\|2\|merged\|.*"state":"MERGED"'
+stdout '^pull_requests: spacelions/zhongkui\|2\|merged\|.*"state":"MERGED".*"mergeCommit":\{"statusCheckRollup":\{"contexts":\{"totalCount":1,"nodes":\[\{"name":"after the merge"'
 stdout '^pull_requests: spacelions/zhongkui\|3\|closed\|.*"state":"CLOSED"'
 stdout '^pull_requests: spacelions/zhongkui\|4\|gone from GitHub\|.*"title":"Gone".*"state":"GONE"'
 stdout '^pull_requests: spacelions/zhongkui\|5\|\|'
 
 # None of the finished ones is asked for again.
-linear answers none.json
-github answers open.json slipped.json
+exitcode 0 zk dashboard stop
+github answers marks-one.json slipped.json
 exitcode 0 zk dashboard
-cmp stdout list.txt
+cmpenv stdout list.txt
 github requests
 stdout '"ids": \[\n +"a5"\n +\]'
 
 # After remove, what is open is not followed: the store follows nothing and the
-# list does not show it. What was finished stays so, and zk asks GitHub
-# nothing.
+# list does not show it. What was finished stays so, and the service that runs
+# on asks GitHub nothing.
 exitcode 0 zk dashboard remove zhongkui
 github requests
-exitcode 0 zk dashboard
+exec sleep 2
+exitcode 2 zk dashboard
+stderr '^zk: no projects added'
 ! stdout 'zhongkui#'
 github requests
 ! stdout .
@@ -58,33 +63,37 @@ store
 stdout '^pull_requests: spacelions/zhongkui\|1\|\|'
 stdout '^pull_requests: spacelions/zhongkui\|2\|merged\|'
 
-# add asks by ID about the stored open ones of the repository, which zk did not
-# follow meanwhile.
-linear answers projects.json none.json
-github answers open.json slipped-closed.json
+# After add again, the stored open ones of the repository, which zk did not
+# follow meanwhile, are asked for by ID.
+linear answers projects.json
+github answers marks-one.json slipped-closed.json
 exitcode 0 zk dashboard add zhongkui --project zhongkui
+exitcode 0 zk dashboard
 github requests
-stdout '"ids": \[\n +"a5"\n +\]'
+stdout '"a5"\n +\]'
 store
 stdout '^pull_requests: spacelions/zhongkui\|5\|closed\|'
 
+-- keychain/zk:linear --
+lin_api_fake_kept
 -- projects.json --
 {"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[{"id":"p1","name":"zhongkui"}]}}}
 -- none.json --
 {"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}
+-- marks-all.json --
+{"data":{"repository":{"open":{"pageInfo":{"hasNextPage":false},"nodes":[{"id":"a1"},{"id":"a2"},{"id":"a3"},{"id":"a4"},{"id":"a5"}]},"recent":{"pageInfo":{},"nodes":[]}}}}
 -- all.json --
-{"data":{"repository":{"pullRequests":{"pageInfo":{"hasNextPage":false},"nodes":[
+{"data":{"nodes":[
 {"id":"a1","number":1,"title":"Stays","state":"OPEN","mergeable":"MERGEABLE","mergeStateStatus":"CLEAN","repository":{"nameWithOwner":"spacelions/zhongkui"}},
 {"id":"a2","number":2,"title":"Merged","state":"OPEN","repository":{"nameWithOwner":"spacelions/zhongkui"}},
 {"id":"a3","number":3,"title":"Closed","state":"OPEN","repository":{"nameWithOwner":"spacelions/zhongkui"}},
 {"id":"a4","number":4,"title":"Gone","state":"OPEN","repository":{"nameWithOwner":"spacelions/zhongkui"}},
-{"id":"a5","number":5,"title":"Slips","state":"OPEN","repository":{"nameWithOwner":"spacelions/zhongkui"}}]}}}}
--- open.json --
-{"data":{"repository":{"pullRequests":{"pageInfo":{"hasNextPage":false},"nodes":[
-{"id":"a1","number":1,"title":"Stays","state":"OPEN","mergeable":"MERGEABLE","mergeStateStatus":"CLEAN","repository":{"nameWithOwner":"spacelions/zhongkui"}}]}}}}
+{"id":"a5","number":5,"title":"Slips","state":"OPEN","repository":{"nameWithOwner":"spacelions/zhongkui"}}]}}
+-- marks-one.json --
+{"data":{"repository":{"open":{"pageInfo":{"hasNextPage":false},"nodes":[{"id":"a1"}]},"recent":{"pageInfo":{},"nodes":[]}}}}
 -- left.json --
 {"data":{"nodes":[
-{"id":"a2","number":2,"title":"Merged","state":"MERGED","repository":{"nameWithOwner":"spacelions/zhongkui"}},
+{"id":"a2","number":2,"title":"Merged","state":"MERGED","repository":{"nameWithOwner":"spacelions/zhongkui"},"mergeCommit":{"statusCheckRollup":{"contexts":{"totalCount":1,"nodes":[{"name":"after the merge"}]}}}},
 {"id":"a3","number":3,"title":"Closed","state":"CLOSED","repository":{"nameWithOwner":"spacelions/zhongkui"}},
 null,
 {"id":"a5","number":5,"title":"Slips","state":"OPEN","repository":{"nameWithOwner":"spacelions/zhongkui"}}]},
@@ -96,6 +105,8 @@ null,
 {"data":{"nodes":[
 {"id":"a5","number":5,"title":"Slips","state":"CLOSED","repository":{"nameWithOwner":"spacelions/zhongkui"}}]}}
 -- list.txt --
+zk's background service runs, version $ZK_VERSION. It asks Linear every 2m0s and GitHub every 1m0s.
+
 zk follows spacelions/zhongkui with the Linear project zhongkui
 
 zhongkui#1  a deleted account  Open    Stays
