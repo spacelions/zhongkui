@@ -122,9 +122,9 @@ func (c Client) marks(
 }
 
 // changed asks GitHub in full for each pull request whose mark in seen is not
-// the one in before, and for those of stored, the stored open ones, that have no
-// mark: they were probably merged or closed a while ago. One that GitHub does
-// not return loses its mark in seen, so it is asked for again.
+// the one in before, and for those of stored, the stored open ones, that have
+// no mark: they were probably merged or closed a while ago. One that GitHub
+// does not return loses its mark in seen, so it is asked for again.
 func (c Client) changed(
 	ctx context.Context, seen, before map[string]string, stored []PullRequest,
 ) ([]PullRequest, error) {
