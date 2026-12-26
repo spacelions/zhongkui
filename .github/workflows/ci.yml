@@ -375,14 +375,15 @@ jobs:
       - name: Unit tests
         shell: nix develop -c bash -euo pipefail {0}
         # Every package but e2e, which runs next. -race fails the step on a
-        # data race that these tests run into. -coverprofile also lists
-        # packages that have no tests, at 0%. -count=1 runs the tests even
-        # when the restored cache holds results from an earlier run, which
-        # go test would otherwise print as (cached) instead.
+        # data race that these tests run into, and GORACE= clears the
+        # detector's options, which can hide its reports. -coverprofile also
+        # lists packages that have no tests, at 0%. -count=1 runs the tests
+        # even when the restored cache holds results from an earlier run,
+        # which go test would otherwise print as (cached) instead.
         run: |
           list=$(go list ./... | grep -v -x 'github.com/spacelions/zhongkui/e2e')
           mapfile -t pkgs <<< "$list"
-          go test -count=1 -race -cover -coverpkg=./... \
+          GORACE= go test -count=1 -race -cover -coverpkg=./... \
             -coverprofile="$RUNNER_TEMP/unit.out" "${pkgs[@]}"
       - name: End-to-end tests
         shell: nix develop -c bash -euo pipefail {0}

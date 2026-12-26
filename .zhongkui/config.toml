@@ -26,7 +26,10 @@
 #   runs no test and leaves the end-to-end coverage data empty.
 # - test runs with the race detector (-race), so a data race that a test runs
 #   into fails it. The zk that the end-to-end tests build does not have it.
-#   Keep -race on the unit tests when M4 changes the command.
+#   GORACE= clears the detector's options, which can hide every report, and
+#   -count=1 keeps go test from replaying a pass cached while they were
+#   hidden, since the cache does not look at GORACE. Keep all three on the
+#   unit tests when M4 changes the command.
 # - gitleaks scans only the current commit's history (--log-opts), not the
 #   other branches in the clone. --text scans files that git takes for
 #   binary, -m scans what merge commits change, and --ignore-gitleaks-allow
@@ -46,7 +49,7 @@
 [commands]
 build = "go build ./..."
 lint = "golangci-lint run ./..."
-test = "go test -race ./..."
+test = "GORACE= go test -count=1 -race ./..."
 security = [
   "git fsck --no-dangling",
   "gitleaks git --redact --no-banner --ignore-gitleaks-allow --log-opts='--full-history --diff-filter=uxdb --text -m HEAD --'",
