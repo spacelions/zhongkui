@@ -11,6 +11,17 @@ import (
 // logLimit is the size past which the log is put aside.
 const logLimit = 10 << 20
 
+// readyLog makes the log at path, when there is one, readable by its owner
+// only, since launchd makes it with mode 0644 before zk runs, and then does
+// what putAside does.
+func readyLog(stderr io.Writer, path string) (*os.File, error) {
+	err := os.Chmod(path, 0o600)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	return putAside(stderr, path)
+}
+
 // putAside renames the log at path, when stderr is that file and it has grown
 // past the limit, and returns a new one to log to; otherwise it returns nil.
 func putAside(stderr io.Writer, path string) (*os.File, error) {

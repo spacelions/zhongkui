@@ -1,0 +1,35 @@
+# SPA-280 AC7: the background service's log is readable by its owner only,
+# whether launchd makes it anew, with mode 0644, or it is there with that mode.
+
+env HOME=$WORK/home
+env TZ=UTC
+env LINEAR_API_KEY=lin_api_fake_env
+env FAKE_GH_TOKEN=token-for-tests
+env FAKE_GH_HOSTS=127.0.0.1
+linear on 'issues(' none.json
+github respond 200 '{"data":{"repository":{"open":{"pageInfo":{},"nodes":[]},"recent":{"pageInfo":{},"nodes":[]}}}}'
+exec git init -q zhongkui
+exec git -C zhongkui remote add origin git@github.com:spacelions/zhongkui.git
+
+linear answers projects.json
+exitcode 0 zk dashboard add zhongkui --project zhongkui
+
+# No log yet.
+! exists home/Library/Logs/zk/service.log
+exitcode 0 zk dashboard
+exec find home/Library/Logs/zk/service.log -perm 600
+stdout 'service\.log$'
+
+# A log that is there with a wider mode, at the next start.
+exitcode 0 zk dashboard stop
+chmod 644 home/Library/Logs/zk/service.log
+exitcode 0 zk dashboard
+exec find home/Library/Logs/zk/service.log -perm 600
+stdout 'service\.log$'
+
+-- keychain/zk:linear --
+lin_api_fake_kept
+-- projects.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[{"id":"p1","name":"zhongkui"}]}}}
+-- none.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}
