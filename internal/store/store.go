@@ -24,10 +24,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/uptrace/bun"
 	"github.com/uptrace/bun/dialect/sqlitedialect"
@@ -66,6 +68,28 @@ func (d document) Value() (driver.Value, error) {
 	return string(text), err
 }
 
+// creating lets one goroutine at a time make the database's file. Closing a
+// file drops every lock of fcntl's that the process holds on it, SQLite's too,
+// so no goroutine may use the database before the one that made it has closed
+// it.
+var creating sync.Mutex
+
+// create makes the database in dir when there is none, for the user alone:
+// SQLite gives the files that it makes beside a database the database's mode.
+// A file that is there already is not opened.
+func create(dir string) error {
+	creating.Lock()
+	defer creating.Unlock()
+	file, err := openIn(dir, "zk.db", os.O_CREATE|os.O_EXCL|os.O_RDWR)
+	if errors.Is(err, fs.ErrExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return file.Close()
+}
+
 // Open opens the database below home, an absolute path, makes it when it is
 // missing, and runs the migrations that it has not run. Only the user can
 // enter the folder that Open makes, or read the file, whatever the folder's
@@ -81,6 +105,9 @@ func Open(ctx context.Context, home string) (Store, error) {
 		return Store{}, err
 	}
 	s := Store{path: filepath.Join(dir, "zk.db")}
+	if err := create(dir); err != nil {
+		return Store{}, s.failed(err)
+	}
 	address := url.URL{
 		Scheme: "file", Path: s.path,
 		RawQuery: "_busy_timeout=5000&_txlock=immediate",
