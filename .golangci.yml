@@ -667,7 +667,10 @@ linters:
         # - Judging: internal/check, report, config and lang/<language>. It
         #   decides from what it is handed, and imports no outside world.
         # - Outside world: one package per outside system, named after it,
-        #   such as internal/git, github and nix. It makes no decisions.
+        #   such as internal/git, github and nix. It holds what zk knows of
+        #   that system: how to ask it, and what its answers mean, such as
+        #   what changed between two of them. It decides nothing of zk's own
+        #   work: what to do next, or whether a check passes.
         #   These never import each other or judging.
         # - Shared by the API clients: internal/httpapi, the request code that
         #   internal/github and internal/linear share, below the outside world.
