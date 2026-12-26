@@ -52,6 +52,7 @@ cmpenv stdout list.txt
 cp launchd/child killed
 linear requests
 linear on 'issues(' two.json
+linear on 'history(' history.json
 exec sh -c 'kill -9 "$(cat launchd/child)"'
 linear wait 1
 ! cmp launchd/child killed
@@ -90,6 +91,10 @@ lin_api_fake_kept
 {"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[
 {"id":"i1","identifier":"SPA-1","title":"First","project":{"id":"p1","name":"zhongkui"},"state":{"name":"Todo","type":"unstarted"}},
 {"id":"i2","identifier":"SPA-2","title":"Second","project":{"id":"p1","name":"zhongkui"},"state":{"name":"Todo","type":"unstarted"}}]}}}
+-- history.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[
+{"id":"i1","history":{"nodes":[]}},
+{"id":"i2","history":{"nodes":[]}}]}}}
 -- slow.json --
 {"errors":[{"message":"slow down"}]}
 -- marks.json --

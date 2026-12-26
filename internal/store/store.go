@@ -1,5 +1,6 @@
 // Package store is zk's own database, which the flows share: what zk follows,
-// the issues and pull requests that it has seen, which background service runs
+// the issues and pull requests that it has seen and each change of them, which
+// background service runs
 // and how its last look at each outside service went. Beside the database lies
 // the lock that the service holds as long as it runs. All of zk's SQL is here.
 // It asks no service and does not choose what to ask one: a flow
@@ -9,8 +10,8 @@
 // The database is one SQLite file, Library/Application Support/zk/zk.db below
 // the user's home folder, and only the user can read it. Each write is one
 // transaction, so the database has all of it or nothing. Nothing is ever
-// cleared out of the issues or the pull requests. A service's key is never
-// stored.
+// cleared out of the issues, the pull requests or the changes. A service's key
+// is never stored.
 //
 // The queries are bun's, on models of the tables. So are the migrations in
 // the folder migrations, which make the tables. Before a migration changes a
@@ -49,15 +50,15 @@ type Store struct {
 // runs. It has no database of its own.
 var queries = bun.NewDB(nil, sqlitedialect.New())
 
-// change is one statement of a write.
-type change struct {
-	statement string
-	args      []any
+// statement is one statement of a write.
+type statement struct {
+	text string
+	args []any
 }
 
-// does returns the change that query makes.
-func does(query schema.QueryAppender) change {
-	return change{"?", []any{query}}
+// does returns the statement that runs query.
+func does(query schema.QueryAppender) statement {
+	return statement{"?", []any{query}}
 }
 
 // document is a value that the database takes as JSON text.
@@ -183,14 +184,14 @@ func decoded[T any](texts []string) ([]T, error) {
 	return values, err
 }
 
-// write makes all changes, or none.
-func (s Store) write(ctx context.Context, changes ...change) error {
+// write runs all statements, or none.
+func (s Store) write(ctx context.Context, statements ...statement) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return s.failed(err)
 	}
-	for _, c := range changes {
-		if _, err := tx.ExecContext(ctx, c.statement, c.args...); err != nil {
+	for _, c := range statements {
+		if _, err := tx.ExecContext(ctx, c.text, c.args...); err != nil {
 			return s.failed(ended(ctx, errors.Join(err, tx.Rollback())))
 		}
 	}

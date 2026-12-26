@@ -146,8 +146,11 @@ type side struct {
 	interval    time.Duration
 	// last picks the last look at it out of the state.
 	last func(store.State) store.Look
-	ask  func(
-		context.Context, store.Store, []store.Followed, store.Look,
+	// keys returns the key of each thing of the service's that is followed.
+	keys func([]store.Followed) []string
+	// ask asks it for the look that is being made, after the one before.
+	ask func(
+		ctx context.Context, s store.Store, look, last store.Look,
 	) (got, error)
 }
 
@@ -201,6 +204,8 @@ func (l *loop) turn(ctx context.Context) error {
 	look := store.Look{
 		Service: l.started, Following: state.Following,
 		Answered: last.Answered, Until: last.Until,
+		// One that is followed again is looked at for the first time.
+		FollowedSince: stillFollowed(last.FollowedSince, l.keys(state.Following)),
 	}
 	switch {
 	case len(state.Following) == 0:
@@ -230,13 +235,16 @@ func (l *loop) turn(ctx context.Context) error {
 // look asks the outside service, and keeps what came of it. look is what is
 // written when it answers, but for what the answer holds.
 func (l *loop) look(ctx context.Context, last, look store.Look) error {
-	answer, err := l.ask(ctx, l.store, look.Following, last)
+	answer, err := l.ask(ctx, l.store, look, last)
 	// A look that was cut off writes and logs nothing.
 	if err != nil || ctx.Err() != nil {
 		return err
 	}
 	if answer.failure == nil {
 		look.Answered, look.Seen, l.wait = look.Asked, answer.seen, 0
+		look.FollowedSince = followedFrom(
+			look.FollowedSince, l.keys(look.Following), look.Asked,
+		)
 	} else {
 		look.Failure, look.Seen = answer.failure.Error(), last.Seen
 		// github.ErrRedirect is the same error, so this finds GitHub's too.

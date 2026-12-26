@@ -37,6 +37,11 @@
             # Use this shell's Go toolchain and build settings, not the host's.
             unset GOROOT GOFLAGS GOEXPERIMENT CGO_ENABLED GOOS GOARCH
             export GOTOOLCHAIN=local
+            # A Go environment file, GOENV's or the host's default one, can
+            # set the same things, such as test-skipping GOFLAGS. Nothing can
+            # be under /dev/null, so Go reads no file and go env -w fails.
+            # GOENV=off would let go env -w write the host's default file.
+            export GOENV=/dev/null/go.env
 
             # Register the pre-push hook from hk.pkl in this repository's git
             # config (Git 2.54 or newer). The hook enters this shell first, so

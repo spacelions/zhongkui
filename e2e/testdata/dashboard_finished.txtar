@@ -21,7 +21,7 @@ linear requests
 # Five issues are no longer unfinished ones of the project. zk asks for them
 # by their IDs, in one question, archived ones too. Linear does not return
 # SPA-2.
-linear answers one.json gone.json
+linear answers one.json gone.json history.json
 exitcode 0 zk dashboard
 cmpenv stdout list.txt
 linear requests
@@ -66,7 +66,7 @@ stdout '^issues: i1\|SPA-1\|p1\|finished\|'
 
 # After add again, the stored open issues of the project that zk did not follow
 # meanwhile are asked for by ID.
-linear answers projects.json none.json six.json
+linear answers projects.json none.json six.json history.json
 exitcode 0 zk dashboard add zhongkui --project zhongkui
 exitcode 0 zk dashboard
 linear requests
@@ -104,6 +104,15 @@ SPA-6  zhongkui  Todo    Stays
 {"id":"i4","identifier":"SPA-4","title":"Archived","archivedAt":"2026-12-25T10:00:00Z","project":{"id":"p1","name":"zhongkui"},"state":{"name":"Todo","type":"unstarted"}},
 {"id":"i5","identifier":"SPA-5","title":"Canceled","project":{"id":"p1","name":"zhongkui"},"state":{"name":"Canceled","type":"canceled"}},
 {"id":"i7","identifier":"SPA-7","title":"Duplicate","project":{"id":"p1","name":"zhongkui"},"state":{"name":"Duplicate","type":"duplicate"}}]}}}
+-- history.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[
+{"id":"i1","history":{"nodes":[]}},
+{"id":"i2","history":{"nodes":[]}},
+{"id":"i3","history":{"nodes":[]}},
+{"id":"i4","history":{"nodes":[]}},
+{"id":"i5","history":{"nodes":[]}},
+{"id":"i6","history":{"nodes":[]}},
+{"id":"i7","history":{"nodes":[]}}]}}}
 -- none.json --
 {"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}
 -- six.json --

@@ -86,8 +86,29 @@ func ReadOpenIssues[I any](
 	return issues, err
 }
 
+// ReadIssues returns the stored issues with these IDs, open or not. With no ID
+// it does not ask the database.
+func ReadIssues[I any](
+	ctx context.Context, s Store, ids []string,
+) ([]I, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	var issues []I
+	err := s.reading(ctx, func(ctx context.Context, tx bun.Tx) error {
+		var texts []string
+		err := tx.NewSelect().Model((*issueRow)(nil)).Column("issue").
+			Where("id in (?)", bun.List(ids)).
+			Scan(ctx, &texts)
+		var broken error
+		issues, broken = decoded[I](texts)
+		return errors.Join(err, broken)
+	})
+	return issues, err
+}
+
 // Answer is what a service answered, to keep.
-type Answer struct{ changes []change }
+type Answer struct{ statements []statement }
 
 // IssueAnswer is an answer on issues.
 func IssueAnswer(issues []Issue) Answer {
@@ -103,11 +124,11 @@ func PullRequestAnswer(pullRequests []PullRequest) Answer {
 func (s Store) Follow(
 	ctx context.Context, repository string, following []Followed,
 ) error {
-	changes := []change{unfollow(repository)}
+	statements := []statement{unfollow(repository)}
 	for _, f := range following {
-		changes = append(changes, does(queries.NewInsert().Model(&f)))
+		statements = append(statements, does(queries.NewInsert().Model(&f)))
 	}
-	return s.write(ctx, changes...)
+	return s.write(ctx, statements...)
 }
 
 // Unfollow ends following repository. What is stored on its issues stays.
@@ -115,27 +136,27 @@ func (s Store) Unfollow(ctx context.Context, repository string) error {
 	return s.write(ctx, unfollow(repository))
 }
 
-// unfollow is the change that ends following a repository.
-func unfollow(repository string) change {
+// unfollow is the statement that ends following a repository.
+func unfollow(repository string) statement {
 	return does(queries.NewDelete().Model((*Followed)(nil)).
 		Where("repository = ?", repository))
 }
 
-// kept are the changes that keep an answer on issues. A row that would stay the
-// same is left alone, since all open issues come every few minutes.
-func kept(issues []Issue) []change {
-	changes := make([]change, 0, len(issues))
+// kept are the statements that keep an answer on issues. A row that would stay
+// the same is left alone, since all open issues come every few minutes.
+func kept(issues []Issue) []statement {
+	statements := make([]statement, 0, len(issues))
 	for _, i := range issues {
 		row := issueRow{
 			ID: i.ID, Identifier: i.Identifier, Project: i.Project,
 			Closed: i.Closed, Issue: document{i.Answer},
 		}
-		changes = append(changes, does(queries.NewInsert().Model(&row).
+		statements = append(statements, does(queries.NewInsert().Model(&row).
 			On("CONFLICT (id) DO UPDATE").
 			Where("issue_row.identifier <> excluded.identifier "+
 				"or issue_row.project <> excluded.project "+
 				"or issue_row.closed <> excluded.closed "+
 				"or issue_row.issue <> excluded.issue")))
 	}
-	return changes
+	return statements
 }
