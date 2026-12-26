@@ -9,7 +9,7 @@ import (
 
 // TestChecks checks which checks are printed, and in what order: of the reruns
 // of one check the newest only, where a check run that has not started counts
-// as the newest of all, wherever it stands in the answer.
+// as the newest of all, wherever it stands in the answer. A null is no check.
 func TestChecks(t *testing.T) {
 	const queued = `{"name":"a","status":"QUEUED"}`
 	const done = `{"name":"a","status":"COMPLETED","conclusion":"SUCCESS",` +
@@ -20,8 +20,8 @@ func TestChecks(t *testing.T) {
 	const status = `{"context":"a","state":"ERROR",` +
 		`"createdAt":"2026-12-25T11:00:00Z"}`
 	for _, nodes := range []string{
-		queued + "," + done + "," + status + "," + skipped,
-		skipped + "," + status + "," + done + "," + queued,
+		queued + "," + done + ",null," + status + "," + skipped,
+		skipped + "," + status + "," + done + "," + queued + ",null",
 	} {
 		var p PullRequest
 		if err := json.Unmarshal([]byte(`{"commits":{"nodes":[{"commit":`+

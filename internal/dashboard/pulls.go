@@ -124,11 +124,15 @@ type checkKey struct {
 
 // Checks returns the checks to print of p's latest commit, newest first: of
 // the check runs of one app, workflow, event and name, and of the statuses of
-// one context, only the newest.
+// one context, only the newest. An entry that has neither a name nor a context,
+// as a null in GitHub's list has, is no check.
 func Checks(p PullRequest) []Check {
 	var newest []github.Check
 	place := map[checkKey]int{}
 	for _, c := range p.Checks().Nodes {
+		if c.Name == "" && c.Context == "" {
+			continue
+		}
 		suite := c.CheckSuite
 		key := checkKey{
 			suite.App.Slug, suite.WorkflowRun.Workflow.Name,
