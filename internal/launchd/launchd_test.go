@@ -224,8 +224,14 @@ func TestLaunchctlFails(t *testing.T) {
 		"echo no such luck >&2\nexit 5\n")
 	refuses(t, Start(t.Context(), agent),
 		"starting zk's background service: "+words)
+	// No file is left for launchd to load at the next login.
+	_, err := os.Stat(filepath.Join(home,
+		"Library", "LaunchAgents", label+".plist"))
+	if !errors.Is(err, os.ErrNotExist) {
+		t.Error("the agent's file is left:", err)
+	}
 	agent.Log = "/dev/null/zk/service.log"
-	err := Start(t.Context(), agent)
+	err = Start(t.Context(), agent)
 	if err == nil || !strings.HasPrefix(err.Error(),
 		"writing the agent of zk's background service: ") {
 		t.Error(err)

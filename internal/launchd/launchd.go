@@ -100,7 +100,8 @@ func path() string {
 	return filepath.Dir(gh) + ":" + systemPath
 }
 
-// Start stops the agent that runs, if one does, and starts agent.
+// Start stops the agent that runs, if one does, and starts agent. When launchd
+// does not take it, its file is taken away again.
 func Start(ctx context.Context, agent Agent) error {
 	if err := Stop(ctx, agent.Home); err != nil {
 		return err
@@ -130,7 +131,9 @@ func Start(ctx context.Context, agent Agent) error {
 		err = fmt.Errorf("launchctl: exit code %d: %s", code, words)
 	}
 	if err != nil {
-		return fmt.Errorf("starting zk's background service: %w", err)
+		// launchd would load a file that is left at the next login.
+		return fmt.Errorf("starting zk's background service: %w",
+			errors.Join(err, os.Remove(file)))
 	}
 	return nil
 }
