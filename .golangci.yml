@@ -543,6 +543,10 @@ linters:
               desc: flow packages never import each other
             - pkg: "github.com/spacelions/zhongkui/internal/dashboard"
               desc: flow packages never import each other
+            - pkg: "github.com/spacelions/zhongkui/internal/launchd"
+              desc: >-
+                the service never starts itself; zk dashboard does, through
+                internal/launchd
 
         # Support.
         testutil-only-in-tests:
