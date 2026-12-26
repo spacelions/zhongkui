@@ -36,42 +36,27 @@ stdout '^pull_requests: spacelions/zhongkui\|3\|closed\|.*"state":"CLOSED"'
 stdout '^pull_requests: spacelions/zhongkui\|4\|gone from GitHub\|.*"title":"Gone".*"state":"GONE"'
 stdout '^pull_requests: spacelions/zhongkui\|5\|\|'
 
-# None of the finished ones is asked for again, and each says why it left.
+# None of the finished ones is asked for again.
 linear answers none.json
 github answers open.json slipped.json
-exitcode 0 zk dashboard 'zhongkui#2'
-stdout '^Identifier: +zhongkui#2 \(finished: merged\)$'
-! stdout '^Merging:'
+exitcode 0 zk dashboard
+cmp stdout list.txt
 github requests
 stdout '"ids": \[\n +"a5"\n +\]'
-linear answers none.json
-github answers open.json slipped.json
-exitcode 0 zk dashboard 'zhongkui#3'
-stdout '^Identifier: +zhongkui#3 \(finished: closed\)$'
-linear answers none.json
-github answers open.json slipped.json
-exitcode 0 zk dashboard 'zhongkui#4'
-stdout '^Identifier: +zhongkui#4 \(finished: gone from GitHub\)$'
-stdout '^Title: +Gone$'
-linear answers none.json
-github answers open.json slipped.json
-exitcode 0 zk dashboard 'zhongkui#1'
-stdout '^Identifier: +zhongkui#1$'
-stdout '^Merging: +yes$'
 
-# After remove, what is open is not followed, what was finished stays so, and
-# zk asks GitHub nothing.
+# After remove, what is open is not followed: the store follows nothing and the
+# list does not show it. What was finished stays so, and zk asks GitHub
+# nothing.
 exitcode 0 zk dashboard remove zhongkui
 github requests
-exitcode 0 zk dashboard 'zhongkui#1'
-stdout '^Identifier: +zhongkui#1 \(not followed\)$'
-! stdout '^Merging:'
-exitcode 0 zk dashboard 'zhongkui#2'
-stdout '^Identifier: +zhongkui#2 \(finished: merged\)$'
 exitcode 0 zk dashboard
 ! stdout 'zhongkui#'
 github requests
 ! stdout .
+store
+! stdout '^following:'
+stdout '^pull_requests: spacelions/zhongkui\|1\|\|'
+stdout '^pull_requests: spacelions/zhongkui\|2\|merged\|'
 
 # add asks by ID about the stored open ones of the repository, which zk did not
 # follow meanwhile.
@@ -82,17 +67,6 @@ github requests
 stdout '"ids": \[\n +"a5"\n +\]'
 store
 stdout '^pull_requests: spacelions/zhongkui\|5\|closed\|'
-
-# An ID that the store does not have, or that is not one.
-linear answers none.json
-github answers open.json
-exitcode 2 zk dashboard 'zhongkui#99'
-stderr '^zk: zk''s database has no pull request zhongkui#99$'
-! stdout .
-linear answers none.json
-github answers open.json
-exitcode 2 zk dashboard 'zhongkui#x'
-stderr '^zk: zk''s database has no pull request zhongkui#x$'
 
 -- projects.json --
 {"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[{"id":"p1","name":"zhongkui"}]}}}

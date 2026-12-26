@@ -105,9 +105,6 @@ stdout '^Linear gave no answer: .*429.*\nIts issues below are from .*\n\nGitHub 
 stdout '^zhongkui#2 '
 stdout '^SPA-2 '
 ! stderr .
-exitcode 2 zk dashboard 'zhongkui#9'
-stderr '^zk: zk''s database has no pull request zhongkui#9; Linear gave no answer: .*; GitHub gave no answer: .*502 Bad Gateway$'
-! stdout .
 
 # A server that is not there.
 github stop

@@ -11,7 +11,7 @@ const odd = `'?0 ?'); drop table issues; --`
 
 // TestOddValues checks that values with quotes, ?, --, ; and a NUL byte are
 // kept in an issue and a pull request, and found whole, also by an ID that has
-// them.
+// them: a project's, or a repository's name.
 func TestOddValues(t *testing.T) {
 	ctx := t.Context()
 	s := opened(t, t.TempDir())
@@ -39,11 +39,15 @@ func TestOddValues(t *testing.T) {
 		!slices.Equal(pulls, []answer{want}) {
 		t.Error("ReadList:", view, pulls, err)
 	}
-	one, err := ReadIssue[answer](ctx, s, identifier)
-	closed, closedErr := ReadIssue[answer](ctx, s, "SPA-2")
-	if err != nil || one.One.Issue != want || one.One.Left != "" ||
-		closedErr != nil || closed.One.Left != odd {
-		t.Error("ReadIssue:", one.One, err, closed.One, closedErr)
+	// What the reads of the open ones leave out, as it is in its column.
+	for query, stored := range map[string]string{
+		`select identifier from issues where id <> 'b'`:     identifier,
+		`select closed from issues where id = 'b'`:          odd,
+		`select closed from pull_requests where number = 2`: odd,
+	} {
+		if got := column(t, s.db, query); !slices.Equal(got, []string{stored}) {
+			t.Errorf("%s: %q", query, got)
+		}
 	}
 	issues, err := ReadOpenIssues[answer](ctx, s, []string{project})
 	if err != nil || !slices.Equal(issues, []answer{want}) {
@@ -53,34 +57,26 @@ func TestOddValues(t *testing.T) {
 	if err != nil || !slices.Equal(open, []answer{want}) {
 		t.Error("ReadOpenPullRequests:", open, err)
 	}
-	for number, left := range map[int]string{1: "", 2: odd} {
-		for _, name := range []string{repository, "r" + odd} {
-			_, got, err := ReadPullRequest[answer, answer](ctx, s, name, number)
-			if err != nil || got.PullRequest != want || got.Left != left {
-				t.Error("ReadPullRequest:", name, got, err)
-			}
-		}
-	}
-	checkNoNUL(t, s, identifier, repository)
+	checkNoNUL(t, s, project, repository)
 }
 
 // checkNoNUL checks that a NUL byte in a value that the database looks a row up
 // by is refused, not cut off: nothing is written, and a lookup does not find
 // the row whose value ends where the NUL is.
-func checkNoNUL(t *testing.T, s Store, identifier, repository string) {
+func checkNoNUL(t *testing.T, s Store, project, repository string) {
 	t.Helper()
 	ctx := t.Context()
 	const rows = `select id from issues
 		union all select repository from pull_requests`
 	before := column(t, s.db, rows)
-	_, lookedUp := ReadIssue[answer](ctx, s, identifier+"\x00")
-	_, _, asked := ReadPullRequest[answer, answer](ctx, s, repository+"\x00", 1)
+	_, lookedUp := ReadOpenIssues[answer](ctx, s, []string{project + "\x00"})
+	_, asked := ReadOpenPullRequests[answer](ctx, s, []string{repository + "\x00"})
 	for name, err := range map[string]error{
 		"an issue": s.Keep(ctx, []Issue{{ID: "c\x00"}}, time.Now()),
 		"a pull request": s.KeepPullRequests(ctx,
 			[]PullRequest{{Repository: "o/r\x00", Number: 3}}, time.Now()),
-		"an identifier looked up": lookedUp,
-		"a repository looked up":  asked,
+		"a project looked up":    lookedUp,
+		"a repository looked up": asked,
 	} {
 		if err == nil {
 			t.Error("a NUL went through:", name)

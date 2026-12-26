@@ -2,10 +2,7 @@ package store
 
 import (
 	"context"
-	"database/sql"
-	"encoding/json"
 	"errors"
-	"fmt"
 	"time"
 
 	"github.com/uptrace/bun"
@@ -70,17 +67,6 @@ type View[I any] struct {
 	GitHub answered
 	// Issues are the open ones of the followed projects, in no set order.
 	Issues []I
-	// One is the issue that was asked for by its ID, or nil.
-	One *Stored[I]
-}
-
-// Stored is one stored issue.
-type Stored[I any] struct {
-	Issue I
-	// Left says why the issue is not among the open ones of what zk follows:
-	// the Closed that it was kept with, or else "not followed". It is "" for
-	// one that is among them.
-	Left string
 }
 
 // ReadView returns what zk follows, its open issues, and when the service last
@@ -103,8 +89,7 @@ func (v *View[I]) readOpen(ctx context.Context, tx bun.Tx) error {
 	return errors.Join(v.readAlways(ctx, tx), err, broken)
 }
 
-// readAlways reads what every view holds: what zk follows, and when each
-// service last answered.
+// readAlways reads what zk follows, and when each service last answered.
 func (v *View[I]) readAlways(ctx context.Context, tx bun.Tx) error {
 	err := tx.NewSelect().Model(&v.Following).
 		Order("repository", "name").Scan(ctx)
@@ -131,33 +116,6 @@ func readAnswered(
 // followedProjects is the query for the projects that zk follows.
 func followedProjects(tx bun.Tx) *bun.SelectQuery {
 	return tx.NewSelect().Model((*Followed)(nil)).Column("project")
-}
-
-// ReadIssue returns, in One, the issue with the ID that people use, whatever
-// its case, and when the service last answered. An ID that the database does
-// not have is an error.
-func ReadIssue[I any](
-	ctx context.Context, s Store, id string,
-) (View[I], error) {
-	var view View[I]
-	err := s.reading(ctx, func(ctx context.Context, tx bun.Tx) error {
-		var row struct{ Issue, Gone string }
-		err := tx.NewSelect().Model((*issueRow)(nil)).Column("issue").
-			ColumnExpr("case when closed <> '' then closed "+
-				"when project in (?) then '' else 'not followed' end as gone",
-				followedProjects(tx)).
-			Where("identifier = ?", id).Limit(1).Scan(ctx, &row)
-		if err != nil {
-			return err
-		}
-		view.One = &Stored[I]{Left: row.Gone}
-		return errors.Join(view.readAlways(ctx, tx),
-			json.Unmarshal([]byte(row.Issue), &view.One.Issue))
-	})
-	if errors.Is(err, sql.ErrNoRows) {
-		return view, fmt.Errorf("zk's database has no issue %s", id)
-	}
-	return view, err
 }
 
 // ReadOpenIssues returns the stored open issues of the projects with these IDs,

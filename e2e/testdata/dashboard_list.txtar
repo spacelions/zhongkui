@@ -12,6 +12,11 @@ exec git -C zhongkui remote add origin git@github.com:spacelions/zhongkui.git
 
 linear answers projects.json page1.json page2.json
 exitcode 0 zk dashboard add zhongkui --project zhongkui --project infra
+
+# zk dashboard takes no argument.
+exitcode 2 zk dashboard SPA-7
+stderr '^zk: unknown command "SPA-7" for "zk dashboard"$'
+! stdout .
 linear requests
 
 linear answers page1.json page2.json

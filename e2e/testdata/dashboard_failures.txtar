@@ -31,16 +31,6 @@ exitcode 0 zk dashboard
 stdout '^Linear gave no answer: asking Linear for issues: 429 Too Many Requests: Rate limit exceeded$'
 stdout '^SPA-1 '
 
-# With the ID of an issue, the same two lines come first.
-exitcode 0 zk dashboard SPA-1
-stdout '^Linear gave no answer: asking .*429.*\nIts issues below are from .*\n\nIdentifier: +SPA-1$'
-
-# An ID that the store does not have may be of a new issue that zk could not
-# fetch, so the error gives the reason too.
-exitcode 2 zk dashboard SPA-99
-stderr '^zk: zk''s database has no issue SPA-99; Linear gave no answer: asking Linear for issues: 429 Too Many Requests: Rate limit exceeded$'
-! stdout .
-
 linear respond 200 '{"errors":[{"message":"something broke"}]}'
 exitcode 0 zk dashboard
 stdout '^Linear gave no answer: asking Linear for issues: something broke$'

@@ -2,10 +2,7 @@ package store
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"fmt"
-	"strings"
 	"time"
 
 	"github.com/uptrace/bun"
@@ -32,16 +29,6 @@ type PullRequest struct {
 	Closed string
 	// Answer is kept as JSON.
 	Answer any
-}
-
-// StoredPullRequest is one stored pull request. P is the caller's type for
-// it.
-type StoredPullRequest[P any] struct {
-	PullRequest P
-	// Left says why it is not among the open ones of what zk follows: the
-	// Closed that it was kept with, or else "not followed". It is "" for one
-	// that is among them.
-	Left string
 }
 
 // ReadList returns what ReadView does and, read at the same moment, the open
@@ -92,57 +79,6 @@ func ReadOpenPullRequests[P any](
 		return errors.Join(err, broken)
 	})
 	return pulls, err
-}
-
-// ReadPullRequest returns the pull request with this number in repository,
-// whatever the case, and what ReadView does but for the issues. repository is
-// owner/name, or the name alone. A pull request that the database does not
-// have is an error, and so is a name alone that fits several repositories
-// with this number.
-func ReadPullRequest[I, P any](
-	ctx context.Context, s Store, repository string, number int,
-) (View[I], StoredPullRequest[P], error) {
-	var view View[I]
-	var stored StoredPullRequest[P]
-	named := "repository = ?"
-	if !strings.Contains(repository, "/") {
-		// substr drops the column's collation.
-		named = "substr(repository, instr(repository, '/') + 1) " +
-			"collate nocase = ?"
-	}
-	var rows []struct{ Repository, Pull, Gone string }
-	err := s.reading(ctx, func(ctx context.Context, tx bun.Tx) error {
-		err := tx.NewSelect().Model((*pullRequestRow)(nil)).
-			Column("repository", "pull").
-			ColumnExpr("case when closed <> '' then closed "+
-				"when repository in (?) then '' else 'not followed' end "+
-				"as gone", followedRepositories(tx)).
-			Where(named, repository).Where("number = ?", number).
-			Order("repository").Scan(ctx, &rows)
-		return errors.Join(view.readAlways(ctx, tx), err)
-	})
-	if err != nil {
-		return view, stored, err
-	}
-	switch len(rows) {
-	case 0:
-		return view, stored, fmt.Errorf(
-			"zk's database has no pull request %s#%d", repository, number,
-		)
-	case 1:
-		stored.Left = rows[0].Gone
-		err = json.Unmarshal([]byte(rows[0].Pull), &stored.PullRequest)
-		if err != nil {
-			err = s.failed(fmt.Errorf("a stored JSON text: %w", err))
-		}
-		return view, stored, err
-	}
-	long := make([]string, 0, len(rows))
-	for _, r := range rows {
-		long = append(long, fmt.Sprintf("%s#%d", r.Repository, number))
-	}
-	return view, stored, fmt.Errorf("%s#%d fits several pull requests: %s",
-		repository, number, strings.Join(long, ", "))
 }
 
 // KeepPullRequests writes pull requests as a service answered them at the

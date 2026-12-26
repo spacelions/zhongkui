@@ -50,10 +50,6 @@ func TestAnswerComesBack(t *testing.T) {
 	if err != nil || !slices.Equal(view.Issues, []answer{want}) {
 		t.Error("ReadView:", view.Issues, err)
 	}
-	one, err := ReadIssue[answer](ctx, s, "spa-1")
-	if err != nil || one.One == nil || one.One.Issue != want {
-		t.Error("ReadIssue:", one.One, err)
-	}
 	open, err := ReadOpenIssues[answer](ctx, s, []string{"p"})
 	if err != nil || !slices.Equal(open, []answer{want}) {
 		t.Error("ReadOpenIssues:", open, err)
@@ -69,10 +65,10 @@ func TestBrokenPullRequest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, _, err = ReadPullRequest[answer, answer](t.Context(), s, "o/r", 1)
+	_, err = ReadOpenPullRequests[answer](t.Context(), s, []string{"o/r"})
 	if err == nil || !strings.Contains(err.Error(), s.path) ||
 		!strings.Contains(err.Error(), "a stored JSON text") {
-		t.Error("ReadPullRequest:", err)
+		t.Error("ReadOpenPullRequests:", err)
 	}
 }
 

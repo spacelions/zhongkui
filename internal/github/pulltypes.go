@@ -114,13 +114,3 @@ type Check struct {
 	State     string    `json:"state"`
 	CreatedAt time.Time `json:"createdAt"`
 }
-
-// Checks returns the checks of the latest commit, and how many there are.
-func (p PullRequest) Checks() List[Check] {
-	for _, c := range p.Commits.Nodes {
-		if rollup := c.Commit.StatusCheckRollup; rollup != nil {
-			return rollup.Contexts
-		}
-	}
-	return List[Check]{}
-}

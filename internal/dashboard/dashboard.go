@@ -25,7 +25,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -61,17 +60,12 @@ func New(
 // Followed is a repository that zk follows, with one Linear project.
 type Followed = store.Followed
 
-// Stored is one stored issue.
-type Stored = store.Stored[linear.Issue]
-
 // View is what zk dashboard shows. Its issues come with the latest status
 // change first, and its pull requests with the latest update first.
 type View struct {
 	store.View[linear.Issue]
-	// PullRequests are the open ones of the followed repositories, and
-	// PullRequest is the one that was asked for by its ID, or nil.
+	// PullRequests are the open ones of the followed repositories.
 	PullRequests []PullRequest
-	PullRequest  *StoredPullRequest
 	// LinearFailure is why Linear gave no answer this time, or nil, and
 	// GitHubFailure the same for GitHub.
 	LinearFailure, GitHubFailure error
@@ -105,13 +99,9 @@ func projects(following []Followed) []string {
 
 // Look asks Linear for the open issues and GitHub for the open pull requests
 // of what zk follows, keeps the answers, and returns what the database then
-// holds: the list or, when id is not "", the issue or the pull request with
-// that ID, whatever its case. An ID with a # names a pull request. When zk
-// follows nothing, it asks nothing. Only an error of zk's own, and Ctrl-C, are
-// returned: when a service gives no answer, the view says why. An error in
-// reading what to show then says it too, since an unknown ID may be of
-// something not fetched yet.
-func (f Flow) Look(ctx context.Context, id string) (view View, err error) {
+// holds. When zk follows nothing, it asks nothing. Only an error of zk's own,
+// and Ctrl-C, are returned: when a service gives no answer, the view says why.
+func (f Flow) Look(ctx context.Context) (view View, err error) {
 	s, err := store.Open(ctx, f.home)
 	if err != nil {
 		return View{}, err
@@ -128,26 +118,13 @@ func (f Flow) Look(ctx context.Context, id string) (view View, err error) {
 			return View{}, err
 		}
 	}
-	view, err = shown(ctx, s, id)
-	if err != nil && linearFailure != nil {
-		err = fmt.Errorf("%w; Linear gave no answer: %w", err, linearFailure)
-	}
-	if err != nil && githubFailure != nil {
-		err = fmt.Errorf("%w; GitHub gave no answer: %w", err, githubFailure)
-	}
+	view, err = shown(ctx, s)
 	view.LinearFailure, view.GitHubFailure = linearFailure, githubFailure
 	return view, err
 }
 
 // shown reads from s what Look returns.
-func shown(ctx context.Context, s store.Store, id string) (View, error) {
-	if strings.Contains(id, "#") {
-		return readPullRequest(ctx, s, id)
-	}
-	if id != "" {
-		view, err := store.ReadIssue[linear.Issue](ctx, s, id)
-		return View{View: view}, err
-	}
+func shown(ctx context.Context, s store.Store) (View, error) {
 	view, pulls, err := store.ReadList[linear.Issue, PullRequest](ctx, s)
 	slices.SortFunc(view.Issues, func(a, b linear.Issue) int {
 		return cmp.Or(

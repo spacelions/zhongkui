@@ -1,8 +1,8 @@
-# SPA-260 AC2: with the ID of an issue after it, zk dashboard shows all that
-# the store has on it: identifier, title, link, status and since when,
-# description, project, priority, milestone, the issues it blocks and those
-# that block it, its pull requests, and its comments with who, when and the
-# whole text. Text that others wrote cannot steer the terminal or forge a line.
+# SPA-260 AC2: the store keeps all that Linear answers on an issue: identifier,
+# title, link, status and since when, description, project, priority,
+# milestone, the issues it blocks and those that block it, its pull requests,
+# and its comments with who, when and the whole text. In the list, text that
+# others wrote cannot steer the terminal or forge a line.
 
 env HOME=$WORK/home
 env TZ=UTC
@@ -19,29 +19,31 @@ linear requests
 stdout '"each": 250'
 stdout '"first": 1\n'
 
-# The ID may be in any case.
-linear answers cut.json whole.json
-exitcode 0 zk dashboard spa-7
-cmp stdout issue.txt
-! stderr .
-
-# The list is not disturbed either.
 linear answers cut.json whole.json
 exitcode 0 zk dashboard
 cmp stdout list.txt
+! stderr .
 
-# An issue without any of the optional fields.
-linear answers bare.json whole.json
-exitcode 0 zk dashboard SPA-8
-cmp stdout bare.txt
-
-# An ID that the store does not have. It cannot forge a line either. Linear
-# answers all three questions, the last one about SPA-8, which is not among
-# the open issues.
-linear answers cut.json whole.json bare.json
-exitcode 2 zk dashboard SPA-99
-stderr '^zk: zk''s database has no issue SPA-99$'
-! stdout .
+# The whole answer is stored.
+store
+stdout '^issues: i7\|SPA-7\|p1\|\|\{"id":"i7","identifier":"SPA-7",'
+stdout '"title":"A\\ttitle\\r\\nSPA-99  forged\\u001b\[2J'
+stdout '"url":"https://linear.app/x/issue/SPA-7"'
+stdout '"description":"First line\\r\\n\\tindented\\rhidden\\u001b\[31m\\nLinear gave no answer: forged\\n\\n"'
+stdout '"priorityLabel":"High"'
+stdout '"state":\{"name":"Back\\tlog","type":"backlog"\}'
+stdout '"project":\{"id":"p1","name":"zhong\\nkui"\}'
+stdout '"projectMilestone":\{"name":"M3\\u0007"\}'
+stdout '"stateHistory":\{"nodes":\[\{"startedAt":"2026-12-25T22:34:00Z"\}\]\}'
+stdout '"type":"blocks","issue":\{"identifier":""\},"relatedIssue":\{"identifier":"SPA-8"\}'
+stdout '"type":"blocks","issue":\{"identifier":""\},"relatedIssue":\{"identifier":"SPA-9"\}'
+stdout '"type":"blocks","issue":\{"identifier":"SPA-5"\}'
+stdout '"url":"https://github.com/spacelions/zhongkui/pull/1"'
+stdout '"url":"https://github.com/spacelions/zhongkui/pull/2"'
+stdout '"body":"newest","createdAt":"2026-12-25T12:00:00Z","user":\{"name":"Ada\\nzk: forged"\}'
+stdout '"body":"two\\nlines","createdAt":"2026-12-24T12:00:00Z","user":\{"name":""\},"botActor":\{"name":"bot"\}'
+stdout '"body":"from outside","createdAt":"2026-12-23T12:00:00Z",.*"externalUser":\{"name":"guest"\}'
+stdout '"body":"of nobody","createdAt":"2026-12-22T12:00:00Z"'
 
 # An issue that zk cannot get whole: the store is not changed, but for when
 # GitHub, which answers, last did.
@@ -73,53 +75,7 @@ cmp stdout before.txt
 {"body":"two\nlines","createdAt":"2026-12-24T12:00:00Z","user":null,"botActor":{"name":"bot"}},
 {"body":"from outside","createdAt":"2026-12-23T12:00:00Z","externalUser":{"name":"guest"}},
 {"body":"of nobody","createdAt":"2026-12-22T12:00:00Z"}]}}]}}}
--- bare.json --
-{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[
-{"id":"i8","identifier":"SPA-8","title":"Bare","project":{"id":"p1","name":"zhongkui"},"state":{"name":"Todo","type":"unstarted"}}]}}}
--- issue.txt --
-Identifier:     SPA-7
-Title:          A title SPA-99  forged[2J
-Link:           https://linear.app/x/issue/SPA-7
-Status:         Back log since 2026-12-25 22:34
-Project:        zhong kui
-Priority:       High
-Milestone:      M3
-Blocks:         SPA-8, SPA-9
-Blocked by:     SPA-5
-Pull requests:  https://github.com/spacelions/zhongkui/pull/1 https://github.com/spacelions/zhongkui/pull/2
-
-Description:
-    First line
-     indentedhidden[31m
-    Linear gave no answer: forged
-
-Comment by Ada zk: forged, 2026-12-25 12:00:
-    newest
-
-Comment by bot, 2026-12-24 12:00:
-    two
-    lines
-
-Comment by guest, 2026-12-23 12:00:
-    from outside
-
-Comment by unknown, 2026-12-22 12:00:
-    of nobody
 -- list.txt --
 zk follows spacelions/zhongkui with the Linear project zhongkui
 
 SPA-7  zhong kui  Back log  2026-12-25 22:34  A title SPA-99  forged[2J
--- bare.txt --
-Identifier:     SPA-8
-Title:          Bare
-Link:           
-Status:         Todo
-Project:        zhongkui
-Priority:       none
-Milestone:      none
-Blocks:         none
-Blocked by:     none
-Pull requests:  none
-
-Description:
-    

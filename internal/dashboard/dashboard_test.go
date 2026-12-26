@@ -108,7 +108,7 @@ func one(id string) string {
 func TestEmptyID(t *testing.T) {
 	home := t.TempDir()
 	run(t, home, following)
-	_, err := flow(t, home, 200, one(""), func() {}).Look(t.Context(), "")
+	_, err := flow(t, home, 200, one(""), func() {}).Look(t.Context())
 	if err == nil || !strings.Contains(err.Error(), "zk.db") {
 		t.Fatal(err)
 	}
@@ -124,7 +124,7 @@ func TestCtrlC(t *testing.T) {
 	home := t.TempDir()
 	run(t, home, following)
 	ctx, cancel := context.WithCancel(t.Context())
-	_, err := flow(t, home, 200, one("a"), cancel).Look(ctx, "")
+	_, err := flow(t, home, 200, one("a"), cancel).Look(ctx)
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("Look: %v", err)
 	}
@@ -169,9 +169,10 @@ func TestStoreBrokenBefore(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "JSON") {
 			t.Errorf("%s: Add: %v", name, err)
 		}
-		_, err = f.Look(t.Context(), "SPA-2")
-		if err == nil {
-			t.Errorf("%s: Look worked", name)
+		// The list shows the issues of what is followed only.
+		_, err = f.Look(t.Context())
+		if (err == nil) == (project == "p") {
+			t.Errorf("%s: Look: %v", name, err)
 		}
 	}
 	// A stored pull request is read once add takes its repository.
@@ -191,12 +192,11 @@ func TestStoreBrokenMeanwhile(t *testing.T) {
 	for name, c := range map[string]struct {
 		status    int
 		statement string
-		id        string
 	}{
-		"write": {200, `drop table if exists issues`, ""},
-		"read":  {500, `update issues set issue = 'not JSON'`, ""},
-		"read a pull request": {
-			200, `drop table if exists pull_requests`, "r#1",
+		"write": {200, `drop table if exists issues`},
+		"read":  {500, `update issues set issue = 'not JSON'`},
+		"read the pull requests": {
+			200, `drop table if exists pull_requests`,
 		},
 	} {
 		home := t.TempDir()
@@ -205,7 +205,7 @@ func TestStoreBrokenMeanwhile(t *testing.T) {
 		f := flow(t, home, c.status, one("a"), func() {
 			run(t, home, c.statement)
 		})
-		if _, err := f.Look(t.Context(), c.id); err == nil ||
+		if _, err := f.Look(t.Context()); err == nil ||
 			!strings.Contains(err.Error(), "zk.db") {
 			t.Errorf("%s: %v", name, err)
 		}

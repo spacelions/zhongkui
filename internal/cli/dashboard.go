@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"cmp"
 	"errors"
 	"strings"
 	"text/tabwriter"
@@ -26,32 +25,24 @@ var printed = template.Must(template.New("").Parse(
 {{if .Since}}Its {{.Kind}} below are from {{.Since}}, when it last did.` +
 		`{{else}}zk has no {{.Kind}} from it yet.{{end}}
 
-{{end}}{{with .Issue}}{{range .Fields}}{{index . 0}}:{{"\t"}}{{index . 1}}
-{{end}}
-Description:
-{{.Description}}
-{{range .Comments}}
-Comment by {{.Author}}, {{.At}}:
-{{.Body}}
-{{end}}{{else}}{{with .Pull}}{{template "pull" .}}` +
-		`{{else}}{{template "follows" .Following}}{{if not .Following}}` +
+{{end}}{{template "follows" .Following}}{{if not .Following}}` +
 		`zk follows nothing yet. Type zk dashboard add in a repository's ` +
 		`folder, or name the folder after it.
 {{end}}{{if .Rows}}
 {{range .Rows}}{{.}}
-{{end}}{{end}}{{end}}{{end}}{{end}}` +
+{{end}}{{end}}{{end}}` +
 
 		`{{define "added"}}{{template "follows" .Following}}` +
 		`{{if .Linking}}{{.InProject}} of the {{.Linking}} issues that link ` +
 		`its pull requests are in that project.
-{{end}}{{end}}` + pullTemplate,
+{{end}}{{end}}`,
 ))
 
 // TODO(SPA-221): once zk dashboard opens the board, this text list is no
 // longer what it shows. Keep it as the plain text that zk dashboard prints
-// when it does not write to a terminal, renamed to say so (printout,
-// newPrintout, issuePrintout), or remove it. Keep line and indented either
-// way: the board shows the same text in a terminal.
+// when it does not write to a terminal, with screen, screenOf and the template
+// renamed to say so, or remove it. Keep line either way: the board shows the
+// same text in a terminal.
 
 // screen is what zk dashboard prints.
 type screen struct {
@@ -60,10 +51,6 @@ type screen struct {
 	Following []dashboard.Followed
 	// Rows are the lines of the list, their cells parted by tabs.
 	Rows []string
-	// Issue and Pull are the issue or the pull request that was asked for;
-	// both are nil for the list.
-	Issue *issueScreen
-	Pull  *pullScreen
 }
 
 // failureScreen is a service that gave no answer: why, what zk keeps of its
@@ -73,27 +60,21 @@ type failureScreen struct{ Service, Reason, Kind, Since string }
 // newDashboard builds zk dashboard and its commands, which run flow.
 func newDashboard(flow dashboard.Flow) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "dashboard [issue or pull request]",
+		Use:   "dashboard",
 		Short: "List every open issue and pull request",
 		Long: "zk dashboard lists every open issue of the Linear " +
 			"projects that zk follows, the latest status change first, and " +
 			"every open pull request of its repositories on GitHub, the latest " +
-			"update first. With an issue's ID, such as SPA-7, or a pull " +
-			"request's, such as infra#71 or owner/infra#71, it shows all that " +
-			"zk has on it.\n\n" +
+			"update first.\n\n" +
 			"zk asks Linear and GitHub when you type the command, Linear with " +
 			"the key that zk auth keeps, or the one in LINEAR_API_KEY, and " +
 			"GitHub with the token that gh has, or the one in GITHUB_TOKEN. " +
 			"It only reads from them, and writes the answers down in " +
 			"Library/Application Support/zk in your home folder. When one " +
 			"gives no answer, zk says why, and shows what it knew last.",
-		Args: cobra.MaximumNArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			var id string
-			if len(args) > 0 {
-				id = args[0]
-			}
-			view, err := flow.Look(cmd.Context(), id)
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			view, err := flow.Look(cmd.Context())
 			if err != nil {
 				return cleaned(err)
 			}
@@ -191,12 +172,6 @@ func screenOf(view dashboard.View) screen {
 	for _, p := range view.PullRequests {
 		s.Rows = append(s.Rows, pullRow(p, shared))
 	}
-	if view.One != nil {
-		s.Issue = issueOf(*view.One)
-	}
-	if view.PullRequest != nil {
-		s.Pull = pullOf(*view.PullRequest, shared)
-	}
 	return s
 }
 
@@ -245,18 +220,6 @@ func block(text string) string {
 // own.
 func line(text string) string {
 	return strings.ReplaceAll(block(text), "\n", " ")
-}
-
-// indented returns block's text with every line indented, so none can pass
-// for a line of zk's own.
-func indented(text string) string {
-	text = strings.TrimRight(block(text), "\n")
-	return "    " + strings.ReplaceAll(text, "\n", "\n    ")
-}
-
-// value returns text as one line, or "none" when there is none.
-func value(text string) string {
-	return cmp.Or(line(text), "none")
 }
 
 // at returns t in the user's time zone, or "" for the zero time.
