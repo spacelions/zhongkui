@@ -84,7 +84,8 @@ func githubRows(changes []github.Change, noticed time.Time) []store.Change {
 	rows := make([]store.Change, 0, len(changes))
 	for _, c := range changes {
 		rows = append(rows, store.Change{
-			Service: store.GitHub, Item: c.Item, Kind: c.Kind, New: c.New,
+			Service: store.GitHub, Item: c.Item,
+			Kind: c.Kind, New: c.New, Text: c.Text,
 			Who: c.Who, Happened: c.Happened, Noticed: noticed, Link: c.Link,
 		})
 	}

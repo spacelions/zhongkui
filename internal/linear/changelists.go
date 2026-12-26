@@ -145,15 +145,16 @@ func (d *diff) comments(before Issue) {
 	for _, c := range d.now.Comments.Nodes {
 		old, there := stored[c.ID]
 		by := Change{
-			Who: c.Author(), ThroughProgram: c.SourceActor != nil, Link: c.URL,
+			Text: c.Body, Who: c.Author(),
+			ThroughProgram: c.SourceActor != nil, Link: c.URL,
 		}
 		switch {
 		case !there && counts(c.CreatedAt, d.from):
 			by.Happened = c.CreatedAt
-			d.add("comment", "", firstLines(c.Body), by)
+			d.add("comment", "", "", by)
 		case counts(c.EditedAt, d.from) && !old.EditedAt.Equal(c.EditedAt):
 			by.Happened = c.EditedAt
-			d.add("comment edited", "", firstLines(c.Body), by)
+			d.add("comment edited", "", "", by)
 		}
 	}
 }

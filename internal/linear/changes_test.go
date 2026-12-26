@@ -40,7 +40,8 @@ func decode[T any](t *testing.T, text string) T {
 	return value
 }
 
-// said returns each change as its kind, what from and to, who and when.
+// said returns each change as its kind, what from and to with the long text,
+// who and when.
 func said(changes []Change) []string {
 	var all []string
 	for _, c := range changes {
@@ -49,7 +50,7 @@ func said(changes []Change) []string {
 			when = c.Happened.UTC().Format(time.RFC3339)
 		}
 		all = append(all, strings.Join(
-			[]string{c.Kind, c.Old, c.New, c.Who, when}, "|",
+			[]string{c.Kind, c.Old, c.New + c.Text, c.Who, when}, "|",
 		))
 	}
 	return all
@@ -254,24 +255,6 @@ func TestIssueRules(t *testing.T) {
 		got := compared(t, c.was, c.is, c.history)
 		if !slices.Equal(got, c.want) {
 			t.Errorf("%s: %q, want %q", name, got, c.want)
-		}
-	}
-}
-
-// TestFirstLines checks that what is kept of a long text is its first two lines
-// with something in them, cut at 200 characters, not bytes.
-func TestFirstLines(t *testing.T) {
-	long := strings.Repeat("中", 199)
-	for text, want := range map[string]string{
-		"":                       "",
-		"\n \r\n":                "",
-		"one":                    "one",
-		"\r\n one \r\n\r\ntwo\n": "one\ntwo",
-		"one\ntwo\nthree":        "one\ntwo",
-		long + "文字":              long + "文",
-	} {
-		if got := firstLines(text); got != want {
-			t.Errorf("%q: %q, want %q", text, got, want)
 		}
 	}
 }

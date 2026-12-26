@@ -31,7 +31,8 @@ func decode[T any](t *testing.T, text string) T {
 }
 
 // said returns each change as its kind, what from and to, who and when. A
-// change on GitHub has nothing that it was before.
+// change on GitHub has nothing that it was before. The long text follows the
+// new value.
 func said(changes []Change) []string {
 	var all []string
 	for _, c := range changes {
@@ -39,8 +40,12 @@ func said(changes []Change) []string {
 		if !c.Happened.IsZero() {
 			when = c.Happened.UTC().Format(time.RFC3339)
 		}
+		value := c.New
+		if c.New != "" && c.Text != "" {
+			value += ": "
+		}
 		all = append(all, strings.Join(
-			[]string{c.Kind, "", c.New, c.Who, when}, "|",
+			[]string{c.Kind, "", value + c.Text, c.Who, when}, "|",
 		))
 	}
 	return all
@@ -140,7 +145,7 @@ func TestPullRequestRules(t *testing.T) {
 		},
 		"a review with a text": {
 			old, old + review("COMMENTED", `\n one\n\ntwo\nthree`, "AT"),
-			[]string{"review||COMMENTED: one\ntwo||" + from},
+			[]string{"review||COMMENTED: \n one\n\ntwo\nthree||" + from},
 		},
 		"a comment just before": {
 			old, old + `,"comments":{"nodes":[{"id":"c",` +
@@ -185,24 +190,6 @@ func TestPullRequestRules(t *testing.T) {
 		got := pulls(t, c.was, c.is)
 		if !slices.Equal(got, c.want) {
 			t.Errorf("%s: %q, want %q", name, got, c.want)
-		}
-	}
-}
-
-// TestFirstLines checks that what is kept of a long text is its first two lines
-// with something in them, cut at 200 characters, not bytes.
-func TestFirstLines(t *testing.T) {
-	long := strings.Repeat("中", 199)
-	for text, want := range map[string]string{
-		"":                       "",
-		"\n \r\n":                "",
-		"one":                    "one",
-		"\r\n one \r\n\r\ntwo\n": "one\ntwo",
-		"one\ntwo\nthree":        "one\ntwo",
-		long + "文字":              long + "文",
-	} {
-		if got := firstLines(text); got != want {
-			t.Errorf("%q: %q, want %q", text, got, want)
 		}
 	}
 }

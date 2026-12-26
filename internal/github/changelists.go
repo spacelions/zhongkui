@@ -1,6 +1,9 @@
 package github
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 // The changes of a pull request's lists: its checks, reviews and comments.
 
@@ -91,22 +94,20 @@ func (d *diff) reviews(before PullRequest) {
 		if !counts(r.SubmittedAt, d.watch.From) {
 			continue
 		}
-		text := firstLines(r.Body)
-		if !stored[r.ID] && (r.State != "COMMENTED" || text != "") {
-			value := r.State
-			if text != "" {
-				value += ": " + text
-			}
-			d.add("review", value, Change{
-				Who: r.Author.Login, Happened: r.SubmittedAt, Link: r.URL,
+		says := strings.TrimSpace(r.Body) != ""
+		if !stored[r.ID] && (r.State != "COMMENTED" || says) {
+			d.add("review", r.State, Change{
+				Text: r.Body, Who: r.Author.Login, Happened: r.SubmittedAt,
+				Link: r.URL,
 			})
 		}
 		// A comment on code may have been a draft for hours: its review says
 		// when it could be read.
 		for _, c := range r.Comments.Nodes {
 			if !stored[c.ID] {
-				d.add("code comment", firstLines(c.Body), Change{
-					Who: c.Author.Login, Happened: r.SubmittedAt, Link: c.URL,
+				d.add("code comment", "", Change{
+					Text: c.Body, Who: c.Author.Login,
+					Happened: r.SubmittedAt, Link: c.URL,
 				})
 			}
 		}
@@ -121,8 +122,9 @@ func (d *diff) comments(before PullRequest) {
 	}
 	for _, c := range d.now.Comments.Nodes {
 		if !stored[c.ID] && counts(c.CreatedAt, d.watch.From) {
-			d.add("comment", firstLines(c.Body), Change{
-				Who: c.Author.Login, Happened: c.CreatedAt, Link: c.URL,
+			d.add("comment", "", Change{
+				Text: c.Body, Who: c.Author.Login, Happened: c.CreatedAt,
+				Link: c.URL,
 			})
 		}
 	}

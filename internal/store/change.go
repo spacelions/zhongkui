@@ -7,6 +7,12 @@ import (
 	"github.com/uptrace/bun"
 )
 
+// The most that a change keeps of a long text.
+const (
+	linesKept = 2
+	runesKept = 200
+)
+
 // Change is one change of something at an outside service, to keep. Nothing
 // changes or deletes it later.
 type Change struct {
@@ -17,6 +23,9 @@ type Change struct {
 	Item string
 	// Kind is what changed, and Old and New from what to what.
 	Kind, Old, New string
+	// Text is the whole of a long text that belongs to New, or "". Its first
+	// lines are kept after New.
+	Text string
 	// Who made the change, or "" when the service names nobody.
 	Who string
 	// ThroughProgram is whether the service says that it came through one.
@@ -53,7 +62,8 @@ func ChangeAnswer(changes []Change) Answer {
 	for _, c := range changes {
 		row := changeRow{
 			Service: c.Service, Item: c.Item, Kind: c.Kind,
-			OldValue: noNUL(c.Old), NewValue: noNUL(c.New), Who: noNUL(c.Who),
+			OldValue: noNUL(c.Old), NewValue: noNUL(value(c.New, c.Text)),
+			Who:      noNUL(c.Who),
 			Happened: stamp(c.Happened), Noticed: stamp(c.Noticed),
 			Link: noNUL(c.Link),
 		}
@@ -64,6 +74,32 @@ func ChangeAnswer(changes []Change) Answer {
 			does(queries.NewInsert().Model(&row)))
 	}
 	return Answer{statements}
+}
+
+// value returns what is kept of a new value and the long text that belongs to
+// it: with both, the value, a colon and the text's first lines.
+func value(short, long string) string {
+	lines := firstLines(long)
+	if short == "" || lines == "" {
+		return short + lines
+	}
+	return short + ": " + lines
+}
+
+// firstLines returns the first two lines of text that have something in them,
+// 200 characters at most.
+func firstLines(text string) string {
+	var lines []string
+	for line := range strings.Lines(text) {
+		if line = strings.TrimSpace(line); line != "" {
+			lines = append(lines, line)
+		}
+		if len(lines) == linesKept {
+			break
+		}
+	}
+	runes := []rune(strings.Join(lines, "\n"))
+	return string(runes[:min(len(runes), runesKept)])
 }
 
 // noNUL returns text without its NUL bytes.

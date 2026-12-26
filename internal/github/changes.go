@@ -14,6 +14,8 @@ type Change struct {
 	Item string
 	// Kind is what changed, and New to what.
 	Kind, New string
+	// Text is the whole of a long text that belongs to New, or "".
+	Text string
 	// Who made the change, or "" when GitHub names nobody.
 	Who string
 	// Happened is when, or zero when GitHub gives no time.
@@ -27,12 +29,6 @@ type Watch struct {
 	// which one counts at this look: that, or a later one.
 	Followed, From time.Time
 }
-
-// The most that a change keeps of a long text.
-const (
-	linesKept = 2
-	runesKept = 200
-)
 
 // finished are the states in which a pull request is over, with the kind of
 // change that each gives.
@@ -76,22 +72,6 @@ func changesOf(
 // counts reports whether at is a time that is given and not before from.
 func counts(at, from time.Time) bool {
 	return !at.IsZero() && !at.Before(from)
-}
-
-// firstLines returns the first two lines of text that have something in them,
-// 200 characters at most.
-func firstLines(text string) string {
-	var lines []string
-	for line := range strings.Lines(text) {
-		if line = strings.TrimSpace(line); line != "" {
-			lines = append(lines, line)
-		}
-		if len(lines) == linesKept {
-			break
-		}
-	}
-	runes := []rune(strings.Join(lines, "\n"))
-	return string(runes[:min(len(runes), runesKept)])
 }
 
 // compare returns the changes of the pull request.

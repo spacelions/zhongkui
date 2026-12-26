@@ -108,6 +108,52 @@ func TestChangesTogether(t *testing.T) {
 	}
 }
 
+// TestFirstLines checks that what is kept of a long text is its first two lines
+// with something in them, cut at 200 characters, not bytes.
+func TestFirstLines(t *testing.T) {
+	long := strings.Repeat("中", 199)
+	for text, want := range map[string]string{
+		"":                       "",
+		"\n \r\n":                "",
+		"one":                    "one",
+		"\r\n one \r\n\r\ntwo\n": "one\ntwo",
+		"one\ntwo\nthree":        "one\ntwo",
+		long + "文字":              long + "文",
+	} {
+		if got := firstLines(text); got != want {
+			t.Errorf("%q: %q, want %q", text, got, want)
+		}
+	}
+}
+
+// TestLongText checks that of a long text its first lines are kept in the new
+// value, after what else it has, and that the other values are kept whole.
+func TestLongText(t *testing.T) {
+	s := opened(t, t.TempDir())
+	const text = "\n one\n\ntwo\nthree"
+	whole := strings.Repeat("a", 201) + "\nb\nc"
+	err := s.KeepLook(t.Context(), GitHub, Look{}, ChangeAnswer([]Change{
+		{
+			Service: GitHub, Item: "i", Kind: "review", New: "COMMENTED",
+			Text: text,
+		},
+		{
+			Service: GitHub, Item: "i", Kind: "review", New: "APPROVED",
+			Text: "\n \n",
+		},
+		{Service: GitHub, Item: "i", Kind: "comment", Text: text},
+		{Service: GitHub, Item: "i", Kind: "title", Old: whole, New: whole},
+	}))
+	got := column(t, s.db, `select old_value || '|' || new_value from changes
+		order by id`)
+	want := []string{
+		"|COMMENTED: one\ntwo", "|APPROVED", "|one\ntwo", whole + "|" + whole,
+	}
+	if err != nil || !slices.Equal(got, want) {
+		t.Errorf("%q, %v", got, err)
+	}
+}
+
 // TestReadBack checks which stored issues and pull requests are read: those
 // asked for, open or not, whatever the case of a repository's name, and none
 // without asking the database.

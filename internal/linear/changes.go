@@ -4,14 +4,7 @@ import (
 	"cmp"
 	"maps"
 	"slices"
-	"strings"
 	"time"
-)
-
-// The most that a change keeps of a long text.
-const (
-	linesKept = 2
-	runesKept = 200
 )
 
 // Change is one change of an issue, as a comparison of Linear's answer with
@@ -21,6 +14,8 @@ type Change struct {
 	Item string
 	// Kind is what changed, and Old and New from what to what.
 	Kind, Old, New string
+	// Text is the whole of a long text that belongs to New, or "".
+	Text string
 	// Who made the change, or "" when Linear names nobody.
 	Who string
 	// ThroughProgram is whether Linear says that it came through one.
@@ -103,22 +98,6 @@ func changesOf(
 // counts reports whether at is a time that is given and not before from.
 func counts(at, from time.Time) bool {
 	return !at.IsZero() && !at.Before(from)
-}
-
-// firstLines returns the first two lines of text that have something in them,
-// 200 characters at most.
-func firstLines(text string) string {
-	var lines []string
-	for line := range strings.Lines(text) {
-		if line = strings.TrimSpace(line); line != "" {
-			lines = append(lines, line)
-		}
-		if len(lines) == linesKept {
-			break
-		}
-	}
-	runes := []rune(strings.Join(lines, "\n"))
-	return string(runes[:min(len(runes), runesKept)])
 }
 
 // asks reports whether the history is needed: for an issue that is not stored,
