@@ -92,6 +92,15 @@ func TestAskLinearFails(t *testing.T) {
 			t.Error(answer, err)
 		}
 	}
+	// An answer that is not whole gives nothing to keep, not even its good
+	// issue, and is no failure of the database.
+	api.RespondOnce(200, `{"data":{"list":{"pageInfo":{},`+
+		`"nodes":[{"id":"b"},null]}}}`)
+	broken, err := f.askLinear(t.Context(), s, followed, store.Look{})
+	if err != nil || broken.failure == nil || broken.answers != nil ||
+		!strings.Contains(broken.failure.Error(), "without an ID") {
+		t.Error(broken, err)
+	}
 	t.Setenv("WORK", t.TempDir())
 	answer, err := f.askLinear(t.Context(), s, followed, store.Look{})
 	if err != nil || answer.failure == nil ||

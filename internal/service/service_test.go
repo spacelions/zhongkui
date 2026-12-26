@@ -170,7 +170,6 @@ func TestDatabaseFails(t *testing.T) {
 		"a broken state": {
 			before: `insert into state values ('linear', 'not JSON')`,
 		},
-		"an issue without an ID": {answer: issue("")},
 		"no table to write": {
 			before: stored, meanwhile: `drop table issues`, answer: issue("a"),
 		},

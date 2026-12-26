@@ -158,6 +158,29 @@ func TestListsNotWhole(t *testing.T) {
 	}
 }
 
+// TestIssuesNotWhole checks that an issue that is null or has no ID makes the
+// answer an error, never a shorter list.
+func TestIssuesNotWhole(t *testing.T) {
+	const want = "asking Linear for issues: the answer has an issue without an ID"
+	for _, node := range []string{"null", "{}", `{"id":""}`} {
+		api := testutil.NewFakeAPI(200, `{"data":{"list":{"pageInfo":{},`+
+			`"nodes":[{"id":"a"},`+node+`]}}}`)
+		server := httptest.NewServer(api)
+		t.Cleanup(server.Close)
+		client := New(server.URL)
+		open, err := client.OpenIssues(
+			t.Context(), "a-key", []string{"p"}, time.Time{},
+		)
+		if open != nil || err == nil || err.Error() != want {
+			t.Error(node, open, err)
+		}
+		byID, err := client.IssuesByID(t.Context(), "a-key", "a")
+		if byID != nil || err == nil || err.Error() != want {
+			t.Error(node, byID, err)
+		}
+	}
+}
+
 // TestChangedIssues checks that without a time only the unfinished issues are
 // asked for, and with one also those that changed, or got a comment or a change
 // to one, since then.

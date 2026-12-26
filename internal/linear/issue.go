@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"slices"
 	"time"
 )
 
@@ -244,17 +245,24 @@ func (c Client) wholeIssues(
 }
 
 // issues asks for the issues that filter takes, first at a time, with each
-// entries of each of their lists.
+// entries of each of their lists. An issue that is null or has no ID makes the
+// answer not whole, which is an error.
 func (c Client) issues(
 	ctx context.Context, key string, filter map[string]any,
 	archived bool, first, each int,
 ) ([]Issue, error) {
-	return pages[Issue](ctx, c, key, question{
-		doing: "asking Linear for issues",
+	const doing = "asking Linear for issues"
+	all, err := pages[Issue](ctx, c, key, question{
+		doing: doing,
 		query: issuesQuery,
 		variables: map[string]any{
 			"filter": filter, "archived": archived,
 			"first": first, "each": each,
 		},
 	})
+	// A null is decoded as an issue with nothing in it.
+	if slices.ContainsFunc(all, func(i Issue) bool { return i.ID == "" }) {
+		return nil, errors.New(doing + ": the answer has an issue without an ID")
+	}
+	return all, err
 }
