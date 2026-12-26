@@ -128,6 +128,12 @@ linear requests
 ! stdout /elsewhere
 store
 ! stdout '^following:'
+# Also when the other one fails in another way at the same time.
+linear respond 429 '{}'
+linear answers projects.json
+exitcode 2 zk dashboard add zhongkui --project zhongkui
+stderr '^zk: asking GitHub for the pull requests of spacelions/zhongkui: HTTP redirect not followed: 308 Permanent Redirect\n\z'
+linear respond 200 '{"data":{"list":{"pageInfo":{},"nodes":[]}}}'
 
 # Calls without a redirect work as before.
 github respond 200 '{"data":{"repository":{"pullRequests":{"pageInfo":{},"nodes":[]}}}}'

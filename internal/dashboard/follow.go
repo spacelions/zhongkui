@@ -85,7 +85,7 @@ func (f Flow) Add(
 
 // askBoth asks Linear and GitHub, at the same time, about everything in
 // following, of which s holds some already. When either gives no answer, that
-// is an error.
+// is an error, and a redirect from either is the one returned.
 func (f Flow) askBoth(
 	ctx context.Context, s store.Store, key string, following []Followed,
 ) (
@@ -105,7 +105,10 @@ func (f Flow) askBoth(
 	}, func() {
 		pullRequests = f.lookGitHub(ctx, names, open)
 	})
-	return issues, pullRequests, cmp.Or(issues.failure, pullRequests.failure)
+	return issues, pullRequests, cmp.Or(
+		redirected(issues.failure, pullRequests.failure),
+		issues.failure, pullRequests.failure,
+	)
 }
 
 // Remove ends following the repository of folder, and returns the repository.
