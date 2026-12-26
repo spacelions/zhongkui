@@ -171,6 +171,27 @@ func TestIssueRules(t *testing.T) {
 			"", inP(`,"createdAt":"BEFORE"` + status("Done", "BEFORE")), "",
 			nil,
 		},
+		"a description": {
+			inP(`,"description":"a"`), inP(`,"description":"b"`), "",
+			[]string{"description||||"},
+		},
+		"a priority and a milestone": {
+			inP(`,"priorityLabel":"Low","projectMilestone":{"id":"m",` +
+				`"name":"M1"}`),
+			inP(`,"priorityLabel":"High","projectMilestone":{"id":"n",` +
+				`"name":"M2"}`), "",
+			[]string{"priority|Low|High||", "milestone|M1|M2||"},
+		},
+		"a link that was removed": {
+			inP(`,"attachments":{"nodes":[` +
+				`{"url":"https://github.com/o/r/pull/1"}]}`), inP(""), "",
+			[]string{"pull request|https://github.com/o/r/pull/1|||"},
+		},
+		"blocked by another issue": {
+			inP(""), inP(`,"inverseRelations":{"nodes":[{"type":"blocks",` +
+				`"issue":{"identifier":"S-1"}}]}`), "",
+			[]string{"blocked by||S-1||"},
+		},
 		"a renamed status": {
 			inP(status("Todo", "BEFORE")), inP(status("To do", "BEFORE")), "",
 			nil,
@@ -278,6 +299,26 @@ func TestPullRequestRules(t *testing.T) {
 		},
 		"a row without its opening counts as none": {
 			`,"state":"OPEN","headRefOid":"a"`, old + `,"headRefOid":"b"`, nil,
+		},
+		"a new commit": {
+			old + `,"headRefOid":"a"`,
+			old + `,"headRefOid":"b","commits":{"nodes":[{"commit":` +
+				`{"messageHeadline":"fix"}}]}`,
+			[]string{"commit||fix||"},
+		},
+		"a check after the merge": {
+			old, old + `,"mergeCommit":{"statusCheckRollup":{"contexts":` +
+				`{"nodes":[` + run("SUCCESS", "") + `]}}}`,
+			[]string{"check after merge||test: SUCCESS||"},
+		},
+		"a comment and a comment on code": {
+			old, old + `,"comments":{"nodes":[{"id":"c","body":"hi",` +
+				`"createdAt":"AT"}]},"reviews":{"nodes":[{"id":"r",` +
+				`"state":"COMMENTED","submittedAt":"AT","comments":` +
+				`{"nodes":[{"id":"d","body":"why"}]}}]}`,
+			[]string{
+				"code comment||why||" + from, "comment||hi||" + from,
+			},
 		},
 		"a run without a time": {
 			old, old + runs(run("SUCCESS", "")),
