@@ -5,6 +5,7 @@ import (
 	"embed"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -87,9 +88,7 @@ func (s Store) waiting(
 func (s Store) locked(do func() error) error {
 	migrating.Lock()
 	defer migrating.Unlock()
-	file, err := openIn(
-		filepath.Dir(s.path), lockFile, os.O_CREATE|os.O_RDWR,
-	)
+	file, err := openLock(filepath.Dir(s.path))
 	if err != nil {
 		return err
 	}
@@ -99,6 +98,17 @@ func (s Store) locked(do func() error) error {
 		err = do()
 	}
 	return errors.Join(err, file.Close())
+}
+
+// openLock opens lockFile in dir, and makes it when it is missing. It makes it
+// with O_EXCL: without that, macOS can answer that there is no such file when
+// several zk make it at once.
+func openLock(dir string) (*os.File, error) {
+	file, err := openIn(dir, lockFile, os.O_CREATE|os.O_EXCL|os.O_RDWR)
+	if errors.Is(err, fs.ErrExist) {
+		file, err = openIn(dir, lockFile, os.O_RDWR)
+	}
+	return file, err
 }
 
 // openIn opens the file name in the folder dir, and nothing outside of it. A
