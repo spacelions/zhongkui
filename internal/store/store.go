@@ -49,15 +49,15 @@ type Store struct {
 // runs. It has no database of its own.
 var queries = bun.NewDB(nil, sqlitedialect.New())
 
-// change is one statement of a write.
-type change struct {
-	statement string
-	args      []any
+// statement is one statement of a write.
+type statement struct {
+	text string
+	args []any
 }
 
-// does returns the change that query makes.
-func does(query schema.QueryAppender) change {
-	return change{"?", []any{query}}
+// does returns the statement that runs query.
+func does(query schema.QueryAppender) statement {
+	return statement{"?", []any{query}}
 }
 
 // document is a value that the database takes as JSON text.
@@ -173,14 +173,14 @@ func decoded[T any](texts []string) ([]T, error) {
 	return values, err
 }
 
-// write makes all changes, or none.
-func (s Store) write(ctx context.Context, changes ...change) error {
+// write runs all statements, or none.
+func (s Store) write(ctx context.Context, statements ...statement) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return s.failed(err)
 	}
-	for _, c := range changes {
-		if _, err := tx.ExecContext(ctx, c.statement, c.args...); err != nil {
+	for _, c := range statements {
+		if _, err := tx.ExecContext(ctx, c.text, c.args...); err != nil {
 			return s.failed(errors.Join(err, tx.Rollback()))
 		}
 	}

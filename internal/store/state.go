@@ -94,15 +94,16 @@ func readRow[T any](
 	return errors.Join(err, broken)
 }
 
-// rowChange is the change that makes value the row name of the table state.
-func rowChange(name string, value any) change {
+// rowStatement is the statement that makes value the row name of the table
+// state.
+func rowStatement(name string, value any) statement {
 	return does(queries.NewInsert().Replace().
 		Model(&stateRow{Name: name, Value: document{value}}))
 }
 
 // Started writes down that service runs.
 func (s Store) Started(ctx context.Context, service Service) error {
-	return s.write(ctx, rowChange(serviceRow, service))
+	return s.write(ctx, rowStatement(serviceRow, service))
 }
 
 // KeepLook writes the last look at the outside service that name names, Linear
@@ -110,9 +111,9 @@ func (s Store) Started(ctx context.Context, service Service) error {
 func (s Store) KeepLook(
 	ctx context.Context, name string, look Look, answers ...Answer,
 ) error {
-	var changes []change
+	var statements []statement
 	for _, a := range answers {
-		changes = append(changes, a.changes...)
+		statements = append(statements, a.statements...)
 	}
-	return s.write(ctx, append(changes, rowChange(name, look))...)
+	return s.write(ctx, append(statements, rowStatement(name, look))...)
 }

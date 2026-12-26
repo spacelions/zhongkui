@@ -79,13 +79,13 @@ func TestWriteAllOrNothing(t *testing.T) {
 	ctx := t.Context()
 	s := opened(t, t.TempDir())
 	good := Issue{ID: "a", Identifier: "SPA-1"}
-	for name, last := range map[string]change{
-		"not SQL":         {statement: "nonsense"},
+	for name, last := range map[string]statement{
+		"not SQL":         {text: "nonsense"},
 		"not JSON":        {`select ?`, []any{document{func() {}}}},
 		"an empty ID":     kept([]Issue{{}})[0],
 		"a missing value": {`insert into state values ('x', null)`, nil},
 	} {
-		all := append(kept([]Issue{good}), rowChange(Linear, Look{}), last)
+		all := append(kept([]Issue{good}), rowStatement(Linear, Look{}), last)
 		if err := s.write(ctx, all...); err == nil {
 			t.Error(name, "went through")
 		}
@@ -98,8 +98,8 @@ func TestWriteAllOrNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	all := append(kept([]Issue{good}), rowChange(Linear, Look{}),
-		change{statement: `insert into c values (1)`})
+	all := append(kept([]Issue{good}), rowStatement(Linear, Look{}),
+		statement{text: `insert into c values (1)`})
 	err = s.write(ctx, all...)
 	if err == nil || !strings.Contains(err.Error(), s.path) {
 		t.Error("a write that fails at its end:", err)

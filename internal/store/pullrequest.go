@@ -80,19 +80,19 @@ func ReadOpenPullRequests[P any](
 	return pullRequests, err
 }
 
-// keptPullRequests are the changes that keep an answer on pull requests. A row
-// that would stay the same is left alone.
-func keptPullRequests(pullRequests []PullRequest) []change {
-	changes := make([]change, 0, len(pullRequests))
+// keptPullRequests are the statements that keep an answer on pull requests. A
+// row that would stay the same is left alone.
+func keptPullRequests(pullRequests []PullRequest) []statement {
+	statements := make([]statement, 0, len(pullRequests))
 	for _, p := range pullRequests {
 		row := pullRequestRow{
 			Repository: p.Repository, Number: p.Number,
 			Closed: p.Closed, PullRequest: document{p.Answer},
 		}
-		changes = append(changes, does(queries.NewInsert().Model(&row).
+		statements = append(statements, does(queries.NewInsert().Model(&row).
 			On("CONFLICT (repository, number) DO UPDATE").
 			Where("pull_request_row.closed <> excluded.closed "+
 				"or pull_request_row.pull_request <> excluded.pull_request")))
 	}
-	return changes
+	return statements
 }
