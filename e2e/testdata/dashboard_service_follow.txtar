@@ -46,7 +46,7 @@ stdout '"in": \[\n +"p2",\n +"p3"\n'
 # Down to nothing: the service goes on, and asks nothing. It has seen a change
 # once both of its looks name the list that is left.
 exitcode 0 zk dashboard remove zhongkui
-store wait '^state: github\|.*"following":\[\{"repository":"spacelions/infra",[^\]]*\]' '^state: linear\|.*"following":\[\{"repository":"spacelions/infra",[^\]]*\]'
+store wait '^state: github\|.*"following":\[\{"repository":"spacelions/infra",[^}]*\}\]' '^state: linear\|.*"following":\[\{"repository":"spacelions/infra",[^}]*\}\]'
 linear requests
 github requests
 exitcode 0 zk dashboard remove infra
