@@ -62,8 +62,10 @@ func main() {
 		Verdict: verdict.New(git.Repo{Dir: "."},
 			githubClient, os.Getenv("GITHUB_REPOSITORY")),
 		Auth: auth.New(keychain.Keychain{}, linearClient, linearKey),
-		Dashboard: dashboard.New(keychain.Keychain{},
-			linearClient, githubClient, linearKey, os.Getenv("HOME")),
+		Dashboard: dashboard.New(dashboard.Options{
+			Linear: linearClient, GitHub: githubClient,
+			EnvKey: linearKey, Home: os.Getenv("HOME"),
+		}),
 	})
 	stop()
 	if errors.Is(err, cli.ErrChecksFailed) {

@@ -14,7 +14,6 @@ import (
 	"testing"
 
 	"github.com/spacelions/zhongkui/internal/github"
-	"github.com/spacelions/zhongkui/internal/keychain"
 	"github.com/spacelions/zhongkui/internal/linear"
 	"github.com/spacelions/zhongkui/internal/store"
 	"github.com/spacelions/zhongkui/internal/testutil"
@@ -89,8 +88,10 @@ func flow(
 	t.Setenv("GITHUB_TOKEN", "token-for-tests")
 	hub := httptest.NewServer(testutil.NewFakeAPI(200, noPullRequests))
 	t.Cleanup(hub.Close)
-	return New(keychain.Keychain{}, linear.New(server.URL),
-		github.New(hub.URL), "lin_api_fake_unit", home)
+	return New(Options{
+		Linear: linear.New(server.URL), GitHub: github.New(hub.URL),
+		EnvKey: "lin_api_fake_unit", Home: home,
+	})
 }
 
 // noPullRequests is GitHub's answer for a repository without an open pull
