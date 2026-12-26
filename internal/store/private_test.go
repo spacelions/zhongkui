@@ -55,8 +55,8 @@ func wider(t *testing.T, path string) {
 	}
 }
 
-// TestPrivateCopy checks that a copy is the user's alone when a part of one that
-// others can read was there already.
+// TestPrivateCopy checks that a copy is the user's alone when a part of one
+// that others can read was there already.
 func TestPrivateCopy(t *testing.T) {
 	home := t.TempDir()
 	path := databaseFile(t, home)

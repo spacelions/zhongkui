@@ -60,8 +60,8 @@ func TestAnswerComesBack(t *testing.T) {
 	}
 }
 
-// TestBrokenPullRequest checks that a stored pull request that cannot be decoded
-// is an error that names the database.
+// TestBrokenPullRequest checks that a stored pull request that cannot be
+// decoded is an error that names the database.
 func TestBrokenPullRequest(t *testing.T) {
 	s := opened(t, t.TempDir())
 	_, err := s.db.ExecContext(t.Context(),
