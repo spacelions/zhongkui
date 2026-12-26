@@ -1,0 +1,115 @@
+# SPA-261 AC3 and AC4: each kind of change on GitHub is in the store once, with
+# who made it, when, and the link. A comment on an old merged pull request that
+# was not stored gives that comment and nothing else, and a conflict that goes
+# through UNKNOWN is noted once. GitHub's answers name the repository with
+# capitals, and item has none.
+
+env HOME=$WORK/home
+env TZ=UTC
+env LINEAR_API_KEY=lin_api_fake_env
+env FAKE_GH_TOKEN=token-for-tests
+env FAKE_GH_HOSTS=127.0.0.1
+linear on 'issues(' none.json
+github on 'open: pullRequests' marks.json
+github on 'nodes(' before.json
+exec git init -q zhongkui
+exec git -C zhongkui remote add origin git@github.com:spacelions/zhongkui.git
+
+linear answers projects.json
+exitcode 0 zk dashboard add zhongkui --project zhongkui
+exitcode 0 zk dashboard
+exitcode 0 zk dashboard stop
+store
+! stdout '^changes:'
+
+# #1 gets a commit, checks, reviews and a comment, #2 is merged, #3 is an old
+# merged one with a new comment, #4 is new and #5 is closed.
+github on 'open: pullRequests' marks2.json
+github on 'nodes(' after.json
+exitcode 0 zk dashboard
+! stdout 'gave no answer'
+! stdout 'Looks good'
+store
+stdout '^changes: 1\|github\|spacelions/zhongkui#1\|commit\|\|fix it\|Ada L\|0\|2099-01-02T09:00:00Z\|[0-9TZ:-]+\|https://gh/commit/h2$'
+stdout '^changes: 2\|github\|spacelions/zhongkui#1\|check\|\|test: FAILURE\|github-actions\|0\|2099-01-02T10:00:00Z\|[0-9TZ:-]+\|https://gh/runs/1$'
+stdout '^changes: 3\|github\|spacelions/zhongkui#1\|check\|\|ci/old: SUCCESS\|robot\|0\|2099-01-02T10:30:00Z\|[0-9TZ:-]+\|https://gh/pull/1$'
+# An approval without a text.
+stdout '^changes: 4\|github\|spacelions/zhongkui#1\|review\|\|APPROVED\|bo\|0\|2099-01-02T11:00:00Z\|[0-9TZ:-]+\|https://gh/review/1$'
+# A reply on a line of code is wrapped in a review that says nothing.
+stdout '^changes: 5\|github\|spacelions/zhongkui#1\|code comment\|\|Why\?\|cy\|0\|2099-01-02T12:00:00Z\|[0-9TZ:-]+\|https://gh/code/1$'
+stdout '^changes: 6\|github\|spacelions/zhongkui#1\|comment\|\|Looks good\|di\|0\|2099-01-02T13:00:00Z\|[0-9TZ:-]+\|https://gh/comment/1$'
+# Main's checks after the merge.
+stdout '^changes: 7\|github\|spacelions/zhongkui#2\|check after merge\|\|main: SUCCESS\|github-actions\|0\|2099-01-03T01:00:00Z\|[0-9TZ:-]+\|https://gh/runs/2$'
+stdout '^changes: 8\|github\|spacelions/zhongkui#2\|merged\|\|\|eve\|0\|2099-01-03T00:00:00Z\|[0-9TZ:-]+\|https://gh/event/2$'
+stdout '^changes: 9\|github\|spacelions/zhongkui#3\|comment\|\|Late\|flo\|0\|2099-01-04T00:00:00Z\|[0-9TZ:-]+\|https://gh/comment/3$'
+stdout '^changes: 10\|github\|spacelions/zhongkui#4\|opened\|\|Four\|gil\|0\|2099-01-05T00:00:00Z\|[0-9TZ:-]+\|https://gh/pull/4$'
+stdout '^changes: 11\|github\|spacelions/zhongkui#5\|closed\|\|\|hal\|0\|2099-01-06T00:00:00Z\|[0-9TZ:-]+\|https://gh/event/5$'
+! stdout '^changes: 12\|'
+# What GitHub does not know yet is not stored over what it knew.
+stdout '^pull_requests: SpaceLions/ZhongKui\|1\|\|.*"mergeable":"MERGEABLE"'
+
+# Then #1 cannot be merged any more, which GitHub names nobody and no time for.
+exitcode 0 zk dashboard stop
+github on 'open: pullRequests' marks3.json
+github on 'nodes(' conflicting.json
+exitcode 0 zk dashboard
+store
+stdout '^changes: 12\|github\|spacelions/zhongkui#1\|conflict\|\|\|\|0\|\|[0-9TZ:-]+\|https://gh/pull/1$'
+! stdout '^changes: 13\|'
+
+# Another look adds nothing.
+exitcode 0 zk dashboard stop
+exitcode 0 zk dashboard
+store
+! stdout '^changes: 13\|'
+
+-- keychain/zk:linear --
+lin_api_fake_kept
+-- projects.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[{"id":"p1","name":"zhongkui"}]}}}
+-- none.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}
+-- marks.json --
+{"data":{"repository":{"open":{"pageInfo":{},"nodes":[{"id":"a"},{"id":"b"},{"id":"e"}]},"recent":{"pageInfo":{},"nodes":[]}}}}
+-- marks2.json --
+{"data":{"repository":{"open":{"pageInfo":{},"nodes":[{"id":"a","headRefOid":"h2","mergeable":"UNKNOWN"},{"id":"d"}]},"recent":{"pageInfo":{},"nodes":[{"id":"b","state":"MERGED"},{"id":"c","state":"MERGED"},{"id":"e","state":"CLOSED"}]}}}}
+-- marks3.json --
+{"data":{"repository":{"open":{"pageInfo":{},"nodes":[{"id":"a","headRefOid":"h2","mergeable":"CONFLICTING"},{"id":"d"}]},"recent":{"pageInfo":{},"nodes":[]}}}}
+-- before.json --
+{"data":{"nodes":[
+{"id":"a","number":1,"url":"https://gh/pull/1","state":"OPEN","headRefOid":"h1","mergeable":"MERGEABLE","createdAt":"2026-01-01T00:00:00Z","repository":{"nameWithOwner":"SpaceLions/ZhongKui"}},
+{"id":"b","number":2,"url":"https://gh/pull/2","state":"OPEN","headRefOid":"h1","createdAt":"2026-01-01T00:00:00Z","repository":{"nameWithOwner":"SpaceLions/ZhongKui"}},
+{"id":"e","number":5,"url":"https://gh/pull/5","state":"OPEN","headRefOid":"h1","createdAt":"2026-01-01T00:00:00Z","repository":{"nameWithOwner":"SpaceLions/ZhongKui"}}]}}
+-- after.json --
+{"data":{"nodes":[
+{"id":"a","number":1,"url":"https://gh/pull/1","state":"OPEN","headRefOid":"h2","mergeable":"UNKNOWN","createdAt":"2026-01-01T00:00:00Z","repository":{"nameWithOwner":"SpaceLions/ZhongKui"},
+"comments":{"nodes":[{"id":"ic1","url":"https://gh/comment/1","createdAt":"2099-01-02T13:00:00Z","body":"Looks good","author":{"login":"di"}}]},
+"reviews":{"nodes":[
+{"id":"r1","url":"https://gh/review/1","submittedAt":"2099-01-02T11:00:00Z","state":"APPROVED","body":"","author":{"login":"bo"},"comments":{"nodes":[]}},
+{"id":"r2","url":"https://gh/review/2","submittedAt":"2099-01-02T12:00:00Z","state":"COMMENTED","body":"","author":{"login":"cy"},"comments":{"nodes":[{"id":"rc1","url":"https://gh/code/1","createdAt":"2099-01-02T08:00:00Z","body":"Why?","author":{"login":"cy"}}]}}]},
+"commits":{"nodes":[{"commit":{"oid":"h2","url":"https://gh/commit/h2","messageHeadline":"fix it","committedDate":"2099-01-02T09:00:00Z","author":{"name":"Ada L","user":null},"statusCheckRollup":{"contexts":{"nodes":[
+{"id":"k1","name":"test","status":"COMPLETED","conclusion":"FAILURE","completedAt":"2099-01-02T10:00:00Z","permalink":"https://gh/runs/1","checkSuite":{"app":{"slug":"github-actions"}}},
+{"id":"k2","name":"slow","status":"IN_PROGRESS","checkSuite":{"app":{"slug":"github-actions"}}},
+{"id":"s1","context":"ci/old","state":"SUCCESS","createdAt":"2099-01-02T10:30:00Z","targetUrl":null,"creator":{"login":"robot"}},
+{"id":"s2","context":"ci/new","state":"PENDING","createdAt":"2099-01-02T10:40:00Z"}]}}}}]}},
+{"id":"b","number":2,"url":"https://gh/pull/2","state":"MERGED","headRefOid":"h1","createdAt":"2026-01-01T00:00:00Z","repository":{"nameWithOwner":"SpaceLions/ZhongKui"},
+"mergeCommit":{"statusCheckRollup":{"contexts":{"nodes":[{"id":"k3","name":"main","status":"COMPLETED","conclusion":"SUCCESS","completedAt":"2099-01-03T01:00:00Z","permalink":"https://gh/runs/2","checkSuite":{"app":{"slug":"github-actions"}}}]}}},
+"timelineItems":{"nodes":[{"actor":{"login":"eve"},"createdAt":"2099-01-03T00:00:00Z","url":"https://gh/event/2"}]}},
+{"id":"c","number":3,"url":"https://gh/pull/3","state":"MERGED","headRefOid":"h9","createdAt":"2026-01-01T00:00:00Z","repository":{"nameWithOwner":"SpaceLions/ZhongKui"},
+"comments":{"nodes":[{"id":"ic3","url":"https://gh/comment/3","createdAt":"2099-01-04T00:00:00Z","body":"Late","author":{"login":"flo"}}]},
+"commits":{"nodes":[{"commit":{"oid":"h9","committedDate":"2026-01-01T00:00:00Z"}}]},
+"timelineItems":{"nodes":[{"actor":{"login":"eve"},"createdAt":"2026-01-02T00:00:00Z","url":"https://gh/event/3"}]}},
+{"id":"d","number":4,"title":"Four","url":"https://gh/pull/4","state":"OPEN","headRefOid":"h4","createdAt":"2099-01-05T00:00:00Z","author":{"login":"gil"},"repository":{"nameWithOwner":"SpaceLions/ZhongKui"},
+"commits":{"nodes":[{"commit":{"oid":"h4","committedDate":"2099-01-04T00:00:00Z"}}]}},
+{"id":"e","number":5,"url":"https://gh/pull/5","state":"CLOSED","headRefOid":"h1","createdAt":"2026-01-01T00:00:00Z","repository":{"nameWithOwner":"SpaceLions/ZhongKui"},
+"timelineItems":{"nodes":[{"actor":{"login":"hal"},"createdAt":"2099-01-06T00:00:00Z","url":"https://gh/event/5"}]}}]}}
+-- conflicting.json --
+{"data":{"nodes":[
+{"id":"a","number":1,"url":"https://gh/pull/1","state":"OPEN","headRefOid":"h2","mergeable":"CONFLICTING","createdAt":"2026-01-01T00:00:00Z","repository":{"nameWithOwner":"SpaceLions/ZhongKui"},
+"comments":{"nodes":[{"id":"ic1","url":"https://gh/comment/1","createdAt":"2099-01-02T13:00:00Z","body":"Looks good","author":{"login":"di"}}]},
+"reviews":{"nodes":[
+{"id":"r1","url":"https://gh/review/1","submittedAt":"2099-01-02T11:00:00Z","state":"APPROVED","body":"","author":{"login":"bo"},"comments":{"nodes":[]}},
+{"id":"r2","url":"https://gh/review/2","submittedAt":"2099-01-02T12:00:00Z","state":"COMMENTED","body":"","author":{"login":"cy"},"comments":{"nodes":[{"id":"rc1","url":"https://gh/code/1","createdAt":"2099-01-02T08:00:00Z","body":"Why?","author":{"login":"cy"}}]}}]},
+"commits":{"nodes":[{"commit":{"oid":"h2","url":"https://gh/commit/h2","messageHeadline":"fix it","committedDate":"2099-01-02T09:00:00Z","author":{"name":"Ada L","user":null},"statusCheckRollup":{"contexts":{"nodes":[
+{"id":"k1","name":"test","status":"COMPLETED","conclusion":"FAILURE","completedAt":"2099-01-02T10:00:00Z","permalink":"https://gh/runs/1","checkSuite":{"app":{"slug":"github-actions"}}},
+{"id":"s1","context":"ci/old","state":"SUCCESS","createdAt":"2099-01-02T10:30:00Z","targetUrl":null,"creator":{"login":"robot"}}]}}}}]}}]}}

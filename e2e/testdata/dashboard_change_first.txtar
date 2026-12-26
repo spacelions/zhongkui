@@ -1,0 +1,100 @@
+# SPA-261 AC1: what was there at the first look is written down as it stands,
+# and gives no change, also for a repository that is added while the service
+# runs. The next change of each is noted.
+
+env HOME=$WORK/home
+env TZ=UTC
+env LINEAR_API_KEY=lin_api_fake_env
+env FAKE_GH_TOKEN=token-for-tests
+env FAKE_GH_HOSTS=127.0.0.1
+linear on 'issues(' one.json
+github on 'open: pullRequests' marks.json
+github on 'nodes(' first.json
+exec git init -q zhongkui
+exec git -C zhongkui remote add origin git@github.com:spacelions/zhongkui.git
+exec git init -q infra
+exec git -C infra remote add origin git@github.com:spacelions/infra.git
+
+# The issue and the pull request are new by their times, which would count.
+linear answers projects.json
+exitcode 0 zk dashboard add zhongkui --project zhongkui
+exitcode 0 zk dashboard
+! stdout 'gave no answer'
+store
+stdout '^issues: i1\|'
+stdout '^pull_requests: spacelions/zhongkui\|1\|\|'
+! stdout '^changes:'
+
+# A second repository, while the service runs.
+linear on 'issues(' both.json
+github on '"name":"infra"' marks-infra.json
+github on 'nodes(' both-pulls.json
+linear answers projects.json
+exitcode 0 zk dashboard add infra --project infra
+exitcode 0 zk dashboard
+stdout '^SPA-2 '
+stdout '^infra#1 '
+! stdout 'gave no answer'
+store
+stdout '^issues: i2\|'
+stdout '^pull_requests: spacelions/infra\|1\|\|'
+! stdout '^changes:'
+
+# The next change of each.
+exitcode 0 zk dashboard stop
+linear on 'issues(' renamed.json
+linear on 'history(' history.json
+github on 'open: pullRequests' marks2.json
+github on '"name":"infra"' marks-infra2.json
+github on 'nodes(' pushed.json
+exitcode 0 zk dashboard
+! stdout 'gave no answer'
+# Nothing prints the changes.
+! stdout 'fix it'
+store
+stdout '^changes: \d+\|linear\|i1\|title\|First\|First again\|Ada\|0\|2099-01-02T10:00:00Z\|[0-9TZ:-]+\|https://linear.app/x/SPA-1$'
+stdout '^changes: \d+\|linear\|i2\|title\|Second\|Second again\|Ada\|0\|2099-01-02T10:00:00Z\|[0-9TZ:-]+\|https://linear.app/x/SPA-2$'
+stdout '^changes: \d+\|github\|spacelions/zhongkui#1\|commit\|\|fix it\|ada\|0\|2099-01-02T09:00:00Z\|[0-9TZ:-]+\|https://github.com/spacelions/zhongkui/commit/h2$'
+stdout '^changes: \d+\|github\|spacelions/infra#1\|commit\|\|fix it\|ada\|0\|2099-01-02T09:00:00Z\|[0-9TZ:-]+\|https://github.com/spacelions/infra/commit/h2$'
+cp stdout store.txt
+exec grep -c '^changes:' store.txt
+stdout '^4$'
+
+-- keychain/zk:linear --
+lin_api_fake_kept
+-- projects.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[{"id":"p1","name":"zhongkui"},{"id":"p2","name":"infra"}]}}}
+-- one.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[
+{"id":"i1","identifier":"SPA-1","title":"First","url":"https://linear.app/x/SPA-1","project":{"id":"p1","name":"zhongkui"},"state":{"name":"Todo","type":"unstarted"},"createdAt":"2099-01-01T00:00:00Z","comments":{"nodes":[{"id":"c1","body":"hello","createdAt":"2099-01-01T00:00:00Z"}]}}]}}}
+-- both.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[
+{"id":"i1","identifier":"SPA-1","title":"First","url":"https://linear.app/x/SPA-1","project":{"id":"p1","name":"zhongkui"},"state":{"name":"Todo","type":"unstarted"},"createdAt":"2099-01-01T00:00:00Z","comments":{"nodes":[{"id":"c1","body":"hello","createdAt":"2099-01-01T00:00:00Z"}]}},
+{"id":"i2","identifier":"SPA-2","title":"Second","url":"https://linear.app/x/SPA-2","project":{"id":"p2","name":"infra"},"state":{"name":"Todo","type":"unstarted"},"createdAt":"2099-01-01T00:00:00Z","comments":{"nodes":[{"id":"c2","body":"hello","createdAt":"2099-01-01T00:00:00Z"}]}}]}}}
+-- renamed.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[
+{"id":"i1","identifier":"SPA-1","title":"First again","url":"https://linear.app/x/SPA-1","project":{"id":"p1","name":"zhongkui"},"state":{"name":"Todo","type":"unstarted"},"createdAt":"2099-01-01T00:00:00Z","comments":{"nodes":[{"id":"c1","body":"hello","createdAt":"2099-01-01T00:00:00Z"}]}},
+{"id":"i2","identifier":"SPA-2","title":"Second again","url":"https://linear.app/x/SPA-2","project":{"id":"p2","name":"infra"},"state":{"name":"Todo","type":"unstarted"},"createdAt":"2099-01-01T00:00:00Z","comments":{"nodes":[{"id":"c2","body":"hello","createdAt":"2099-01-01T00:00:00Z"}]}}]}}}
+-- history.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[
+{"id":"i1","history":{"nodes":[{"createdAt":"2099-01-02T10:00:00Z","actor":{"name":"Ada"},"toTitle":"First again"}]}},
+{"id":"i2","history":{"nodes":[{"createdAt":"2099-01-02T10:00:00Z","actor":{"name":"Ada"},"toTitle":"Second again"}]}}]}}}
+-- marks.json --
+{"data":{"repository":{"open":{"pageInfo":{},"nodes":[{"id":"a"}]},"recent":{"pageInfo":{},"nodes":[]}}}}
+-- marks-infra.json --
+{"data":{"repository":{"open":{"pageInfo":{},"nodes":[{"id":"b"}]},"recent":{"pageInfo":{},"nodes":[]}}}}
+-- marks2.json --
+{"data":{"repository":{"open":{"pageInfo":{},"nodes":[{"id":"a","headRefOid":"h2"}]},"recent":{"pageInfo":{},"nodes":[]}}}}
+-- marks-infra2.json --
+{"data":{"repository":{"open":{"pageInfo":{},"nodes":[{"id":"b","headRefOid":"h2"}]},"recent":{"pageInfo":{},"nodes":[]}}}}
+-- first.json --
+{"data":{"nodes":[
+{"id":"a","number":1,"title":"One","state":"OPEN","headRefOid":"h1","createdAt":"2099-01-01T00:00:00Z","repository":{"nameWithOwner":"spacelions/zhongkui"}}]}}
+-- both-pulls.json --
+{"data":{"nodes":[
+{"id":"a","number":1,"title":"One","state":"OPEN","headRefOid":"h1","createdAt":"2099-01-01T00:00:00Z","repository":{"nameWithOwner":"spacelions/zhongkui"}},
+{"id":"b","number":1,"title":"Uno","state":"OPEN","headRefOid":"h1","createdAt":"2099-01-01T00:00:00Z","repository":{"nameWithOwner":"spacelions/infra"}}]}}
+-- pushed.json --
+{"data":{"nodes":[
+{"id":"a","number":1,"title":"One","state":"OPEN","headRefOid":"h2","createdAt":"2099-01-01T00:00:00Z","repository":{"nameWithOwner":"spacelions/zhongkui"},"commits":{"nodes":[{"commit":{"oid":"h2","url":"https://github.com/spacelions/zhongkui/commit/h2","messageHeadline":"fix it","committedDate":"2099-01-02T09:00:00Z","author":{"name":"Ada L","user":{"login":"ada"}}}}]}},
+{"id":"b","number":1,"title":"Uno","state":"OPEN","headRefOid":"h2","createdAt":"2099-01-01T00:00:00Z","repository":{"nameWithOwner":"spacelions/infra"},"commits":{"nodes":[{"commit":{"oid":"h2","url":"https://github.com/spacelions/infra/commit/h2","messageHeadline":"fix it","committedDate":"2099-01-02T09:00:00Z","author":{"name":"Ada L","user":{"login":"ada"}}}}]}}]}}

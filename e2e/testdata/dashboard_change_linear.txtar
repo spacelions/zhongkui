@@ -1,0 +1,100 @@
+# SPA-261 AC2 and AC4: each kind of change in Linear is in the store once, with
+# who made it, whether it came through a program, when, and the link. A new
+# issue gives one change, and a removed link names nobody and no time. zk
+# dashboard prints none of it.
+
+env HOME=$WORK/home
+env TZ=UTC
+env LINEAR_API_KEY=lin_api_fake_env
+env FAKE_GH_TOKEN=token-for-tests
+env FAKE_GH_HOSTS=127.0.0.1
+github respond 200 '{"data":{"repository":{"open":{"pageInfo":{},"nodes":[]},"recent":{"pageInfo":{},"nodes":[]}}}}'
+linear on 'issues(' before.json
+exec git init -q zhongkui
+exec git -C zhongkui remote add origin git@github.com:spacelions/zhongkui.git
+
+linear answers projects.json
+exitcode 0 zk dashboard add zhongkui --project zhongkui
+exitcode 0 zk dashboard
+exitcode 0 zk dashboard stop
+store
+! stdout '^changes:'
+
+# SPA-1 changes in every way, SPA-2 is new, and SPA-3, which is finished and
+# not stored, moved into the project.
+linear on 'issues(' after.json
+linear on 'history(' history.json
+linear requests
+exitcode 0 zk dashboard
+! stdout 'gave no answer'
+! stdout 'Looks good'
+linear requests
+stdout '"in": \[\n +"i1",\n +"i2",\n +"i3"\n'
+store
+stdout '^changes: 1\|linear\|i1\|title\|Old\|New\|Ada\|1\|2099-01-02T10:00:00Z\|[0-9TZ:-]+\|https://linear.app/x/SPA-1$'
+stdout '^changes: 2\|linear\|i1\|description\|\|\|Ada\|1\|2099-01-02T10:00:00Z\|[0-9TZ:-]+\|https://linear.app/x/SPA-1$'
+stdout '^changes: 3\|linear\|i1\|priority\|Low\|Urgent\|Ada\|1\|2099-01-02T10:00:00Z\|[0-9TZ:-]+\|https://linear.app/x/SPA-1$'
+stdout '^changes: 4\|linear\|i1\|milestone\|M1\|M2\|Linear\|0\|2099-01-02T11:00:00Z\|[0-9TZ:-]+\|https://linear.app/x/SPA-1$'
+# The time of a status is that of the status, not of the history's entry.
+stdout '^changes: 5\|linear\|i1\|status\|Todo\|In Progress\|Bo\|0\|2099-01-02T12:00:00Z\|[0-9TZ:-]+\|https://linear.app/x/SPA-1$'
+stdout '^changes: 6\|linear\|i1\|pull request\|\|https://github.com/spacelions/zhongkui/pull/2\|Bo\|0\|2099-01-02T13:00:00Z\|[0-9TZ:-]+\|https://linear.app/x/SPA-1$'
+stdout '^changes: 7\|linear\|i1\|pull request\|https://github.com/spacelions/zhongkui/pull/1\|\|\|0\|\|[0-9TZ:-]+\|https://linear.app/x/SPA-1$'
+stdout '^changes: 8\|linear\|i1\|blocks\|\|SPA-7\|Cy\|0\|2099-01-02T14:00:00Z\|[0-9TZ:-]+\|https://linear.app/x/SPA-1$'
+stdout '^changes: 9\|linear\|i1\|blocks\|SPA-9\|\|Cy\|0\|2099-01-02T14:00:00Z\|[0-9TZ:-]+\|https://linear.app/x/SPA-1$'
+stdout '^changes: 10\|linear\|i1\|blocked by\|\|SPA-8\|Di\|0\|2099-01-02T15:00:00Z\|[0-9TZ:-]+\|https://linear.app/x/SPA-1$'
+# The first two lines with text of a comment.
+stdout '^changes: 11\|linear\|i1\|comment\|\|Looks good\nShip it\|Ada\|1\|2099-01-02T16:00:00Z\|[0-9TZ:-]+\|https://linear.app/x/c1$'
+stdout '^changes: 12\|linear\|i1\|comment edited\|\|Better\|helper\|0\|2099-01-02T17:00:00Z\|[0-9TZ:-]+\|https://linear.app/x/c0$'
+stdout '^changes: 13\|linear\|i2\|created\|\|Fresh\|Eve\|0\|2099-01-03T00:00:00Z\|[0-9TZ:-]+\|https://linear.app/x/SPA-2$'
+stdout '^changes: 14\|linear\|i3\|moved\|\|zhongkui\|Flo\|1\|2099-01-03T01:00:00Z\|[0-9TZ:-]+\|https://linear.app/x/SPA-3$'
+stdout '^changes: 15\|linear\|i3\|status\|\|Done\|Flo\|0\|2099-01-03T02:00:00Z\|[0-9TZ:-]+\|https://linear.app/x/SPA-3$'
+! stdout '^changes: 16\|'
+cp stdout store.txt
+exec grep '^changes:' store.txt
+cp stdout changes.txt
+
+# Another look adds nothing, and has nothing to ask the history.
+exitcode 0 zk dashboard stop
+linear requests
+exitcode 0 zk dashboard
+linear requests
+! stdout 'history\('
+store
+cp stdout store.txt
+exec grep '^changes:' store.txt
+cmp stdout changes.txt
+
+-- keychain/zk:linear --
+lin_api_fake_kept
+-- projects.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[{"id":"p1","name":"zhongkui"}]}}}
+-- before.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[
+{"id":"i1","identifier":"SPA-1","title":"Old","url":"https://linear.app/x/SPA-1","description":"one","priorityLabel":"Low","project":{"id":"p1","name":"zhongkui"},"projectMilestone":{"name":"M1","id":"m1"},"state":{"name":"Todo","type":"unstarted"},"stateHistory":{"nodes":[{"startedAt":"2026-01-01T00:00:00Z"}]},"createdAt":"2026-01-01T00:00:00Z",
+"relations":{"nodes":[{"type":"blocks","relatedIssue":{"identifier":"SPA-9"}}]},
+"attachments":{"nodes":[{"url":"https://github.com/spacelions/zhongkui/pull/1","id":"a1"}]},
+"comments":{"nodes":[{"id":"c0","body":"Good","createdAt":"2026-01-01T00:00:00Z","url":"https://linear.app/x/c0","botActor":{"name":"helper"}}]}}]}}}
+-- after.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[
+{"id":"i1","identifier":"SPA-1","title":"New","url":"https://linear.app/x/SPA-1","description":"two","priorityLabel":"Urgent","project":{"id":"p1","name":"zhongkui"},"projectMilestone":{"name":"M2","id":"m2"},"state":{"name":"In Progress","type":"started"},"stateHistory":{"nodes":[{"startedAt":"2099-01-02T12:00:00Z"}]},"createdAt":"2026-01-01T00:00:00Z",
+"relations":{"nodes":[{"type":"blocks","relatedIssue":{"identifier":"SPA-7"}},{"type":"related","relatedIssue":{"identifier":"SPA-6"}}]},
+"inverseRelations":{"nodes":[{"type":"blocks","issue":{"identifier":"SPA-8"}}]},
+"attachments":{"nodes":[{"url":"https://github.com/spacelions/zhongkui/pull/2","id":"a2"},{"url":"https://figma.com/x","id":"a3"}]},
+"comments":{"nodes":[
+{"id":"c1","body":"\nLooks good\n\n  Ship it\nand more","createdAt":"2099-01-02T16:00:00Z","url":"https://linear.app/x/c1","user":{"name":"Ada"},"sourceActor":{"name":"MCP"}},
+{"id":"c0","body":"Better","createdAt":"2026-01-01T00:00:00Z","editedAt":"2099-01-02T17:00:00Z","url":"https://linear.app/x/c0","botActor":{"name":"helper"}}]}},
+{"id":"i2","identifier":"SPA-2","title":"Fresh","url":"https://linear.app/x/SPA-2","project":{"id":"p1","name":"zhongkui"},"state":{"name":"Todo","type":"unstarted"},"stateHistory":{"nodes":[{"startedAt":"2099-01-03T00:00:00Z"}]},"createdAt":"2099-01-03T00:00:00Z","addedToProjectAt":"2099-01-03T00:00:00.1Z","creator":{"name":"Eve"}},
+{"id":"i3","identifier":"SPA-3","title":"Came","url":"https://linear.app/x/SPA-3","project":{"id":"p1","name":"zhongkui"},"state":{"name":"Done","type":"completed"},"stateHistory":{"nodes":[{"startedAt":"2099-01-03T02:00:00Z"}]},"createdAt":"2026-01-01T00:00:00Z","addedToProjectAt":"2099-01-03T01:00:00Z"}]}}}
+-- history.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[
+{"id":"i1","history":{"nodes":[
+{"createdAt":"2099-01-02T15:00:00Z","actor":{"name":"Di"},"relationChanges":[{"type":"ab","identifier":"SPA-8"}]},
+{"createdAt":"2099-01-02T14:00:00Z","actor":{"name":"Cy"},"relationChanges":[{"type":"ax","identifier":"SPA-7"},{"type":"rx","identifier":"SPA-9"}]},
+{"createdAt":"2099-01-02T13:00:00Z","actor":{"name":"Bo"},"attachmentId":"a2"},
+{"createdAt":"2099-01-02T12:30:00Z","actor":{"name":"Bo"},"toState":{"name":"In Progress"}},
+{"createdAt":"2099-01-02T11:00:00Z","actor":null,"botActor":{"name":"Linear"},"fromProjectMilestone":{"id":"m1"},"toProjectMilestone":{"id":"m2"}},
+{"createdAt":"2099-01-02T10:00:00Z","actor":{"name":"Ada"},"sourceActor":{"name":"MCP"},"toTitle":"New","updatedDescription":true,"toPriority":1}]}},
+{"id":"i2","history":{"nodes":[]}},
+{"id":"i3","history":{"nodes":[
+{"createdAt":"2099-01-03T02:00:00Z","actor":{"name":"Flo"},"toState":{"name":"Done"}},
+{"createdAt":"2099-01-03T01:00:00Z","actor":{"name":"Flo"},"sourceActor":{"name":"MCP"},"toProject":{"id":"p1"}}]}}]}}}

@@ -173,6 +173,12 @@ func TestDatabaseFails(t *testing.T) {
 		"no table to write": {
 			before: stored, meanwhile: `drop table issues`, answer: issue("a"),
 		},
+		// The reads work, and the write of the answer does not.
+		"a write that is refused": {
+			before: stored, meanwhile: `create trigger if not exists broken
+				before update on issues begin select raise(abort, 'no'); end`,
+			answer: issue("a"),
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			home := t.TempDir()
