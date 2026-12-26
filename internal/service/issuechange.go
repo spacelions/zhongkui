@@ -23,14 +23,13 @@ type issueDiff struct {
 }
 
 // issueDiffs returns what is to be compared of issues: each one once, those of
-// the projects whose changes zk writes down. An issue in stored under a project
-// that is not among followed counts as not stored.
-func issueDiffs(
-	w watched, followed []string, issues, stored []linear.Issue,
-) []*issueDiff {
+// the projects whose changes zk writes down. An issue in stored under another
+// project counts as not stored: its row may be old, also for a project that is
+// added again.
+func issueDiffs(w watched, issues, stored []linear.Issue) []*issueDiff {
 	before := map[string]*linear.Issue{}
 	for _, i := range stored {
-		if slices.Contains(followed, i.Project.ID) {
+		if _, ok := w.from(i.Project.ID); ok {
 			before[i.ID] = &i
 		}
 	}

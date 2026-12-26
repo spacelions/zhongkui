@@ -59,7 +59,7 @@ func (f Flow) askLinear(
 	if err != nil {
 		return got{}, err
 	}
-	diffs := issueDiffs(watching(look, last), ids, issues, stored)
+	diffs := issueDiffs(watching(look, last), issues, stored)
 	changes, err := f.issueChanges(ctx, key, diffs)
 	if err != nil {
 		return failed(err)

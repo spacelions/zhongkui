@@ -81,7 +81,7 @@ func compared(t *testing.T, was, is, history string) []string {
 	if was != "" {
 		stored = append(stored, decode[linear.Issue](t, was))
 	}
-	diffs := issueDiffs(seen(t), []string{"p", "q"},
+	diffs := issueDiffs(seen(t),
 		[]linear.Issue{decode[linear.Issue](t, is)}, stored)
 	var changes []store.Change
 	for _, d := range diffs {
@@ -596,6 +596,29 @@ func TestHistory(t *testing.T) {
 	if requests := api.Take(); err != nil || len(requests) != 1 ||
 		!slices.Equal(changes, []string{"comment"}) {
 		t.Error(err, answer.failure, requests, changes)
+	}
+}
+
+// TestAddedAgain checks that an issue stored under a project that is added
+// again, and has had no look since, is not compared with that old row.
+func TestAddedAgain(t *testing.T) {
+	// Stored under p, which the look follows again, and found in q.
+	home, look := stored(t)
+	look.Following = append(slices.Clone(look.Following),
+		store.Followed{Repository: "o/r", Project: "q", Name: "two"})
+	look.FollowedSince = map[string]time.Time{"q": {}}
+	api := testutil.NewFakeAPI(200, strings.Replace(titled,
+		`{"id":"p","name":"one"}`, `{"id":"q","name":"two"}`, 1))
+	api.On("history(", 200, silent)
+	f := served(t, home, api, api)
+	s := opened(t, home)
+	answer, err := f.askLinear(t.Context(), s, look, store.Look{})
+	if err == nil && answer.failure == nil {
+		err = s.KeepLook(t.Context(), store.Linear, look, answer.answers...)
+	}
+	changes := column(t, home, `select kind from changes`)
+	if err != nil || answer.failure != nil || len(changes) != 0 {
+		t.Error(err, answer.failure, changes)
 	}
 }
 
