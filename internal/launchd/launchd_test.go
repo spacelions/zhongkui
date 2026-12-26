@@ -230,6 +230,11 @@ func TestLaunchctlFails(t *testing.T) {
 	if !errors.Is(err, os.ErrNotExist) {
 		t.Error("the agent's file is left:", err)
 	}
+	// The log was made before launchd was asked, for its owner only.
+	log, err := os.Stat(agent.Log)
+	if err != nil || log.Mode().Perm() != 0o600 {
+		t.Error("the log:", log, err)
+	}
 	agent.Log = "/dev/null/zk/service.log"
 	err = Start(t.Context(), agent)
 	if err == nil || !strings.HasPrefix(err.Error(),

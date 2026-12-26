@@ -1,5 +1,6 @@
 # SPA-280 AC7: the background service's log is readable by its owner only,
-# whether launchd makes it anew, with mode 0644, or it is there with that mode.
+# whether there is none yet, where launchd would make one with mode 0644, or it
+# is there with that mode.
 
 env HOME=$WORK/home
 env TZ=UTC

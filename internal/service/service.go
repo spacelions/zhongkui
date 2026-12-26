@@ -95,7 +95,7 @@ func (f Flow) Run(ctx context.Context, stderr io.Writer) (err error) {
 	}
 	defer func() { err = errors.Join(err, lock.Close()) }()
 	// Only the service that holds the lock touches the log.
-	fresh, err := readyLog(stderr, store.LogFile(f.home))
+	fresh, err := putAside(stderr, store.LogFile(f.home))
 	if err != nil {
 		return err
 	}
