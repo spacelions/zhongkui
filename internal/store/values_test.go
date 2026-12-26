@@ -62,6 +62,19 @@ func TestOddValues(t *testing.T) {
 	if err != nil || !slices.Equal(open, []answer{want}) {
 		t.Error("ReadOpenPullRequests:", open, err)
 	}
+	// Those with these keys, open or not.
+	both := []answer{want, want}
+	byID, err := ReadIssues[answer](ctx, s, []string{"a" + odd, "b"})
+	if err != nil || !slices.Equal(byID, both) {
+		t.Error("ReadIssues:", byID, err)
+	}
+	byNumber, err := ReadPullRequests[answer](ctx, s, []PullRequest{
+		{Repository: repository, Number: 1},
+		{Repository: repository, Number: 2},
+	})
+	if err != nil || !slices.Equal(byNumber, both) {
+		t.Error("ReadPullRequests:", byNumber, err)
+	}
 	checkOddChange(t, s)
 	checkNoNUL(t, s, project, repository)
 }
@@ -96,6 +109,9 @@ func checkNoNUL(t *testing.T, s Store, project, repository string) {
 	before := column(t, s.db, rows)
 	_, lookedUp := ReadOpenIssues[answer](ctx, s, []string{project + "\x00"})
 	_, asked := ReadOpenPullRequests[answer](ctx, s, []string{repository + "\x00"})
+	_, byID := ReadIssues[answer](ctx, s, []string{"b\x00"})
+	_, byNumber := ReadPullRequests[answer](ctx, s,
+		[]PullRequest{{Repository: repository + "\x00", Number: 1}})
 	for name, err := range map[string]error{
 		"an issue": s.KeepLook(ctx, Linear, Look{},
 			IssueAnswer([]Issue{{ID: "c\x00"}})),
@@ -105,6 +121,8 @@ func checkNoNUL(t *testing.T, s Store, project, repository string) {
 			ChangeAnswer([]Change{{Service: Linear, Item: "c\x00"}})),
 		"a project looked up":    lookedUp,
 		"a repository looked up": asked,
+		"an issue's ID":          byID,
+		"a pull request's key":   byNumber,
 	} {
 		if err == nil {
 			t.Error("a NUL went through:", name)
