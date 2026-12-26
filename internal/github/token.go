@@ -13,14 +13,21 @@ import (
 	"time"
 )
 
-// noLogin starts every error that says why there is no token.
-const noLogin = "no GitHub token: GITHUB_TOKEN is not set, and gh auth token"
+// NewForService is New for zk's background service, to which launchd passes no
+// GITHUB_TOKEN: its error for a missing token names gh auth token alone.
+func NewForService(baseURL string) Client {
+	client := New(baseURL)
+	client.token.service = true
+	return client
+}
 
 // tokenSource gets the token and keeps it until it is refused. It is safe for
 // concurrent use.
 type tokenSource struct {
 	mu    sync.Mutex
 	token string
+	// service is set for the client of NewForService.
+	service bool
 }
 
 // get returns the kept token, and fetches it when there is none yet.
@@ -51,7 +58,7 @@ func (s *tokenSource) keptOrFetched(
 	if s.token != "" {
 		return s.token, nil
 	}
-	token, err := fetchToken(ctx, host)
+	token, err := fetchToken(ctx, host, s.service)
 	if err != nil {
 		return "", err
 	}
@@ -64,14 +71,22 @@ func (s *tokenSource) keptOrFetched(
 // GH_HOST. Without it, gh picks its only login, whichever server that is,
 // and one server's token would go to another. Blanks around the variable's
 // value are dropped: HTTP drops those at the end, so an answer that repeats
-// the token without them would not be masked.
-func fetchToken(ctx context.Context, host string) (string, error) {
+// the token without them would not be masked. The error for no token names
+// GITHUB_TOKEN, unless the client is the service's.
+func fetchToken(
+	ctx context.Context, host string, service bool,
+) (string, error) {
 	if token := strings.TrimSpace(os.Getenv("GITHUB_TOKEN")); token != "" {
 		return token, nil
 	}
 	// GitHub's public API has a host of its own; gh knows it as github.com.
 	if host == "api.github.com" {
 		host = "github.com"
+	}
+	// noLogin starts every error that says why gh gave no token.
+	noLogin := "no GitHub token: GITHUB_TOKEN is not set, and gh auth token"
+	if service {
+		noLogin = "no GitHub token: gh auth token"
 	}
 	cmd := exec.CommandContext(ctx, "gh", "auth", "token")
 	// The last value of a variable wins, over one that the user has set too.

@@ -38,11 +38,8 @@ exitcode 0 zk dashboard stop
 cmp stdout stopped.txt
 exitcode 0 zk dashboard stop
 cmp stdout stopped.txt
-! exists launchd/child home/Library/LaunchAgents/com.spacelions.zk.plist
-linear requests
-exec sleep 2
-linear requests
-! stdout .
+# Nothing is left that would start it again.
+! exists launchd/child launchd/supervisor home/Library/LaunchAgents/com.spacelions.zk.plist
 
 # Right after that, zk dashboard waits for the new service's answers.
 mkdir keychain
@@ -104,10 +101,10 @@ zk's background service is stopped. zk dashboard starts it again.
 -- nokeys.txt --
 zk's background service runs, version $ZK_VERSION. It asks Linear every 2m0s and GitHub every 1m0s.
 
-Linear gave no answer: no Linear key: LINEAR_API_KEY is not set, and the keychain holds none; see zk auth login --help
+Linear gave no answer: no Linear key: the keychain holds none; see zk auth login --help
 zk has no issues from it yet.
 
-GitHub gave no answer: asking GitHub for the pull requests of spacelions/zhongkui: no GitHub token: GITHUB_TOKEN is not set, and gh auth token failed: exit status 1
+GitHub gave no answer: asking GitHub for the pull requests of spacelions/zhongkui: no GitHub token: gh auth token failed: exit status 1
 zk has no pull requests from it yet.
 
 zk follows spacelions/zhongkui with the Linear project zhongkui

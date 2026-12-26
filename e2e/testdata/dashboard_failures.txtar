@@ -75,7 +75,7 @@ cmp stdout before.txt
 exitcode 0 zk dashboard stop
 mv keychain kept
 exitcode 0 zk dashboard
-stdout '^Linear gave no answer: no Linear key: LINEAR_API_KEY is not set, and the keychain holds none; see zk auth login --help$'
+stdout '^Linear gave no answer: no Linear key: the keychain holds none; see zk auth login --help$'
 stdout '^SPA-1 '
 exitcode 0 zk dashboard stop
 env FAKE_SECURITY_FAIL=1
@@ -85,7 +85,8 @@ stdout '^SPA-1 '
 env FAKE_SECURITY_FAIL=
 env LINEAR_API_KEY=
 exitcode 2 zk dashboard add zhongkui
-stderr '^zk: no Linear key: '
+# In a terminal, zk also reads the variable, and says so.
+stderr '^zk: no Linear key: LINEAR_API_KEY is not set, and the keychain holds none; see zk auth login --help$'
 env LINEAR_API_KEY=lin_api_fake_env
 mv kept keychain
 

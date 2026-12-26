@@ -31,7 +31,6 @@ import (
 	"time"
 
 	"github.com/spacelions/zhongkui/internal/github"
-	"github.com/spacelions/zhongkui/internal/keychain"
 	"github.com/spacelions/zhongkui/internal/linear"
 	"github.com/spacelions/zhongkui/internal/store"
 )
@@ -58,18 +57,16 @@ const (
 
 // Flow runs the service. Use New; the zero value can do nothing.
 type Flow struct {
-	keychain keychain.Keychain
-	linear   linear.Client
-	github   github.Client
-	version  string
-	home     string
+	linear  linear.Client
+	github  github.Client
+	version string
+	home    string
 }
 
 // Options is what New makes a Flow of.
 type Options struct {
-	Keychain keychain.Keychain
-	Linear   linear.Client
-	GitHub   github.Client
+	Linear linear.Client
+	GitHub github.Client
 	// Version is that of this zk, and Home the value of HOME.
 	Version string
 	Home    string
@@ -78,7 +75,7 @@ type Options struct {
 // New returns a flow that asks Linear and GitHub as o says.
 func New(o Options) Flow {
 	return Flow{
-		keychain: o.Keychain, linear: o.Linear, github: o.GitHub,
+		linear: o.Linear, github: o.GitHub,
 		version: o.Version, home: o.Home,
 	}
 }
@@ -242,8 +239,8 @@ func (l *loop) look(ctx context.Context, last, look store.Look) error {
 		look.Answered, look.Seen, l.wait = look.Asked, answer.seen, 0
 	} else {
 		look.Failure, look.Seen = answer.failure.Error(), last.Seen
-		look.Redirected = errors.Is(answer.failure, linear.ErrRedirect) ||
-			errors.Is(answer.failure, github.ErrRedirect)
+		// github.ErrRedirect is the same error, so this finds GitHub's too.
+		look.Redirected = errors.Is(answer.failure, linear.ErrRedirect)
 		look.Until = l.after(answer.failure)
 	}
 	err = l.store.KeepLook(ctx, l.name, look, answer.answers...)

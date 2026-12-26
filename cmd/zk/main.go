@@ -55,7 +55,7 @@ func main() {
 	linearClient := linear.New(os.Getenv("LINEAR_API_URL"))
 	linearKey := os.Getenv("LINEAR_API_KEY")
 	// zk verdict posts to the GitHub that zk's background service asks.
-	githubClient := github.New(os.Getenv("GITHUB_API_URL"))
+	githubURL := os.Getenv("GITHUB_API_URL")
 	home := os.Getenv("HOME")
 	err := cli.Execute(ctx, cli.Options{
 		Version: info.Main.Version,
@@ -65,14 +65,14 @@ func main() {
 		Stdin:   os.Stdin,
 		Verify:  verify.New(git.Repo{Dir: "."}, nix.Shell{}),
 		Verdict: verdict.New(git.Repo{Dir: "."},
-			githubClient, os.Getenv("GITHUB_REPOSITORY")),
+			github.New(githubURL), os.Getenv("GITHUB_REPOSITORY")),
 		Auth: auth.New(keychain.Keychain{}, linearClient, linearKey),
 		Dashboard: dashboard.New(dashboard.Options{
 			Linear: linearClient, EnvKey: linearKey, Home: home,
 			Version: info.Main.Version, Executable: os.Executable,
 		}),
 		Service: service.New(service.Options{
-			Linear: linearClient, GitHub: githubClient,
+			Linear: linearClient, GitHub: github.NewForService(githubURL),
 			Version: info.Main.Version, Home: home,
 		}),
 	})

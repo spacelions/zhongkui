@@ -107,10 +107,24 @@ func (k Keychain) Key(
 func (k Keychain) LinearKey(
 	ctx context.Context, envKey string,
 ) (string, error) {
+	return k.linearKey(ctx, envKey, "LINEAR_API_KEY is not set, and ")
+}
+
+// KeptLinearKey is LinearKey for zk's background service, which has no
+// LINEAR_API_KEY: its error names the keychain alone.
+func (k Keychain) KeptLinearKey(ctx context.Context) (string, error) {
+	return k.linearKey(ctx, "", "")
+}
+
+// linearKey is LinearKey, whose error for a missing key says unset before what
+// the keychain holds.
+func (k Keychain) linearKey(
+	ctx context.Context, envKey, unset string,
+) (string, error) {
 	key, _, err := k.Key(ctx, Linear, envKey)
 	if errors.Is(err, ErrNotFound) {
-		return "", errors.New("no Linear key: LINEAR_API_KEY is not set, " +
-			"and the keychain holds none; see zk auth login --help")
+		return "", errors.New("no Linear key: " + unset +
+			"the keychain holds none; see zk auth login --help")
 	}
 	if err != nil {
 		return "", fmt.Errorf(

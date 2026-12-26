@@ -5,6 +5,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/spacelions/zhongkui/internal/keychain"
 	"github.com/spacelions/zhongkui/internal/linear"
 	"github.com/spacelions/zhongkui/internal/store"
 )
@@ -51,7 +52,7 @@ func (f Flow) fromLinear(
 	stored []linear.Issue,
 ) got {
 	// The service has no LINEAR_API_KEY: launchd passes on nothing.
-	key, err := f.keychain.LinearKey(ctx, "")
+	key, err := keychain.Keychain{}.KeptLinearKey(ctx)
 	if err != nil {
 		return got{failure: err}
 	}

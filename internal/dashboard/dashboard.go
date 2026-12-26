@@ -29,7 +29,6 @@ import (
 	"time"
 
 	"github.com/spacelions/zhongkui/internal/github"
-	"github.com/spacelions/zhongkui/internal/keychain"
 	"github.com/spacelions/zhongkui/internal/launchd"
 	"github.com/spacelions/zhongkui/internal/linear"
 	"github.com/spacelions/zhongkui/internal/store"
@@ -49,8 +48,7 @@ var ErrNothingAdded = errors.New(
 
 // Flow runs zk dashboard. Use New; the zero value can do nothing.
 type Flow struct {
-	keychain keychain.Keychain
-	linear   linear.Client
+	linear linear.Client
 	// envKey is the value of LINEAR_API_KEY, and home that of HOME.
 	envKey     string
 	home       string
@@ -60,10 +58,9 @@ type Flow struct {
 
 // Options is what New makes a Flow of.
 type Options struct {
-	Keychain keychain.Keychain
-	Linear   linear.Client
+	Linear linear.Client
 	// EnvKey is the value of LINEAR_API_KEY, which comes before the key in
-	// Keychain.
+	// the keychain.
 	EnvKey string
 	// Home is the value of HOME, below which the database is.
 	Home string
@@ -76,7 +73,7 @@ type Options struct {
 // New returns a flow that works as o says.
 func New(o Options) Flow {
 	return Flow{
-		keychain: o.Keychain, linear: o.Linear, envKey: o.EnvKey,
+		linear: o.Linear, envKey: o.EnvKey,
 		home: o.Home, version: o.Version, executable: o.Executable,
 	}
 }
