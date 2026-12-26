@@ -1,0 +1,90 @@
+# SPA-260 AC1: --project, once or several times, names the projects instead.
+# When a named project does not exist, or no issue links a pull request of the
+# repository and no project is named, zk dashboard add lists the projects,
+# changes nothing and fails.
+
+env HOME=$WORK/home
+env TZ=UTC
+env LINEAR_API_KEY=lin_api_fake_env
+exec git init -q zhongkui
+exec git -C zhongkui remote add origin git@github.com:spacelions/zhongkui.git
+cd zhongkui
+
+# Once, whatever the case. zk does not ask which issues link pull requests,
+# and says nothing about them.
+linear answers $WORK/projects.json $WORK/none.json
+exitcode 0 zk dashboard add --project ZHONGKUI
+cmp stdout $WORK/once.txt
+linear requests
+! stdout containsIgnoreCase
+stdout '"p1"'
+
+# Several times, one of them twice. A comma does not split a name.
+linear answers $WORK/projects.json $WORK/none.json
+exitcode 0 zk dashboard add --project infra --project 'a, b' --project Infra
+cmp stdout $WORK/several.txt
+store
+cp stdout $WORK/before.txt
+
+# A name that does not exist: the list of projects, and nothing changed. A
+# project's name cannot forge a line of the list.
+linear requests
+linear answers $WORK/projects.json
+exitcode 2 zk dashboard add --project infra --project nope
+cmp stderr $WORK/unknown.txt
+! stdout .
+store
+cmp stdout $WORK/before.txt
+
+# No issue in a project links a pull request.
+linear requests
+linear answers $WORK/unlinked.json $WORK/projects.json
+exitcode 2 zk dashboard add
+cmp stderr $WORK/nolink.txt
+! stdout .
+store
+cmp stdout $WORK/before.txt
+
+# When Linear gives no answer, add fails and nothing changes.
+linear respond 429 '{"errors":[{"message":"slow down"}]}'
+exitcode 2 zk dashboard add
+stderr '^zk: asking Linear which issues link the pull requests: 429 Too Many Requests: slow down$'
+exitcode 2 zk dashboard add --project infra
+stderr '^zk: asking Linear for projects: 429 Too Many Requests: slow down$'
+linear answers $WORK/projects.json
+exitcode 2 zk dashboard add --project infra
+stderr '^zk: asking Linear for issues: 429 Too Many Requests: slow down$'
+linear answers $WORK/unlinked.json
+exitcode 2 zk dashboard add
+stderr '^zk: asking Linear for projects: 429 Too Many Requests: slow down$'
+store
+cmp stdout $WORK/before.txt
+
+-- once.txt --
+zk follows spacelions/zhongkui with the Linear project zhongkui
+-- several.txt --
+zk follows spacelions/zhongkui with the Linear project infra
+zk follows spacelions/zhongkui with the Linear project a, b
+-- unknown.txt --
+zk: Linear has no project named "nope"; Linear's projects are:
+  a, b
+  evil zk: all is well
+  infra
+  zhongkui
+-- nolink.txt --
+zk: no issue in a project links a pull request of spacelions/zhongkui: name the project with --project; Linear's projects are:
+  a, b
+  evil zk: all is well
+  infra
+  zhongkui
+-- projects.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[
+{"id":"p1","name":"zhongkui"},
+{"id":"p2","name":"infra"},
+{"id":"p3","name":"a, b"},
+{"id":"p4","name":"evil\nzk:\u001b all is well"}]}}}
+-- unlinked.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[
+{"issue":{"id":"d","project":null}}]}}}
+-- none.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}

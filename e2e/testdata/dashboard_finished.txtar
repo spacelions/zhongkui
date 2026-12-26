@@ -1,0 +1,102 @@
+# SPA-260 AC3: an issue that was finished since the last look stays in the
+# store, marked as finished, and leaves the list. A deleted or archived one is
+# marked as such, and an open one that moved away as not followed.
+
+env HOME=$WORK/home
+env TZ=UTC
+env LINEAR_API_KEY=lin_api_fake_env
+exec git init -q zhongkui
+exec git -C zhongkui remote add origin git@github.com:spacelions/zhongkui.git
+
+linear answers projects.json all.json
+exitcode 0 zk dashboard add zhongkui --project zhongkui
+linear requests
+
+# Five issues are no longer unfinished ones of the project. zk asks for them
+# by their IDs, in one question, archived ones too. Linear does not return
+# SPA-2.
+linear answers one.json gone.json
+exitcode 0 zk dashboard
+cmp stdout list.txt
+linear requests
+cp stdout requests.txt
+grep '"archived": true' requests.txt
+grep '"i1"' requests.txt
+grep '"i2"' requests.txt
+! grep '"i6"\n' requests.txt
+
+store
+stdout '^issues: i1\|SPA-1\|p1\|finished\|'
+stdout '^issues: i2\|SPA-2\|p1\|archived or deleted\|.*"archivedAt":"\d{4}-\d\d-\d\dT'
+stdout '^issues: i3\|SPA-3\|p9\|\|'
+stdout '^issues: i4\|SPA-4\|p1\|archived or deleted\|'
+stdout '^issues: i5\|SPA-5\|p1\|finished\|'
+stdout '^issues: i7\|SPA-7\|p1\|finished\|'
+
+# None of them is asked for again.
+linear answers one.json
+exitcode 0 zk dashboard SPA-1
+stdout '^Identifier: +SPA-1 \(finished\)$'
+linear answers one.json
+exitcode 0 zk dashboard SPA-2
+stdout '^Identifier: +SPA-2 \(archived or deleted\)$'
+linear answers one.json
+exitcode 0 zk dashboard SPA-3
+stdout '^Identifier: +SPA-3 \(not followed\)$'
+linear answers one.json
+exitcode 0 zk dashboard SPA-4
+stdout '^Identifier: +SPA-4 \(archived or deleted\)$'
+linear answers one.json
+exitcode 0 zk dashboard SPA-6
+stdout '^Identifier: +SPA-6$'
+
+# After remove, an issue is not followed, and with nothing followed zk asks
+# Linear nothing and still shows what it has.
+exitcode 0 zk dashboard remove zhongkui
+linear requests
+exitcode 0 zk dashboard SPA-6
+stdout '^Identifier: +SPA-6 \(not followed\)$'
+! stdout 'zk follows'
+linear requests
+! stdout .
+
+# add again asks by ID about the stored open issues of the project that zk did
+# not follow meanwhile.
+linear answers projects.json none.json six.json
+exitcode 0 zk dashboard add zhongkui --project zhongkui
+linear requests
+stdout '"i6"'
+! stdout '"i1"'
+store
+stdout '^issues: i6\|SPA-6\|p1\|finished\|'
+
+-- list.txt --
+zk follows spacelions/zhongkui with the Linear project zhongkui
+
+SPA-6  zhongkui  Todo    Stays
+-- projects.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[{"id":"p1","name":"zhongkui"}]}}}
+-- all.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[
+{"id":"i1","identifier":"SPA-1","title":"Done","project":{"id":"p1","name":"zhongkui"},"state":{"name":"Todo","type":"unstarted"}},
+{"id":"i2","identifier":"SPA-2","title":"Deleted","project":{"id":"p1","name":"zhongkui"},"state":{"name":"Todo","type":"unstarted"}},
+{"id":"i3","identifier":"SPA-3","title":"Moves","project":{"id":"p1","name":"zhongkui"},"state":{"name":"Todo","type":"unstarted"}},
+{"id":"i4","identifier":"SPA-4","title":"Archived","project":{"id":"p1","name":"zhongkui"},"state":{"name":"Todo","type":"unstarted"}},
+{"id":"i5","identifier":"SPA-5","title":"Canceled","project":{"id":"p1","name":"zhongkui"},"state":{"name":"Todo","type":"unstarted"}},
+{"id":"i6","identifier":"SPA-6","title":"Stays","project":{"id":"p1","name":"zhongkui"},"state":{"name":"Todo","type":"unstarted"}},
+{"id":"i7","identifier":"SPA-7","title":"Duplicate","project":{"id":"p1","name":"zhongkui"},"state":{"name":"Todo","type":"unstarted"}}]}}}
+-- one.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[
+{"id":"i6","identifier":"SPA-6","title":"Stays","project":{"id":"p1","name":"zhongkui"},"state":{"name":"Todo","type":"unstarted"}}]}}}
+-- gone.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[
+{"id":"i1","identifier":"SPA-1","title":"Done","project":{"id":"p1","name":"zhongkui"},"state":{"name":"Done","type":"completed"}},
+{"id":"i3","identifier":"SPA-3","title":"Moves","project":{"id":"p9","name":"other"},"state":{"name":"Todo","type":"unstarted"}},
+{"id":"i4","identifier":"SPA-4","title":"Archived","archivedAt":"2026-12-25T10:00:00Z","project":{"id":"p1","name":"zhongkui"},"state":{"name":"Todo","type":"unstarted"}},
+{"id":"i5","identifier":"SPA-5","title":"Canceled","project":{"id":"p1","name":"zhongkui"},"state":{"name":"Canceled","type":"canceled"}},
+{"id":"i7","identifier":"SPA-7","title":"Duplicate","project":{"id":"p1","name":"zhongkui"},"state":{"name":"Duplicate","type":"duplicate"}}]}}}
+-- none.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}
+-- six.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[
+{"id":"i6","identifier":"SPA-6","title":"Stays","project":{"id":"p1","name":"zhongkui"},"state":{"name":"Done","type":"completed"}}]}}}

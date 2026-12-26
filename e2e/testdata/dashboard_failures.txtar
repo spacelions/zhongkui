@@ -1,0 +1,108 @@
+# SPA-260 AC4: when Linear cannot be reached, refuses the key or says that it
+# was asked too often, zk dashboard names the reason and since when, and still
+# lists what the store has, which stays as it was.
+
+env HOME=$WORK/home
+env TZ=UTC
+env LINEAR_API_KEY=lin_api_fake_env
+exec git init -q zhongkui
+exec git -C zhongkui remote add origin git@github.com:spacelions/zhongkui.git
+
+linear answers projects.json open.json
+exitcode 0 zk dashboard add zhongkui --project zhongkui
+store
+cp stdout before.txt
+
+linear respond 401 '{}'
+exitcode 0 zk dashboard
+stdout '^Linear gave no answer: the key was refused by Linear$'
+stdout '^What follows is from \d{4}-\d\d-\d\d \d\d:\d\d, when it last did\.\n\nzk follows spacelions/zhongkui with the Linear project zhongkui$'
+stdout '^SPA-1  zhongkui  Backlog    First$'
+! stderr .
+
+linear respond 429 '{"errors":[{"message":"Rate\nlimit\u001b exceeded"}]}'
+exitcode 0 zk dashboard
+stdout '^Linear gave no answer: asking Linear for issues: 429 Too Many Requests: Rate limit exceeded$'
+stdout '^SPA-1 '
+
+# With the ID of an issue, the same two lines come first.
+exitcode 0 zk dashboard SPA-1
+stdout '^Linear gave no answer: asking .*429.*\nWhat follows is from .*\n\nIdentifier: +SPA-1$'
+
+# An ID that the store does not have may be of a new issue that zk could not
+# fetch, so the error gives the reason too.
+exitcode 2 zk dashboard SPA-99
+stderr '^zk: zk''s database has no issue SPA-99; Linear gave no answer: asking Linear for issues: 429 Too Many Requests: Rate limit exceeded$'
+! stdout .
+
+linear respond 200 '{"errors":[{"message":"something broke"}]}'
+exitcode 0 zk dashboard
+stdout '^Linear gave no answer: asking Linear for issues: something broke$'
+
+# An answer without a list is not an empty list.
+linear respond 200 '{"data":{}}'
+exitcode 0 zk dashboard
+stdout '^Linear gave no answer: asking Linear for issues: the answer has no list$'
+stdout '^SPA-1 '
+store
+cmp stdout before.txt
+
+# The second question, about the issues that are gone, fails: the answer to
+# the first is not written either.
+linear answers none.json
+exitcode 0 zk dashboard
+stdout '^Linear gave no answer: asking Linear for issues: the answer has no list$'
+stdout '^SPA-1 '
+store
+cmp stdout before.txt
+
+# No key, in the environment or in the keychain.
+env LINEAR_API_KEY=
+exitcode 0 zk dashboard
+stdout '^Linear gave no answer: no Linear key: LINEAR_API_KEY is not set, and the keychain holds none; see zk auth login --help$'
+stdout '^SPA-1 '
+env FAKE_SECURITY_FAIL=1
+exitcode 0 zk dashboard
+stdout '^Linear gave no answer: reading the Linear key from the keychain: security failed: exit status 1$'
+stdout '^SPA-1 '
+env FAKE_SECURITY_FAIL=
+exitcode 2 zk dashboard add zhongkui
+stderr '^zk: no Linear key: '
+env LINEAR_API_KEY=lin_api_fake_env
+
+# A server that is not there.
+linear stop
+exitcode 0 zk dashboard
+stdout '^Linear gave no answer: asking Linear for issues: Post .*refused'
+stdout '^SPA-1 '
+exitcode 2 zk dashboard add zhongkui
+stderr '^zk: asking Linear which issues link the pull requests: Post '
+store
+cmp stdout before.txt
+
+# Without HOME there is no store.
+env HOME=
+exitcode 2 zk dashboard
+stderr '^zk: HOME is not set'
+! stdout .
+exitcode 2 zk dashboard add zhongkui
+stderr '^zk: HOME is not set'
+exitcode 2 zk dashboard remove zhongkui
+stderr '^zk: HOME is not set'
+exitcode 0 zk --version
+
+# A damaged database stops the command, and the error names it.
+env HOME=$WORK/damaged
+mkdir 'damaged/Library/Application Support/zk'
+cp projects.json 'damaged/Library/Application Support/zk/zk.db'
+exitcode 2 zk dashboard
+stderr '^zk: zk''s database .*/damaged/Library/Application Support/zk/zk\.db: '
+! stdout .
+
+-- projects.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[{"id":"p1","name":"zhongkui"}]}}}
+-- open.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[
+{"id":"i1","identifier":"SPA-1","title":"First","project":{"id":"p1","name":"zhongkui"},"state":{"name":"Backlog","type":"backlog"}}]}}}
+-- none.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}

@@ -1,0 +1,216 @@
+package linear
+
+import (
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/spacelions/zhongkui/internal/testutil"
+)
+
+// fake returns a fake Linear and a client of it.
+func fake(t *testing.T) (*testutil.FakeAPI, Client) {
+	t.Helper()
+	api := testutil.NewFakeAPI(500, "{}")
+	server := httptest.NewServer(api)
+	t.Cleanup(server.Close)
+	return api, New(server.URL)
+}
+
+// list is an answer with a page of nodes, and what follows the list.
+func list(nodes, pageInfo string) string {
+	return `{"data":{"list":{"pageInfo":` + pageInfo +
+		`,"nodes":[` + nodes + `]}}}`
+}
+
+const (
+	last = `{"hasNextPage":false}`
+	next = `{"hasNextPage":true,"endCursor":"c1"}`
+)
+
+// TestPages checks that a list is asked for page after page, each from where
+// the one before ended.
+func TestPages(t *testing.T) {
+	api, client := fake(t)
+	api.RespondOnce(200, list(`{"id":"1","name":"one"}`, next))
+	api.RespondOnce(200, list(`{"id":"2","name":"two"}`, last))
+	got, err := client.Projects(t.Context(), "a-key")
+	want := []Project{{"1", "one"}, {"2", "two"}}
+	if err != nil || !slices.Equal(got, want) {
+		t.Fatalf("Projects = %v, %v; want %v", got, err, want)
+	}
+	requests := api.Take()
+	if len(requests) != 2 ||
+		strings.Contains(requests[0].String(), `"after"`) ||
+		!strings.Contains(requests[1].String(), `"after": "c1"`) {
+		t.Errorf("requests: %v", requests)
+	}
+}
+
+// TestBrokenPages checks that an answer without a list or its nodes is an
+// error, not an empty list, and so is a next page without a new cursor, which
+// would never end.
+func TestBrokenPages(t *testing.T) {
+	const noList = "asking Linear for projects: the answer has no list"
+	const noCursor = "asking Linear for projects: the answer's next page " +
+		"has no new cursor"
+	for _, c := range []struct {
+		want    string
+		answers []string
+	}{
+		{noList, []string{`{"data":{}}`}},
+		{noList, []string{`{"data":null}`}},
+		{noList, []string{`{"data":{"list":{"pageInfo":` + last + `}}}`}},
+		{noCursor, []string{list("", `{"hasNextPage":true}`)}},
+		{noCursor, []string{list("", next), list("", next)}},
+		{noCursor, []string{
+			list("", next),
+			list("", `{"hasNextPage":true,"endCursor":"c2"}`),
+			list("", next),
+		}},
+	} {
+		api, client := fake(t)
+		for _, answer := range c.answers {
+			api.RespondOnce(200, answer)
+		}
+		got, err := client.Projects(t.Context(), "a-key")
+		if got != nil || err == nil || err.Error() != c.want {
+			t.Errorf("%v: %v, %v; want %q", c.answers, got, err, c.want)
+		}
+		if requests := api.Take(); len(requests) != len(c.answers) {
+			t.Errorf("%v: %d requests", c.answers, len(requests))
+		}
+	}
+}
+
+// issue is an issue whose list of this name goes on when more is true.
+func issue(id, name string, more bool, nodes string) string {
+	goesOn := "false"
+	if more {
+		goesOn = "true"
+	}
+	return `{"id":"` + id + `","identifier":"SPA-` + id + `","` + name +
+		`":{"pageInfo":{"hasNextPage":` + goesOn + `},"nodes":[` + nodes +
+		`]}}`
+}
+
+// TestListsThatGoOn checks that an issue with a list that goes on, whichever of
+// its lists it is, is asked for again alone, with more of each list, archived
+// or not.
+func TestListsThatGoOn(t *testing.T) {
+	for name, entries := range map[string]func(Issue) int{
+		"relations": func(i Issue) int { return len(i.Relations.Nodes) },
+		"inverseRelations": func(i Issue) int {
+			return len(i.InverseRelations.Nodes)
+		},
+		"attachments": func(i Issue) int { return len(i.Attachments.Nodes) },
+		"comments":    func(i Issue) int { return len(i.Comments.Nodes) },
+	} {
+		api, client := fake(t)
+		api.RespondOnce(200, list(
+			issue("1", name, false, "")+","+issue("2", name, true, "{}"), last,
+		))
+		api.RespondOnce(200, list(issue("2", name, false, "{},{}"), last))
+		got, err := client.OpenIssues(t.Context(), "a-key", []string{"p"})
+		if err != nil || len(got) != 2 || got[1].Identifier != "SPA-2" ||
+			entries(got[1]) != 2 {
+			t.Errorf("%s: OpenIssues = %v, %v", name, got, err)
+		}
+		requests := api.Take()
+		if len(requests) != 2 {
+			t.Errorf("%s: %d requests, want 2", name, len(requests))
+			continue
+		}
+		for i, want := range [][]string{
+			{`"first": 25`, `"each": 30`, `"archived": false`, `"nin": [`},
+			{`"first": 1` + "\n", `"each": 250`, `"archived": true`, `"2"`},
+		} {
+			for _, part := range want {
+				if !strings.Contains(requests[i].String(), part) {
+					t.Errorf("%s: request %d has no %s:\n%s",
+						name, i, part, requests[i])
+				}
+			}
+		}
+	}
+}
+
+// TestListsNotWhole checks that an issue whose list still goes on, one that
+// does not come back and a failure to ask again are errors.
+func TestListsNotWhole(t *testing.T) {
+	const notWhole = "asking Linear for issues: cannot get all of SPA-2"
+	for want, again := range map[string]string{
+		notWhole:       list(issue("2", "comments", true, ""), last),
+		notWhole + " ": list("", last),
+		"asking Linear for issues: the answer has no list": `{}`,
+	} {
+		api, client := fake(t)
+		api.RespondOnce(200, list(issue("2", "comments", true, ""), last))
+		api.RespondOnce(200, again)
+		got, err := client.IssuesByID(t.Context(), "a-key", "2")
+		if got != nil || err == nil || err.Error() != strings.TrimSpace(want) {
+			t.Errorf("%s: %v, %v; want %q", again, got, err, want)
+		}
+	}
+}
+
+// TestLinkingIssues checks that each issue counts once, with its project.
+func TestLinkingIssues(t *testing.T) {
+	api, client := fake(t)
+	const one = `{"issue":{"id":"a","project":{"id":"p","name":"n"}}}`
+	api.RespondOnce(200, list(
+		one+","+one+`,{"issue":{"id":"b","project":null}}`, last,
+	))
+	got, err := client.LinkingIssues(t.Context(), "a-key", "o/r")
+	if err != nil || len(got) != 2 || got["a"] != (Project{"p", "n"}) ||
+		got["b"] != (Project{}) {
+		t.Errorf("LinkingIssues = %v, %v", got, err)
+	}
+	requests := api.Take()
+	if !strings.Contains(requests[0].String(), `"//github.com/o/r/pull/"`) {
+		t.Errorf("request: %v", requests[0])
+	}
+	_, err = client.LinkingIssues(t.Context(), "a-key", "o/r")
+	if err == nil || !strings.Contains(err.Error(), "500") {
+		t.Errorf("LinkingIssues of a failing Linear: %v", err)
+	}
+}
+
+// TestIssue checks what zk takes from an issue's lists and names.
+func TestIssue(t *testing.T) {
+	api, client := fake(t)
+	api.RespondOnce(200, list(`{"id":"1",
+		"stateHistory":{"nodes":[{"startedAt":"2026-12-25T10:00:00Z"}]},
+		"relations":{"nodes":[
+			{"type":"blocks","relatedIssue":{"identifier":"SPA-2"}},
+			{"type":"related","relatedIssue":{"identifier":"SPA-3"}}]},
+		"inverseRelations":{"nodes":[
+			{"type":"blocks","issue":{"identifier":"SPA-4"}},
+			{"type":"duplicate","issue":{"identifier":"SPA-5"}}]},
+		"attachments":{"nodes":[
+			{"url":"https://github.com/o/r/pull/1"},
+			{"url":"https://github.com/o/r/issues/2"},
+			{"url":"https://example.com/o/r/pull/3"}]},
+		"comments":{"nodes":[{"user":{"name":"Ada"}},
+			{"user":null,"botActor":{"name":"bot"}},
+			{"externalUser":{"name":"guest"}},{}]}}`, last))
+	got, err := client.OpenIssues(t.Context(), "a-key", []string{"p"})
+	if err != nil || len(got) != 1 {
+		t.Fatalf("OpenIssues = %v, %v", got, err)
+	}
+	i := got[0]
+	authors := make([]string, 0, 4)
+	for _, c := range i.Comments.Nodes {
+		authors = append(authors, c.Author())
+	}
+	if i.Since().Hour() != 10 || !(Issue{}).Since().IsZero() ||
+		!slices.Equal(i.Blocks(), []string{"SPA-2"}) ||
+		!slices.Equal(i.BlockedBy(), []string{"SPA-4"}) ||
+		!slices.Equal(i.PullRequests(), []string{
+			"https://github.com/o/r/pull/1",
+		}) ||
+		!slices.Equal(authors, []string{"Ada", "bot", "guest", ""}) {
+		t.Errorf("issue: %+v, authors %q", i, authors)
+	}
+}

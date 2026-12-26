@@ -31,6 +31,11 @@
 //	github requests  print the requests received since the last time
 //	github stop      shut the fake down, so connecting to it fails
 //
+// linear answers FILE... also queues the content of each file as the answer,
+// with status 200, to one of the next requests, in turn. store prints every
+// row of every table of zk's database below $WORK/home, or nothing when there
+// is none.
+//
 // github requests prints each request's method, path and Authorization
 // header and its JSON body, indented with the keys sorted, for cmp to
 // compare whole. testscript passes no outside variables to the scripts, so
@@ -210,6 +215,7 @@ func TestScripts(t *testing.T) {
 			"fakenix":  fakeNix,
 			"github":   apiCommand("github"),
 			"linear":   apiCommand("linear"),
+			"store":    printStore,
 		},
 	})
 }
@@ -315,7 +321,7 @@ func startFakeAPI(
 }
 
 // apiCommand is the command that controls the script's fake API name: name
-// respond, name respond-once, name requests or name stop.
+// respond, name respond-once, name answers, name requests or name stop.
 func apiCommand(name string) func(*testscript.TestScript, bool, []string) {
 	return func(ts *testscript.TestScript, neg bool, args []string) {
 		if neg {
@@ -342,6 +348,10 @@ func control(
 			respond = fake.api.RespondOnce
 		}
 		respond(status, args[2])
+	case len(args) > 1 && args[0] == "answers":
+		for _, file := range args[1:] {
+			fake.api.RespondOnce(http.StatusOK, ts.ReadFile(file))
+		}
 	case len(args) == 1 && args[0] == "requests":
 		// Always set stdout, even to nothing.
 		out := ts.Stdout()
@@ -353,6 +363,6 @@ func control(
 		fake.server.Close()
 	default:
 		ts.Fatalf("usage: %[1]s respond|respond-once status body | "+
-			"%[1]s requests | %[1]s stop", name)
+			"%[1]s answers file... | %[1]s requests | %[1]s stop", name)
 	}
 }

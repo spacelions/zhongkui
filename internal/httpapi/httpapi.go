@@ -10,9 +10,10 @@
 // password has one. A refused address is not repeated in the error, since it
 // can hold a password. Nothing is sent to it.
 //
-// The token is hidden in every error made from what the server answered or
-// from sending the request: a server may repeat it, and the error has *** in
-// its place.
+// The token is hidden in the answer that Post returns and in every error made
+// from what the server answered or from sending the request: a server may
+// repeat it, and *** stands in its place. So it is gone before a client
+// decodes the answer.
 //
 // The whole answer is read, so the next call through the same http.Client can
 // reuse the connection. A call whose answer cannot be read to its end fails
@@ -90,13 +91,14 @@ func Host(address string) (string, error) {
 	return u.Hostname(), nil
 }
 
-// Mask returns text with *** in place of token, which must not be empty.
-func Mask(text, token string) string {
+// mask returns text with *** in place of token, which must not be empty.
+func mask(text, token string) string {
 	return strings.ReplaceAll(text, token, "***")
 }
 
-// Post makes call through client, and returns the answer when it has the
-// status that the call expects. Any other status gives a *StatusError.
+// Post makes call through client, and returns the answer, without the token,
+// when it has the status that the call expects. Any other status gives a
+// *StatusError.
 func Post(
 	ctx context.Context, client *http.Client, call Call,
 ) ([]byte, error) {
@@ -126,7 +128,7 @@ func Post(
 	if broken != nil {
 		return nil, broken
 	}
-	return answer, nil
+	return []byte(mask(string(answer), call.Token)), nil
 }
 
 // refusal describes resp, an answer the call did not expect: its status, and
@@ -136,7 +138,7 @@ func refusal(resp *http.Response, answer []byte, call Call) error {
 	if message := call.Message(answer); message != "" {
 		text += ": " + message
 	}
-	return &StatusError{Code: resp.StatusCode, text: Mask(text, call.Token)}
+	return &StatusError{Code: resp.StatusCode, text: mask(text, call.Token)}
 }
 
 // maskError returns err, which may repeat the token. An error that holds it is
@@ -146,5 +148,5 @@ func maskError(err error, token string) error {
 	if err == nil || !strings.Contains(err.Error(), token) {
 		return err
 	}
-	return errors.New(Mask(err.Error(), token))
+	return errors.New(mask(err.Error(), token))
 }

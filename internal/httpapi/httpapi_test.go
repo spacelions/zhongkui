@@ -65,6 +65,16 @@ func TestPost(t *testing.T) {
 	}
 }
 
+// TestAnswerWithoutToken checks that a good answer that repeats the token is
+// returned without it.
+func TestAnswerWithoutToken(t *testing.T) {
+	_, address := fake(t, http.StatusOK, `{"name": "`+token+`"}`)
+	answer, err := Post(t.Context(), &http.Client{}, call(address))
+	if err != nil || string(answer) != `{"name": "***"}` {
+		t.Errorf("Post = %q, %v", answer, err)
+	}
+}
+
 // TestRefused checks that a refusal that repeats the token hides it and
 // still gives its status.
 func TestRefused(t *testing.T) {

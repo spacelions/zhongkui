@@ -70,6 +70,20 @@ func revParse(t *testing.T, dir, rev string) string {
 	return strings.TrimSpace(string(out))
 }
 
+func TestOrigin(t *testing.T) {
+	repo := newRepo(t)
+	if _, err := repo.Origin(t.Context()); err == nil ||
+		!strings.Contains(err.Error(), "origin") {
+		t.Errorf("Origin without a remote: %v", err)
+	}
+	const address = "git@github.com:owner/name.git"
+	runGit(t, repo.Dir, "remote", "add", "origin", address)
+	got, err := repo.Origin(t.Context())
+	if err != nil || got != address {
+		t.Errorf("Origin = %q, %v; want %q", got, err, address)
+	}
+}
+
 func TestCommit(t *testing.T) {
 	repo := newRepo(t)
 	want := revParse(t, repo.Dir, "main")

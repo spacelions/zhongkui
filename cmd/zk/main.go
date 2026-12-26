@@ -10,12 +10,13 @@
 // only passes them on, so no other command needs them. zk auth's flow keeps
 // keys in the keychain and asks Linear about them, at LINEAR_API_URL, Linear's
 // own address when that is not set, and uses the key in LINEAR_API_KEY before
-// the kept one. When a command returns cli.ErrChecksFailed, as zk verify does
-// when a check fails and zk auth status when a key is refused, it has already
-// written its report, or logged why it could not, and main exits
-// with code 1. When the command fails in any other way, main prints its
-// error to the standard error stream after "zk: " and exits with code 2:
-// zk could not finish.
+// the kept one. zk dashboard's flow asks the same Linear with the same key,
+// and keeps its database below HOME. When a command returns
+// cli.ErrChecksFailed, as zk verify does when a check fails and zk auth status
+// when a key is refused, it has already written its report, or logged why it
+// could not, and main exits with code 1. When the command fails in any other
+// way, main prints its error to the standard error stream after "zk: " and
+// exits with code 2: zk could not finish.
 //
 // The version is the main module's, which Go writes into every build: in a
 // build from a git checkout, it names the commit.
@@ -31,6 +32,7 @@ import (
 
 	"github.com/spacelions/zhongkui/internal/auth"
 	"github.com/spacelions/zhongkui/internal/cli"
+	"github.com/spacelions/zhongkui/internal/dashboard"
 	"github.com/spacelions/zhongkui/internal/git"
 	"github.com/spacelions/zhongkui/internal/github"
 	"github.com/spacelions/zhongkui/internal/keychain"
@@ -44,6 +46,9 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	// Go puts build information into every binary it builds, so it is there.
 	info, _ := debug.ReadBuildInfo()
+	// zk auth and zk dashboard ask the same Linear with the same key.
+	linearClient := linear.New(os.Getenv("LINEAR_API_URL"))
+	linearKey := os.Getenv("LINEAR_API_KEY")
 	err := cli.Execute(ctx, cli.Options{
 		Version: info.Main.Version,
 		Args:    os.Args[1:],
@@ -54,9 +59,9 @@ func main() {
 		Verdict: verdict.New(git.Repo{Dir: "."},
 			github.New(os.Getenv("GITHUB_API_URL")),
 			os.Getenv("GITHUB_REPOSITORY")),
-		Auth: auth.New(keychain.Keychain{},
-			linear.New(os.Getenv("LINEAR_API_URL")),
-			os.Getenv("LINEAR_API_KEY")),
+		Auth: auth.New(keychain.Keychain{}, linearClient, linearKey),
+		Dashboard: dashboard.New(keychain.Keychain{},
+			linearClient, linearKey, os.Getenv("HOME")),
 	})
 	stop()
 	if errors.Is(err, cli.ErrChecksFailed) {

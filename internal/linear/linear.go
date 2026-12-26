@@ -1,6 +1,8 @@
-// Package linear talks to Linear over its GraphQL API. It asks one thing,
-// whose key this is, and decides nothing beyond telling a refused key from
-// other failures.
+// Package linear talks to Linear over its GraphQL API. It asks whose a key is,
+// what projects there are, which issues link a repository's pull requests, and
+// for issues, and it only reads: there is no code for a mutation. It decides
+// nothing beyond telling a refused key from other failures, and an answer that
+// is not whole from one that is.
 //
 // A Client calls the API at the address it is built with, the value of
 // LINEAR_API_URL. An empty address means Linear's own,
@@ -11,8 +13,9 @@
 // key is not empty, and the address is one that internal/httpapi takes.
 //
 // The key goes into the Authorization header and nowhere else: never into a
-// log or an error. Where Linear repeats it, in an error or in the user's
-// name, *** stands in its place. A request gives up after 30 seconds.
+// log or an error. Where Linear repeats it, in an error or in an answer,
+// internal/httpapi puts *** in its place before this package reads it. A
+// request gives up after 30 seconds.
 package linear
 
 import (
@@ -28,10 +31,6 @@ import (
 
 // defaultBaseURL is the address of Linear's public API.
 const defaultBaseURL = "https://api.linear.app"
-
-// asking starts every error from asking Linear whose key it is, but a
-// refusal.
-const asking = "asking Linear whose key it is"
 
 // ErrRefused means that Linear refused the key as unauthorized.
 var ErrRefused = errors.New("the key was refused by Linear")
@@ -62,45 +61,59 @@ func New(baseURL string) Client {
 	}
 }
 
-// answer is what Linear answers, a refusal included.
-type answer struct {
-	Data struct {
-		Viewer struct {
-			Name string `json:"name"`
-		} `json:"viewer"`
-	} `json:"data"`
-	Errors []struct {
-		Message string `json:"message"`
-	} `json:"errors"`
+// question is one of zk's questions to Linear.
+type question struct {
+	// doing starts every error from asking it, but a refusal.
+	doing     string
+	query     string
+	variables map[string]any
 }
 
-// Viewer returns the user that key belongs to. A key that Linear refuses
-// gives ErrRefused.
-func (c Client) Viewer(ctx context.Context, key string) (User, error) {
+// errorList is how Linear says what went wrong, in a refusal and in an answer
+// with status 200 too.
+type errorList []struct {
+	Message string `json:"message"`
+}
+
+// ask sends q with key, and decodes the data of Linear's answer into data.
+// A key that Linear refuses gives ErrRefused.
+func (c Client) ask(
+	ctx context.Context, key string, q question, data any,
+) error {
 	if c.http == nil {
-		return User{}, errors.New("the Linear client was not made with New")
+		return errors.New("the Linear client was not made with New")
 	}
 	if key == "" {
-		return User{}, errors.New("no Linear key was given")
+		return errors.New("no Linear key was given")
 	}
 	if _, err := httpapi.Host(c.baseURL); err != nil {
-		return User{}, fmt.Errorf(
-			"LINEAR_API_URL %w like %s", err, defaultBaseURL,
-		)
+		return fmt.Errorf("LINEAR_API_URL %w like %s", err, defaultBaseURL)
 	}
-	data, err := c.post(ctx, key)
+	answer, err := c.post(ctx, key, q)
 	status, refused := errors.AsType[*httpapi.StatusError](err)
 	if refused && status.Code == http.StatusUnauthorized {
-		return User{}, ErrRefused
+		return ErrRefused
 	}
 	if err != nil {
-		return User{}, fmt.Errorf("%s: %w", asking, err)
+		return fmt.Errorf("%s: %w", q.doing, err)
 	}
-	return user(data, key)
+	reply := struct {
+		Data   any       `json:"data"`
+		Errors errorList `json:"errors"`
+	}{Data: data}
+	if err := json.Unmarshal(answer, &reply); err != nil {
+		return errors.New(q.doing + ": the answer is not Linear's JSON")
+	}
+	if len(reply.Errors) > 0 {
+		return errors.New(q.doing + ": " + reply.Errors[0].Message)
+	}
+	return nil
 }
 
-// post asks Linear for the viewer's name.
-func (c Client) post(ctx context.Context, key string) ([]byte, error) {
+// post sends q to Linear.
+func (c Client) post(
+	ctx context.Context, key string, q question,
+) ([]byte, error) {
 	header := http.Header{}
 	// A personal API key goes as it is, without Bearer.
 	header.Set("Authorization", key)
@@ -108,36 +121,43 @@ func (c Client) post(ctx context.Context, key string) ([]byte, error) {
 		Address: c.baseURL,
 		Path:    "/graphql",
 		Header:  header,
-		Body:    map[string]string{"query": "{ viewer { name } }"},
+		Body: struct {
+			Query     string         `json:"query"`
+			Variables map[string]any `json:"variables,omitempty"`
+		}{q.query, q.variables},
 		Token:   key,
 		Status:  http.StatusOK,
 		Message: message,
 	})
 }
 
-// user reads the user from data, the answer to a request with key.
-func user(data []byte, key string) (User, error) {
-	var reply answer
-	if err := json.Unmarshal(data, &reply); err != nil {
-		return User{}, errors.New(asking + ": the answer is not Linear's JSON")
+// Viewer returns the user that key belongs to. A key that Linear refuses
+// gives ErrRefused.
+func (c Client) Viewer(ctx context.Context, key string) (User, error) {
+	q := question{
+		doing: "asking Linear whose key it is", query: "{ viewer { name } }",
 	}
-	if len(reply.Errors) > 0 {
-		return User{}, errors.New(
-			asking + ": " + httpapi.Mask(reply.Errors[0].Message, key),
-		)
+	var data struct {
+		Viewer struct {
+			Name string `json:"name"`
+		} `json:"viewer"`
 	}
-	name := reply.Data.Viewer.Name
-	if name == "" {
-		return User{}, errors.New(asking + ": the answer names no user")
+	if err := c.ask(ctx, key, q, &data); err != nil {
+		return User{}, err
 	}
-	return User{Name: httpapi.Mask(name, key)}, nil
+	if data.Viewer.Name == "" {
+		return User{}, errors.New(q.doing + ": the answer names no user")
+	}
+	return User{Name: data.Viewer.Name}, nil
 }
 
 // message returns the first message in Linear's errors, or "" when there is
 // none.
-func message(data []byte) string {
-	var reply answer
-	err := json.Unmarshal(data, &reply)
+func message(answer []byte) string {
+	var reply struct {
+		Errors errorList `json:"errors"`
+	}
+	err := json.Unmarshal(answer, &reply)
 	if err != nil || len(reply.Errors) == 0 {
 		return ""
 	}
