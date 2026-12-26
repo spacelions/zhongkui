@@ -44,6 +44,12 @@ Comment by {{.Author}}, {{.At}}:
 {{end}}{{end}}`,
 ))
 
+// TODO(SPA-221): once zk dashboard opens the board, this text list is no
+// longer what it shows. Keep it as the plain text that zk dashboard prints
+// when it does not write to a terminal, renamed to say so (printout,
+// newPrintout, issuePrintout), or remove it. Keep line and indented either
+// way: the board shows the same text in a terminal.
+
 // screen is what zk dashboard prints.
 type screen struct {
 	// Reason is why Linear gave no answer, or "", and Since when it last did.
