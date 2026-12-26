@@ -15,7 +15,7 @@ type pullRequestRow struct {
 	Repository  string `bun:",pk"`
 	Number      int    `bun:",pk"`
 	Closed      string
-	PullRequest document `bun:"pull"`
+	PullRequest document
 }
 
 // PullRequest is a pull request to keep: what the database looks it up by,
@@ -54,7 +54,7 @@ func ReadList[I, P any](
 
 // openPullRequests is the query for the stored pull requests that are open.
 func openPullRequests(tx bun.Tx) *bun.SelectQuery {
-	return tx.NewSelect().Model((*pullRequestRow)(nil)).Column("pull").
+	return tx.NewSelect().Model((*pullRequestRow)(nil)).Column("pull_request").
 		Where("closed = ''")
 }
 
