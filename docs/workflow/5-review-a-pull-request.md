@@ -46,11 +46,12 @@ In a re-check round, check what changed since the last round and the writer's re
 
 - First line: `**Round {ROUND} review ({REVIEWER})**`.
 - Second line, the verdict: `**Changes needed**` or `**Nothing must change**`.
+- Third, `In short`: the one-line title of each must-change item, numbered, or `None`. Everything after it goes into one `<details><summary>Details</summary>` block, which closes with `</details>` after the last item.
 - In a re-check round, `Last round`: one line for each point from the last round, saying whether it is settled.
 - `Scan`: whether a security review is needed, and which rule or sensitive area matched.
 - When the pull request links an issue, `Tech spec`: whether the issue's tech spec is approved or the issue has none, and, in a round that reviewed the code, whether the change deviates from the tech spec.
 - In a round that reviewed the code, `Protected documents`: whether the change made any line of a protected document untrue, and, when it edited protected documents, whether those edits only bring lines up to date without changing a rule.
-- Then `Must change` and `Could consider`, each a numbered list, or `None`. Each must-change item: a one-line title, then at most three sentences: the problem, what would really go wrong (how likely, how bad), and the fix and what it costs. A point about specific code links to its exact lines with a GitHub permalink at the reviewed commit (`https://github.com/spacelions/zhongkui/blob/<commit>/<path>#L<from>-L<to>`), on a line of its own, so that GitHub shows the code. Add other detail only when the writer needs it, in a `<details><summary>Details</summary>` block.
+- Then `Must change` and `Could consider`, each a numbered list, or `None`. Each must-change item: a one-line title, then at most three sentences: the problem, what would really go wrong (how likely, how bad), and the fix and what it costs. A point about specific code links to its exact lines with a GitHub permalink at the reviewed commit (`https://github.com/spacelions/zhongkui/blob/<commit>/<path>#L<from>-L<to>`), on a line of its own, so that GitHub shows the code. Add other detail only when the writer needs it.
 - After posting, print the review's URL.
 
 ## Rules for this session
