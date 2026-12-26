@@ -41,8 +41,10 @@ type Look struct {
 	// when the outside service last answered.
 	Asked    time.Time `json:"asked"`
 	Answered time.Time `json:"answered"`
-	// Failure is why it gave no answer, or "".
-	Failure string `json:"failure"`
+	// Failure is why it gave no answer, or "", and Redirected whether that is
+	// a redirect, which zk does not follow.
+	Failure    string `json:"failure"`
+	Redirected bool   `json:"redirected,omitempty"`
 	// Until is when it may be asked again, when it said how long to wait.
 	Until time.Time `json:"until"`
 	// Seen is the caller's mark of each thing that it has seen, by its ID.

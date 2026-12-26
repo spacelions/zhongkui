@@ -16,6 +16,11 @@
 // repeat it, and *** stands in its place. So it is gone before a client
 // decodes the answer.
 //
+// No redirect is followed, whatever the http.Client says: nothing is sent to
+// where it points. Go would take the Authorization header along to another
+// port of the same host, also from https to http, and would turn a POST into
+// a GET. The error for one wraps ErrRedirect and gives the status.
+//
 // The whole answer is read, so the next call through the same http.Client can
 // reuse the connection. A call whose answer cannot be read to its end fails
 // with that error, even when the status was the expected one.
@@ -44,6 +49,10 @@ const Timeout = 30 * time.Second
 // ErrAddress is the error for an address that no request may go to. A client
 // puts its setting's name before it.
 var ErrAddress = errors.New("is not a web address")
+
+// ErrRedirect is wrapped by the error for an answer that redirects the
+// request, which Post does not follow.
+var ErrRedirect = errors.New("HTTP redirect not followed")
 
 // addressPattern matches an http or https address that a request may go to.
 // It needs a host: http://:8080 has a port and no host, and would reach the
@@ -134,7 +143,7 @@ func mask(text, token string) string {
 
 // Post makes call through client, and returns the answer, without the token,
 // when it has the status that the call expects and carries no error. Any other
-// answer gives a *StatusError.
+// answer gives a *StatusError, and a redirect one that wraps ErrRedirect too.
 func Post(
 	ctx context.Context, client *http.Client, call Call,
 ) ([]byte, error) {
@@ -152,7 +161,12 @@ func Post(
 	}
 	maps.Copy(req.Header, call.Header)
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := client.Do(req)
+	// A copy, so that the rule holds for every client that is handed in.
+	direct := *client
+	direct.CheckRedirect = func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}
+	resp, err := direct.Do(req)
 	if err != nil {
 		return nil, maskError(err, call.Token)
 	}
@@ -190,10 +204,25 @@ func refusal(resp *http.Response, answer []byte, call Call) error {
 	if message := call.Message(answer); message != "" {
 		text += ": " + message
 	}
-	return &StatusError{
+	status := &StatusError{
 		Code: resp.StatusCode, text: mask(text, call.Token),
 		retryAt: retryAt(resp.Header, time.Now()),
 	}
+	if redirects(resp.StatusCode) {
+		return fmt.Errorf("%w: %w", ErrRedirect, status)
+	}
+	return status
+}
+
+// redirects reports whether an answer with code asks for the request to be
+// sent to another address: the statuses that Go would follow.
+func redirects(code int) bool {
+	switch code {
+	case http.StatusMovedPermanently, http.StatusFound, http.StatusSeeOther,
+		http.StatusTemporaryRedirect, http.StatusPermanentRedirect:
+		return true
+	}
+	return false
 }
 
 // maskError returns err, which may repeat the token. An error that holds it is

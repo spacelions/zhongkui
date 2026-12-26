@@ -18,12 +18,13 @@ import (
 // FakeAPI is an http.Handler that stands in for an HTTP API: a test wraps
 // it in httptest.NewServer, points the real client at the server's URL,
 // and reads back the requests it received. It records every request and
-// answers each with the same status and body, until Respond changes them; On
-// sets an answer for the requests whose body holds a text, ahead of that one,
-// and RespondOnce queues an answer for one request, ahead of both. Header adds
-// a header to every answer, Hold keeps the answers back until Release, and Wait
-// waits for requests to come. It needs no *testing.T, so testscript commands,
-// which get none, use it as well as Go tests. It is safe for concurrent use.
+// answers each with the same status and body, until Respond or Redirect
+// changes them; On sets an answer for the requests whose body holds a text,
+// ahead of that one, and RespondOnce queues an answer for one request, ahead of
+// both. Header adds a header to every answer, Hold keeps the answers back until
+// Release, and Wait waits for requests to come. It needs no *testing.T, so
+// testscript commands, which get none, use it as well as Go tests. It is safe
+// for concurrent use.
 type FakeAPI struct {
 	mu     sync.Mutex
 	answer reply
@@ -48,6 +49,8 @@ type matched struct {
 type reply struct {
 	status int
 	body   string
+	// location is the Location header, which a redirect has, or "" for none.
+	location string
 }
 
 // Request is a request that FakeAPI received.
@@ -61,14 +64,22 @@ type Request struct {
 
 // NewFakeAPI returns a FakeAPI that answers with status and body.
 func NewFakeAPI(status int, body string) *FakeAPI {
-	return &FakeAPI{answer: reply{status, body}}
+	return &FakeAPI{answer: reply{status: status, body: body}}
 }
 
 // Respond makes f answer every later request with status and body.
 func (f *FakeAPI) Respond(status int, body string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.answer = reply{status, body}
+	f.answer = reply{status: status, body: body}
+}
+
+// Redirect makes f answer every later request with status and body, and with
+// location in the Location header.
+func (f *FakeAPI) Redirect(status int, location, body string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.answer = reply{status: status, body: body, location: location}
 }
 
 // RespondOnce makes f answer one request with status and body: the next one,
@@ -76,7 +87,7 @@ func (f *FakeAPI) Respond(status int, body string) {
 func (f *FakeAPI) RespondOnce(status int, body string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.once = append(f.once, reply{status, body})
+	f.once = append(f.once, reply{status: status, body: body})
 }
 
 // On makes f answer with status and body every later request whose body holds
@@ -88,7 +99,8 @@ func (f *FakeAPI) On(text string, status int, body string) {
 	f.matched = slices.DeleteFunc(f.matched, func(m matched) bool {
 		return m.text == text
 	})
-	f.matched = append(f.matched, matched{text, reply{status, body}})
+	f.matched = append(f.matched,
+		matched{text, reply{status: status, body: body}})
 }
 
 // Header makes f send the header name with value in every later answer, and
@@ -179,6 +191,9 @@ func (f *FakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	answer, header := f.pick(body)
 	maps.Copy(w.Header(), header)
+	if answer.location != "" {
+		w.Header().Set("Location", answer.location)
+	}
 	w.WriteHeader(answer.status)
 	_, _ = io.WriteString(w, answer.body)
 }

@@ -20,7 +20,7 @@ func TestStateComesBack(t *testing.T) {
 		Service:   Service{PID: 7, Version: "v1", Started: started},
 		Linear: Look{
 			Service: started, Following: following, Asked: started,
-			Answered: started, Failure: "no", Until: started,
+			Answered: started, Failure: "no", Redirected: true, Until: started,
 		},
 		GitHub: Look{Service: started, Seen: map[string]string{"a": "b"}},
 	}

@@ -12,7 +12,9 @@
 // internal/launchd start one when none does: the one that runs is the one that
 // the service's lock and its row in the database both name. It then waits until
 // that service has looked at both Linear and GitHub for all that zk follows
-// now, whether they answered or not. With nothing to follow it starts nothing.
+// now, whether they answered or not. When one gave no answer, Show hands back
+// what is stored and why. A redirect is different: the clients follow none, and
+// Show returns it as an error. With nothing to follow it starts nothing.
 //
 // Only Add asks an outside service, Linear, for the projects to follow. The key
 // for that is chosen by keychain.Key and is never stored.
@@ -95,7 +97,8 @@ type View struct {
 
 // Show sees that the service runs, waits for its first looks, and returns what
 // the database then holds. When zk follows nothing, it returns
-// ErrNothingAdded.
+// ErrNothingAdded, and when the last look at Linear or GitHub met a redirect,
+// that is an error too.
 func (f Flow) Show(ctx context.Context) (view View, err error) {
 	s, err := store.Open(ctx, f.home)
 	if err != nil {
@@ -112,7 +115,18 @@ func (f Flow) Show(ctx context.Context) (view View, err error) {
 	if err := f.serve(ctx, s); err != nil {
 		return View{}, err
 	}
-	return shown(ctx, s)
+	view, err = shown(ctx, s)
+	return view, cmp.Or(err, redirected(view.State))
+}
+
+// redirected returns the failure that is a redirect, which stops zk, or nil.
+func redirected(state store.State) error {
+	for _, look := range []store.Look{state.Linear, state.GitHub} {
+		if look.Redirected {
+			return errors.New(look.Failure)
+		}
+	}
+	return nil
 }
 
 // Stop stops the service, so that it stays stopped.

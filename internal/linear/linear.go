@@ -12,6 +12,8 @@
 // settings before the key is sent anywhere: the client was made with New, the
 // key is not empty, and the address is one that internal/httpapi takes.
 //
+// No redirect is followed: the error for one wraps ErrRedirect.
+//
 // The key goes into the Authorization header and nowhere else: never into a
 // log or an error. Where Linear repeats it, in an error or in an answer,
 // internal/httpapi puts *** in its place before this package reads it. A
@@ -34,6 +36,9 @@ const defaultBaseURL = "https://api.linear.app"
 
 // ErrRefused means that Linear refused the key as unauthorized.
 var ErrRefused = errors.New("the key was refused by Linear")
+
+// ErrRedirect is wrapped by the error for a redirect from Linear.
+var ErrRedirect = httpapi.ErrRedirect
 
 // Client calls Linear's API. New makes one; the calls of a Client that New did
 // not make return an error.

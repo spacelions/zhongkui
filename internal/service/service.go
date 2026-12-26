@@ -10,7 +10,9 @@
 // for another list of what zk follows. What an outside service answered and the
 // look itself are written in one transaction, and no transaction is under way
 // while zk waits. When there is no answer, the look says why, and nothing else
-// of it changes. A look that is cut off as the service stops writes nothing.
+// of it changes. A redirect, which the clients do not follow, is no answer
+// either, and the look says that it was one, since zk dashboard stops at it. A
+// look that is cut off as the service stops writes nothing.
 //
 // A server that says when it may be asked again is not asked before then. After
 // a 429 or a 5xx without such a time, a loop waits twice as long each time, up
@@ -211,13 +213,14 @@ func (l *loop) turn(ctx context.Context) error {
 		look.Asked = now
 		// While a wait lasts, why stays for what is followed next.
 		if now.Before(last.Until) {
-			look.Failure = last.Failure
+			look.Failure, look.Redirected = last.Failure, last.Redirected
 		}
 	case now.Before(last.Until):
 		if !changed {
 			return nil
 		}
-		look.Failure, look.Seen = last.Failure, last.Seen
+		look.Failure, look.Redirected = last.Failure, last.Redirected
+		look.Seen = last.Seen
 	case changed || due:
 		look.Asked, look.Until = now, time.Time{}
 		return l.look(ctx, last, look)
@@ -239,6 +242,8 @@ func (l *loop) look(ctx context.Context, last, look store.Look) error {
 		look.Answered, look.Seen, l.wait = look.Asked, answer.seen, 0
 	} else {
 		look.Failure, look.Seen = answer.failure.Error(), last.Seen
+		look.Redirected = errors.Is(answer.failure, linear.ErrRedirect) ||
+			errors.Is(answer.failure, github.ErrRedirect)
 		look.Until = l.after(answer.failure)
 	}
 	err = l.store.KeepLook(ctx, l.name, look, answer.answers...)

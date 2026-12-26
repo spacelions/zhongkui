@@ -577,15 +577,15 @@ func TestNothingFollowed(t *testing.T) {
 }
 
 // TestWaitOutlastsTheList checks that while a wait that a server told lasts,
-// its failure stays, also when all of what zk follows is removed and another
-// added, and that the server is not asked.
+// its failure stays, and that it is a redirect, also when all of what zk
+// follows is removed and another added, and that the server is not asked.
 func TestWaitOutlastsTheList(t *testing.T) {
 	until := time.Now().Add(time.Hour).Round(0)
 	started := time.Now().Round(0)
 	l, asked, _ := turned(t, started, func() got { return got{} })
 	ctx := t.Context()
 	err := l.store.KeepLook(ctx, store.Linear,
-		store.Look{Failure: "slow down", Until: until})
+		store.Look{Failure: "slow down", Redirected: true, Until: until})
 	if err == nil {
 		err = l.store.Unfollow(ctx, "o/r")
 	}
@@ -601,7 +601,8 @@ func TestWaitOutlastsTheList(t *testing.T) {
 		state, readErr := store.ReadState(ctx, l.store)
 		look := state.Linear
 		if err != nil || readErr != nil || *asked != 0 ||
-			look.Failure != "slow down" || !look.Until.Equal(until) {
+			look.Failure != "slow down" || !look.Redirected ||
+			!look.Until.Equal(until) {
 			t.Error(another, *asked, look, err, readErr)
 		}
 	}
