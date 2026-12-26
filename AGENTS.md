@@ -4,7 +4,7 @@
 
 1. For every pull request, its own or someone else's, `zk` answers two questions: does it work, and did it stay on track (nothing unrelated, nothing built twice, nothing in the wrong place)? Never a free-form "take a look at this" opinion.
 2. First it is for one person working alone in a company's project, then for that person reviewing other people's pull requests. Other teams come later. Today it checks only itself, a command-line program in Go.
-3. Its background service runs only on the maintainer's own machine: it listens to Linear and GitHub, remembers what it heard and what it did in a local store, and wakes AI only when judgment is needed. It does not deploy, act as a hosted service, or decide what is worth doing, and it never starts work on an issue the maintainer did not ask for.
+3. Its background service runs only on the maintainer's own machine: it listens to Linear and GitHub, remembers what it heard and what it did in a local store, and wakes AI only when judgment is needed. It does not deploy, act as a hosted service, or decide what is worth doing, and it never starts work on an issue the maintainer did not ask for. No agent starts, stops or replaces it without the maintainer's yes: to try `zk dashboard`, put the fake `launchctl` of the end-to-end tests first on `PATH`.
 
 ## Who decides
 
