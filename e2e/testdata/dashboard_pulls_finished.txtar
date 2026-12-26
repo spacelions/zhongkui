@@ -1,0 +1,128 @@
+# SPA-264 AC2: a pull request that was merged or closed since the last look
+# stays in the store, marked as finished, and leaves the list. One that GitHub
+# no longer returns is marked as gone, and one of a repository that zk does
+# not follow as not followed.
+
+env HOME=$WORK/home
+env TZ=UTC
+env LINEAR_API_KEY=lin_api_fake_env
+env GITHUB_TOKEN=token-for-tests
+exec git init -q zhongkui
+exec git -C zhongkui remote add origin git@github.com:spacelions/zhongkui.git
+
+linear answers projects.json none.json
+github answers all.json
+exitcode 0 zk dashboard add zhongkui --project zhongkui
+github requests
+
+# Four are not among the open ones. zk asks for them by their IDs, in one
+# question. GitHub does not return the one that is gone, and one that slipped
+# between two pages comes back open.
+linear answers none.json
+github answers open.json left.json
+exitcode 0 zk dashboard
+cmp stdout list.txt
+! stderr .
+github requests
+cp stdout requests.txt
+exec grep -c '^POST /graphql$' requests.txt
+stdout '^2$'
+grep '"ids": \[\n +"a2",\n +"a3",\n +"a4",\n +"a5"\n +\]' requests.txt
+
+store
+stdout '^pulls: spacelions/zhongkui\|1\|\|'
+stdout '^pulls: spacelions/zhongkui\|2\|merged\|.*"state":"MERGED"'
+stdout '^pulls: spacelions/zhongkui\|3\|closed\|.*"state":"CLOSED"'
+stdout '^pulls: spacelions/zhongkui\|4\|gone from GitHub\|.*"title":"Gone".*"state":"GONE"'
+stdout '^pulls: spacelions/zhongkui\|5\|\|'
+
+# None of the finished ones is asked for again, and each says why it left.
+linear answers none.json
+github answers open.json slipped.json
+exitcode 0 zk dashboard 'zhongkui#2'
+stdout '^Identifier: +zhongkui#2 \(finished: merged\)$'
+! stdout '^Merging:'
+github requests
+stdout '"ids": \[\n +"a5"\n +\]'
+linear answers none.json
+github answers open.json slipped.json
+exitcode 0 zk dashboard 'zhongkui#3'
+stdout '^Identifier: +zhongkui#3 \(finished: closed\)$'
+linear answers none.json
+github answers open.json slipped.json
+exitcode 0 zk dashboard 'zhongkui#4'
+stdout '^Identifier: +zhongkui#4 \(finished: gone from GitHub\)$'
+stdout '^Title: +Gone$'
+linear answers none.json
+github answers open.json slipped.json
+exitcode 0 zk dashboard 'zhongkui#1'
+stdout '^Identifier: +zhongkui#1$'
+stdout '^Merging: +yes$'
+
+# After remove, what is open is not followed, what was finished stays so, and
+# zk asks GitHub nothing.
+exitcode 0 zk dashboard remove zhongkui
+github requests
+exitcode 0 zk dashboard 'zhongkui#1'
+stdout '^Identifier: +zhongkui#1 \(not followed\)$'
+! stdout '^Merging:'
+exitcode 0 zk dashboard 'zhongkui#2'
+stdout '^Identifier: +zhongkui#2 \(finished: merged\)$'
+exitcode 0 zk dashboard
+! stdout 'zhongkui#'
+github requests
+! stdout .
+
+# add asks by ID about the stored open ones of the repository, which zk did not
+# follow meanwhile.
+linear answers projects.json none.json
+github answers open.json slipped-closed.json
+exitcode 0 zk dashboard add zhongkui --project zhongkui
+github requests
+stdout '"ids": \[\n +"a5"\n +\]'
+store
+stdout '^pulls: spacelions/zhongkui\|5\|closed\|'
+
+# An ID that the store does not have, or that is not one.
+linear answers none.json
+github answers open.json
+exitcode 2 zk dashboard 'zhongkui#99'
+stderr '^zk: zk''s database has no pull request zhongkui#99$'
+! stdout .
+linear answers none.json
+github answers open.json
+exitcode 2 zk dashboard 'zhongkui#x'
+stderr '^zk: zk''s database has no pull request zhongkui#x$'
+
+-- projects.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[{"id":"p1","name":"zhongkui"}]}}}
+-- none.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}
+-- all.json --
+{"data":{"repository":{"pullRequests":{"pageInfo":{"hasNextPage":false},"nodes":[
+{"id":"a1","number":1,"title":"Stays","state":"OPEN","mergeable":"MERGEABLE","mergeStateStatus":"CLEAN","repository":{"nameWithOwner":"spacelions/zhongkui"}},
+{"id":"a2","number":2,"title":"Merged","state":"OPEN","repository":{"nameWithOwner":"spacelions/zhongkui"}},
+{"id":"a3","number":3,"title":"Closed","state":"OPEN","repository":{"nameWithOwner":"spacelions/zhongkui"}},
+{"id":"a4","number":4,"title":"Gone","state":"OPEN","repository":{"nameWithOwner":"spacelions/zhongkui"}},
+{"id":"a5","number":5,"title":"Slips","state":"OPEN","repository":{"nameWithOwner":"spacelions/zhongkui"}}]}}}}
+-- open.json --
+{"data":{"repository":{"pullRequests":{"pageInfo":{"hasNextPage":false},"nodes":[
+{"id":"a1","number":1,"title":"Stays","state":"OPEN","mergeable":"MERGEABLE","mergeStateStatus":"CLEAN","repository":{"nameWithOwner":"spacelions/zhongkui"}}]}}}}
+-- left.json --
+{"data":{"nodes":[
+{"id":"a2","number":2,"title":"Merged","state":"MERGED","repository":{"nameWithOwner":"spacelions/zhongkui"}},
+{"id":"a3","number":3,"title":"Closed","state":"CLOSED","repository":{"nameWithOwner":"spacelions/zhongkui"}},
+null,
+{"id":"a5","number":5,"title":"Slips","state":"OPEN","repository":{"nameWithOwner":"spacelions/zhongkui"}}]},
+"errors":[{"type":"NOT_FOUND","message":"Could not resolve to a node with the global id of 'a4'"}]}
+-- slipped.json --
+{"data":{"nodes":[
+{"id":"a5","number":5,"title":"Slips","state":"OPEN","repository":{"nameWithOwner":"spacelions/zhongkui"}}]}}
+-- slipped-closed.json --
+{"data":{"nodes":[
+{"id":"a5","number":5,"title":"Slips","state":"CLOSED","repository":{"nameWithOwner":"spacelions/zhongkui"}}]}}
+-- list.txt --
+zk follows spacelions/zhongkui with the Linear project zhongkui
+
+zhongkui#1  a deleted account  Open    Stays
+zhongkui#5  a deleted account  Open    Slips

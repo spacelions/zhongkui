@@ -213,6 +213,21 @@ func TestOpenAtOnce(t *testing.T) {
 	}
 }
 
+// TestRanMeanwhile checks that nothing is copied or run when another zk ran
+// the migrations while this one waited for bun's lock.
+func TestRanMeanwhile(t *testing.T) {
+	home := t.TempDir()
+	s := opened(t, home)
+	known := migrate.NewMigrations()
+	if err := known.Discover(files); err != nil {
+		t.Fatal(err)
+	}
+	err := s.run(t.Context(), migrate.NewMigrator(s.db, known))
+	if err != nil || len(copies(t, databaseFile(t, home))) != 0 {
+		t.Error("run:", err, copies(t, databaseFile(t, home)))
+	}
+}
+
 // TestLock checks that zk waits while another zk holds bun's lock, and that
 // one that is never released ends in an error that says what to do.
 func TestLock(t *testing.T) {

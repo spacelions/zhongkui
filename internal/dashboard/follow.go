@@ -42,8 +42,9 @@ func (e *ProjectError) Error() string {
 // Add makes zk follow the repository of folder together with the projects
 // that names names, whatever their case, or else the one that most of the
 // issues are in that link its pull requests. They replace the repository's
-// projects. It then asks Linear for the open issues of all that zk follows,
-// and writes all of it at once: when Linear gives no answer, nothing changes.
+// projects. It then asks Linear for the open issues and GitHub for the open
+// pull requests of all that zk follows, and writes all of it at once: when one
+// of the two gives no answer, nothing changes.
 func (f Flow) Add(
 	ctx context.Context, folder string, names []string,
 ) (added Added, err error) {
@@ -68,21 +69,43 @@ func (f Flow) Add(
 	if err != nil {
 		return Added{}, err
 	}
-	others := slices.DeleteFunc(before.Following, func(o Followed) bool {
+	all := slices.DeleteFunc(before.Following, func(o Followed) bool {
 		return strings.EqualFold(o.Repository, repository)
 	})
-	asked := projects(append(others, added.Following...))
+	all = append(all, added.Following...)
+	issues, pulls, err := f.askBoth(ctx, s, key, all)
+	if err != nil {
+		return Added{}, err
+	}
+	return added, s.Follow(ctx, repository, added.Following,
+		store.IssueAnswer(issues.rows, issues.at),
+		store.PullRequestAnswer(pulls.rows, pulls.at),
+	)
+}
+
+// askBoth asks Linear and GitHub, at the same time, about everything in
+// following, of which s holds some already. When either gives no answer, that
+// is an error.
+func (f Flow) askBoth(
+	ctx context.Context, s store.Store, key string, following []Followed,
+) (
+	issues answer[store.Issue], pulls answer[store.PullRequest], err error,
+) {
+	asked, names := projects(following), repositories(following)
 	stored, err := store.ReadOpenIssues[linear.Issue](ctx, s, asked)
 	if err != nil {
-		return Added{}, err
+		return issues, pulls, err
 	}
-	issues, at, err := f.ask(ctx, key, asked, stored)
+	open, err := store.ReadOpenPullRequests[PullRequest](ctx, s, names)
 	if err != nil {
-		return Added{}, err
+		return issues, pulls, err
 	}
-	return added, s.Follow(
-		ctx, repository, added.Following, toKeep(issues), at,
-	)
+	atOnce(func() {
+		issues = toWrite(f.ask(ctx, key, asked, stored))
+	}, func() {
+		pulls = f.lookGitHub(ctx, names, open)
+	})
+	return issues, pulls, cmp.Or(issues.failure, pulls.failure)
 }
 
 // Remove ends following the repository of folder, and returns the repository.

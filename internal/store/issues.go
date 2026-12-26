@@ -64,8 +64,10 @@ type Issue struct {
 type View[I any] struct {
 	// Following is all that zk follows, in the order of the repositories.
 	Following []Followed
-	// Linear says when Linear last answered.
+	// Linear says when Linear last answered, about issues, and GitHub when
+	// GitHub did, about pull requests.
 	Linear answered
+	GitHub answered
 	// Issues are the open ones of the followed projects, in no set order.
 	Issues []I
 	// One is the issue that was asked for by its ID, or nil.
@@ -85,32 +87,45 @@ type Stored[I any] struct {
 // answered.
 func ReadView[I any](ctx context.Context, s Store) (View[I], error) {
 	var view View[I]
-	err := s.reading(ctx, func(ctx context.Context, tx bun.Tx) error {
-		var texts []string
-		err := tx.NewSelect().Model((*issueRow)(nil)).Column("issue").
-			Where("closed = ''").
-			Where("project in (?)", followedProjects(tx)).
-			Scan(ctx, &texts)
-		issues, broken := decoded[I](texts)
-		view.Issues = issues
-		return errors.Join(view.readAlways(ctx, tx), err, broken)
-	})
+	err := s.reading(ctx, view.readOpen)
 	return view, err
 }
 
-// readAlways reads what every view holds: what zk follows, and when the
+// readOpen reads what ReadView returns.
+func (v *View[I]) readOpen(ctx context.Context, tx bun.Tx) error {
+	var texts []string
+	err := tx.NewSelect().Model((*issueRow)(nil)).Column("issue").
+		Where("closed = ''").
+		Where("project in (?)", followedProjects(tx)).
+		Scan(ctx, &texts)
+	issues, broken := decoded[I](texts)
+	v.Issues = issues
+	return errors.Join(v.readAlways(ctx, tx), err, broken)
+}
+
+// readAlways reads what every view holds: what zk follows, and when each
 // service last answered.
 func (v *View[I]) readAlways(ctx context.Context, tx bun.Tx) error {
 	err := tx.NewSelect().Model(&v.Following).
 		Order("repository", "name").Scan(ctx)
+	return errors.Join(err,
+		readAnswered(ctx, tx, "linear", &v.Linear),
+		readAnswered(ctx, tx, "github", &v.GitHub))
+}
+
+// readAnswered reads into last what is kept on the last answer of service,
+// and leaves it as it is when there is none yet.
+func readAnswered(
+	ctx context.Context, tx bun.Tx, service string, last *answered,
+) error {
 	var texts []string
-	states := tx.NewSelect().Model((*stateRow)(nil)).Column("value").
-		Where("name = ?", "linear").Scan(ctx, &texts)
+	err := tx.NewSelect().Model((*stateRow)(nil)).Column("value").
+		Where("name = ?", service).Scan(ctx, &texts)
 	answers, broken := decoded[answered](texts)
 	for _, a := range answers {
-		v.Linear = a
+		*last = a
 	}
-	return errors.Join(err, states, broken)
+	return errors.Join(err, broken)
 }
 
 // followedProjects is the query for the projects that zk follows.
@@ -171,13 +186,30 @@ func (s Store) Keep(
 	return s.write(ctx, kept(issues, at)...)
 }
 
+// Answer is what a service answered, to keep.
+type Answer struct{ changes []change }
+
+// IssueAnswer is the answer on issues from the time at.
+func IssueAnswer(issues []Issue, at time.Time) Answer {
+	return Answer{kept(issues, at)}
+}
+
+// PullRequestAnswer is the answer on pull requests from the time at.
+func PullRequestAnswer(pulls []PullRequest, at time.Time) Answer {
+	return Answer{keptPulls(pulls, at)}
+}
+
 // Follow makes following all that zk follows of repository, and in the same
-// transaction keeps issues as the service answered them at the time at.
+// transaction keeps answers.
 func (s Store) Follow(
 	ctx context.Context, repository string, following []Followed,
-	issues []Issue, at time.Time,
+	answers ...Answer,
 ) error {
-	changes := append(kept(issues, at), unfollow(repository))
+	var changes []change
+	for _, a := range answers {
+		changes = append(changes, a.changes...)
+	}
+	changes = append(changes, unfollow(repository))
 	for _, f := range following {
 		changes = append(changes, does(queries.NewInsert().Model(&f)))
 	}
@@ -195,10 +227,15 @@ func unfollow(repository string) change {
 		Where("repository = ?", repository))
 }
 
-// kept are the changes that keep an answer of a service from the time at.
+// answeredChange is the change that keeps when service last answered.
+func answeredChange(service string, at time.Time) change {
+	return does(queries.NewInsert().Replace().
+		Model(&stateRow{Name: service, Value: document{answered{at}}}))
+}
+
+// kept are the changes that keep an answer on issues from the time at.
 func kept(issues []Issue, at time.Time) []change {
-	changes := []change{does(queries.NewInsert().Replace().
-		Model(&stateRow{Name: "linear", Value: document{answered{at}}}))}
+	changes := []change{answeredChange("linear", at)}
 	for _, i := range issues {
 		row := issueRow{
 			ID: i.ID, Identifier: i.Identifier, Project: i.Project,

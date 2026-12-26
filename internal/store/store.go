@@ -1,5 +1,6 @@
 // Package store is zk's own database, which the flows share: what zk follows,
-// the issues that it has seen, and when a service last answered. All of zk's
+// the issues and pull requests that it has seen, and when each service last
+// answered. All of zk's
 // SQL is here. It asks no service and does not choose what to ask one: a flow
 // does that, and hands the answers to this package, which imports nothing else
 // of zk.
@@ -7,7 +8,8 @@
 // The database is one SQLite file, Library/Application Support/zk/zk.db below
 // the user's home folder, and only the user can read it. Each write is one
 // transaction, so the database has all of it or nothing. Nothing is ever
-// cleared out of the issues. A service's key is never stored.
+// cleared out of the issues or the pull requests. A service's key is never
+// stored.
 //
 // The queries are bun's, on models of the tables. So are the migrations in
 // the folder migrations, which make the tables. Before a migration changes a

@@ -7,6 +7,8 @@
 env HOME=$WORK/home
 env TZ=UTC
 env LINEAR_API_KEY=lin_api_fake_env
+env GITHUB_TOKEN=token-for-tests
+github respond 200 '{"data":{"repository":{"pullRequests":{"pageInfo":{},"nodes":[]}}}}'
 exec git init -q zhongkui
 exec git -C zhongkui remote add origin git@github.com:spacelions/zhongkui.git
 
@@ -41,13 +43,18 @@ exitcode 2 zk dashboard SPA-99
 stderr '^zk: zk''s database has no issue SPA-99$'
 ! stdout .
 
-# An issue that zk cannot get whole: the store is not changed.
+# An issue that zk cannot get whole: the store is not changed, but for when
+# GitHub, which answers, last did.
 store
+cp stdout store.txt
+exec grep -v '^state: github[|]' store.txt
 cp stdout before.txt
 linear answers cut.json cut.json
 exitcode 0 zk dashboard
 stdout '^Linear gave no answer: asking Linear for issues: cannot get all of SPA-7 $'
 store
+cp stdout store.txt
+exec grep -v '^state: github[|]' store.txt
 cmp stdout before.txt
 
 -- projects.json --

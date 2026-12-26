@@ -5,6 +5,8 @@
 env HOME=$WORK/home
 env TZ=UTC
 env LINEAR_API_KEY=lin_api_fake_env
+env GITHUB_TOKEN=token-for-tests
+github respond 200 '{"data":{"repository":{"pullRequests":{"pageInfo":{},"nodes":[]}}}}'
 mkdir 'home/Library/Application Support/zk'
 sql list.sql
 

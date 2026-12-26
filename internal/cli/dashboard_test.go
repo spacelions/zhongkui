@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/spacelions/zhongkui/internal/dashboard"
+	"github.com/spacelions/zhongkui/internal/github"
 	"github.com/spacelions/zhongkui/internal/keychain"
 	"github.com/spacelions/zhongkui/internal/linear"
 	"github.com/spacelions/zhongkui/internal/testutil"
@@ -23,7 +24,7 @@ func TestCleanedError(t *testing.T) {
 		Stdout: io.Discard,
 		Stderr: io.Discard,
 		Dashboard: dashboard.New(keychain.Keychain{}, linear.New(server.URL),
-			"lin_api_fake_unit", t.TempDir()),
+			github.New(server.URL), "lin_api_fake_unit", t.TempDir()),
 	})
 	want := "zk's database has no issue SPA-9 zk: forged[2J"
 	if err == nil || err.Error() != want {

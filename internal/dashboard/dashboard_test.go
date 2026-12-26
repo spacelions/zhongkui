@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/spacelions/zhongkui/internal/github"
 	"github.com/spacelions/zhongkui/internal/keychain"
 	"github.com/spacelions/zhongkui/internal/linear"
 	"github.com/spacelions/zhongkui/internal/store"
@@ -83,9 +84,18 @@ func flow(
 		},
 	))
 	t.Cleanup(server.Close)
+	// GitHub lists no open pull request. Its token is a fake one, so no
+	// test runs the machine's gh.
+	t.Setenv("GITHUB_TOKEN", "token-for-tests")
+	hub := httptest.NewServer(testutil.NewFakeAPI(200, noPulls))
+	t.Cleanup(hub.Close)
 	return New(keychain.Keychain{}, linear.New(server.URL),
-		"lin_api_fake_unit", home)
+		github.New(hub.URL), "lin_api_fake_unit", home)
 }
+
+// noPulls is GitHub's answer for a repository without an open pull request.
+const noPulls = `{"data":{"repository":{"pullRequests":` +
+	`{"pageInfo":{},"nodes":[]}}}}`
 
 // one is an answer with one issue, whose ID is id.
 func one(id string) string {
@@ -164,6 +174,15 @@ func TestStoreBrokenBefore(t *testing.T) {
 			t.Errorf("%s: Look worked", name)
 		}
 	}
+	// A stored pull request is read once add takes its repository.
+	home := t.TempDir()
+	run(t, home, `insert into pulls values ('o/r', 1, '', 'not JSON')`)
+	f := flow(t, home, 200, `{"data":{"list":{"pageInfo":{},"nodes":[`+
+		`{"id":"p","name":"one"}]}}}`, func() {})
+	_, err := f.Add(t.Context(), repo, []string{"one"})
+	if err == nil || !strings.Contains(err.Error(), "JSON") {
+		t.Errorf("a broken pull request: Add: %v", err)
+	}
 }
 
 // TestStoreBrokenMeanwhile checks that a database that another program broke
@@ -172,17 +191,21 @@ func TestStoreBrokenMeanwhile(t *testing.T) {
 	for name, c := range map[string]struct {
 		status    int
 		statement string
+		id        string
 	}{
-		"write": {200, `drop table if exists issues`},
-		"read":  {500, `update issues set issue = 'not JSON'`},
+		"write": {200, `drop table if exists issues`, ""},
+		"read":  {500, `update issues set issue = 'not JSON'`, ""},
+		"read a pull request": {
+			200, `drop table if exists pulls`, "r#1",
+		},
 	} {
 		home := t.TempDir()
 		run(t, home, following,
-			`insert into issues values ('a', 'SPA-1', 'p', '', '{}')`)
+			`insert into issues values ('a', 'SPA-1', 'p', '', '{"id":"a"}')`)
 		f := flow(t, home, c.status, one("a"), func() {
 			run(t, home, c.statement)
 		})
-		if _, err := f.Look(t.Context(), ""); err == nil ||
+		if _, err := f.Look(t.Context(), c.id); err == nil ||
 			!strings.Contains(err.Error(), "zk.db") {
 			t.Errorf("%s: %v", name, err)
 		}

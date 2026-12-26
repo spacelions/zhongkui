@@ -40,8 +40,9 @@ func TestAnswerComesBack(t *testing.T) {
 	want := answer{Title: "First", Comments: [2]string{"one", "two"}}
 	err := s.Follow(ctx, "o/r",
 		[]Followed{{Repository: "o/r", Project: "p", Name: "one"}},
-		[]Issue{{ID: "a", Identifier: "SPA-1", Project: "p", Answer: want}},
-		time.Now())
+		IssueAnswer([]Issue{
+			{ID: "a", Identifier: "SPA-1", Project: "p", Answer: want},
+		}, time.Now()))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,18 +1,22 @@
 // Package dashboard is the flow behind zk dashboard: it keeps the list of what
-// zk follows, asks Linear for the open issues of its projects, hands the
-// answers to zk's database, internal/store, and returns what that then holds.
+// zk follows, asks Linear for the open issues of its projects and GitHub for
+// the open pull requests of its repositories, hands the answers to zk's
+// database, internal/store, and returns what that then holds.
 //
 // zk follows a repository on GitHub together with Linear projects. An issue is
 // open when its status type is not completed, canceled or duplicate, it is not
 // archived, and its project is followed. A stored open issue that Linear no
 // longer lists among the unfinished ones is asked for by its ID: it was
 // finished, moved, archived or deleted. One that Linear no longer returns at
-// all counts as archived or deleted since then.
+// all counts as archived or deleted since then. A pull request is open when
+// its state is OPEN and its repository is followed, and a stored open one that
+// GitHub no longer lists is asked for by its ID in the same way.
 //
-// Each answer of Linear is written at once, and no write is under way while zk
-// waits for Linear. When Linear gives no answer, nothing is written, and Look
-// hands back what is stored and why. The key is chosen by keychain.Key and is
-// never stored.
+// Linear and GitHub are asked at the same time. Each answer is written in a
+// transaction of its own, and no write is under way while zk waits. When a
+// service gives no answer, nothing of it is written, and Look hands back what
+// is stored and why. It only reads from both. The Linear key is chosen by
+// keychain.Key and is never stored, and the GitHub client gets its own token.
 package dashboard
 
 import (
@@ -21,8 +25,11 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
+	"sync"
 	"time"
 
+	"github.com/spacelions/zhongkui/internal/github"
 	"github.com/spacelions/zhongkui/internal/keychain"
 	"github.com/spacelions/zhongkui/internal/linear"
 	"github.com/spacelions/zhongkui/internal/store"
@@ -32,17 +39,23 @@ import (
 type Flow struct {
 	keychain keychain.Keychain
 	linear   linear.Client
+	github   github.Client
 	// envKey is the value of LINEAR_API_KEY, and home that of HOME.
 	envKey string
 	home   string
 }
 
-// New returns a flow that asks client with the key in envKey, the value of
-// LINEAR_API_KEY, or else the one in kc, and keeps its database below home.
+// New returns a flow that asks linearClient with the key in envKey, the value
+// of LINEAR_API_KEY, or else the one in kc, asks githubClient, and keeps its
+// database below home.
 func New(
-	kc keychain.Keychain, client linear.Client, envKey, home string,
+	kc keychain.Keychain, linearClient linear.Client,
+	githubClient github.Client, envKey, home string,
 ) Flow {
-	return Flow{keychain: kc, linear: client, envKey: envKey, home: home}
+	return Flow{
+		keychain: kc, linear: linearClient, github: githubClient,
+		envKey: envKey, home: home,
+	}
 }
 
 // Followed is a repository that zk follows, with one Linear project.
@@ -52,11 +65,32 @@ type Followed = store.Followed
 type Stored = store.Stored[linear.Issue]
 
 // View is what zk dashboard shows. Its issues come with the latest status
-// change first.
+// change first, and its pull requests with the latest update first.
 type View struct {
 	store.View[linear.Issue]
-	// Failure is why Linear gave no answer this time, or nil.
-	Failure error
+	// PullRequests are the open ones of the followed repositories, and
+	// PullRequest is the one that was asked for by its ID, or nil.
+	PullRequests []PullRequest
+	PullRequest  *StoredPullRequest
+	// LinearFailure is why Linear gave no answer this time, or nil, and
+	// GitHubFailure the same for GitHub.
+	LinearFailure, GitHubFailure error
+}
+
+// answer is what a service answered: the rows to write and when it was asked,
+// or why it gave no answer.
+type answer[T any] struct {
+	rows    []T
+	at      time.Time
+	failure error
+}
+
+// atOnce runs one and other at the same time, and waits for both.
+func atOnce(one, other func()) {
+	var wg sync.WaitGroup
+	wg.Go(one)
+	wg.Go(other)
+	wg.Wait()
 }
 
 // projects returns the IDs of the projects in following, each once.
@@ -69,76 +103,114 @@ func projects(following []Followed) []string {
 	return slices.Compact(ids)
 }
 
-// Look asks Linear for the open issues of what zk follows, keeps the answers,
-// and returns what the database then holds: the list or, when id is not "",
-// the issue with that ID, whatever its case. When zk follows nothing, it asks
-// Linear nothing. Only an error of zk's own, and Ctrl-C, are returned: when
-// Linear gives no answer, the view says why. An error in reading what to show
-// then says it too, since an unknown ID may be of an issue not fetched yet.
+// Look asks Linear for the open issues and GitHub for the open pull requests
+// of what zk follows, keeps the answers, and returns what the database then
+// holds: the list or, when id is not "", the issue or the pull request with
+// that ID, whatever its case. An ID with a # names a pull request. When zk
+// follows nothing, it asks nothing. Only an error of zk's own, and Ctrl-C, are
+// returned: when a service gives no answer, the view says why. An error in
+// reading what to show then says it too, since an unknown ID may be of
+// something not fetched yet.
 func (f Flow) Look(ctx context.Context, id string) (view View, err error) {
 	s, err := store.Open(ctx, f.home)
 	if err != nil {
 		return View{}, err
 	}
 	defer func() { err = errors.Join(err, s.Close()) }()
-	before, err := store.ReadView[linear.Issue](ctx, s)
+	before, pulls, err := store.ReadList[linear.Issue, PullRequest](ctx, s)
 	if err != nil {
 		return View{}, err
 	}
-	var failure error
+	var linearFailure, githubFailure error
 	if len(before.Following) > 0 {
-		failure, err = f.refresh(ctx, s, before)
+		linearFailure, githubFailure, err = f.refresh(ctx, s, before, pulls)
 		if err != nil {
 			return View{}, err
 		}
 	}
-	view.View, err = shown(ctx, s, id)
-	if err != nil && failure != nil {
-		err = fmt.Errorf("%w; Linear gave no answer: %w", err, failure)
+	view, err = shown(ctx, s, id)
+	if err != nil && linearFailure != nil {
+		err = fmt.Errorf("%w; Linear gave no answer: %w", err, linearFailure)
 	}
-	view.Failure = failure
+	if err != nil && githubFailure != nil {
+		err = fmt.Errorf("%w; GitHub gave no answer: %w", err, githubFailure)
+	}
+	view.LinearFailure, view.GitHubFailure = linearFailure, githubFailure
 	return view, err
 }
 
 // shown reads from s what Look returns.
-func shown(
-	ctx context.Context, s store.Store, id string,
-) (store.View[linear.Issue], error) {
-	if id != "" {
-		return store.ReadIssue[linear.Issue](ctx, s, id)
+func shown(ctx context.Context, s store.Store, id string) (View, error) {
+	if strings.Contains(id, "#") {
+		return readPullRequest(ctx, s, id)
 	}
-	view, err := store.ReadView[linear.Issue](ctx, s)
+	if id != "" {
+		view, err := store.ReadIssue[linear.Issue](ctx, s, id)
+		return View{View: view}, err
+	}
+	view, pulls, err := store.ReadList[linear.Issue, PullRequest](ctx, s)
 	slices.SortFunc(view.Issues, func(a, b linear.Issue) int {
 		return cmp.Or(
 			b.Since().Compare(a.Since()),
 			cmp.Compare(a.Identifier, b.Identifier),
 		)
 	})
-	return view, err
+	slices.SortFunc(pulls, func(a, b PullRequest) int {
+		return cmp.Or(
+			b.UpdatedAt.Compare(a.UpdatedAt),
+			cmp.Compare(
+				a.Repository.NameWithOwner, b.Repository.NameWithOwner,
+			),
+			cmp.Compare(a.Number, b.Number),
+		)
+	})
+	return View{View: view, PullRequests: pulls}, err
 }
 
-// refresh asks Linear about the open issues of what stored follows, and keeps
-// the answers. When Linear gives no answer, nothing is written and failure
-// says why.
+// refresh asks Linear and GitHub about what stored follows, at the same time,
+// and keeps what each answers. When one gives no answer, nothing of it is
+// written and its failure says why.
 func (f Flow) refresh(
 	ctx context.Context, s store.Store, stored store.View[linear.Issue],
-) (failure, err error) {
-	var issues []linear.Issue
-	var at time.Time
-	key, failure := f.key(ctx)
-	if failure == nil {
-		issues, at, failure = f.ask(
-			ctx, key, projects(stored.Following), stored.Issues,
-		)
-	}
-	// Ctrl-C is an error, not a failure of Linear.
+	pulls []PullRequest,
+) (linearFailure, githubFailure, err error) {
+	var issues answer[store.Issue]
+	var requests answer[store.PullRequest]
+	atOnce(func() {
+		issues = f.lookLinear(ctx, projects(stored.Following), stored.Issues)
+	}, func() {
+		requests = f.lookGitHub(ctx, repositories(stored.Following), pulls)
+	})
+	// Ctrl-C is an error, not a failure of a service.
 	if ctx.Err() != nil {
-		return nil, cmp.Or(failure, ctx.Err())
+		return nil, nil, cmp.Or(issues.failure, requests.failure, ctx.Err())
 	}
-	if failure != nil {
-		return failure, nil
+	if issues.failure == nil {
+		err = s.Keep(ctx, issues.rows, issues.at)
 	}
-	return nil, s.Keep(ctx, toKeep(issues), at)
+	if err == nil && requests.failure == nil {
+		err = s.KeepPullRequests(ctx, requests.rows, requests.at)
+	}
+	return issues.failure, requests.failure, err
+}
+
+// lookLinear asks Linear about the open issues of projects, of which stored
+// are the stored open ones, with the key that zk uses.
+func (f Flow) lookLinear(
+	ctx context.Context, projects []string, stored []linear.Issue,
+) answer[store.Issue] {
+	key, err := f.key(ctx)
+	if err != nil {
+		return answer[store.Issue]{failure: err}
+	}
+	return toWrite(f.ask(ctx, key, projects, stored))
+}
+
+// toWrite is what ask returned as an answer of Linear.
+func toWrite(
+	issues []linear.Issue, at time.Time, failure error,
+) answer[store.Issue] {
+	return answer[store.Issue]{rows: toKeep(issues), at: at, failure: failure}
 }
 
 // key returns the Linear key that zk uses.
@@ -167,7 +239,8 @@ func (f Flow) ask(
 	if err != nil {
 		return nil, at, err
 	}
-	if left := without(stored, issues); len(left) > 0 {
+	id := func(i linear.Issue) string { return i.ID }
+	if left := without(stored, issues, id); len(left) > 0 {
 		ids := make([]string, 0, len(left))
 		for _, i := range left {
 			ids = append(ids, i.ID)
@@ -177,7 +250,7 @@ func (f Flow) ask(
 			return nil, at, err
 		}
 		issues = append(issues, again...)
-		for _, gone := range without(left, again) {
+		for _, gone := range without(left, again, id) {
 			gone.ArchivedAt = at.UTC().Format(time.RFC3339)
 			issues = append(issues, gone)
 		}
@@ -185,15 +258,15 @@ func (f Flow) ask(
 	return issues, at, nil
 }
 
-// without returns the issues of a that are not among those of b.
-func without(a, b []linear.Issue) []linear.Issue {
+// without returns those of a whose ID, which id gives, none of b has.
+func without[T any](a, b []T, id func(T) string) []T {
 	there := map[string]bool{}
 	for _, i := range b {
-		there[i.ID] = true
+		there[id(i)] = true
 	}
-	var rest []linear.Issue
+	var rest []T
 	for _, i := range a {
-		if !there[i.ID] {
+		if !there[id(i)] {
 			rest = append(rest, i)
 		}
 	}

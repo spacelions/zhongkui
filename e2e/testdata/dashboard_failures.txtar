@@ -5,18 +5,24 @@
 env HOME=$WORK/home
 env TZ=UTC
 env LINEAR_API_KEY=lin_api_fake_env
+env GITHUB_TOKEN=token-for-tests
+github respond 200 '{"data":{"repository":{"pullRequests":{"pageInfo":{},"nodes":[]}}}}'
 exec git init -q zhongkui
 exec git -C zhongkui remote add origin git@github.com:spacelions/zhongkui.git
 
 linear answers projects.json open.json
 exitcode 0 zk dashboard add zhongkui --project zhongkui
+# The store but for when GitHub last answered: GitHub goes on answering, and
+# nothing else may change.
 store
+cp stdout store.txt
+exec grep -v '^state: github[|]' store.txt
 cp stdout before.txt
 
 linear respond 401 '{}'
 exitcode 0 zk dashboard
 stdout '^Linear gave no answer: the key was refused by Linear$'
-stdout '^What follows is from \d{4}-\d\d-\d\d \d\d:\d\d, when it last did\.\n\nzk follows spacelions/zhongkui with the Linear project zhongkui$'
+stdout '^Its issues below are from \d{4}-\d\d-\d\d \d\d:\d\d, when it last did\.\n\nzk follows spacelions/zhongkui with the Linear project zhongkui$'
 stdout '^SPA-1  zhongkui  Backlog    First$'
 ! stderr .
 
@@ -27,7 +33,7 @@ stdout '^SPA-1 '
 
 # With the ID of an issue, the same two lines come first.
 exitcode 0 zk dashboard SPA-1
-stdout '^Linear gave no answer: asking .*429.*\nWhat follows is from .*\n\nIdentifier: +SPA-1$'
+stdout '^Linear gave no answer: asking .*429.*\nIts issues below are from .*\n\nIdentifier: +SPA-1$'
 
 # An ID that the store does not have may be of a new issue that zk could not
 # fetch, so the error gives the reason too.
@@ -45,6 +51,8 @@ exitcode 0 zk dashboard
 stdout '^Linear gave no answer: asking Linear for issues: the answer has no list$'
 stdout '^SPA-1 '
 store
+cp stdout store.txt
+exec grep -v '^state: github[|]' store.txt
 cmp stdout before.txt
 
 # The second question, about the issues that are gone, fails: the answer to
@@ -54,6 +62,8 @@ exitcode 0 zk dashboard
 stdout '^Linear gave no answer: asking Linear for issues: the answer has no list$'
 stdout '^SPA-1 '
 store
+cp stdout store.txt
+exec grep -v '^state: github[|]' store.txt
 cmp stdout before.txt
 
 # No key, in the environment or in the keychain.
@@ -78,6 +88,8 @@ stdout '^SPA-1 '
 exitcode 2 zk dashboard add zhongkui
 stderr '^zk: asking Linear which issues link the pull requests: Post '
 store
+cp stdout store.txt
+exec grep -v '^state: github[|]' store.txt
 cmp stdout before.txt
 
 # Without HOME there is no store.
