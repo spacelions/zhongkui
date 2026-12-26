@@ -26,7 +26,7 @@ When the tech spec changes, drops or adds an acceptance criterion or a behavior,
 
 ## What to check
 
-1. The files on the page reach every acceptance criterion, and nothing in the plan fails. A file the plan changes that the page leaves out is must change, because the maintainer approves the page.
+1. The files reach every acceptance criterion, and nothing in the plan fails. A file the plan changes that the page leaves out, in its diagrams and the line below them, is must change, because the maintainer approves the page.
 2. The five design judgments are right: no existing code it should reuse, no refactoring it does not need, no shared layer added before it is needed, the code in the right place, no avoidable dependency, no behavior change left out, and no error that lets a check pass.
 3. The tests it names can prove every acceptance criterion.
 4. The risk call is right, and, for an approach that touches a sensitive area, the design has no security hole within what `AGENTS.md` guards against under "Security". The sensitive areas are listed under "Security" in `AGENTS.md`.
@@ -46,6 +46,7 @@ From round 2 on, check what changed since the last round and the writer's replie
 
 - First line: `**Tech spec round {ROUND} review ({REVIEWER})**`.
 - Second line, the verdict: `**Changes needed**` or `**Nothing must change**`.
+- Third, `In short`: the one-line title of each must-change item, numbered, or `None`. Everything after it goes into one folded section that opens with `+++ Details` on its own line and closes with `+++` on its own line.
 - From round 2 on, `Last round`: one line for each point from the last round, saying whether it is settled.
 - `Acceptance criteria`: one line saying whether the criteria are unchanged since the latest pick, or which ones changed and whether each change comes from the maintainer, or that your tools could not show the earlier version.
 [Include: the lists in the comment, and its URL](shared/lists-in-the-comment-and-its-url.md)

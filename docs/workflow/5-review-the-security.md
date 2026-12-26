@@ -40,8 +40,9 @@ If there was an earlier security review round, check what changed since then and
 
 - First line: `**Round {ROUND} security review ({REVIEWER})**`.
 - Second line, the verdict: `**Changes needed**` or `**Nothing must change**`.
+- Third, `In short`: the one-line title of each must-change item, numbered, or `None`. Everything after it goes into one `<details><summary>Details</summary>` block, which closes with `</details>` after the last item.
 - If there was an earlier security review round, `Last round`: one line for each point from the last round, saying whether it is settled.
-- Then `Must change` and `Could consider`, each a numbered list, or `None`. Each must-change item: a one-line title, then at most three sentences: the problem, the abuse or failure (how likely, how bad), and the fix and what it costs. A point about specific code links to its exact lines with a GitHub permalink at the reviewed commit (`https://github.com/spacelions/zhongkui/blob/<commit>/<path>#L<from>-L<to>`), on a line of its own, so that GitHub shows the code. Add other detail only when the writer needs it, in a `<details><summary>Details</summary>` block.
+- Then `Must change` and `Could consider`, each a numbered list, or `None`. Each must-change item: a one-line title, then at most three sentences: the problem, the abuse or failure (how likely, how bad), and the fix and what it costs. A point about specific code links to its exact lines with a GitHub permalink at the reviewed commit (`https://github.com/spacelions/zhongkui/blob/<commit>/<path>#L<from>-L<to>`), on a line of its own, so that GitHub shows the code. Add other detail only when the writer needs it.
 - After posting, print the review's URL.
 
 ## Rules for this session

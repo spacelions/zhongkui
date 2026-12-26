@@ -56,6 +56,8 @@ An issue can be split into several pull requests (the maintainer, 2026-12-25). W
 
 Every comment that an agent posts, on Linear or on GitHub, opens with a line that says who wrote it and, for a round's comments, which round. This covers the writer's replies as well as the reviewers' comments. Everyone posts under the maintainer's accounts, so a comment without that line is the maintainer's.
 
+[Include: the most important first](shared/most-important-first.md)
+
 The maintainer's approval comment is "批准方案" or "tech spec approved", and the comment that says no tech spec is needed is "不用技术方案" or "no tech spec needed". Either language counts, and letter case, spaces around the phrase and punctuation at its end do not matter. The comment holds only the phrase and no line that says who wrote it, so a quote or a passing mention never counts. No agent ever posts either.
 
 Before each step, read the maintainer's new comments on the issue, handle each one like a review item, and reply under it. Give each one exactly one of these outcomes:
@@ -64,9 +66,9 @@ Before each step, read the maintainer's new comments on the issue, handle each o
 
 ### The maintainer's page
 
-What the maintainer approves is one short page with four parts, and a "Latest" line above it. Both are on the sheet for writing a tech spec, under "The page", and in the same words on the sheet for handing over. An issue's page, which you draft, follows them too.
+What the maintainer approves is one short page, and a "Latest" line above it. Both are on the sheet for writing a tech spec, under "The page", and in the same words on the sheet for handing over. An issue's page, which you draft, follows them too.
 
-During stabilization the round numbers are kept: if the tech spec review keeps passing in one round and finding nothing, it is cut or made lighter. The review history stays in the comments, and there is no separate summary. A pull request's page is written at the hand-over, so that its Consensus says what was really agreed; until then the description holds only what changed, the evidence and the handoff note. The maintainer reads the page, not the review comments, so put there anything the maintainer must decide. No AI checks the page: the maintainer reading it is the check.
+During stabilization the round numbers are kept: if the tech spec review keeps passing in one round and finding nothing, it is cut or made lighter. The review history stays in the comments, and there is no separate summary. A pull request's page is written at the hand-over, so that it says what was really agreed; until then the description holds only what changed, the evidence and the handoff note. The maintainer reads the page, not the review comments, so put there anything the maintainer must decide. No AI checks the page: the maintainer reading it is the check.
 
 [Include: marking threads resolved](shared/marking-threads-resolved.md)
 
@@ -100,7 +102,7 @@ Start with a short check, before you draft anything: is the work needed, and can
 
 You write the draft: in this step you are both the writer and the driver. Post it and set the issue to Spec In Progress.
 
-**The draft.** The description opens with the "Latest" line and the maintainer's page, whose first part, "Worth doing", says yes or no before anything else; while the issue is a draft, the "Latest" line says so, and which version. Your doubts go under "Decisions for the maintainer" as open questions, each with a recommendation, and the reviewer gives its view on each. Below the page, folded away, come the acceptance criteria, what the issue does not do, the areas it affects, the risk and the dependencies. The risk section says whether the issue touches a sensitive area.
+**The draft.** The description opens with the "Latest" line and the maintainer's page, whose first part opens with yes or no on whether the work is worth doing; while the issue is a draft, the "Latest" line says so, and which version. Your doubts go under "Decisions for the maintainer" as open questions, each with a recommendation, and the reviewer gives its view on each. Below the page, folded away, come the acceptance criteria, what the issue does not do, the areas it affects, the risk and the dependencies. The risk section says whether the issue touches a sensitive area.
 
 **What and how** is on the sheets for reviewing an issue, writing a tech spec and reviewing a tech spec.
 
@@ -128,7 +130,7 @@ The page says, under "Decisions for the maintainer", whether the issue is review
 - saying so in chat: move the issue to Todo and quote the maintainer's words in a comment on the issue;
 - posting the comment that says no tech spec is needed while the issue is in Spec Awaiting Approval: move the issue to Todo; it then has no tech spec. In any other status, that comment only says that no tech spec is needed.
 
-No agent ever moves an issue to Todo without one of the last two, except to release it or to undo a wrong move. After approval, update the "Latest" line so that it no longer says draft, move the options the maintainer chose from the open questions into the page's Consensus and into a "Decided" list in the folded details, and change nothing else. Once the issue is picked, only the maintainer changes its criteria, for example as the answer to a clarification.
+No agent ever moves an issue to Todo without one of the last two, except to release it or to undo a wrong move. After approval, update the "Latest" line so that it no longer says draft, move the options the maintainer chose from the open questions out of the page's decisions and into a "Decided" list in the folded details, and change nothing else. Once the issue is picked, only the maintainer changes its criteria, for example as the answer to a clarification.
 
 **Going back.**
 
