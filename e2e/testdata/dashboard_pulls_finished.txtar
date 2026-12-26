@@ -30,11 +30,11 @@ stdout '^2$'
 grep '"ids": \[\n +"a2",\n +"a3",\n +"a4",\n +"a5"\n +\]' requests.txt
 
 store
-stdout '^pulls: spacelions/zhongkui\|1\|\|'
-stdout '^pulls: spacelions/zhongkui\|2\|merged\|.*"state":"MERGED"'
-stdout '^pulls: spacelions/zhongkui\|3\|closed\|.*"state":"CLOSED"'
-stdout '^pulls: spacelions/zhongkui\|4\|gone from GitHub\|.*"title":"Gone".*"state":"GONE"'
-stdout '^pulls: spacelions/zhongkui\|5\|\|'
+stdout '^pull_requests: spacelions/zhongkui\|1\|\|'
+stdout '^pull_requests: spacelions/zhongkui\|2\|merged\|.*"state":"MERGED"'
+stdout '^pull_requests: spacelions/zhongkui\|3\|closed\|.*"state":"CLOSED"'
+stdout '^pull_requests: spacelions/zhongkui\|4\|gone from GitHub\|.*"title":"Gone".*"state":"GONE"'
+stdout '^pull_requests: spacelions/zhongkui\|5\|\|'
 
 # None of the finished ones is asked for again, and each says why it left.
 linear answers none.json
@@ -81,7 +81,7 @@ exitcode 0 zk dashboard add zhongkui --project zhongkui
 github requests
 stdout '"ids": \[\n +"a5"\n +\]'
 store
-stdout '^pulls: spacelions/zhongkui\|5\|closed\|'
+stdout '^pull_requests: spacelions/zhongkui\|5\|closed\|'
 
 # An ID that the store does not have, or that is not one.
 linear answers none.json

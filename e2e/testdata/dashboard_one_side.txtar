@@ -82,8 +82,8 @@ exitcode 0 zk dashboard
 stdout '^GitHub gave no answer: asking GitHub for pull requests: 502 Bad Gateway$'
 stdout '^zhongkui#1 '
 store
-stdout '^pulls: spacelions/zhongkui\|1\|\|'
-! stdout '^pulls: [^|]*\|2\|'
+stdout '^pull_requests: spacelions/zhongkui\|1\|\|'
+! stdout '^pull_requests: [^|]*\|2\|'
 
 # Linear is asked too often while GitHub brings a new pull request.
 linear respond 429 '{"errors":[{"message":"Rate limit exceeded"}]}'

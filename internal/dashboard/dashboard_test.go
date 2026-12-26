@@ -176,7 +176,7 @@ func TestStoreBrokenBefore(t *testing.T) {
 	}
 	// A stored pull request is read once add takes its repository.
 	home := t.TempDir()
-	run(t, home, `insert into pulls values ('o/r', 1, '', 'not JSON')`)
+	run(t, home, `insert into pull_requests values ('o/r', 1, '', 'not JSON')`)
 	f := flow(t, home, 200, `{"data":{"list":{"pageInfo":{},"nodes":[`+
 		`{"id":"p","name":"one"}]}}}`, func() {})
 	_, err := f.Add(t.Context(), repo, []string{"one"})
@@ -196,7 +196,7 @@ func TestStoreBrokenMeanwhile(t *testing.T) {
 		"write": {200, `drop table if exists issues`, ""},
 		"read":  {500, `update issues set issue = 'not JSON'`, ""},
 		"read a pull request": {
-			200, `drop table if exists pulls`, "r#1",
+			200, `drop table if exists pull_requests`, "r#1",
 		},
 	} {
 		home := t.TempDir()

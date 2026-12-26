@@ -11,9 +11,9 @@ import (
 	"github.com/uptrace/bun"
 )
 
-// pullRow is a row of the table pulls.
-type pullRow struct {
-	bun.BaseModel `bun:"table:pulls"`
+// pullRequestRow is a row of the table pull_requests.
+type pullRequestRow struct {
+	bun.BaseModel `bun:"table:pull_requests"`
 
 	Repository string `bun:",pk"`
 	Number     int    `bun:",pk"`
@@ -55,7 +55,7 @@ func ReadList[I, P any](
 	var pulls []P
 	err := s.reading(ctx, func(ctx context.Context, tx bun.Tx) error {
 		var texts []string
-		err := openPulls(tx).
+		err := openPullRequests(tx).
 			Where("repository in (?)", followedRepositories(tx)).
 			Scan(ctx, &texts)
 		var broken error
@@ -65,9 +65,9 @@ func ReadList[I, P any](
 	return view, pulls, err
 }
 
-// openPulls is the query for the stored pull requests that are open.
-func openPulls(tx bun.Tx) *bun.SelectQuery {
-	return tx.NewSelect().Model((*pullRow)(nil)).Column("pull").
+// openPullRequests is the query for the stored pull requests that are open.
+func openPullRequests(tx bun.Tx) *bun.SelectQuery {
+	return tx.NewSelect().Model((*pullRequestRow)(nil)).Column("pull").
 		Where("closed = ''")
 }
 
@@ -84,7 +84,7 @@ func ReadOpenPullRequests[P any](
 	var pulls []P
 	err := s.reading(ctx, func(ctx context.Context, tx bun.Tx) error {
 		var texts []string
-		err := openPulls(tx).
+		err := openPullRequests(tx).
 			Where("repository in (?)", bun.List(repositories)).
 			Scan(ctx, &texts)
 		var broken error
@@ -112,7 +112,7 @@ func ReadPullRequest[I, P any](
 	}
 	var rows []struct{ Repository, Pull, Gone string }
 	err := s.reading(ctx, func(ctx context.Context, tx bun.Tx) error {
-		err := tx.NewSelect().Model((*pullRow)(nil)).
+		err := tx.NewSelect().Model((*pullRequestRow)(nil)).
 			Column("repository", "pull").
 			ColumnExpr("case when closed <> '' then closed "+
 				"when repository in (?) then '' else 'not followed' end "+
@@ -148,15 +148,15 @@ func ReadPullRequest[I, P any](
 func (s Store) KeepPullRequests(
 	ctx context.Context, pulls []PullRequest, at time.Time,
 ) error {
-	return s.write(ctx, keptPulls(pulls, at)...)
+	return s.write(ctx, keptPullRequests(pulls, at)...)
 }
 
-// keptPulls are the changes that keep an answer on pull requests from the
-// time at.
-func keptPulls(pulls []PullRequest, at time.Time) []change {
+// keptPullRequests are the changes that keep an answer on pull requests from
+// the time at.
+func keptPullRequests(pulls []PullRequest, at time.Time) []change {
 	changes := []change{answeredChange("github", at)}
 	for _, p := range pulls {
-		row := pullRow{
+		row := pullRequestRow{
 			Repository: p.Repository, Number: p.Number,
 			Closed: p.Closed, Pull: document{p.Answer},
 		}

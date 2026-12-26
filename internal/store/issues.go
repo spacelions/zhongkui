@@ -196,7 +196,7 @@ func IssueAnswer(issues []Issue, at time.Time) Answer {
 
 // PullRequestAnswer is the answer on pull requests from the time at.
 func PullRequestAnswer(pulls []PullRequest, at time.Time) Answer {
-	return Answer{keptPulls(pulls, at)}
+	return Answer{keptPullRequests(pulls, at)}
 }
 
 // Follow makes following all that zk follows of repository, and in the same
