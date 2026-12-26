@@ -51,9 +51,9 @@ linear requests
 # After remove, an issue is not followed: it stays open in the store, which
 # follows nothing, and leaves the list. With nothing followed, the service
 # that runs on asks Linear nothing.
-exitcode 0 zk dashboard remove zhongkui
 linear requests
-exec sleep 2
+exitcode 0 zk dashboard remove zhongkui
+store wait '^state: github\|.*"following":(null|\[\]),' '^state: linear\|.*"following":(null|\[\]),'
 exitcode 2 zk dashboard
 stderr '^zk: no projects added: type zk dashboard add in a repository''s folder$'
 ! stdout .

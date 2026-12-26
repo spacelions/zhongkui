@@ -50,9 +50,9 @@ stdout '"ids": \[\n +"a5"\n +\]'
 # After remove, what is open is not followed: the store follows nothing and the
 # list does not show it. What was finished stays so, and the service that runs
 # on asks GitHub nothing.
-exitcode 0 zk dashboard remove zhongkui
 github requests
-exec sleep 2
+exitcode 0 zk dashboard remove zhongkui
+store wait '^state: github\|.*"following":(null|\[\]),' '^state: linear\|.*"following":(null|\[\]),'
 exitcode 2 zk dashboard
 stderr '^zk: no projects added'
 ! stdout 'zhongkui#'
