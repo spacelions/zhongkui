@@ -12,8 +12,8 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/spacelions/zhongkui/internal/daemon"
 	"github.com/spacelions/zhongkui/internal/dashboard"
-	"github.com/spacelions/zhongkui/internal/service"
 )
 
 // printed is what zk dashboard and zk dashboard add print. Every text in the
@@ -66,7 +66,7 @@ type failureScreen struct{ Service, Reason, Kind, Since string }
 
 // newDashboard builds zk dashboard and its commands, which run flow, and, for
 // the hidden zk dashboard run, the background service.
-func newDashboard(flow dashboard.Flow, run service.Flow) *cobra.Command {
+func newDashboard(flow dashboard.Flow, run daemon.Flow) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "dashboard",
 		Short: "List every open issue and pull request",
@@ -118,7 +118,7 @@ func newStop(flow dashboard.Flow) *cobra.Command {
 }
 
 // newRun builds zk dashboard run, which launchd runs.
-func newRun(flow service.Flow) *cobra.Command {
+func newRun(flow daemon.Flow) *cobra.Command {
 	return &cobra.Command{
 		Use:    "run",
 		Short:  "Run the background service",
@@ -202,8 +202,8 @@ func show(cmd *cobra.Command, name string, data any) error {
 func screenOf(view dashboard.View) screen {
 	s := screen{
 		Version:        line(view.Service.Version),
-		LinearInterval: service.LinearInterval,
-		GitHubInterval: service.GitHubInterval,
+		LinearInterval: daemon.LinearInterval,
+		GitHubInterval: daemon.GitHubInterval,
 		Following:      cleanedFollowing(view.Following),
 	}
 	if why := view.Linear.Failure; why != "" {

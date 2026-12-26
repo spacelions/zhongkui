@@ -1,4 +1,4 @@
-// Package service is the flow behind zk dashboard run, the background service:
+// Package daemon is the flow behind zk dashboard run, the background service:
 // it asks Linear for the issues of the projects that zk follows, and GitHub for
 // the pull requests of its repositories, and keeps what they answer in zk's
 // database, internal/store, which zk dashboard reads. It only reads from both,
@@ -18,7 +18,7 @@
 // a 429 or a 5xx without such a time, a loop waits twice as long each time, up
 // to half an hour, until it gets an answer. The log, on standard error, says
 // when an outside service stops answering and when it answers again.
-package service
+package daemon
 
 import (
 	"context"

@@ -36,13 +36,13 @@ import (
 
 	"github.com/spacelions/zhongkui/internal/auth"
 	"github.com/spacelions/zhongkui/internal/cli"
+	"github.com/spacelions/zhongkui/internal/daemon"
 	"github.com/spacelions/zhongkui/internal/dashboard"
 	"github.com/spacelions/zhongkui/internal/git"
 	"github.com/spacelions/zhongkui/internal/github"
 	"github.com/spacelions/zhongkui/internal/keychain"
 	"github.com/spacelions/zhongkui/internal/linear"
 	"github.com/spacelions/zhongkui/internal/nix"
-	"github.com/spacelions/zhongkui/internal/service"
 	"github.com/spacelions/zhongkui/internal/verdict"
 	"github.com/spacelions/zhongkui/internal/verify"
 )
@@ -76,7 +76,7 @@ func main() {
 			Linear: linearClient, EnvKey: linearKey, Home: home,
 			Version: info.Main.Version, Program: program,
 		}),
-		Service: service.New(service.Options{
+		Daemon: daemon.New(daemon.Options{
 			Linear: linearClient, GitHub: github.NewForService(githubURL),
 			Version: info.Main.Version, Home: home,
 		}),

@@ -41,8 +41,8 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/spacelions/zhongkui/internal/auth"
+	"github.com/spacelions/zhongkui/internal/daemon"
 	"github.com/spacelions/zhongkui/internal/dashboard"
-	"github.com/spacelions/zhongkui/internal/service"
 	"github.com/spacelions/zhongkui/internal/verdict"
 	"github.com/spacelions/zhongkui/internal/verify"
 )
@@ -74,8 +74,8 @@ type Options struct {
 	Auth auth.Flow
 	// Dashboard is the flow behind zk dashboard.
 	Dashboard dashboard.Flow
-	// Service is the flow behind zk dashboard run, the background service.
-	Service service.Flow
+	// Daemon is the flow behind zk dashboard run, the background service.
+	Daemon daemon.Flow
 }
 
 // Execute runs the command line in opts and returns the command's error.
@@ -113,7 +113,7 @@ func newRoot(opts Options) *cobra.Command {
 	root.AddCommand(newVerify(opts.Verify))
 	root.AddCommand(newVerdict(opts.Verdict))
 	root.AddCommand(newAuth(opts.Auth, opts.Stdin))
-	root.AddCommand(newDashboard(opts.Dashboard, opts.Service))
+	root.AddCommand(newDashboard(opts.Dashboard, opts.Daemon))
 	return root
 }
 

@@ -252,7 +252,7 @@ linters:
               desc: dependencies only point down
             - pkg: "github.com/spacelions/zhongkui/internal/dashboard"
               desc: dependencies only point down
-            - pkg: "github.com/spacelions/zhongkui/internal/service"
+            - pkg: "github.com/spacelions/zhongkui/internal/daemon"
               desc: dependencies only point down
             - pkg: "github.com/spacelions/zhongkui/internal/store"
               desc: dependencies only point down
@@ -303,7 +303,7 @@ linters:
               desc: dependencies only point down
             - pkg: "github.com/spacelions/zhongkui/internal/dashboard"
               desc: dependencies only point down
-            - pkg: "github.com/spacelions/zhongkui/internal/service"
+            - pkg: "github.com/spacelions/zhongkui/internal/daemon"
               desc: dependencies only point down
             - pkg: "github.com/spacelions/zhongkui/internal/store"
               desc: dependencies only point down
@@ -471,7 +471,7 @@ linters:
             - pkg: "github.com/spacelions/zhongkui/"
               desc: the store imports nothing else of zk; flows hand it the data
 
-        # Flow: verify, verdict, auth, dashboard, service.
+        # Flow: verify, verdict, auth, dashboard, daemon.
         flows-stay-below-cli:
           list-mode: lax
           files:
@@ -479,7 +479,7 @@ linters:
             - "${base-path}/internal/verdict/**"
             - "${base-path}/internal/auth/**"
             - "${base-path}/internal/dashboard/**"
-            - "${base-path}/internal/service/**"
+            - "${base-path}/internal/daemon/**"
           deny:
             - pkg: "github.com/spacelions/zhongkui/internal/cli"
               desc: dependencies only point down
@@ -493,7 +493,7 @@ linters:
               desc: flow packages never import each other
             - pkg: "github.com/spacelions/zhongkui/internal/dashboard"
               desc: flow packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/service"
+            - pkg: "github.com/spacelions/zhongkui/internal/daemon"
               desc: flow packages never import each other
         verdict-alone:
           list-mode: lax
@@ -505,7 +505,7 @@ linters:
               desc: flow packages never import each other
             - pkg: "github.com/spacelions/zhongkui/internal/dashboard"
               desc: flow packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/service"
+            - pkg: "github.com/spacelions/zhongkui/internal/daemon"
               desc: flow packages never import each other
         auth-alone:
           list-mode: lax
@@ -517,7 +517,7 @@ linters:
               desc: flow packages never import each other
             - pkg: "github.com/spacelions/zhongkui/internal/dashboard"
               desc: flow packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/service"
+            - pkg: "github.com/spacelions/zhongkui/internal/daemon"
               desc: flow packages never import each other
         dashboard-alone:
           list-mode: lax
@@ -529,11 +529,11 @@ linters:
               desc: flow packages never import each other
             - pkg: "github.com/spacelions/zhongkui/internal/auth"
               desc: flow packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/service"
+            - pkg: "github.com/spacelions/zhongkui/internal/daemon"
               desc: flow packages never import each other
-        service-alone:
+        daemon-alone:
           list-mode: lax
-          files: ["${base-path}/internal/service/**"]
+          files: ["${base-path}/internal/daemon/**"]
           deny:
             - pkg: "github.com/spacelions/zhongkui/internal/verify"
               desc: flow packages never import each other
@@ -607,7 +607,7 @@ linters:
               desc: testutil holds generic helpers, not product code
             - pkg: "github.com/spacelions/zhongkui/internal/dashboard"
               desc: testutil holds generic helpers, not product code
-            - pkg: "github.com/spacelions/zhongkui/internal/service"
+            - pkg: "github.com/spacelions/zhongkui/internal/daemon"
               desc: testutil holds generic helpers, not product code
             - pkg: "github.com/spacelions/zhongkui/internal/store"
               desc: testutil holds generic helpers, not product code
@@ -700,7 +700,7 @@ linters:
             - "!${base-path}/internal/launchd/**"
             - "!${base-path}/internal/auth/**"
             - "!${base-path}/internal/dashboard/**"
-            - "!${base-path}/internal/service/**"
+            - "!${base-path}/internal/daemon/**"
             - "!${base-path}/internal/store/**"
             - "!${base-path}/internal/testutil/**"
             - "!${base-path}/analyzers/**"
@@ -761,8 +761,8 @@ linters:
             - "github.com/spacelions/zhongkui/internal/auth/"
             - "github.com/spacelions/zhongkui/internal/dashboard$"
             - "github.com/spacelions/zhongkui/internal/dashboard/"
-            - "github.com/spacelions/zhongkui/internal/service$"
-            - "github.com/spacelions/zhongkui/internal/service/"
+            - "github.com/spacelions/zhongkui/internal/daemon$"
+            - "github.com/spacelions/zhongkui/internal/daemon/"
             - "github.com/spacelions/zhongkui/internal/store$"
             - "github.com/spacelions/zhongkui/internal/store/"
             - "github.com/spacelions/zhongkui/internal/testutil$"

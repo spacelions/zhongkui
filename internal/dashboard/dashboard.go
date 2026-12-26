@@ -1,6 +1,6 @@
 // Package dashboard is the flow behind zk dashboard: it changes what zk
 // follows, sees that zk's background service runs, and returns what zk's
-// database, internal/store, holds. The service, internal/service, is what asks
+// database, internal/store, holds. The service, internal/daemon, is what asks
 // Linear and GitHub and keeps their answers; this flow reads them.
 //
 // zk follows a repository on GitHub together with Linear projects. An issue is
