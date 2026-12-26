@@ -29,7 +29,8 @@ type pullRequestDiff struct {
 // pullRequestChanges returns what changed in pulls since they were stored as
 // stored. A row without the time of its opening was written by a zk that did
 // not keep what this compares, and counts as none. A pull request that GitHub
-// no longer returns gives no change: its state is zk's own.
+// no longer returns is its stored self with zk's own state, and gives no
+// change.
 func pullRequestChanges(
 	w watched, pulls, stored []github.PullRequest,
 ) []store.Change {
@@ -43,7 +44,7 @@ func pullRequestChanges(
 	for _, p := range pulls {
 		repository := strings.ToLower(p.Repository.NameWithOwner)
 		from, ok := w.from(repository)
-		if !ok || p.State == goneState {
+		if !ok {
 			continue
 		}
 		d := pullRequestDiff{

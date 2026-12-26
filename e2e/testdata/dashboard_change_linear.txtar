@@ -64,10 +64,39 @@ cp stdout store.txt
 exec grep '^changes:' store.txt
 cmp stdout changes.txt
 
+# Linear takes the field away that says through which program something came.
+# zk stops reading Linear, and shows what it last knew.
+exitcode 0 zk dashboard stop
+linear on 'issues(' gone.json 400
+exitcode 0 zk dashboard
+stdout '^Linear gave no answer: asking Linear for issues: 400 Bad Request: Cannot query field "sourceActor" on type "Comment"\.$'
+stdout '^SPA-1 .*New$'
+store
+cp stdout store.txt
+exec grep '^changes:' store.txt
+cmp stdout changes.txt
+
+# Also when only the history's question names it.
+exitcode 0 zk dashboard stop
+linear on 'issues(' renamed.json
+linear on 'history(' gone.json 400
+exitcode 0 zk dashboard
+stdout '^Linear gave no answer: asking Linear for the history of issues: 400 Bad Request: Cannot query field'
+stdout '^SPA-1 .*New$'
+store
+cp stdout store.txt
+exec grep '^changes:' store.txt
+cmp stdout changes.txt
+
 -- keychain/zk:linear --
 lin_api_fake_kept
 -- projects.json --
 {"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[{"id":"p1","name":"zhongkui"}]}}}
+-- gone.json --
+{"errors":[{"message":"Cannot query field \"sourceActor\" on type \"Comment\"."}]}
+-- renamed.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[
+{"id":"i1","identifier":"SPA-1","title":"Newer","url":"https://linear.app/x/SPA-1","project":{"id":"p1","name":"zhongkui"},"state":{"name":"In Progress","type":"started"}}]}}}
 -- before.json --
 {"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[
 {"id":"i1","identifier":"SPA-1","title":"Old","url":"https://linear.app/x/SPA-1","description":"one","priorityLabel":"Low","project":{"id":"p1","name":"zhongkui"},"projectMilestone":{"name":"M1","id":"m1"},"state":{"name":"Todo","type":"unstarted"},"stateHistory":{"nodes":[{"startedAt":"2026-01-01T00:00:00Z"}]},"createdAt":"2026-01-01T00:00:00Z",
