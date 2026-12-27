@@ -56,14 +56,6 @@ func ClassifyChanges(
 	return ScopeFull
 }
 
-// MatchesQuestionRule reports whether rule matches changedFiles or addedLines.
-func MatchesQuestionRule(
-	rule config.Rule, changedFiles, addedLines []string,
-) bool {
-	_, ok := QuestionRuleMatch(rule, changedFiles, addedLines)
-	return ok
-}
-
 // QuestionRuleMatch evaluates one mechanical scan rule and returns a plain
 // description of the match when it triggers.
 func QuestionRuleMatch(

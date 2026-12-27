@@ -1,10 +1,9 @@
-// prfacts.go decides whether a pull request is eligible for review before zk
-// fetches code from git. It ends work on closed, merged or unfollowed pull
-// requests, holds back forks, legacy rows, truncated lists and broken
-// settings, resolves linked criteria, and requests the diff only once cheap
-// facts pass.
-
-package daemon
+// Package assemble turns plain domain facts into workflow inputs, steps and
+// decisions on top of internal/workflow and internal/check, starting with pull
+// request review. It performs no I/O and imports no outside-world packages.
+//
+// prfacts.go decides whether a pull request is eligible before git fetches.
+package assemble
 
 import (
 	"cmp"

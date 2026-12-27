@@ -82,7 +82,7 @@ func TestClassifyChanges(t *testing.T) {
 	}
 }
 
-func TestMatchesQuestionRule(t *testing.T) {
+func TestQuestionRuleMatch(t *testing.T) {
 	pathRule := config.Rule{
 		Fact:    config.FactChangedFiles,
 		Matches: []string{"internal/auth/**", ".zhongkui/**"},
@@ -92,36 +92,32 @@ func TestMatchesQuestionRule(t *testing.T) {
 		Contains: []string{"os/exec", "os.Getenv"},
 	}
 
-	if !MatchesQuestionRule(pathRule, []string{"internal/auth/key.go"}, nil) {
-		t.Fatal("expected path rule to match internal/auth/key.go")
-	}
-	if MatchesQuestionRule(pathRule, []string{"internal/plain/a.go"}, nil) {
-		t.Fatal("unexpected path rule match on internal/plain/a.go")
-	}
 	if why, ok := QuestionRuleMatch(
 		pathRule, []string{"internal/auth/key.go"}, nil,
 	); !ok || !strings.Contains(why, "internal/auth/key.go") {
-		t.Fatalf("QuestionRuleMatch(path) = (%q, %v)", why, ok)
+		t.Fatalf("QuestionRuleMatch(path hit) = (%q, %v)", why, ok)
+	}
+	if why, ok := QuestionRuleMatch(
+		pathRule, []string{"internal/plain/a.go"}, nil,
+	); ok || why != "" {
+		t.Fatalf("QuestionRuleMatch(path miss) = (%q, %v)", why, ok)
 	}
 
-	if MatchesQuestionRule(
+	if why, ok := QuestionRuleMatch(
 		lineRule, nil, []string{`import "OS/EXEC"`, `os.getenv("X")`},
-	) {
-		t.Fatal("added lines match must be case-sensitive")
-	}
-	if !MatchesQuestionRule(lineRule, nil, []string{`os.Getenv("HOME")`}) {
-		t.Fatal("expected added lines rule to match os.Getenv")
+	); ok || why != "" {
+		t.Fatalf("QuestionRuleMatch(wrong case) = (%q, %v)", why, ok)
 	}
 	if why, ok := QuestionRuleMatch(
 		lineRule, nil, []string{`os.Getenv("HOME")`},
 	); !ok || !strings.Contains(why, "os.Getenv") {
-		t.Fatalf("QuestionRuleMatch(line) = (%q, %v)", why, ok)
+		t.Fatalf("QuestionRuleMatch(line hit) = (%q, %v)", why, ok)
 	}
 
 	unknownRule := config.Rule{Fact: "other"}
-	if MatchesQuestionRule(
+	if why, ok := QuestionRuleMatch(
 		unknownRule, []string{"internal/auth/key.go"}, []string{"os/exec"},
-	) {
-		t.Fatal("unknown rule fact must not match")
+	); ok || why != "" {
+		t.Fatalf("QuestionRuleMatch(unknown) = (%q, %v)", why, ok)
 	}
 }

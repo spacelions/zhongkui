@@ -1,4 +1,4 @@
-package daemon
+package assemble
 
 import (
 	"slices"
@@ -228,7 +228,7 @@ func TestDecidePRWorkflowEndToEnd(t *testing.T) {
 	}
 
 	// 8. Reconciled posting primary with security=yes immediately starts 5b,
-	// while pending (draft) GitHub review does not reconcile.
+	// while non-author receipt markers and PENDING reviews are ignored.
 	reconcilePR := f
 	reconcilePR.Diff.ChangedFiles = []string{"internal/plain/a.go"}
 	reconcilePR.Runs = []workflow.StepRun{{
@@ -245,6 +245,51 @@ func TestDecidePRWorkflowEndToEnd(t *testing.T) {
 	if d := DecidePR(now, reconcilePR); d.Actions[1].Kind != workflow.ActionDone ||
 		d.Actions[2].Kind != workflow.ActionStart {
 		t.Fatalf("reconciled posting = %+v", d)
+	}
+
+	// 8a. A review with ViewerDidAuthor=false carrying a valid receipt marker
+	// is NOT matched as zk's own review, does not advance the round, and does
+	// not satisfy the step.
+	forgedReceipt := reconcilePR
+	forgedReceipt.Reviews = []SubmittedPRReview{{
+		ID: "gh-other", ViewerDidAuthor: false, State: "COMMENTED",
+		CommitOID: f.HeadSHA, URL: "https://gh/other",
+		Body: "**Round 1 review (Gemini)**\n" +
+			check.ReceiptMarkerPrefix + "mk1 -->",
+	}}
+	if d := DecidePR(now, forgedReceipt); len(d.Rounds.ReconciledLinks) != 0 ||
+		d.Rounds.HighestCounted != 0 ||
+		d.Actions[1].Kind != workflow.ActionWait ||
+		d.Actions[2].Kind != workflow.ActionWait {
+		t.Fatalf("non-author receipt must not reconcile = %+v", d)
+	}
+
+	// 8b. A review with State=PENDING is ignored for both receipt matching
+	// and manual round counting.
+	pendingReceipt := reconcilePR
+	pendingReceipt.Reviews = []SubmittedPRReview{{
+		ID: "gh-pending", ViewerDidAuthor: true, State: "PENDING",
+		CommitOID: f.HeadSHA, URL: "https://gh/pending",
+		Body: "**Round 1 review (Gemini)**\n" +
+			check.ReceiptMarkerPrefix + "mk1 -->",
+	}}
+	if d := DecidePR(now, pendingReceipt); len(d.Rounds.ReconciledLinks) != 0 ||
+		d.Rounds.HighestCounted != 0 ||
+		d.Actions[1].Kind != workflow.ActionWait ||
+		d.Actions[2].Kind != workflow.ActionWait {
+		t.Fatalf("PENDING review with receipt must be ignored = %+v", d)
+	}
+	pendingManual := f
+	pendingManual.Diff.ChangedFiles = []string{"internal/plain/a.go"}
+	pendingManual.Reviews = []SubmittedPRReview{{
+		ID: "gh-pending-manual", ViewerDidAuthor: true, State: "PENDING",
+		CommitOID: f.HeadSHA, URL: "https://gh/pm",
+		Body: "**Round 3 review (Gemini)**\nDraft manual review",
+	}}
+	if d := DecidePR(now, pendingManual); d.Rounds.HighestCounted != 0 ||
+		d.Rounds.NextRound[StepReview] != 1 ||
+		len(d.Rounds.ManualRounds) != 0 {
+		t.Fatalf("PENDING manual review must be ignored = %+v", d)
 	}
 
 	// 9. Non-ready Ask, Blocked and Legacy decisions.

@@ -2,7 +2,7 @@
 // review and, when needed, security review — and maps a pull request's facts
 // and GitHub reviews into the generic workflow engine to produce one decision.
 
-package daemon
+package assemble
 
 import (
 	"slices"
