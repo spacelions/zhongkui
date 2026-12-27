@@ -11,7 +11,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/spacelions/zhongkui/internal/check/gate"
+	"github.com/spacelions/zhongkui/internal/check/form"
 	"github.com/spacelions/zhongkui/internal/workflow"
 )
 
@@ -54,8 +54,8 @@ type ReviewRun struct {
 	State               ReviewState
 	Started, Ended      time.Time
 	Reason, Verdict     string
-	MustChange          []gate.MustChange
-	Earlier             []gate.EarlierStatus
+	MustChange          []form.MustChange
+	Earlier             []form.EarlierStatus
 	SecuritySignal      SecuritySignal
 	SecurityReason      string
 	Marker, Link        string
@@ -67,7 +67,7 @@ type ReviewRun struct {
 type RoundPlan struct {
 	HighestCounted  int
 	NextRound       map[string]int
-	OpenFindings    map[string][]gate.EarlierRef
+	OpenFindings    map[string][]form.EarlierRef
 	ManualRounds    map[string][]int
 	ReconciledLinks map[string]string
 	Signals         map[string]SecuritySignalAnswer
@@ -179,8 +179,8 @@ func (l roundLedger) retryRound(current Input) int {
 	return 0
 }
 
-func (l roundLedger) openFindings() map[string][]gate.EarlierRef {
-	out := map[string][]gate.EarlierRef{}
+func (l roundLedger) openFindings() map[string][]form.EarlierRef {
+	out := map[string][]form.EarlierRef{}
 	for _, role := range reviewRoles {
 		if list := l.openFindingsForRole(role); len(list) > 0 {
 			out[role] = list
@@ -189,7 +189,7 @@ func (l roundLedger) openFindings() map[string][]gate.EarlierRef {
 	return out
 }
 
-func (l roundLedger) openFindingsForRole(role string) []gate.EarlierRef {
+func (l roundLedger) openFindingsForRole(role string) []form.EarlierRef {
 	var done []ReviewRun
 	for _, run := range l.runs {
 		if run.Role == role && isEffectiveCompleted(run, l.reconciled) {
@@ -204,10 +204,10 @@ func (l roundLedger) openFindingsForRole(role string) []gate.EarlierRef {
 			cmp.Compare(a.ID, b.ID),
 		)
 	})
-	open := map[gate.EarlierRef]struct{}{}
+	open := map[form.EarlierRef]struct{}{}
 	for _, run := range done {
 		for _, e := range run.Earlier {
-			ref := gate.EarlierRef{Round: e.Round, Number: e.Number}
+			ref := form.EarlierRef{Round: e.Round, Number: e.Number}
 			if e.Settled {
 				delete(open, ref)
 			} else {
@@ -215,11 +215,11 @@ func (l roundLedger) openFindingsForRole(role string) []gate.EarlierRef {
 			}
 		}
 		for _, it := range run.MustChange {
-			ref := gate.EarlierRef{Round: run.Round, Number: it.Number}
+			ref := form.EarlierRef{Round: run.Round, Number: it.Number}
 			open[ref] = struct{}{}
 		}
 	}
-	return slices.SortedFunc(maps.Keys(open), func(a, b gate.EarlierRef) int {
+	return slices.SortedFunc(maps.Keys(open), func(a, b form.EarlierRef) int {
 		return cmp.Or(cmp.Compare(a.Round, b.Round), cmp.Compare(a.Number, b.Number))
 	})
 }

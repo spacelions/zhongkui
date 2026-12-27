@@ -13,23 +13,23 @@ import (
 	"strings"
 
 	"github.com/spacelions/zhongkui/internal/agy"
-	"github.com/spacelions/zhongkui/internal/check/gate"
+	"github.com/spacelions/zhongkui/internal/check"
 )
 
 func resolveReadTarget(
-	policy GatePolicy, req agy.HookRequest, tool *gate.ToolRequest,
+	policy GatePolicy, req agy.HookRequest, tool *check.ToolRequest,
 ) {
 	if !filepath.IsAbs(req.Path) || filepath.Clean(req.Path) != req.Path {
 		tool.ReadDeniedReason = "read path must be a clean absolute path"
 		return
 	}
 	roots := []struct {
-		kind gate.RootKind
+		kind check.RootKind
 		dir  string
 	}{
-		{gate.RootCheckout, policy.CheckoutDir},
-		{gate.RootMaterial, policy.MaterialDir},
-		{gate.RootOwnOutput, policy.OutputDir},
+		{check.RootCheckout, policy.CheckoutDir},
+		{check.RootMaterial, policy.MaterialDir},
+		{check.RootOwnOutput, policy.OutputDir},
 	}
 	var lastReason string
 	for _, r := range roots {
@@ -48,7 +48,7 @@ func resolveReadTarget(
 	if policy.ConvOutRoot != "" {
 		rel, matched, ok, reason := probeConvOutput(policy, req)
 		if ok {
-			tool.ReadRoot = gate.RootOwnOutput
+			tool.ReadRoot = check.RootOwnOutput
 			tool.ReadPath, tool.ReadRegular = rel, true
 			return
 		}

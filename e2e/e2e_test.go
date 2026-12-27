@@ -110,7 +110,7 @@ import (
 	"github.com/rogpeppe/go-internal/testscript"
 
 	"github.com/spacelions/zhongkui/internal/agy"
-	"github.com/spacelions/zhongkui/internal/check/gate"
+	"github.com/spacelions/zhongkui/internal/check/form"
 	"github.com/spacelions/zhongkui/internal/daemon"
 	"github.com/spacelions/zhongkui/internal/testutil"
 )
@@ -514,7 +514,7 @@ func gateHook(ts *testscript.TestScript, neg bool, args []string) {
 		}
 		ver, err := strconv.Atoi(args[2])
 		ts.Check(err)
-		schema, err := gate.FormSchema(args[1], ver)
+		schema, err := form.Schema(args[1], ver)
 		if neg {
 			if err == nil {
 				ts.Fatalf("FormSchema(%q, %d) unexpectedly succeeded",
@@ -531,7 +531,7 @@ func gateHook(ts *testscript.TestScript, neg bool, args []string) {
 		}
 		var policy daemon.GatePolicy
 		ts.Check(json.Unmarshal([]byte(ts.ReadFile(args[1])), &policy))
-		_, err := gate.ValidateForm(policy.Form, []byte(ts.ReadFile(args[2])))
+		_, err := form.Validate(policy.Form, []byte(ts.ReadFile(args[2])))
 		if neg && err == nil {
 			ts.Fatalf("ValidateForm unexpectedly accepted %s", args[2])
 		}

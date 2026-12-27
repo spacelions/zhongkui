@@ -1,8 +1,9 @@
-// schema.go defines the structured JSON result forms that a reviewer hands in
-// at the end of a review, embeds the two JSON Schema files that describe them,
-// and checks that a run's form settings are valid before validation starts.
-
-package gate
+// Package form defines and validates the versioned JSON result forms handed in
+// at the end of a review. It embeds the JSON Schema files for each supported
+// form, reads no files from disk, and imports only the Go standard library.
+//
+// schema.go defines the form types, embedded schemas, and spec checks.
+package form
 
 import (
 	_ "embed"
@@ -15,12 +16,12 @@ import (
 
 // Supported versioned review result forms and limits.
 const (
-	FormReview               = "zk review"
-	FormSecurityReview       = "zk security review"
-	FormVersion              = 1
+	Review                   = "zk review"
+	SecurityReview           = "zk security review"
+	Version                  = 1
 	VerdictChangesNeeded     = "changes needed"
 	VerdictNothingMustChange = "nothing must change"
-	MaxFormBytes             = 1 << 20
+	MaxBytes                 = 1 << 20
 	MaxReviewRunes           = 60000
 	ReceiptMarkerPrefix      = "<!-- zk:review-receipt:"
 )
@@ -37,8 +38,8 @@ type EarlierRef struct {
 	Number int `json:"number"`
 }
 
-// FormSpec describes the exact result form a review run must return.
-type FormSpec struct {
+// Spec describes the exact result form a review run must return.
+type Spec struct {
 	Form               string       `json:"form"`
 	Version            int          `json:"version"`
 	Reviewer           string       `json:"reviewer"`
@@ -50,8 +51,8 @@ type FormSpec struct {
 	UnnumberedCriteria bool         `json:"unnumbered_criteria,omitempty"`
 }
 
-// FormResult is a validated review result returned by a reviewer.
-type FormResult struct {
+// Result is a validated review result returned by a reviewer.
+type Result struct {
 	Form           string          `json:"form"`
 	Version        int             `json:"version"`
 	Verdict        string          `json:"verdict"`
@@ -89,20 +90,20 @@ type SecurityAnswer struct {
 	Why    string `json:"why"`
 }
 
-// FormSchema returns a copy of the embedded JSON Schema for form and version.
-func FormSchema(form string, version int) ([]byte, error) {
-	if err := checkFormContract(form, version); err != nil {
+// Schema returns a copy of the embedded JSON Schema for name and version.
+func Schema(name string, version int) ([]byte, error) {
+	if err := checkContract(name, version); err != nil {
 		return nil, err
 	}
-	if form == FormReview {
+	if name == Review {
 		return slices.Clone(reviewSchemaJSON), nil
 	}
 	return slices.Clone(securitySchemaJSON), nil
 }
 
-// ValidateFormSpec checks that spec names a supported form and valid inputs.
-func ValidateFormSpec(spec FormSpec) error {
-	if err := checkFormContract(spec.Form, spec.Version); err != nil {
+// ValidateSpec checks that spec names a supported form and valid inputs.
+func ValidateSpec(spec Spec) error {
+	if err := checkContract(spec.Form, spec.Version); err != nil {
 		return err
 	}
 	if !singleLineNonEmpty(spec.Reviewer) || spec.Round < 1 {
@@ -115,17 +116,17 @@ func ValidateFormSpec(spec FormSpec) error {
 	return checkCriteriaSpec(spec)
 }
 
-func checkFormContract(form string, version int) error {
-	if form != FormReview && form != FormSecurityReview {
-		return fmt.Errorf("unsupported form %q", form)
+func checkContract(name string, version int) error {
+	if name != Review && name != SecurityReview {
+		return fmt.Errorf("unsupported form %q", name)
 	}
-	if version != FormVersion {
+	if version != Version {
 		return fmt.Errorf("unsupported form version %d", version)
 	}
 	return nil
 }
 
-func checkEarlierSpec(spec FormSpec) error {
+func checkEarlierSpec(spec Spec) error {
 	seen := map[EarlierRef]struct{}{}
 	for _, item := range spec.EarlierOpen {
 		if item.Round < 1 || item.Round == spec.Round || item.Number < 1 {
@@ -144,7 +145,7 @@ func checkEarlierSpec(spec FormSpec) error {
 	return nil
 }
 
-func checkCriteriaSpec(spec FormSpec) error {
+func checkCriteriaSpec(spec Spec) error {
 	if !spec.HasIssue && (len(spec.Criteria) > 0 || spec.UnnumberedCriteria) {
 		return errors.New("issue-less review cannot declare criteria")
 	}

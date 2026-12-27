@@ -10,7 +10,7 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/spacelions/zhongkui/internal/check/gate"
+	"github.com/spacelions/zhongkui/internal/check/form"
 )
 
 const receiptTagSuffix = "-->"
@@ -43,11 +43,11 @@ func ExtractReceiptMarker(body string) string {
 		return ""
 	}
 	end := len(s) - len(receiptTagSuffix)
-	idx := strings.LastIndex(s[:end], gate.ReceiptMarkerPrefix)
+	idx := strings.LastIndex(s[:end], form.ReceiptMarkerPrefix)
 	if idx < 0 {
 		return ""
 	}
-	inner := strings.TrimSpace(s[idx+len(gate.ReceiptMarkerPrefix) : end])
+	inner := strings.TrimSpace(s[idx+len(form.ReceiptMarkerPrefix) : end])
 	if inner == "" || strings.ContainsAny(inner, " \t\r\n<>") {
 		return ""
 	}

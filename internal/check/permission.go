@@ -5,7 +5,7 @@
 // the finished result file. It reads no files itself: the caller checks paths
 // on disk first and passes the facts here.
 
-package gate
+package check
 
 import "strings"
 

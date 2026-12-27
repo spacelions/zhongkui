@@ -5,7 +5,7 @@
 // character limit, no forged zk receipt marker, and the expected opening
 // heading lines.
 
-package gate
+package form
 
 import (
 	"bytes"
@@ -43,42 +43,42 @@ type wireReviewForm struct {
 	SecurityReview *SecurityAnswer `json:"security_review"`
 }
 
-// ValidateForm strictly decodes raw and validates it against spec.
-func ValidateForm(spec FormSpec, raw []byte) (FormResult, error) {
-	if err := ValidateFormSpec(spec); err != nil {
-		return FormResult{}, err
+// Validate strictly decodes raw and validates it against spec.
+func Validate(spec Spec, raw []byte) (Result, error) {
+	if err := ValidateSpec(spec); err != nil {
+		return Result{}, err
 	}
-	if len(raw) > MaxFormBytes {
-		return FormResult{}, errors.New("result exceeds 1 MiB limit")
+	if len(raw) > MaxBytes {
+		return Result{}, errors.New("result exceeds 1 MiB limit")
 	}
 	res, err := decodeForm(spec.Form, raw)
 	if err != nil {
-		return FormResult{}, err
+		return Result{}, err
 	}
 	if err := validateFormBody(spec, res); err != nil {
-		return FormResult{}, err
+		return Result{}, err
 	}
 	return res, nil
 }
 
-func decodeForm(form string, raw []byte) (FormResult, error) {
-	if form == FormReview {
+func decodeForm(name string, raw []byte) (Result, error) {
+	if name == Review {
 		var w wireReviewForm
 		if err := decodeStrict(raw, &w); err != nil {
-			return FormResult{}, err
+			return Result{}, err
 		}
 		if w.Criteria == nil || w.SecurityReview == nil {
-			return FormResult{}, errors.New(
+			return Result{}, errors.New(
 				"missing required criteria or security_review",
 			)
 		}
-		return toFormResult(w.wireBaseForm, w.Criteria, w.SecurityReview)
+		return toResult(w.wireBaseForm, w.Criteria, w.SecurityReview)
 	}
 	var w wireBaseForm
 	if err := decodeStrict(raw, &w); err != nil {
-		return FormResult{}, err
+		return Result{}, err
 	}
-	return toFormResult(w, nil, nil)
+	return toResult(w, nil, nil)
 }
 
 func decodeStrict(raw []byte, dst any) error {
@@ -93,31 +93,31 @@ func decodeStrict(raw []byte, dst any) error {
 	return nil
 }
 
-func toFormResult(
+func toResult(
 	w wireBaseForm, criteria []Criterion, sec *SecurityAnswer,
-) (FormResult, error) {
+) (Result, error) {
 	if w.MustChange == nil || w.Earlier == nil {
-		return FormResult{}, errors.New(
+		return Result{}, errors.New(
 			"missing required must_change or earlier",
 		)
 	}
 	earlier := make([]EarlierStatus, len(w.Earlier))
 	for i, e := range w.Earlier {
 		if e.Settled == nil {
-			return FormResult{}, fmt.Errorf("earlier[%d]: missing settled", i)
+			return Result{}, fmt.Errorf("earlier[%d]: missing settled", i)
 		}
 		earlier[i] = EarlierStatus{
 			Round: e.Round, Number: e.Number, Settled: *e.Settled, Why: e.Why,
 		}
 	}
-	return FormResult{
+	return Result{
 		Form: w.Form, Version: w.Version, Verdict: w.Verdict,
 		MustChange: w.MustChange, Earlier: earlier,
 		Criteria: criteria, SecurityReview: sec, Text: w.Text,
 	}, nil
 }
 
-func validateFormBody(spec FormSpec, res FormResult) error {
+func validateFormBody(spec Spec, res Result) error {
 	if res.Form != spec.Form || res.Version != spec.Version {
 		return fmt.Errorf("form %q v%d does not match %q v%d",
 			res.Form, res.Version, spec.Form, spec.Version)
@@ -131,7 +131,7 @@ func validateFormBody(spec FormSpec, res FormResult) error {
 	if err := checkVerdict(res.Verdict, res.MustChange, res.Earlier); err != nil {
 		return err
 	}
-	if spec.Form == FormReview {
+	if spec.Form == Review {
 		if err := validateCriteria(spec, res.Criteria); err != nil {
 			return err
 		}
@@ -153,7 +153,7 @@ func validateMustChange(items []MustChange) error {
 	return nil
 }
 
-func validateEarlier(spec FormSpec, items []EarlierStatus) error {
+func validateEarlier(spec Spec, items []EarlierStatus) error {
 	required := map[EarlierRef]bool{}
 	for _, ref := range spec.EarlierOpen {
 		required[ref] = false
@@ -198,7 +198,7 @@ func checkVerdict(
 	return nil
 }
 
-func validateCriteria(spec FormSpec, items []Criterion) error {
+func validateCriteria(spec Spec, items []Criterion) error {
 	seen := map[string]struct{}{}
 	for i, item := range items {
 		if !singleLineNonEmpty(item.Criterion) ||
@@ -218,7 +218,7 @@ func validateCriteria(spec FormSpec, items []Criterion) error {
 	return checkCriteriaSet(spec, seen)
 }
 
-func checkCriteriaSet(spec FormSpec, seen map[string]struct{}) error {
+func checkCriteriaSet(spec Spec, seen map[string]struct{}) error {
 	if !spec.HasIssue || (len(spec.Criteria) == 0 && !spec.UnnumberedCriteria) {
 		if len(seen) > 0 {
 			return errors.New("criteria must be empty when none are declared")
@@ -254,7 +254,7 @@ func validateSecurity(sec *SecurityAnswer) error {
 	return nil
 }
 
-func validateText(spec FormSpec, verdict, text string) error {
+func validateText(spec Spec, verdict, text string) error {
 	if strings.TrimSpace(text) == "" ||
 		utf8.RuneCountInString(text) > MaxReviewRunes {
 		return errors.New("text must be 1 to 60000 characters")
@@ -264,7 +264,7 @@ func validateText(spec FormSpec, verdict, text string) error {
 	}
 	wantHeading := fmt.Sprintf("**Round %d review (%s)**",
 		spec.Round, spec.Reviewer)
-	if spec.Form == FormSecurityReview {
+	if spec.Form == SecurityReview {
 		wantHeading = fmt.Sprintf("**Round %d security review (%s)**",
 			spec.Round, spec.Reviewer)
 	}

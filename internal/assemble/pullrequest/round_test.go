@@ -5,20 +5,20 @@ import (
 	"testing"
 	"time"
 
-	"github.com/spacelions/zhongkui/internal/check/gate"
+	"github.com/spacelions/zhongkui/internal/check/form"
 )
 
 func TestExtractReceiptMarkerAndParseManualHeading(t *testing.T) {
 	body := "**Round 1 review (Gemini)**\n" +
-		gate.ReceiptMarkerPrefix + "run-abc-1 -->\n"
+		form.ReceiptMarkerPrefix + "run-abc-1 -->\n"
 	if got := ExtractReceiptMarker(body); got != "run-abc-1" {
 		t.Fatalf("ExtractReceiptMarker = %q, want run-abc-1", got)
 	}
 	for _, bad := range []string{
 		"no receipt here",
-		gate.ReceiptMarkerPrefix + " -->",
-		gate.ReceiptMarkerPrefix + "has space -->",
-		gate.ReceiptMarkerPrefix + "m1 --> trailing text",
+		form.ReceiptMarkerPrefix + " -->",
+		form.ReceiptMarkerPrefix + "has space -->",
+		form.ReceiptMarkerPrefix + "m1 --> trailing text",
 		"<!-- other:m1 -->",
 	} {
 		if m := ExtractReceiptMarker(bad); m != "" {
@@ -100,13 +100,13 @@ func TestReconcileRoundsManualReceiptsAndSharedNumbers(t *testing.T) {
 			ID: "gh1", ViewerDidAuthor: true, State: "COMMENTED",
 			CommitOID: "c1", URL: "https://gh/r4p",
 			Body: "**Round 4 review (Gemini)**\n" +
-				gate.ReceiptMarkerPrefix + "m4-p -->",
+				form.ReceiptMarkerPrefix + "m4-p -->",
 		},
 		{
 			ID: "gh2", ViewerDidAuthor: true, State: "COMMENTED",
 			CommitOID: "c1", URL: "https://gh/r4s",
 			Body: "**Round 4 security review (Gemini)**\n" +
-				gate.ReceiptMarkerPrefix + "m4-s -->",
+				form.ReceiptMarkerPrefix + "m4-s -->",
 		},
 		{
 			ID: "gh-m2", ViewerDidAuthor: true, State: "COMMENTED",
@@ -228,7 +228,7 @@ func TestReconcileRoundsProvisionalRetryFailureAndCancellation(t *testing.T) {
 		ID: "gh-wrong", ViewerDidAuthor: true, State: "COMMENTED",
 		CommitOID: "c1", URL: "https://gh/wrong",
 		Body: "**Round 2 review (Gemini)**\n" +
-			gate.ReceiptMarkerPrefix + "mk-wrong -->",
+			form.ReceiptMarkerPrefix + "mk-wrong -->",
 	}}
 	plan = ReconcileRounds(c2, wrongCommit, wrongCommitRev)
 	if len(plan.ReconciledLinks) != 0 {
@@ -248,7 +248,7 @@ func TestReconcileRoundsOpenFindingsChronologicalAndManualBoundary(
 		{
 			ID: "s1", Role: StepSecurityReview, Round: 1, Input: c1,
 			State: ReviewCompleted, Started: t1,
-			MustChange: []gate.MustChange{
+			MustChange: []form.MustChange{
 				{Number: 1, Title: "Missing token check"},
 				{Number: 2, Title: "Path traversal"},
 			},
@@ -256,7 +256,7 @@ func TestReconcileRoundsOpenFindingsChronologicalAndManualBoundary(
 		{
 			ID: "s2-fail", Role: StepSecurityReview, Round: 2, Input: c2,
 			State: ReviewFailed,
-			Earlier: []gate.EarlierStatus{
+			Earlier: []form.EarlierStatus{
 				{Round: 1, Number: 1, Settled: true, Why: "ignored"},
 			},
 		},
@@ -264,7 +264,7 @@ func TestReconcileRoundsOpenFindingsChronologicalAndManualBoundary(
 			ID: "s2", Role: StepSecurityReview, Round: 2, Input: c2,
 			State: ReviewCompleted, Started: t1.Add(2 * time.Minute),
 			Ended: t1.Add(3 * time.Minute),
-			Earlier: []gate.EarlierStatus{
+			Earlier: []form.EarlierStatus{
 				{Round: 1, Number: 1, Settled: true, Why: "fixed"},
 				{Round: 1, Number: 2, Settled: false, Why: "still vulnerable"},
 				{Round: 1, Number: 9, Settled: false, Why: "manual item open"},
@@ -277,7 +277,7 @@ func TestReconcileRoundsOpenFindingsChronologicalAndManualBoundary(
 	}}
 
 	plan := ReconcileRounds(c3, runs, manualReviews)
-	wantOpen := []gate.EarlierRef{{Round: 1, Number: 2}, {Round: 1, Number: 9}}
+	wantOpen := []form.EarlierRef{{Round: 1, Number: 2}, {Round: 1, Number: 9}}
 	if !slices.Equal(plan.OpenFindings[StepSecurityReview], wantOpen) {
 		t.Fatalf("OpenFindings = %+v, want %+v",
 			plan.OpenFindings[StepSecurityReview], wantOpen)
@@ -293,13 +293,13 @@ func TestReconcileRoundsOpenFindingsChronologicalAndManualBoundary(
 		{
 			ID: "sec-r2", Role: StepSecurityReview, Round: 2, Input: c2,
 			State: ReviewCompleted, Started: t1, Ended: t1.Add(2 * time.Minute),
-			MustChange: []gate.MustChange{{Number: 1, Title: "Leaky log"}},
+			MustChange: []form.MustChange{{Number: 1, Title: "Leaky log"}},
 		},
 		{
 			ID: "sec-r1-later", Role: StepSecurityReview, Round: 1, Input: c1,
 			State: ReviewCompleted, Started: t1.Add(4 * time.Minute),
 			Ended: t1.Add(5 * time.Minute),
-			Earlier: []gate.EarlierStatus{
+			Earlier: []form.EarlierStatus{
 				{Round: 2, Number: 1, Settled: true, Why: "Not present on c1"},
 			},
 		},

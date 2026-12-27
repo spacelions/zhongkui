@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/spacelions/zhongkui/internal/assemble"
-	"github.com/spacelions/zhongkui/internal/check/gate"
+	"github.com/spacelions/zhongkui/internal/check/form"
 	"github.com/spacelions/zhongkui/internal/config"
 	"github.com/spacelions/zhongkui/internal/workflow"
 )
@@ -228,7 +228,7 @@ func TestDecideWorkflowEndToEnd(t *testing.T) {
 		ID: "gh1", ViewerDidAuthor: true, State: "COMMENTED",
 		CommitOID: f.HeadSHA, URL: "https://gh/1",
 		Body: "**Round 1 review (Gemini)**\n" +
-			gate.ReceiptMarkerPrefix + "mk1 -->",
+			form.ReceiptMarkerPrefix + "mk1 -->",
 	}}
 	if d := Decide(now, reconcilePR); d.Actions[1].Kind != workflow.ActionDone ||
 		d.Actions[2].Kind != workflow.ActionStart {
@@ -240,7 +240,7 @@ func TestDecideWorkflowEndToEnd(t *testing.T) {
 		ID: "gh-other", ViewerDidAuthor: false, State: "COMMENTED",
 		CommitOID: f.HeadSHA, URL: "https://gh/other",
 		Body: "**Round 1 review (Gemini)**\n" +
-			gate.ReceiptMarkerPrefix + "mk1 -->",
+			form.ReceiptMarkerPrefix + "mk1 -->",
 	}}
 	if d := Decide(now, forgedReceipt); len(d.Rounds.ReconciledLinks) != 0 ||
 		d.Rounds.HighestCounted != 0 ||
@@ -254,7 +254,7 @@ func TestDecideWorkflowEndToEnd(t *testing.T) {
 		ID: "gh-pending", ViewerDidAuthor: true, State: "PENDING",
 		CommitOID: f.HeadSHA, URL: "https://gh/pending",
 		Body: "**Round 1 review (Gemini)**\n" +
-			gate.ReceiptMarkerPrefix + "mk1 -->",
+			form.ReceiptMarkerPrefix + "mk1 -->",
 	}}
 	if d := Decide(now, pendingReceipt); len(d.Rounds.ReconciledLinks) != 0 ||
 		d.Rounds.HighestCounted != 0 ||
@@ -401,14 +401,14 @@ func TestDecideForcePushBackToEarlierInputFormAndSettlement(t *testing.T) {
 			ID: "sec-r2", Role: StepSecurityReview, Round: 2, Input: c2,
 			State: ReviewCompleted, Started: t0.Add(2 * time.Minute),
 			Ended: t0.Add(3 * time.Minute),
-			MustChange: []gate.MustChange{
+			MustChange: []form.MustChange{
 				{Number: 1, Title: "Unsafe token check"},
 			},
 		},
 	}
 
 	dec := Decide(t0.Add(4*time.Minute), f)
-	wantOpen := []gate.EarlierRef{{Round: 2, Number: 1}}
+	wantOpen := []form.EarlierRef{{Round: 2, Number: 1}}
 	if dec.Rounds.NextRound[StepSecurityReview] != 1 ||
 		!slices.Equal(dec.Rounds.OpenFindings[StepSecurityReview], wantOpen) ||
 		dec.Actions[1].Kind != workflow.ActionDone ||
@@ -416,15 +416,15 @@ func TestDecideForcePushBackToEarlierInputFormAndSettlement(t *testing.T) {
 		t.Fatalf("force-push back to c1 = %+v", dec)
 	}
 
-	spec := gate.FormSpec{
-		Form:        gate.FormSecurityReview,
-		Version:     gate.FormVersion,
+	spec := form.Spec{
+		Form:        form.SecurityReview,
+		Version:     form.Version,
 		Reviewer:    "Gemini",
 		Round:       dec.Rounds.NextRound[StepSecurityReview],
 		EarlierOpen: dec.Rounds.OpenFindings[StepSecurityReview],
 	}
-	if err := gate.ValidateFormSpec(spec); err != nil {
-		t.Fatalf("ValidateFormSpec(reused round 1) failed: %v", err)
+	if err := form.ValidateSpec(spec); err != nil {
+		t.Fatalf("ValidateSpec(reused round 1) failed: %v", err)
 	}
 	rawForm := `{"form":"zk security review","version":1,` +
 		`"verdict":"nothing must change","must_change":[],` +
@@ -432,9 +432,9 @@ func TestDecideForcePushBackToEarlierInputFormAndSettlement(t *testing.T) {
 		`"why":"Reverted change is absent on c1"}],` +
 		`"text":"**Round 1 security review (Gemini)**\n` +
 		`**Nothing must change**\nSettled."}`
-	res, err := gate.ValidateForm(spec, []byte(rawForm))
+	res, err := form.Validate(spec, []byte(rawForm))
 	if err != nil {
-		t.Fatalf("ValidateForm(reused round 1) failed: %v", err)
+		t.Fatalf("Validate(reused round 1) failed: %v", err)
 	}
 
 	f.Runs = append(f.Runs, ReviewRun{

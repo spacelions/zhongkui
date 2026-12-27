@@ -1,4 +1,4 @@
-package gate
+package form
 
 import (
 	"encoding/json"
@@ -6,10 +6,10 @@ import (
 	"testing"
 )
 
-func reviewSpec() FormSpec {
-	return FormSpec{
-		Form:         FormReview,
-		Version:      FormVersion,
+func reviewSpec() Spec {
+	return Spec{
+		Form:         Review,
+		Version:      Version,
 		Reviewer:     "Gemini",
 		Round:        2,
 		EarlierOpen:  []EarlierRef{{Round: 1, Number: 2}},
@@ -19,10 +19,10 @@ func reviewSpec() FormSpec {
 	}
 }
 
-func securitySpec() FormSpec {
-	return FormSpec{
-		Form:     FormSecurityReview,
-		Version:  FormVersion,
+func securitySpec() Spec {
+	return Spec{
+		Form:     SecurityReview,
+		Version:  Version,
 		Reviewer: "Gemini",
 		Round:    2,
 	}
@@ -58,8 +58,8 @@ func validSecurityJSON() string {
 	}`
 }
 
-func TestFormSchema(t *testing.T) {
-	rev, err := FormSchema(FormReview, 1)
+func TestSchema(t *testing.T) {
+	rev, err := Schema(Review, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,11 +73,11 @@ func TestFormSchema(t *testing.T) {
 		t.Errorf("review schema missing fields: %s", rev)
 	}
 	rev[0] = 'X'
-	if fresh, err := FormSchema(FormReview, 1); err != nil || fresh[0] != '{' {
+	if fresh, err := Schema(Review, 1); err != nil || fresh[0] != '{' {
 		t.Errorf("FormSchema returned aliased slice: err=%v", err)
 	}
 
-	sec, err := FormSchema(FormSecurityReview, 1)
+	sec, err := Schema(SecurityReview, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,16 +91,16 @@ func TestFormSchema(t *testing.T) {
 		t.Errorf("security schema must omit review fields: %s", sec)
 	}
 
-	if _, err := FormSchema("other", 1); err == nil {
+	if _, err := Schema("other", 1); err == nil {
 		t.Error("expected error for unsupported form")
 	}
-	if _, err := FormSchema(FormReview, 2); err == nil {
+	if _, err := Schema(Review, 2); err == nil {
 		t.Error("expected error for unsupported version")
 	}
 }
 
 func TestValidateFormValid(t *testing.T) {
-	res, err := ValidateForm(reviewSpec(), []byte(validReviewJSON()))
+	res, err := Validate(reviewSpec(), []byte(validReviewJSON()))
 	if err != nil {
 		t.Fatalf("valid review rejected: %v", err)
 	}
@@ -109,7 +109,7 @@ func TestValidateFormValid(t *testing.T) {
 		t.Errorf("unexpected decoded review: %+v", res)
 	}
 
-	sec, err := ValidateForm(securitySpec(), []byte(validSecurityJSON()))
+	sec, err := Validate(securitySpec(), []byte(validSecurityJSON()))
 	if err != nil {
 		t.Fatalf("valid security review rejected: %v", err)
 	}
@@ -118,19 +118,19 @@ func TestValidateFormValid(t *testing.T) {
 		t.Errorf("unexpected decoded security review: %+v", sec)
 	}
 
-	noIssue := FormSpec{
-		Form: FormReview, Version: 1, Reviewer: "Gemini", Round: 1,
+	noIssue := Spec{
+		Form: Review, Version: 1, Reviewer: "Gemini", Round: 1,
 	}
 	rawNoIssue := `{"form":"zk review","version":1,` +
 		`"verdict":"nothing must change","must_change":[],"earlier":[],` +
 		`"criteria":[],"security_review":{"needed":"no","why":"Doc helper"},` +
 		`"text":"**Round 1 review (Gemini)**\n**Nothing must change**\nNone"}`
-	if _, err := ValidateForm(noIssue, []byte(rawNoIssue)); err != nil {
+	if _, err := Validate(noIssue, []byte(rawNoIssue)); err != nil {
 		t.Fatalf("issue-less review rejected: %v", err)
 	}
 
-	unnum := FormSpec{
-		Form: FormReview, Version: 1, Reviewer: "Gemini", Round: 1,
+	unnum := Spec{
+		Form: Review, Version: 1, Reviewer: "Gemini", Round: 1,
 		HasIssue: true, UnnumberedCriteria: true,
 	}
 	rawUnnum := `{"form":"zk review","version":1,` +
@@ -139,16 +139,16 @@ func TestValidateFormValid(t *testing.T) {
 		`{"criterion":"Next","state":"not in this pull request","why":"PR4"}],` +
 		`"security_review":{"needed":"unsure","why":"Check"},` +
 		`"text":"**Round 1 review (Gemini)**\n**Nothing must change**\nDone"}`
-	if _, err := ValidateForm(unnum, []byte(rawUnnum)); err != nil {
+	if _, err := Validate(unnum, []byte(rawUnnum)); err != nil {
 		t.Fatalf("unnumbered review rejected: %v", err)
 	}
 
 	// Returning to an earlier committed input reuses its lower round number
 	// while still accounting for open findings and manual rounds from higher
 	// rounds (round > spec.Round is valid; round == spec.Round is refused).
-	reusedLowerRound := FormSpec{
-		Form:         FormSecurityReview,
-		Version:      FormVersion,
+	reusedLowerRound := Spec{
+		Form:         SecurityReview,
+		Version:      Version,
 		Reviewer:     "Gemini",
 		Round:        1,
 		EarlierOpen:  []EarlierRef{{Round: 2, Number: 1}},
@@ -161,56 +161,56 @@ func TestValidateFormValid(t *testing.T) {
 		`{"round":3,"number":1,"settled":true,"why":"Manual note settled"}],` +
 		`"text":"**Round 1 security review (Gemini)**\n` +
 		`**Nothing must change**\nSettled."}`
-	if _, err := ValidateForm(reusedLowerRound, []byte(rawReused)); err != nil {
+	if _, err := Validate(reusedLowerRound, []byte(rawReused)); err != nil {
 		t.Fatalf("higher earlier/manual round rejected: %v", err)
 	}
 }
 
-func TestValidateFormSpecErrors(t *testing.T) {
-	badSpecs := map[string]FormSpec{
+func TestValidateSpecErrors(t *testing.T) {
+	badSpecs := map[string]Spec{
 		"bad form": {Form: "bad", Version: 1, Reviewer: "G", Round: 1},
 		"bad version": {
-			Form: FormReview, Version: 9, Reviewer: "G", Round: 1,
+			Form: Review, Version: 9, Reviewer: "G", Round: 1,
 		},
-		"empty reviewer": {Form: FormReview, Version: 1, Round: 1},
+		"empty reviewer": {Form: Review, Version: 1, Round: 1},
 		"multiline reviewer": {
-			Form: FormReview, Version: 1, Reviewer: "G\n2", Round: 1,
+			Form: Review, Version: 1, Reviewer: "G\n2", Round: 1,
 		},
-		"zero round": {Form: FormReview, Version: 1, Reviewer: "G", Round: 0},
+		"zero round": {Form: Review, Version: 1, Reviewer: "G", Round: 0},
 		"earlier open bad round": {
-			Form: FormReview, Version: 1, Reviewer: "G", Round: 2,
+			Form: Review, Version: 1, Reviewer: "G", Round: 2,
 			EarlierOpen: []EarlierRef{{Round: 2, Number: 1}},
 		},
 		"earlier open dup": {
-			Form: FormReview, Version: 1, Reviewer: "G", Round: 2,
+			Form: Review, Version: 1, Reviewer: "G", Round: 2,
 			EarlierOpen: []EarlierRef{
 				{Round: 1, Number: 1}, {Round: 1, Number: 1},
 			},
 		},
 		"manual round not earlier": {
-			Form: FormReview, Version: 1, Reviewer: "G", Round: 2,
+			Form: Review, Version: 1, Reviewer: "G", Round: 2,
 			ManualRounds: []int{2},
 		},
 		"issue-less with criteria": {
-			Form: FormReview, Version: 1, Reviewer: "G", Round: 1,
+			Form: Review, Version: 1, Reviewer: "G", Round: 1,
 			Criteria: []string{"AC1"},
 		},
 		"issue-less unnumbered": {
-			Form: FormReview, Version: 1, Reviewer: "G", Round: 1,
+			Form: Review, Version: 1, Reviewer: "G", Round: 1,
 			UnnumberedCriteria: true,
 		},
 		"blank criterion ID": {
-			Form: FormReview, Version: 1, Reviewer: "G", Round: 1,
+			Form: Review, Version: 1, Reviewer: "G", Round: 1,
 			HasIssue: true, Criteria: []string{" "},
 		},
 		"duplicate criterion ID": {
-			Form: FormReview, Version: 1, Reviewer: "G", Round: 1,
+			Form: Review, Version: 1, Reviewer: "G", Round: 1,
 			HasIssue: true, Criteria: []string{"AC1", "AC1"},
 		},
 	}
 	for name, spec := range badSpecs {
 		t.Run(name, func(t *testing.T) {
-			if _, err := ValidateForm(
+			if _, err := Validate(
 				spec, []byte(validReviewJSON()),
 			); err == nil {
 				t.Errorf("spec %s unexpectedly passed", name)
@@ -225,7 +225,7 @@ func TestValidateFormJSONErrors(t *testing.T) {
 	secNone := secHead + `**Nothing must change**"`
 	secNeed := secHead + `**Changes needed**"`
 	cases := map[string][]byte{
-		"exceeds 1 MiB": make([]byte, MaxFormBytes+1),
+		"exceeds 1 MiB": make([]byte, MaxBytes+1),
 		"empty":         []byte(""),
 		"non-object":    []byte(`[]`),
 		"null":          []byte(`null`),
@@ -266,7 +266,7 @@ func TestValidateFormJSONErrors(t *testing.T) {
 	}
 	for name, raw := range cases {
 		t.Run(name, func(t *testing.T) {
-			if _, err := ValidateForm(spec, raw); err == nil {
+			if _, err := Validate(spec, raw); err == nil {
 				t.Errorf("case %s unexpectedly passed", name)
 			}
 		})
@@ -292,7 +292,7 @@ func TestValidateFormJSONErrors(t *testing.T) {
 	}
 	for name, raw := range reviewCases {
 		t.Run(name, func(t *testing.T) {
-			if _, err := ValidateForm(reviewSpec(), []byte(raw)); err == nil {
+			if _, err := Validate(reviewSpec(), []byte(raw)); err == nil {
 				t.Errorf("review case %s unexpectedly passed", name)
 			}
 		})
@@ -308,7 +308,7 @@ func TestValidateFormSemanticErrors(t *testing.T) {
 		strings.Repeat("a", MaxReviewRunes)
 
 	cases := map[string]struct {
-		spec FormSpec
+		spec Spec
 		raw  string
 	}{
 		"wrong form name": {
@@ -363,8 +363,8 @@ func TestValidateFormSemanticErrors(t *testing.T) {
 				`"text":"` + secHead + `**Nothing must change**"}`,
 		},
 		"earlier missing open item": {
-			spec: FormSpec{
-				Form: FormSecurityReview, Version: 1, Reviewer: "Gemini",
+			spec: Spec{
+				Form: SecurityReview, Version: 1, Reviewer: "Gemini",
 				Round: 2, EarlierOpen: []EarlierRef{{Round: 1, Number: 1}},
 			},
 			raw: validSecurityJSON(),
@@ -382,8 +382,8 @@ func TestValidateFormSemanticErrors(t *testing.T) {
 				`"text":"` + secHead + `**Changes needed**"}`,
 		},
 		"nothing must change with unsettled earlier": {
-			spec: FormSpec{
-				Form: FormSecurityReview, Version: 1, Reviewer: "Gemini",
+			spec: Spec{
+				Form: SecurityReview, Version: 1, Reviewer: "Gemini",
 				Round: 2, EarlierOpen: []EarlierRef{{Round: 1, Number: 1}},
 			},
 			raw: secBase + `"verdict":"nothing must change",` +
@@ -410,8 +410,8 @@ func TestValidateFormSemanticErrors(t *testing.T) {
 			),
 		},
 		"criterion missing": {
-			spec: FormSpec{
-				Form:         FormReview,
+			spec: Spec{
+				Form:         Review,
 				Version:      1,
 				Reviewer:     "Gemini",
 				Round:        2,
@@ -423,8 +423,8 @@ func TestValidateFormSemanticErrors(t *testing.T) {
 			raw: validReviewJSON(),
 		},
 		"criterion unexpected": {
-			spec: FormSpec{
-				Form:         FormReview,
+			spec: Spec{
+				Form:         Review,
 				Version:      1,
 				Reviewer:     "Gemini",
 				Round:        2,
@@ -436,8 +436,8 @@ func TestValidateFormSemanticErrors(t *testing.T) {
 			raw: validReviewJSON(),
 		},
 		"invented criteria when issue-less": {
-			spec: FormSpec{
-				Form:         FormReview,
+			spec: Spec{
+				Form:         Review,
 				Version:      1,
 				Reviewer:     "Gemini",
 				Round:        2,
@@ -448,8 +448,8 @@ func TestValidateFormSemanticErrors(t *testing.T) {
 			raw: validReviewJSON(),
 		},
 		"empty unnumbered criteria": {
-			spec: FormSpec{
-				Form: FormReview, Version: 1, Reviewer: "Gemini", Round: 1,
+			spec: Spec{
+				Form: Review, Version: 1, Reviewer: "Gemini", Round: 1,
 				HasIssue: true, UnnumberedCriteria: true,
 			},
 			raw: `{"form":"zk review","version":1,` +
@@ -503,7 +503,7 @@ func TestValidateFormSemanticErrors(t *testing.T) {
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			if _, err := ValidateForm(tc.spec, []byte(tc.raw)); err == nil {
+			if _, err := Validate(tc.spec, []byte(tc.raw)); err == nil {
 				t.Errorf("case %s unexpectedly passed", name)
 			}
 		})
