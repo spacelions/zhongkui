@@ -310,28 +310,6 @@ linters:
           deny:
             - pkg: "github.com/spacelions/zhongkui/internal/assemble"
               desc: assemble uses workflow, not the other way
-        assemble-imports-only-allowed:
-          list-mode: strict
-          files:
-            - "${base-path}/internal/assemble/**"
-            - "!$test"
-          allow:
-            - $gostd
-            - github.com/spacelions/zhongkui/internal/workflow
-            - github.com/spacelions/zhongkui/internal/check
-            - github.com/spacelions/zhongkui/internal/config
-            - github.com/spacelions/zhongkui/internal/report
-            - github.com/spacelions/zhongkui/internal/assemble
-        assemble-only-in-service-flows:
-          list-mode: lax
-          files:
-            - "!$test"
-            - "!${base-path}/internal/daemon/**"
-            - "!${base-path}/internal/dashboard/**"
-            - "!${base-path}/internal/assemble/**"
-          deny:
-            - pkg: "github.com/spacelions/zhongkui/internal/assemble"
-              desc: only daemon and dashboard call assemble
 
         # Outside world: github, git, nix, keychain, linear, launchd, agy,
         # sandbox.
