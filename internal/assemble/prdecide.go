@@ -1,15 +1,13 @@
 // prdecide.go defines the pull request review step list — CI first, then
 // review and, when needed, security review — and maps a pull request's facts
-// and GitHub reviews into the generic workflow engine to produce one decision.
+// and GitHub reviews into the minimal workflow engine to produce one decision.
 
 package assemble
 
 import (
-	"slices"
 	"strings"
 	"time"
 
-	"github.com/spacelions/zhongkui/internal/check"
 	"github.com/spacelions/zhongkui/internal/config"
 	"github.com/spacelions/zhongkui/internal/workflow"
 )
@@ -22,30 +20,18 @@ const (
 	QuestionSecurityReview = "the security needs a review"
 )
 
-var submittedReviewStates = []string{
-	"APPROVED", "CHANGES_REQUESTED", "COMMENTED", "DISMISSED",
-}
-
 // PullRequestSteps returns the ordered pull request workflow steps:
-// CI (check), review (judge after CI), and security review (judge after CI
+// CI (check), review (task after CI), and security review (task after CI
 // gated on QuestionSecurityReview).
 func PullRequestSteps() []workflow.Step {
 	return []workflow.Step{
 		{Name: StepCI, Kind: workflow.StepCheck},
-		{Name: StepReview, Kind: workflow.StepJudge, After: []string{StepCI}},
+		{Name: StepReview, Kind: workflow.StepTask, After: []string{StepCI}},
 		{
-			Name: StepSecurityReview, Kind: workflow.StepJudge,
+			Name: StepSecurityReview, Kind: workflow.StepTask,
 			After: []string{StepCI}, Question: QuestionSecurityReview,
 		},
 	}
-}
-
-// SubmittedPRReview is one submitted GitHub pull request review inspected
-// during round and delivery reconciliation.
-type SubmittedPRReview struct {
-	ID, Author, State, Body, CommitOID, URL string
-	ViewerDidAuthor                         bool
-	SubmittedAt                             time.Time
 }
 
 // SecurityQuestionInput holds the facts that answer QuestionSecurityReview.
@@ -55,15 +41,20 @@ type SecurityQuestionInput struct {
 	ChangedFiles        []string
 	AddedLines          []string
 	HasOpenSecurityItem bool
-	PrimarySignal       workflow.StepSignal
+	PrimarySignal       SecuritySignal
 	PrimaryReason       string
 }
 
 // PRDecision is the complete pure workflow decision for one pull request.
 type PRDecision struct {
-	workflow.Decision
-	Path     ChangeScope
-	Criteria workflow.Fact[CriteriaResult]
+	Legacy, Ended, Skipped, HasInput, StepsReady bool
+	Input                                        Input
+	Vendor, Model, WaitReason                    string
+	WaitDue                                      time.Time
+	Path                                         ChangeScope
+	Criteria                                     Fact[CriteriaResult]
+	Rounds                                       RoundPlan
+	Actions                                      []workflow.Action
 }
 
 // EvaluateSecurityQuestion answers "the security needs a review" as an OR of
@@ -93,8 +84,7 @@ func EvaluateSecurityQuestion(in SecurityQuestionInput) workflow.Answer {
 			"earlier security review still has an open must-change item",
 		)
 	}
-	if in.PrimarySignal == workflow.SignalYes ||
-		in.PrimarySignal == workflow.SignalUnsure {
+	if in.PrimarySignal == SignalYes || in.PrimarySignal == SignalUnsure {
 		reasons = append(reasons, primarySecurityReason(
 			in.PrimarySignal, in.PrimaryReason,
 		))
@@ -105,7 +95,7 @@ func EvaluateSecurityQuestion(in SecurityQuestionInput) workflow.Answer {
 			Reason: strings.Join(reasons, "; "),
 		}
 	}
-	if in.PrimarySignal == workflow.SignalNo {
+	if in.PrimarySignal == SignalNo {
 		return workflow.Answer{
 			Kind:   workflow.AnswerNo,
 			Reason: "no security trigger and review answered no",
@@ -117,27 +107,30 @@ func EvaluateSecurityQuestion(in SecurityQuestionInput) workflow.Answer {
 	}
 }
 
-func primarySecurityReason(signal workflow.StepSignal, why string) string {
+func primarySecurityReason(signal SecuritySignal, why string) string {
 	if trimmed := strings.TrimSpace(why); trimmed != "" {
 		return "review answered " + string(signal) + ": " + trimmed
 	}
 	return "review answered " + string(signal)
 }
 
-func toSubmittedReplies(
-	reviews []SubmittedPRReview,
-) []workflow.SubmittedReply {
-	out := make([]workflow.SubmittedReply, len(reviews))
-	for i, r := range reviews {
-		out[i] = workflow.SubmittedReply{
-			AuthorOwned: r.ViewerDidAuthor,
-			Body:        r.Body,
-			Link:        r.URL,
-			Active: slices.Contains(
-				submittedReviewStates, strings.ToUpper(r.State),
-			),
-			TargetHead: r.CommitOID,
-			CreatedAt:  r.SubmittedAt,
+func toWorkflowState(s ReviewState) workflow.RunState {
+	if s == ReviewPosting {
+		return workflow.RunFinishing
+	}
+	return workflow.RunState(s)
+}
+
+func toWorkflowRuns(runs []ReviewRun) []workflow.Run {
+	out := make([]workflow.Run, len(runs))
+	for i, r := range runs {
+		out[i] = workflow.Run{
+			ID:      r.ID,
+			Step:    r.Role,
+			Input:   r.Input.Key(),
+			State:   toWorkflowState(r.State),
+			Started: r.Started,
+			Ended:   r.Ended,
 		}
 	}
 	return out
@@ -148,7 +141,7 @@ func toSubmittedReplies(
 func DecidePR(now time.Time, facts PRFacts) PRDecision {
 	steps, ev := PullRequestSteps(), EvaluatePRFacts(facts)
 	if ev.Outcome == FactsEnded {
-		stops := workflow.Next(steps, now, workflow.Input{}, nil, facts.Runs)
+		stops := workflow.Next(steps, now, "", nil, toWorkflowRuns(facts.Runs))
 		for i := range stops {
 			stops[i].Reason = ev.Reason
 		}
@@ -176,10 +169,10 @@ func confirmedStaleStops(
 	steps []workflow.Step, facts PRFacts, ev FactsEvaluation,
 ) []workflow.Action {
 	headOK := facts.GitHubLook.Current && facts.HeadSHA != ""
-	critOK := ev.Criteria.Presence == workflow.Known
+	critOK := ev.Criteria.Presence == Known
 	var stops []workflow.Action
 	for _, r := range facts.Runs {
-		if r.State != workflow.RunRunning {
+		if r.State != ReviewRunning {
 			continue
 		}
 		reason := ""
@@ -190,7 +183,7 @@ func confirmedStaleStops(
 		}
 		if reason != "" {
 			stops = append(stops, workflow.Action{
-				Kind: workflow.ActionStop, Step: r.Step,
+				Kind: workflow.ActionStop, Step: r.Role,
 				Reason: reason, RunID: r.ID,
 			})
 		}
@@ -236,7 +229,9 @@ func decideReadyPR(
 		ans := map[string]workflow.Answer{
 			StepCI: {Kind: workflow.AnswerWait, Reason: c.Reason},
 		}
-		dec.Actions = workflow.Next(steps, now, ev.Input, ans, facts.Runs)
+		dec.Actions = workflow.Next(
+			steps, now, ev.Input.Key(), ans, toWorkflowRuns(facts.Runs),
+		)
 		dec.WaitReason = c.Reason
 		return dec
 	}
@@ -255,10 +250,7 @@ func decideReadyPR(
 		return dec
 	}
 	dec.StepsReady = true
-	rounds := workflow.ReconcileRounds(
-		steps, ev.Input, check.ReceiptMarkerPrefix, true,
-		facts.Runs, toSubmittedReplies(facts.Reviews),
-	)
+	rounds := ReconcileRounds(ev.Input, true, facts.Runs, facts.Reviews)
 	dec.Rounds = rounds
 	primary := rounds.Signals[StepReview]
 	secAns := EvaluateSecurityQuestion(SecurityQuestionInput{
@@ -272,8 +264,8 @@ func decideReadyPR(
 		StepCI: {Kind: workflow.AnswerYes}, QuestionSecurityReview: secAns,
 	}
 	dec.Actions = workflow.Next(
-		steps, now, ev.Input, ans,
-		workflow.ApplyReconciled(facts.Runs, rounds.ReconciledLinks),
+		steps, now, ev.Input.Key(), ans,
+		toWorkflowRuns(ApplyReconciled(facts.Runs, rounds.ReconciledLinks)),
 	)
 	return dec
 }

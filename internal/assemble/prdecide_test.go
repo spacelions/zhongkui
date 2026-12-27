@@ -31,19 +31,17 @@ func TestEvaluateSecurityQuestion(t *testing.T) {
 		t.Fatalf("ScopeSkip = %+v, want AnswerNo", ans)
 	}
 
-	// Changed-file mechanical match returns AnswerYes even when 5a says no.
 	ans := EvaluateSecurityQuestion(SecurityQuestionInput{
 		Path:          ScopeFull,
 		Rule:          scanRule,
 		ChangedFiles:  []string{"internal/auth/key.go"},
-		PrimarySignal: workflow.SignalNo,
+		PrimarySignal: SignalNo,
 	})
 	if ans.Kind != workflow.AnswerYes ||
 		!strings.Contains(ans.Reason, "internal/auth/key.go") {
 		t.Fatalf("path match with 5a=no = %+v, want AnswerYes", ans)
 	}
 
-	// Added-line match is case-sensitive literal containment.
 	noCaseMatch := EvaluateSecurityQuestion(SecurityQuestionInput{
 		Path:         ScopeFull,
 		Rule:         scanRule,
@@ -65,13 +63,12 @@ func TestEvaluateSecurityQuestion(t *testing.T) {
 		t.Fatalf("added-line match = %+v, want AnswerYes", lineMatch)
 	}
 
-	// Nil rule disables only mechanical match; open item and 5a escalation stay.
 	openFinding := EvaluateSecurityQuestion(SecurityQuestionInput{
 		Path:                ScopeFull,
 		Rule:                nil,
 		ChangedFiles:        []string{"internal/auth/key.go"},
 		HasOpenSecurityItem: true,
-		PrimarySignal:       workflow.SignalNo,
+		PrimarySignal:       SignalNo,
 	})
 	if openFinding.Kind != workflow.AnswerYes ||
 		!strings.Contains(openFinding.Reason, "open must-change") {
@@ -81,7 +78,7 @@ func TestEvaluateSecurityQuestion(t *testing.T) {
 	escalatedUnsure := EvaluateSecurityQuestion(SecurityQuestionInput{
 		Path:          ScopeFull,
 		Rule:          nil,
-		PrimarySignal: workflow.SignalUnsure,
+		PrimarySignal: SignalUnsure,
 		PrimaryReason: "touches shell quoting",
 	})
 	if escalatedUnsure.Kind != workflow.AnswerYes ||
@@ -90,7 +87,6 @@ func TestEvaluateSecurityQuestion(t *testing.T) {
 			escalatedUnsure)
 	}
 
-	// Protected-document path skips mechanical scan but honors 5a escalation.
 	protDocWait := EvaluateSecurityQuestion(SecurityQuestionInput{
 		Path: ScopeProtectedDocs,
 		Rule: &config.Question{
@@ -107,7 +103,7 @@ func TestEvaluateSecurityQuestion(t *testing.T) {
 
 	protDocYes := EvaluateSecurityQuestion(SecurityQuestionInput{
 		Path:          ScopeProtectedDocs,
-		PrimarySignal: workflow.SignalYes,
+		PrimarySignal: SignalYes,
 	})
 	if protDocYes.Kind != workflow.AnswerYes ||
 		!strings.Contains(protDocYes.Reason, "review answered yes") {
@@ -118,7 +114,7 @@ func TestEvaluateSecurityQuestion(t *testing.T) {
 		Path:          ScopeFull,
 		Rule:          scanRule,
 		ChangedFiles:  []string{"internal/plain/a.go"},
-		PrimarySignal: workflow.SignalNo,
+		PrimarySignal: SignalNo,
 	})
 	if noneNo.Kind != workflow.AnswerNo {
 		t.Fatalf("no trigger + 5a no = %+v, want AnswerNo", noneNo)
@@ -149,7 +145,7 @@ func TestDecidePRWorkflowEndToEnd(t *testing.T) {
 
 	// 2. Auth code changed -> both review and security review start in order.
 	f.Diff = DiffFact{
-		Presence: workflow.Known, MainSHA: f.MainSHA, HeadSHA: f.HeadSHA,
+		Presence: Known, MainSHA: f.MainSHA, HeadSHA: f.HeadSHA,
 		MergeBase: f.MainSHA, ChangedFiles: []string{"internal/auth/key.go"},
 	}
 	dec = DecidePR(now, f)
@@ -174,18 +170,18 @@ func TestDecidePRWorkflowEndToEnd(t *testing.T) {
 	ciFail := f
 	ciFail.CheckAttempts = slices.Clone(f.CheckAttempts)
 	ciFail.CheckAttempts[0].Conclusion = "FAILURE"
-	ciFail.Diff = DiffFact{Presence: workflow.Absent}
+	ciFail.Diff = DiffFact{Presence: Absent}
 	if d := DecidePR(now, ciFail); d.Actions[0].Kind != workflow.ActionWait ||
 		d.StepsReady || !strings.Contains(d.WaitReason, "Lint") {
 		t.Fatalf("CI fail = %+v, want Wait on Lint", d)
 	}
 
 	// 5. Head commit change stops running reviews immediately.
-	oldInput := workflow.Input{Head: "oldsha", Detail: dec.Input.Detail}
+	oldInput := Input{Head: "oldsha", Detail: dec.Input.Detail}
 	headChanged := ciFail
-	headChanged.Runs = []workflow.StepRun{{
-		ID: "live-1", Step: StepReview, Round: 1, Input: oldInput,
-		State: workflow.RunRunning, Started: now,
+	headChanged.Runs = []ReviewRun{{
+		ID: "live-1", Role: StepReview, Round: 1, Input: oldInput,
+		State: ReviewRunning, Started: now,
 	}}
 	if d := DecidePR(now, headChanged); len(d.Actions) != 1 ||
 		d.Actions[0].Kind != workflow.ActionStop ||
@@ -195,16 +191,16 @@ func TestDecidePRWorkflowEndToEnd(t *testing.T) {
 
 	// 6. Criteria change while both run stops both in step order.
 	critChanged := f
-	critChanged.Runs = []workflow.StepRun{
+	critChanged.Runs = []ReviewRun{
 		{
-			ID: "live-sec", Step: StepSecurityReview, Round: 1,
-			Input: workflow.Input{Head: f.HeadSHA, Detail: "old criteria"},
-			State: workflow.RunRunning, Started: now,
+			ID: "live-sec", Role: StepSecurityReview, Round: 1,
+			Input: Input{Head: f.HeadSHA, Detail: "old criteria"},
+			State: ReviewRunning, Started: now,
 		},
 		{
-			ID: "live-rev", Step: StepReview, Round: 1,
-			Input: workflow.Input{Head: f.HeadSHA, Detail: "old criteria"},
-			State: workflow.RunRunning, Started: now,
+			ID: "live-rev", Role: StepReview, Round: 1,
+			Input: Input{Head: f.HeadSHA, Detail: "old criteria"},
+			State: ReviewRunning, Started: now,
 		},
 	}
 	if d := DecidePR(now, critChanged); len(d.Actions) != 2 ||
@@ -217,9 +213,9 @@ func TestDecidePRWorkflowEndToEnd(t *testing.T) {
 	// 7. Ended (merged) PR stops live runs with merged reason.
 	merged := f
 	merged.State = "MERGED"
-	merged.Runs = []workflow.StepRun{{
-		ID: "live-1", Step: StepReview, Round: 1, Input: dec.Input,
-		State: workflow.RunRunning, Started: now,
+	merged.Runs = []ReviewRun{{
+		ID: "live-1", Role: StepReview, Round: 1, Input: dec.Input,
+		State: ReviewRunning, Started: now,
 	}}
 	if d := DecidePR(now, merged); !d.Ended || len(d.Actions) != 1 ||
 		d.Actions[0].Kind != workflow.ActionStop ||
@@ -231,12 +227,12 @@ func TestDecidePRWorkflowEndToEnd(t *testing.T) {
 	// while non-author receipt markers and PENDING reviews are ignored.
 	reconcilePR := f
 	reconcilePR.Diff.ChangedFiles = []string{"internal/plain/a.go"}
-	reconcilePR.Runs = []workflow.StepRun{{
-		ID: "post-1", Step: StepReview, Round: 1, Input: dec.Input,
-		State: workflow.RunPosting, Marker: "mk1",
-		Signal: workflow.SignalYes, SignalReason: "sensitive",
+	reconcilePR.Runs = []ReviewRun{{
+		ID: "post-1", Role: StepReview, Round: 1, Input: dec.Input,
+		State: ReviewPosting, Marker: "mk1",
+		SecuritySignal: SignalYes, SecurityReason: "sensitive",
 	}}
-	reconcilePR.Reviews = []SubmittedPRReview{{
+	reconcilePR.Reviews = []SubmittedReview{{
 		ID: "gh1", ViewerDidAuthor: true, State: "COMMENTED",
 		CommitOID: f.HeadSHA, URL: "https://gh/1",
 		Body: "**Round 1 review (Gemini)**\n" +
@@ -247,11 +243,9 @@ func TestDecidePRWorkflowEndToEnd(t *testing.T) {
 		t.Fatalf("reconciled posting = %+v", d)
 	}
 
-	// 8a. A review with ViewerDidAuthor=false carrying a valid receipt marker
-	// is NOT matched as zk's own review, does not advance the round, and does
-	// not satisfy the step.
+	// 8a. ViewerDidAuthor=false carrying a valid receipt marker is NOT matched.
 	forgedReceipt := reconcilePR
-	forgedReceipt.Reviews = []SubmittedPRReview{{
+	forgedReceipt.Reviews = []SubmittedReview{{
 		ID: "gh-other", ViewerDidAuthor: false, State: "COMMENTED",
 		CommitOID: f.HeadSHA, URL: "https://gh/other",
 		Body: "**Round 1 review (Gemini)**\n" +
@@ -264,10 +258,9 @@ func TestDecidePRWorkflowEndToEnd(t *testing.T) {
 		t.Fatalf("non-author receipt must not reconcile = %+v", d)
 	}
 
-	// 8b. A review with State=PENDING is ignored for both receipt matching
-	// and manual round counting.
+	// 8b. State=PENDING is ignored for receipt matching and manual rounds.
 	pendingReceipt := reconcilePR
-	pendingReceipt.Reviews = []SubmittedPRReview{{
+	pendingReceipt.Reviews = []SubmittedReview{{
 		ID: "gh-pending", ViewerDidAuthor: true, State: "PENDING",
 		CommitOID: f.HeadSHA, URL: "https://gh/pending",
 		Body: "**Round 1 review (Gemini)**\n" +
@@ -281,7 +274,7 @@ func TestDecidePRWorkflowEndToEnd(t *testing.T) {
 	}
 	pendingManual := f
 	pendingManual.Diff.ChangedFiles = []string{"internal/plain/a.go"}
-	pendingManual.Reviews = []SubmittedPRReview{{
+	pendingManual.Reviews = []SubmittedReview{{
 		ID: "gh-pending-manual", ViewerDidAuthor: true, State: "PENDING",
 		CommitOID: f.HeadSHA, URL: "https://gh/pm",
 		Body: "**Round 3 review (Gemini)**\nDraft manual review",
@@ -313,16 +306,15 @@ func TestDecidePRWorkflowEndToEnd(t *testing.T) {
 func TestDecidePRToProjectLinesEarlyExitsAndAsk(t *testing.T) {
 	t0 := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
 	t1 := t0.Add(2 * time.Minute)
-	steps := PullRequestSteps()
 	f := basePRFacts()
-	c1 := workflow.Input{
+	c1 := Input{
 		Head:   f.HeadSHA,
 		Detail: "## Acceptance criteria\n\n- **AC1:** works.",
 	}
 	c2SHA := "cccccccccccccccccccccccccccccccccccccccc"
-	completedC1 := []workflow.StepRun{{
-		ID: "r1", Step: StepReview, Round: 1, Vendor: "gemini",
-		Input: c1, State: workflow.RunCompleted, Verdict: "nothing must change",
+	completedC1 := []ReviewRun{{
+		ID: "r1", Role: StepReview, Round: 1, Vendor: "gemini",
+		Input: c1, State: ReviewCompleted, Verdict: "nothing must change",
 		Started: t0, Ended: t0.Add(time.Minute), Link: "https://gh/r1",
 	}}
 
@@ -334,8 +326,8 @@ func TestDecidePRToProjectLinesEarlyExitsAndAsk(t *testing.T) {
 	}
 	ghFailC2.Runs = completedC1
 	dec := DecidePR(t1, ghFailC2)
-	got := workflow.ProjectLines(t1, steps, dec.Decision, ghFailC2.Runs, nil)
-	if len(got) != 1 || got[0].Status != workflow.LineWaiting ||
+	got := ProjectLines(t1, dec, ghFailC2.Runs, nil)
+	if len(got) != 1 || got[0].Status != LineWaiting ||
 		got[0].Verdict != "" || got[0].Reason != "GitHub 503" {
 		t.Fatalf("failed GitHub on c2 = %+v (dec=%+v)", got, dec)
 	}
@@ -344,12 +336,12 @@ func TestDecidePRToProjectLinesEarlyExitsAndAsk(t *testing.T) {
 	badCfgC2 := f
 	badCfgC2.HeadSHA = c2SHA
 	badCfgC2.Settings = SettingsFact{
-		Presence: workflow.Unavailable, Reason: "settings unreadable",
+		Presence: Unavailable, Reason: "settings unreadable",
 	}
 	badCfgC2.Runs = completedC1
 	dec = DecidePR(t1, badCfgC2)
-	got = workflow.ProjectLines(t1, steps, dec.Decision, badCfgC2.Runs, nil)
-	if len(got) != 1 || got[0].Status != workflow.LineBlocked ||
+	got = ProjectLines(t1, dec, badCfgC2.Runs, nil)
+	if len(got) != 1 || got[0].Status != LineBlocked ||
 		got[0].Verdict != "" || got[0].Reason != "settings unreadable" {
 		t.Fatalf("broken settings on c2 = %+v", got)
 	}
@@ -360,8 +352,8 @@ func TestDecidePRToProjectLinesEarlyExitsAndAsk(t *testing.T) {
 	askC1.Issue.Description = "## Summary\nCriteria removed."
 	askC1.Runs = completedC1
 	dec = DecidePR(t1, askC1)
-	got = workflow.ProjectLines(t1, steps, dec.Decision, askC1.Runs, nil)
-	if len(got) != 1 || got[0].Status != workflow.LineBlocked ||
+	got = ProjectLines(t1, dec, askC1.Runs, nil)
+	if len(got) != 1 || got[0].Status != LineBlocked ||
 		got[0].Verdict != "" || got[0].Link != "" {
 		t.Fatalf("FactsAsk must hide stale c1 verdict = %+v", got)
 	}
@@ -374,23 +366,22 @@ func TestDecidePRToProjectLinesEarlyExitsAndAsk(t *testing.T) {
 	}
 	ghFailC1.Runs = completedC1
 	dec = DecidePR(t1, ghFailC1)
-	got = workflow.ProjectLines(t1, steps, dec.Decision, ghFailC1.Runs, nil)
-	if len(got) != 1 || got[0].Status != workflow.LineCompleted ||
+	got = ProjectLines(t1, dec, ghFailC1.Runs, nil)
+	if len(got) != 1 || got[0].Status != LineCompleted ||
 		got[0].Verdict != "nothing must change" ||
 		got[0].Link != "https://gh/r1" {
 		t.Fatalf("transient GitHub on c1 must keep verdict = %+v", got)
 	}
 
-	// 5. Live RunRunning + FactsAsk -> keeps live running line visible.
+	// 5. Live ReviewRunning + FactsAsk -> keeps live running line visible.
 	liveAsk := askC1
-	liveAsk.Runs = []workflow.StepRun{{
-		ID: "r2", Step: StepReview, Round: 2, Vendor: "gemini",
-		Input: c1, State: workflow.RunRunning, Started: t0,
+	liveAsk.Runs = []ReviewRun{{
+		ID: "r2", Role: StepReview, Round: 2, Vendor: "gemini",
+		Input: c1, State: ReviewRunning, Started: t0,
 	}}
 	dec = DecidePR(t1, liveAsk)
-	got = workflow.ProjectLines(t1, steps, dec.Decision, liveAsk.Runs, nil)
-	if len(got) != 1 || got[0].Status != workflow.LineRunning ||
-		got[0].Round != 2 {
+	got = ProjectLines(t1, dec, liveAsk.Runs, nil)
+	if len(got) != 1 || got[0].Status != LineRunning || got[0].Round != 2 {
 		t.Fatalf("live running + FactsAsk = %+v", got)
 	}
 
@@ -398,9 +389,9 @@ func TestDecidePRToProjectLinesEarlyExitsAndAsk(t *testing.T) {
 	staleLinearDown := f
 	staleLinearDown.HeadSHA = c2SHA
 	staleLinearDown.LinearLook = LookStatus{Current: false, Failure: "502"}
-	staleLinearDown.Runs = []workflow.StepRun{{
-		ID: "r2", Step: StepReview, Round: 2, Vendor: "gemini",
-		Input: c1, State: workflow.RunRunning, Started: t0,
+	staleLinearDown.Runs = []ReviewRun{{
+		ID: "r2", Role: StepReview, Round: 2, Vendor: "gemini",
+		Input: c1, State: ReviewRunning, Started: t0,
 	}}
 	dec = DecidePR(t1, staleLinearDown)
 	if dec.HasInput || len(dec.Actions) != 1 ||

@@ -6,14 +6,14 @@
 package assemble
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"regexp"
 	"strings"
 )
 
-// IssueRefKind tells whether a pull request title links a real issue, skips
-// issue linkage ([SPA-0]), or names no issue at all.
+// IssueRefKind classifies a PR title's issue reference.
 type IssueRefKind string
 
 // Possible issue reference outcomes from ExtractIssueID.
@@ -45,9 +45,7 @@ var (
 	acTokenPattern = regexp.MustCompile(`(?i)^AC([1-9][0-9]*)(.*)$`)
 )
 
-// ExtractIssueID returns the first bracketed issue identifier in title.
-// A zero-numbered identifier such as [SPA-0] returns IssueSkip; titles without
-// a bracketed identifier return IssueNone.
+// ExtractIssueID returns the first bracketed issue ID ([SPA-0] skips).
 func ExtractIssueID(title string) IssueRef {
 	m := issueTitlePattern.FindStringSubmatch(title)
 	if m == nil {
@@ -60,13 +58,61 @@ func ExtractIssueID(title string) IssueRef {
 	return IssueRef{Kind: IssueFound, Identifier: id}
 }
 
+// ResolvePRCriteria resolves the title's issue ref and extracts its criteria.
+func ResolvePRCriteria(
+	title string, linearLook LookStatus, issue LinkedIssueFact,
+) (IssueRef, Fact[CriteriaResult], FactsOutcome) {
+	ref := ExtractIssueID(title)
+	if ref.Kind != IssueFound {
+		return ref, Fact[CriteriaResult]{Presence: Known}, FactsReady
+	}
+	fact := Fact[CriteriaResult]{
+		Presence: Unavailable, Value: CriteriaResult{HasIssue: true},
+	}
+	if !linearLook.Current {
+		fact.Reason = cmp.Or(linearLook.Failure, "waiting for current Linear poll")
+		fact.Due = linearLook.Until
+		return ref, fact, FactsWait
+	}
+	if out, stop := checkPRIssueFact(ref.Identifier, issue, &fact); stop {
+		return ref, fact, out
+	}
+	res, err := ExtractCriteria(issue.Description)
+	if err != nil {
+		fact.Reason = fmt.Sprintf("linked issue %s: %s", ref.Identifier, err)
+		return ref, fact, FactsAsk
+	}
+	return ref, Fact[CriteriaResult]{Presence: Known, Value: res}, FactsReady
+}
+
+func checkPRIssueFact(
+	id string, issue LinkedIssueFact, fact *Fact[CriteriaResult],
+) (FactsOutcome, bool) {
+	switch {
+	case issue.Presence == Absent:
+		fact.Presence = Absent
+		fact.Reason = "linked issue " + id + " was not found in followed projects"
+	case issue.Presence != Known:
+		fact.Reason = cmp.Or(issue.Reason, "linked issue "+id+" is unreadable")
+		return FactsWait, true
+	case issue.Ambiguous:
+		fact.Reason = "linked issue " + id +
+			" matched multiple issues in followed projects"
+	case len(issue.TruncatedLists) > 0:
+		fact.Reason = "Linear truncated " +
+			strings.Join(issue.TruncatedLists, ", ") + " for " + id
+	default:
+		return FactsReady, false
+	}
+	return FactsBlocked, true
+}
+
 type sectionSpan struct {
 	start, end, level int
 	intro             string
 }
 
-// ExtractCriteria finds the standalone Acceptance criteria heading or bold
-// label outside code fences and extracts its exact text and numbered AC IDs.
+// ExtractCriteria finds the Acceptance criteria section outside code fences.
 func ExtractCriteria(description string) (CriteriaResult, error) {
 	lines := strings.Split(strings.ReplaceAll(description, "\r\n", "\n"), "\n")
 	spans := findCriteriaSpans(lines)
@@ -88,8 +134,9 @@ func ExtractCriteria(description string) (CriteriaResult, error) {
 	if err != nil {
 		return CriteriaResult{}, err
 	}
-	text := strings.Join(section, "\n")
-	return CriteriaResult{true, len(ids) == 0, text, ids}, nil
+	return CriteriaResult{
+		true, len(ids) == 0, strings.Join(section, "\n"), ids,
+	}, nil
 }
 
 func findCriteriaSpans(lines []string) []sectionSpan {

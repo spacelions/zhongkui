@@ -1,7 +1,7 @@
 // This file decides the next action for any ordered list of steps from their
 // prerequisites, question answers, prior attempts and current input alone. It
-// stops live runs whose input changed, keeps pending deliveries from starting
-// a duplicate, and retries failures after 5 and 30 minutes up to three tries.
+// stops live runs whose input changed, keeps finishing runs from starting a
+// duplicate, and retries failures after 5 and 30 minutes up to three tries.
 
 package workflow
 
@@ -15,25 +15,25 @@ import (
 type stepEval struct {
 	byName  map[string]Step
 	now     time.Time
-	input   Input
+	input   string
 	answers map[string]Answer
-	runs    []StepRun
+	runs    []Run
 }
 
-// Next evaluates a generic step list against the current input, prerequisite
-// and question answers, and prior runs. It knows only dependencies, answers,
-// attempts and input equality.
+// Next evaluates a generic step list against the current opaque input key,
+// prerequisite and question answers, and prior runs. An empty input key means
+// work has ended and stops any running attempts.
 func Next(
 	steps []Step,
 	now time.Time,
-	input Input,
+	input string,
 	answers map[string]Answer,
-	runs []StepRun,
+	runs []Run,
 ) []Action {
 	if stops := staleLiveStops(steps, input, runs); len(stops) > 0 {
 		return stops
 	}
-	if input.Head == "" {
+	if input == "" {
 		return nil
 	}
 	byName := make(map[string]Step, len(steps))
@@ -75,14 +75,14 @@ func act(kind ActionKind, step, reason string) Action {
 	return Action{Kind: kind, Step: step, Reason: reason}
 }
 
-func staleLiveStops(steps []Step, input Input, runs []StepRun) []Action {
+func staleLiveStops(steps []Step, input string, runs []Run) []Action {
 	reason := "input changed"
-	if input.Head == "" {
+	if input == "" {
 		reason = "work has ended"
 	}
 	var stops []Action
 	for _, r := range runs {
-		if r.State == RunRunning && (input.Head == "" || r.Input != input) {
+		if r.State == RunRunning && (input == "" || r.Input != input) {
 			stops = append(stops, Action{
 				Kind: ActionStop, Step: r.Step, Reason: reason, RunID: r.ID,
 			})
@@ -130,13 +130,13 @@ func (e stepEval) prerequisiteMet(dep string) bool {
 		ans, has := e.answers[dep]
 		return has && ans.Kind == AnswerYes
 	}
-	return slices.ContainsFunc(e.runs, func(r StepRun) bool {
+	return slices.ContainsFunc(e.runs, func(r Run) bool {
 		return r.Step == dep && r.Input == e.input && r.State == RunCompleted
 	})
 }
 
 func (e stepEval) activeOrCompleted(step string) (Action, bool) {
-	running, posting := false, false
+	running, finishing := false, false
 	for _, r := range e.runs {
 		if r.Step != step || r.Input != e.input {
 			continue
@@ -146,18 +146,16 @@ func (e stepEval) activeOrCompleted(step string) (Action, bool) {
 			return act(ActionDone, step, "completed on current input"), true
 		case RunRunning:
 			running = true
-		case RunPosting:
-			posting = true
+		case RunFinishing:
+			finishing = true
 		default:
 		}
 	}
 	if running {
 		return act(ActionWait, step, "running on current input"), true
 	}
-	if posting {
-		return act(
-			ActionWait, step, "delivery in progress on current input",
-		), true
+	if finishing {
+		return act(ActionWait, step, "finishing on current input"), true
 	}
 	return Action{}, false
 }
