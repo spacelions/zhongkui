@@ -152,7 +152,7 @@ linters:
 
     depguard:
       rules:
-        # Judging code: check, report, config, lang, workflow.
+        # Judging code: check, report, config, lang, workflow, assemble.
         judging-imports-only-allowed:
           list-mode: strict
           files:
@@ -161,6 +161,7 @@ linters:
             - "${base-path}/internal/config/**"
             - "${base-path}/internal/lang/**"
             - "${base-path}/internal/workflow/**"
+            - "${base-path}/internal/assemble/**"
             - "!$test"
           allow:
             - $gostd
@@ -169,6 +170,7 @@ linters:
             - github.com/spacelions/zhongkui/internal/config
             - github.com/spacelions/zhongkui/internal/lang
             - github.com/spacelions/zhongkui/internal/workflow
+            - github.com/spacelions/zhongkui/internal/assemble
             - github.com/pelletier/go-toml/v2
         judging-reads-no-files:
           list-mode: lax
@@ -178,6 +180,7 @@ linters:
             - "${base-path}/internal/config/**"
             - "${base-path}/internal/lang/**"
             - "${base-path}/internal/workflow/**"
+            - "${base-path}/internal/assemble/**"
             - "!$test"
           deny:
             - pkg: "os$"
@@ -202,6 +205,7 @@ linters:
             - "${base-path}/internal/config/**"
             - "${base-path}/internal/lang/**"
             - "${base-path}/internal/workflow/**"
+            - "${base-path}/internal/assemble/**"
           deny:
             - pkg: "os/exec"
               desc: judging code never starts a process
@@ -280,6 +284,8 @@ linters:
               desc: report and config sit at the bottom of judging
             - pkg: "github.com/spacelions/zhongkui/internal/workflow"
               desc: report and config sit at the bottom of judging
+            - pkg: "github.com/spacelions/zhongkui/internal/assemble"
+              desc: report and config sit at the bottom of judging
         language-packs:
           list-mode: lax
           files: ["${base-path}/internal/lang/**"]
@@ -288,12 +294,22 @@ linters:
               desc: check uses language packs, not the other way
             - pkg: "github.com/spacelions/zhongkui/internal/workflow"
               desc: workflow sits above language packs, not the other way
+            - pkg: "github.com/spacelions/zhongkui/internal/assemble"
+              desc: assemble sits above language packs, not the other way
         check-below-workflow:
           list-mode: lax
           files: ["${base-path}/internal/check/**"]
           deny:
             - pkg: "github.com/spacelions/zhongkui/internal/workflow"
               desc: workflow uses check, not the other way
+            - pkg: "github.com/spacelions/zhongkui/internal/assemble"
+              desc: assemble uses check, not the other way
+        workflow-below-assemble:
+          list-mode: lax
+          files: ["${base-path}/internal/workflow/**"]
+          deny:
+            - pkg: "github.com/spacelions/zhongkui/internal/assemble"
+              desc: assemble uses workflow, not the other way
 
         # Outside world: github, git, nix, keychain, linear, launchd, agy,
         # sandbox.
@@ -318,6 +334,8 @@ linters:
             - pkg: "github.com/spacelions/zhongkui/internal/lang"
               desc: the outside world never imports judging
             - pkg: "github.com/spacelions/zhongkui/internal/workflow"
+              desc: the outside world never imports judging
+            - pkg: "github.com/spacelions/zhongkui/internal/assemble"
               desc: the outside world never imports judging
             - pkg: "github.com/spacelions/zhongkui/internal/verify"
               desc: dependencies only point down
@@ -681,6 +699,8 @@ linters:
               desc: testutil holds generic helpers, not product code
             - pkg: "github.com/spacelions/zhongkui/internal/workflow"
               desc: testutil holds generic helpers, not product code
+            - pkg: "github.com/spacelions/zhongkui/internal/assemble"
+              desc: testutil holds generic helpers, not product code
             - pkg: "github.com/spacelions/zhongkui/internal/github"
               desc: testutil holds generic helpers, not product code
             - pkg: "github.com/spacelions/zhongkui/internal/git$"
@@ -746,6 +766,8 @@ linters:
               desc: cli reaches judging only through flows
             - pkg: "github.com/spacelions/zhongkui/internal/workflow"
               desc: cli reaches judging only through flows
+            - pkg: "github.com/spacelions/zhongkui/internal/assemble"
+              desc: cli reaches judging only through flows
         # Every Go package sits in a module directory that this rule lists,
         # or below one; cmd/zk alone has no subdirectories. Code in any other
         # directory may import nothing (this rule), and nothing may import it
@@ -766,9 +788,10 @@ linters:
         # - Store: internal/store, zk's own database, which the flows share. It
         #   only saves and reads what they hand it, and imports nothing else of
         #   zk, so it knows no service whose answers it keeps.
-        # - Judging: internal/workflow, check, report, config and
+        # - Judging: internal/assemble, workflow, check, report, config and
         #   lang/<language>. It decides from what it is handed, and imports
-        #   no outside world.
+        #   no outside world. internal/workflow is generic; internal/assemble
+        #   sits above workflow and check.
         # - Outside world: one package per outside system, named after it,
         #   such as internal/git, github and nix. It holds what zk knows of
         #   that system: how to ask it, and what its answers mean, such as
@@ -795,6 +818,7 @@ linters:
             - "!${base-path}/internal/report/**"
             - "!${base-path}/internal/config/**"
             - "!${base-path}/internal/workflow/**"
+            - "!${base-path}/internal/assemble/**"
             - "!${base-path}/internal/github/**"
             - "!${base-path}/internal/git/**"
             - "!${base-path}/internal/nix/**"
@@ -851,6 +875,8 @@ linters:
             - "github.com/spacelions/zhongkui/internal/config/"
             - "github.com/spacelions/zhongkui/internal/workflow$"
             - "github.com/spacelions/zhongkui/internal/workflow/"
+            - "github.com/spacelions/zhongkui/internal/assemble$"
+            - "github.com/spacelions/zhongkui/internal/assemble/"
             - "github.com/spacelions/zhongkui/internal/github$"
             - "github.com/spacelions/zhongkui/internal/github/"
             - "github.com/spacelions/zhongkui/internal/git$"
