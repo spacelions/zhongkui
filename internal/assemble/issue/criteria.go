@@ -1,0 +1,219 @@
+// Package issue parses issue descriptions into structured facts with zero I/O.
+//
+// criteria.go extracts the standalone Acceptance criteria section and its
+// numbered AC identifiers from an issue description, rejecting missing, empty,
+// duplicated or ambiguous sections instead of guessing.
+package issue
+
+import (
+	"errors"
+	"fmt"
+	"regexp"
+	"strings"
+)
+
+// CriteriaResult holds the extracted Acceptance criteria section of an issue.
+type CriteriaResult struct {
+	HasIssue, Unnumbered bool
+	Text                 string
+	IDs                  []string
+}
+
+var (
+	atxHeadingPattern = regexp.MustCompile(`^ {0,3}(#{1,6})[ \t]+(.+?)\s*$`)
+	listEntryPattern  = regexp.MustCompile(
+		`^(?:[*+-]|[0-9]+[.)])[ \t]+(?:\[[ xX]\][ \t]+)?(.*)$`,
+	)
+	acTokenPattern = regexp.MustCompile(`(?i)^AC([1-9][0-9]*)(.*)$`)
+)
+
+type sectionSpan struct {
+	start, end, level int
+	intro             string
+}
+
+// ExtractCriteria finds the standalone Acceptance criteria heading or bold
+// label outside code fences and extracts its exact text and numbered AC IDs.
+func ExtractCriteria(description string) (CriteriaResult, error) {
+	lines := strings.Split(strings.ReplaceAll(description, "\r\n", "\n"), "\n")
+	spans := findCriteriaSpans(lines)
+	if len(spans) == 0 {
+		return CriteriaResult{}, errors.New("acceptance criteria section not found")
+	}
+	if len(spans) > 1 {
+		return CriteriaResult{}, errors.New("multiple acceptance criteria sections")
+	}
+	span := spans[0]
+	for span.end > span.start && strings.TrimSpace(lines[span.end-1]) == "" {
+		span.end--
+	}
+	section := lines[span.start:span.end]
+	if strings.TrimSpace(span.intro) == "" && len(section) <= 1 {
+		return CriteriaResult{}, errors.New("acceptance criteria section is empty")
+	}
+	ids, err := collectACIDs(section)
+	if err != nil {
+		return CriteriaResult{}, err
+	}
+	return CriteriaResult{
+		true, len(ids) == 0, strings.Join(section, "\n"), ids,
+	}, nil
+}
+
+func findCriteriaSpans(lines []string) []sectionSpan {
+	var spans []sectionSpan
+	fence, inSection, prevBlank := fenceState{}, false, true
+	for i, line := range lines {
+		if fence.update(line) {
+			prevBlank = false
+			continue
+		}
+		if inSection &&
+			isSectionEnd(line, spans[len(spans)-1].level, prevBlank) {
+			spans[len(spans)-1].end, inSection = i, false
+		}
+		if level, intro, ok := matchCriteriaStart(line); ok {
+			if inSection {
+				spans[len(spans)-1].end = i
+			}
+			spans = append(spans, sectionSpan{i, len(lines), level, intro})
+			inSection = true
+		}
+		prevBlank = strings.TrimSpace(line) == ""
+	}
+	return spans
+}
+
+type fenceState struct {
+	char byte
+	size int
+}
+
+func (f *fenceState) update(line string) bool {
+	s := strings.TrimLeft(line, " \t")
+	if f.size > 0 {
+		if n := len(s) - len(strings.TrimLeft(s, string(f.char))); n >= f.size &&
+			strings.TrimSpace(s[n:]) == "" {
+			f.char, f.size = 0, 0
+		}
+		return true
+	}
+	if len(s) < 3 || (s[0] != '`' && s[0] != '~') {
+		return false
+	}
+	n := len(s) - len(strings.TrimLeft(s, string(s[0])))
+	if n < 3 || (s[0] == '`' && strings.ContainsRune(s[n:], '`')) {
+		return false
+	}
+	f.char, f.size = s[0], n
+	return true
+}
+
+func matchCriteriaStart(line string) (int, string, bool) {
+	if m := atxHeadingPattern.FindStringSubmatch(line); m != nil {
+		title := strings.TrimSpace(strings.TrimRight(m[2], "# \t"))
+		if inner, rest, ok := leadingBold(title); ok &&
+			strings.TrimSpace(rest) == "" {
+			title = inner
+		}
+		return len(m[1]), "", isCriteriaLabel(title)
+	}
+	if label, rest, ok := leadingBold(line); ok && isCriteriaLabel(label) {
+		return 0, strings.TrimLeft(rest, ":. \t"), true
+	}
+	return 0, "", false
+}
+
+func isCriteriaLabel(s string) bool {
+	s = strings.TrimRight(strings.TrimSpace(s), ":.")
+	return strings.EqualFold(s, "acceptance criteria")
+}
+
+func leadingBold(line string) (string, string, bool) {
+	for _, d := range []string{"**", "__"} {
+		if strings.HasPrefix(line, d) && !strings.HasPrefix(line, d+d[:1]) {
+			if inner, rest, ok := strings.Cut(line[len(d):], d); ok &&
+				strings.TrimSpace(inner) != "" {
+				return inner, rest, true
+			}
+		}
+	}
+	return "", "", false
+}
+
+func isSectionEnd(line string, level int, prevBlank bool) bool {
+	s := strings.TrimSpace(line)
+	for _, mark := range []string{">>>", "+++"} {
+		if s == mark || strings.HasPrefix(s, mark+" ") ||
+			strings.HasPrefix(s, mark+"\t") {
+			return true
+		}
+	}
+	if m := atxHeadingPattern.FindStringSubmatch(line); m != nil {
+		return level == 0 || len(m[1]) <= level
+	}
+	return level == 0 && isPeerBoldLabel(line, prevBlank)
+}
+
+func isPeerBoldLabel(line string, prevBlank bool) bool {
+	label, rest, ok := leadingBold(line)
+	_, isAC := extractACPrefix(label, true)
+	if !ok || isAC {
+		return false
+	}
+	tr, tl := strings.TrimSpace(rest), strings.TrimSpace(label)
+	return tr == "" || tr == ":" || tr == "." || (prevBlank &&
+		(strings.HasSuffix(tl, ":") || strings.HasSuffix(tl, ".") ||
+			strings.HasPrefix(tr, ":") || strings.HasPrefix(tr, ".")))
+}
+
+func collectACIDs(lines []string) ([]string, error) {
+	var ids []string
+	seen, fence := map[string]struct{}{}, fenceState{}
+	for i, line := range lines {
+		if fence.update(line) || i == 0 {
+			continue
+		}
+		if id, ok := parseACEntry(line); ok {
+			if _, dup := seen[id]; dup {
+				return nil, fmt.Errorf("duplicate acceptance criterion %s", id)
+			}
+			seen[id], ids = struct{}{}, append(ids, id)
+		}
+	}
+	return ids, nil
+}
+
+func parseACEntry(line string) (string, bool) {
+	if m := atxHeadingPattern.FindStringSubmatch(line); m != nil {
+		return extractACPrefix(m[2], true)
+	}
+	if label, _, ok := leadingBold(line); ok {
+		return extractACPrefix(label, true)
+	}
+	trimmed := strings.TrimLeft(line, " \t")
+	if m := listEntryPattern.FindStringSubmatch(trimmed); m != nil {
+		return extractACPrefix(m[1], false)
+	}
+	return "", false
+}
+
+func extractACPrefix(text string, allowSpace bool) (string, bool) {
+	if label, _, ok := leadingBold(text); ok {
+		text, allowSpace = label, true
+	}
+	m := acTokenPattern.FindStringSubmatch(strings.TrimSpace(text))
+	if m == nil {
+		return "", false
+	}
+	rest := m[2]
+	if rest == "" || (allowSpace && (rest[0] == ' ' || rest[0] == '\t')) {
+		return "AC" + m[1], true
+	}
+	if rest = strings.TrimLeft(rest, " \t"); rest == "" ||
+		strings.ContainsAny(rest[:1], ":,.)-") ||
+		strings.HasPrefix(rest, "—") || strings.HasPrefix(rest, "–") {
+		return "AC" + m[1], true
+	}
+	return "", false
+}

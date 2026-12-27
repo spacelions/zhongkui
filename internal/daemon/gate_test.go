@@ -13,7 +13,7 @@ import (
 	"testing"
 
 	"github.com/spacelions/zhongkui/internal/agy"
-	"github.com/spacelions/zhongkui/internal/workflow"
+	"github.com/spacelions/zhongkui/internal/check/form"
 )
 
 type gateFixture struct {
@@ -63,9 +63,9 @@ func newGateFixture(t *testing.T) gateFixture {
 		ConvOutRoot: f.convRoot,
 		TryScript:   f.tryScript,
 		ResultFile:  f.resultFile,
-		Form: workflow.FormSpec{
-			Form:     workflow.FormSecurityReview,
-			Version:  workflow.FormVersion,
+		Form: form.Spec{
+			Form:     form.SecurityReview,
+			Version:  form.Version,
 			Reviewer: "Gemini",
 			Round:    1,
 		},
@@ -331,8 +331,16 @@ func TestGateCommandsTasksAndHandIn(t *testing.T) {
 	}
 	if got, err := runGate(
 		t, f.policyPath, writeReq(f.resultFile, `{}`),
-	); err != nil || !strings.Contains(got, `"decision":"deny"`) {
+	); err != nil || !strings.Contains(got, `"decision":"deny"`) ||
+		!strings.Contains(got, "invalid result form:") {
 		t.Fatalf("bad form hand-in = %q, %v", got, err)
+	}
+	if got, err := runGate(
+		t, f.policyPath,
+		writeReq(filepath.Join(f.checkout, "result.json"), `{}`),
+	); err != nil || !strings.Contains(got, `"decision":"deny"`) ||
+		strings.Contains(got, "invalid result form:") {
+		t.Fatalf("permission must deny before form check = %q, %v", got, err)
 	}
 	if got, err := runGate(
 		t, f.policyPath, writeReq(f.resultFile, validForm),

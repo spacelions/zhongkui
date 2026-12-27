@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/spacelions/zhongkui/internal/check/form"
 	"github.com/spacelions/zhongkui/internal/daemon"
-	"github.com/spacelions/zhongkui/internal/workflow"
 )
 
 func TestDashboardGateCommand(t *testing.T) {
@@ -31,9 +31,9 @@ func TestDashboardGateCommand(t *testing.T) {
 		MaterialDir: material,
 		TryScript:   filepath.Join(dir, "try.sh"),
 		ResultFile:  filepath.Join(dir, "result.json"),
-		Form: workflow.FormSpec{
-			Form:     workflow.FormSecurityReview,
-			Version:  workflow.FormVersion,
+		Form: form.Spec{
+			Form:     form.SecurityReview,
+			Version:  form.Version,
 			Reviewer: "Gemini",
 			Round:    1,
 		},
