@@ -1,3 +1,9 @@
+// fakeagy.go holds a shell stand-in for Antigravity's agy CLI used by tests
+// so no test runs a real AI reviewer. Given a script of tool calls, it runs
+// the real gate hook on each step, mimics agy's fail-open behavior on broken
+// replies, requires BypassSandbox on rewritten commands, and writes approved
+// file content to disk.
+
 package testutil
 
 // FakeAgy stands in for Antigravity's agy CLI, so that no test ever launches

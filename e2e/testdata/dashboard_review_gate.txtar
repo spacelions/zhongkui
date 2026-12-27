@@ -1,9 +1,9 @@
-# SPA-283 AC4: the gate allows only regular-file reads inside the checkout,
-# supplied material or own output, confined runner command rewrites with
-# BypassSandbox: true, own task listing/inspection/stopping and valid result
-# hand-ins. Every other step, and any missing, failing or empty helper, returns
-# a literal JSON refusal with zero unconfined executions, and legitimate reads
-# continue afterwards.
+# SPA-283 AC4: before each reviewer step runs, zk's gate allows only regular
+# file reads inside the checkout, supplied review material, or the run's own
+# output, shell commands routed through the confined runner with
+# BypassSandbox: true, listing or stopping this run's tasks, and valid result
+# hand-ins. Any other step, or a missing, crashing, or silent zk helper, gets
+# a refusal so nothing runs unconfined, and normal reads still work afterward.
 
 mkdir checkout material output control
 cp main.go checkout/main.go

@@ -1,3 +1,10 @@
+// form.go reads a reviewer's JSON result form and checks that it matches the
+// rules for that round: exact form name and version, numbered must-change
+// items, every earlier open item answered, a verdict that agrees with open
+// items, acceptance criteria and security answer when required, a 60,000
+// character limit, no forged zk receipt marker, and the expected opening
+// heading lines.
+
 package workflow
 
 import (

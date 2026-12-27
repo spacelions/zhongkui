@@ -68,8 +68,13 @@ func TestFormSchema(t *testing.T) {
 		t.Fatal(err)
 	}
 	props, ok := doc["properties"].(map[string]any)
-	if !ok || props["criteria"] == nil || props["security_review"] == nil {
+	if !ok || props["criteria"] == nil || props["security_review"] == nil ||
+		doc["title"] == "" || doc["description"] == "" {
 		t.Errorf("review schema missing fields: %s", rev)
+	}
+	rev[0] = 'X'
+	if fresh, err := FormSchema(FormReview, 1); err != nil || fresh[0] != '{' {
+		t.Errorf("FormSchema returned aliased slice: err=%v", err)
 	}
 
 	sec, err := FormSchema(FormSecurityReview, 1)
@@ -81,7 +86,8 @@ func TestFormSchema(t *testing.T) {
 		t.Fatal(err)
 	}
 	props, ok = doc["properties"].(map[string]any)
-	if !ok || props["criteria"] != nil || props["security_review"] != nil {
+	if !ok || props["criteria"] != nil || props["security_review"] != nil ||
+		doc["title"] == "" || doc["description"] == "" {
 		t.Errorf("security schema must omit review fields: %s", sec)
 	}
 

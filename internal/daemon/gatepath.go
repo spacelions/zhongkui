@@ -1,3 +1,8 @@
+// gatepath.go checks file paths and task names for the gate on disk. Every
+// read or write path must be a clean absolute path, and reads are opened
+// through os.Root inside the run's checkout, review material, or own output
+// folder so symlinks cannot escape into other files on the machine.
+
 package daemon
 
 import (

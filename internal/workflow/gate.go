@@ -1,3 +1,8 @@
+// gate.go joins the permission check and the result-form check into one
+// decision for a reviewer tool request. Every step must pass the permission
+// rules first; when the step is handing in the finished result file, its
+// contents must also pass form validation before the write is allowed.
+
 package workflow
 
 import "github.com/spacelions/zhongkui/internal/check"

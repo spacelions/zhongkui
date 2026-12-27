@@ -134,12 +134,44 @@ func TestDecodeRequestInvalid(t *testing.T) {
 			raw:      pre + `{"name":"read_file","args":{"Extra":1}}}`,
 			wantTool: "read_file",
 		},
+		"read non-object args": {
+			raw:      pre + `{"name":"read_file","args":[]}}`,
+			wantTool: "read_file",
+		},
+		"read bad type": {
+			raw:      pre + `{"name":"read_file","args":{"Path":123}}}`,
+			wantTool: "read_file",
+		},
+		"read repeated Path": {
+			raw: pre + `{"name":"read_file","args":` +
+				`{"Path":"/checkout/a.go","Path":"/etc/passwd"}}}`,
+			wantTool: "read_file",
+		},
+		"read Path and path": {
+			raw: pre + `{"name":"read_file","args":` +
+				`{"Path":"/checkout/a.go","path":"/etc/passwd"}}}`,
+			wantTool: "read_file",
+		},
+		"read lowercase path": {
+			raw:      pre + `{"name":"read_file","args":{"path":"/checkout/a.go"}}}`,
+			wantTool: "read_file",
+		},
 		"read empty": {
 			raw:      pre + `{"name":"read_file","args":{"Path":" "}}}`,
 			wantTool: "read_file",
 		},
 		"cmd unknown key": {
 			raw:      pre + `{"name":"run_command","args":{"Extra":1}}}`,
+			wantTool: "run_command",
+		},
+		"cmd repeated CommandLine": {
+			raw: pre + `{"name":"run_command","args":` +
+				`{"CommandLine":"ls","CommandLine":"rm -rf /"}}}`,
+			wantTool: "run_command",
+		},
+		"cmd case mismatch": {
+			raw: pre + `{"name":"run_command","args":` +
+				`{"CommandLine":"ls","bypassSandbox":true}}}`,
 			wantTool: "run_command",
 		},
 		"cmd empty": {
@@ -150,12 +182,36 @@ func TestDecodeRequestInvalid(t *testing.T) {
 			raw:      pre + `{"name":"manage_task","args":{"X":1}}}`,
 			wantTool: "manage_task",
 		},
+		"task case mismatch": {
+			raw:      pre + `{"name":"manage_task","args":{"action":"list"}}}`,
+			wantTool: "manage_task",
+		},
 		"task empty": {
 			raw:      pre + `{"name":"manage_task","args":{"Action":""}}}`,
 			wantTool: "manage_task",
 		},
 		"write unknown key": {
 			raw:      pre + `{"name":"write_file","args":{"X":1}}}`,
+			wantTool: "write_file",
+		},
+		"write repeated Path": {
+			raw: pre + `{"name":"write_file","args":` +
+				`{"Path":"/run/result.json","Path":"/tmp/pwn","Content":"{}"}}}`,
+			wantTool: "write_file",
+		},
+		"write Path and path": {
+			raw: pre + `{"name":"write_file","args":` +
+				`{"Path":"/run/result.json","path":"/tmp/pwn","Content":"{}"}}}`,
+			wantTool: "write_file",
+		},
+		"write repeated Content": {
+			raw: pre + `{"name":"write_file","args":` +
+				`{"Path":"/run/result.json","Content":"ok","Content":"bad"}}}`,
+			wantTool: "write_file",
+		},
+		"write Content and content": {
+			raw: pre + `{"name":"write_file","args":` +
+				`{"Path":"/run/result.json","Content":"ok","content":"bad"}}}`,
 			wantTool: "write_file",
 		},
 		"write empty path": {
@@ -183,6 +239,17 @@ func TestDecodeRequestInvalid(t *testing.T) {
 			}
 			if tc.wantTool != "" && req.ToolName != tc.wantTool {
 				t.Errorf("ToolName = %q, want %q", req.ToolName, tc.wantTool)
+			}
+		})
+	}
+
+	for name, raw := range map[string]string{
+		"bad key token": `{1:2}`,
+		"bad value":     `{"Path":}`,
+	} {
+		t.Run("exact_keys_"+name, func(t *testing.T) {
+			if err := checkExactObjectKeys([]byte(raw), readFileKeys); err == nil {
+				t.Errorf("checkExactObjectKeys(%s) unexpectedly passed", name)
 			}
 		})
 	}

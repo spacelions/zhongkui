@@ -1,3 +1,10 @@
+// permission.go decides whether one reviewer tool request stays within the
+// fixed scope of a review run. It allows only regular-file reads under the
+// permitted folders, shell commands rewritten through the run's confined
+// runner, listing or stopping the run's own background tasks, and writing
+// the finished result file. It reads no files itself: the caller checks paths
+// on disk first and passes the facts here.
+
 package check
 
 import "strings"

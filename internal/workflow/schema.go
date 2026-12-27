@@ -1,13 +1,20 @@
-// Package workflow holds zk's pure review workflow decisions, including the
-// versioned result form contracts and the combined permission and hand-in gate.
-// It performs no I/O and imports no outside-world package.
+// Package workflow holds zk's review rules that need no files, network, or
+// outside programs: given the facts of a step, it returns the decision.
+//
+// A reviewer finishes a review by handing in a structured JSON file (the
+// result form) that holds its verdict, new items that must change, answers
+// on earlier open items, and the review text. Pull request reviews also list
+// every acceptance criterion and whether a security review is needed.
+//
+// This file defines those result form types, embeds the two JSON Schema
+// files that describe them, and checks that a run's form settings are valid.
 package workflow
 
 import (
-	"bytes"
-	"encoding/json"
+	_ "embed"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"unicode"
 )
@@ -24,28 +31,11 @@ const (
 	ReceiptMarkerPrefix      = "<!-- zk:review-receipt:"
 )
 
-const (
-	schemaHeader = `{"$schema":"https://json-schema.org/draft/2020-12/schema",` +
-		`"type":"object","additionalProperties":false,`
-	schemaCommonProps = `"verdict":{"type":"string","enum":["changes needed",` +
-		`"nothing must change"]},"must_change":{"type":"array","items":{` +
-		`"type":"object","additionalProperties":false,"required":["number",` +
-		`"title"],"properties":{"number":{"type":"integer","minimum":1},` +
-		`"title":{"type":"string","minLength":1}}}},"earlier":{"type":"array",` +
-		`"items":{"type":"object","additionalProperties":false,"required":[` +
-		`"round","number","settled","why"],"properties":{"round":{"type":` +
-		`"integer","minimum":1},"number":{"type":"integer","minimum":1},` +
-		`"settled":{"type":"boolean"},"why":{"type":"string","minLength":1}}}},` +
-		`"text":{"type":"string","minLength":1,"maxLength":60000}`
-	schemaReviewExtra = `,"criteria":{"type":"array","items":{"type":"object",` +
-		`"additionalProperties":false,"required":["criterion","state","why"],` +
-		`"properties":{"criterion":{"type":"string","minLength":1},"state":{` +
-		`"type":"string","enum":["proved","not proved","after the merge",` +
-		`"not in this pull request"]},"why":{"type":"string","minLength":1}}}},` +
-		`"security_review":{"type":"object","additionalProperties":false,` +
-		`"required":["needed","why"],"properties":{"needed":{"type":"string",` +
-		`"enum":["yes","no","unsure"]},"why":{"type":"string","minLength":1}}}`
-)
+//go:embed review.schema.json
+var reviewSchemaJSON []byte
+
+//go:embed security.schema.json
+var securitySchemaJSON []byte
 
 // EarlierRef identifies one earlier open must-change item by round and number.
 type EarlierRef struct {
@@ -105,23 +95,15 @@ type SecurityAnswer struct {
 	Why    string `json:"why"`
 }
 
-// FormSchema returns the formatted JSON Schema for form and version.
+// FormSchema returns a copy of the embedded JSON Schema for form and version.
 func FormSchema(form string, version int) ([]byte, error) {
 	if err := checkFormContract(form, version); err != nil {
 		return nil, err
 	}
-	req := `"form","version","verdict","must_change","earlier","text"`
-	extra := ""
 	if form == FormReview {
-		req += `,"criteria","security_review"`
-		extra = schemaReviewExtra
+		return slices.Clone(reviewSchemaJSON), nil
 	}
-	raw := fmt.Sprintf(`%s"required":[%s],"properties":{"form":{"type":`+
-		`"string","const":%q},"version":{"type":"integer","const":%d},%s%s}}`,
-		schemaHeader, req, form, version, schemaCommonProps, extra)
-	var out bytes.Buffer
-	err := json.Indent(&out, []byte(raw), "", "  ")
-	return out.Bytes(), err
+	return slices.Clone(securitySchemaJSON), nil
 }
 
 // ValidateFormSpec checks that spec names a supported form and valid inputs.

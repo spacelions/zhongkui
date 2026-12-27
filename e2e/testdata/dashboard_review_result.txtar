@@ -1,8 +1,8 @@
-# SPA-283 AC5: both versioned result schemas (zk review v1 and zk security
-# review v1) are generated and enforced. Incomplete hand-ins, invalid forms,
-# and inconsistent verdicts are refused with an explanation so the reviewer can
-# correct them; the approved Content is written to the pinned result file and
-# validates after exit.
+# SPA-283 AC5: zk provides and enforces both versioned result forms (zk review
+# v1 and zk security review v1). When a reviewer tries to hand in an incomplete
+# or inconsistent form, the gate refuses it with a reason so the reviewer can
+# fix it; once valid, the exact approved content is saved to the result file
+# and passes validation after exit.
 
 # Part 1: verify both schemas and unsupported contract rejections.
 gatehook schema 'zk review' 1

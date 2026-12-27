@@ -1,3 +1,9 @@
+// gate.go implements the hidden "zk dashboard gate" helper that agy's hook
+// calls on every reviewer tool request. It loads the run's fixed policy file
+// from outside the checkout, reads one bounded request from standard input,
+// checks any file paths on disk, asks the workflow rules for a decision, and
+// writes agy's JSON reply to standard output without opening the database.
+
 package daemon
 
 import (

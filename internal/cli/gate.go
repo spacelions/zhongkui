@@ -1,3 +1,7 @@
+// gate.go wires the hidden "zk dashboard gate <policy>" command that agy's
+// hook runs before each reviewer tool call. It stays hidden from normal help
+// output and forwards standard input and output to daemon.Flow.Gate.
+
 package cli
 
 import (
