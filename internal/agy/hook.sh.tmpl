@@ -1,0 +1,19 @@
+#!/bin/sh
+# Small wrapper that agy runs before each reviewer tool call. It hands the
+# request on standard input to zk's gate and prints zk's reply. If zk is
+# missing, fails, or prints nothing, this script prints a refusal instead of
+# letting agy proceed unchecked.
+set -u
+deny='{"decision":"deny","reason":"zk gate failed to evaluate this tool request"}'
+if [ ! -x {{.ZKPath}} ]; then
+	printf '%s\n' "$deny"
+	exit 0
+fi
+if out=$({{.ZKPath}} dashboard gate {{.PolicyPath}} 2>/dev/null); then
+	case "$out" in
+	*[![:space:]]*) printf '%s\n' "$out" ;;
+	*) printf '%s\n' "$deny" ;;
+	esac
+else
+	printf '%s\n' "$deny"
+fi

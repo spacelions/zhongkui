@@ -64,7 +64,8 @@ type Options struct {
 	Stdout io.Writer
 	// Stderr receives logs.
 	Stderr io.Writer
-	// Stdin is what zk auth login reads its key from. Nil means empty input.
+	// Stdin is what zk auth login and the hidden gate read from. Nil means
+	// empty input.
 	Stdin io.Reader
 	// Verify is the flow behind zk verify.
 	Verify verify.Flow
@@ -113,7 +114,7 @@ func newRoot(opts Options) *cobra.Command {
 	root.AddCommand(newVerify(opts.Verify))
 	root.AddCommand(newVerdict(opts.Verdict))
 	root.AddCommand(newAuth(opts.Auth, opts.Stdin))
-	root.AddCommand(newDashboard(opts.Dashboard, opts.Daemon))
+	root.AddCommand(newDashboard(opts.Dashboard, opts.Daemon, opts.Stdin))
 	return root
 }
 

@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "zk security review (version 1)",
+  "description": "The structured result a reviewer hands in for a security review, listing the verdict, required changes, earlier open items, and the review text.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "form",
+    "version",
+    "verdict",
+    "must_change",
+    "earlier",
+    "text"
+  ],
+  "properties": {
+    "form": {
+      "type": "string",
+      "const": "zk security review"
+    },
+    "version": {
+      "type": "integer",
+      "const": 1
+    },
+    "verdict": {
+      "type": "string",
+      "enum": [
+        "changes needed",
+        "nothing must change"
+      ]
+    },
+    "must_change": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "number",
+          "title"
+        ],
+        "properties": {
+          "number": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "earlier": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "round",
+          "number",
+          "settled",
+          "why"
+        ],
+        "properties": {
+          "round": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "number": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "settled": {
+            "type": "boolean"
+          },
+          "why": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "text": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 60000
+    }
+  }
+}

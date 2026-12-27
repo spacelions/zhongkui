@@ -70,6 +70,12 @@
 // too: it keeps each entry as a file in $WORK/keychain and notes its
 // arguments, never a key, in $WORK/security.log.
 //
+// No script launches the real agy reviewer. A fake agy sits next to zk too: it
+// notes its arguments in $WORK/agy.log and drives the real gate hook on
+// scripted steps with agy's fail-open semantics when FAKE_AGY_STEPS is set.
+// The gatehook command renders real hook scripts and prints or validates
+// versioned result form schemas.
+//
 // Each script also gets copies of the repository's hk.pkl and, as
 // zhongkui.toml, of its .zhongkui/config.toml in $WORK, so that the titles
 // scripts run the real check through hk, and the scan scripts the real
@@ -87,6 +93,7 @@ package e2e_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -102,7 +109,10 @@ import (
 
 	"github.com/rogpeppe/go-internal/testscript"
 
+	"github.com/spacelions/zhongkui/internal/agy"
+	"github.com/spacelions/zhongkui/internal/daemon"
 	"github.com/spacelions/zhongkui/internal/testutil"
+	"github.com/spacelions/zhongkui/internal/workflow"
 )
 
 var (
@@ -145,6 +155,7 @@ func run(m *testing.M) int {
 		"gh":        testutil.FakeGh,
 		"security":  testutil.FakeSecurity,
 		"launchctl": testutil.FakeLaunchctl,
+		"agy":       testutil.FakeAgy,
 	} {
 		path := filepath.Join(binDir, name)
 		if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
@@ -253,6 +264,7 @@ func TestScripts(t *testing.T) {
 			"exitcode": exitCode,
 			"fakelint": fakeLint,
 			"fakenix":  fakeNix,
+			"gatehook": gateHook,
 			"github":   apiCommand("github"),
 			"linear":   apiCommand("linear"),
 			"sql":      runSQL,
@@ -476,5 +488,57 @@ func control(
 		ts.Fatalf("usage: %[1]s respond|respond-once status body | "+
 			"%[1]s redirect status location body | "+
 			"%[1]s answers file... | %[1]s requests | %[1]s stop", name)
+	}
+}
+
+// gateHook exercises the real hook renderer and versioned form schema or
+// validator from testscript.
+func gateHook(ts *testscript.TestScript, neg bool, args []string) {
+	if len(args) == 0 {
+		ts.Fatalf("usage: gatehook render|schema|validate ...")
+	}
+	switch args[0] {
+	case "render":
+		if neg || len(args) != 4 {
+			ts.Fatalf("usage: gatehook render out-hook zk-path policy-path")
+		}
+		script, err := agy.RenderHook(agy.HookConfig{
+			ZKPath:     ts.MkAbs(args[2]),
+			PolicyPath: ts.MkAbs(args[3]),
+		})
+		ts.Check(err)
+		ts.Check(os.WriteFile(ts.MkAbs(args[1]), script, 0o700))
+	case "schema":
+		if len(args) != 3 {
+			ts.Fatalf("usage: [!] gatehook schema form version")
+		}
+		ver, err := strconv.Atoi(args[2])
+		ts.Check(err)
+		schema, err := workflow.FormSchema(args[1], ver)
+		if neg {
+			if err == nil {
+				ts.Fatalf("FormSchema(%q, %d) unexpectedly succeeded",
+					args[1], ver)
+			}
+			return
+		}
+		ts.Check(err)
+		_, err = ts.Stdout().Write(append(schema, '\n'))
+		ts.Check(err)
+	case "validate":
+		if len(args) != 3 {
+			ts.Fatalf("usage: [!] gatehook validate policy-json result-json")
+		}
+		var policy daemon.GatePolicy
+		ts.Check(json.Unmarshal([]byte(ts.ReadFile(args[1])), &policy))
+		_, err := workflow.ValidateForm(policy.Form, []byte(ts.ReadFile(args[2])))
+		if neg && err == nil {
+			ts.Fatalf("ValidateForm unexpectedly accepted %s", args[2])
+		}
+		if !neg && err != nil {
+			ts.Fatalf("ValidateForm rejected %s: %v", args[2], err)
+		}
+	default:
+		ts.Fatalf("unknown gatehook subcommand %q", args[0])
 	}
 }

@@ -8,10 +8,10 @@ import (
 )
 
 // RunWithFakes is the body of a TestMain: it runs m's tests with FakeSecurity,
-// FakeGh and FakeLaunchctl first on PATH, so that not even a test that forgets
-// to fake one of them can run the real one, and returns the exit code. It
-// unsets WORK, which each test that uses a fake sets to a directory of its own.
-// When a fake cannot be put on PATH, it runs no test.
+// FakeGh, FakeLaunchctl and FakeAgy first on PATH, so that not even a test
+// that forgets to fake one of them can run the real one, and returns the exit
+// code. It unsets WORK, which each test that uses a fake sets to a directory
+// of its own. When a fake cannot be put on PATH, it runs no test.
 func RunWithFakes(m *testing.M) int {
 	dir, err := os.MkdirTemp("", "zk-fakes-")
 	if err != nil {
@@ -23,7 +23,8 @@ func RunWithFakes(m *testing.M) int {
 		}
 	}()
 	for name, script := range map[string]string{
-		"security": FakeSecurity, "gh": FakeGh, "launchctl": FakeLaunchctl,
+		"security": FakeSecurity, "gh": FakeGh,
+		"launchctl": FakeLaunchctl, "agy": FakeAgy,
 	} {
 		path := filepath.Join(dir, name)
 		if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
