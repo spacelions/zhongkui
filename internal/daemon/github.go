@@ -3,6 +3,8 @@ package daemon
 import (
 	"cmp"
 	"context"
+	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"time"
@@ -60,10 +62,30 @@ func (f Flow) askGitHub(
 	if err != nil {
 		return failed(err)
 	}
+	main, err := encodeMain(answer.Main)
 	return got{answers: []store.Answer{
 		store.PullRequestAnswer(toRows(answer.PullRequests)),
 		store.ChangeAnswer(githubRows(answer.Changes, w.asked)),
-	}, seen: answer.Seen}, nil
+	}, seen: answer.Seen, main: main}, err
+}
+
+// encodeMain encodes each repository's main metadata that has a known SHA.
+func encodeMain(
+	main map[string]github.RepositoryMain,
+) (map[string]json.RawMessage, error) {
+	encoded := map[string]json.RawMessage{}
+	var failed error
+	for repo, m := range main {
+		if m.SHA == "" {
+			continue
+		}
+		raw, err := json.Marshal(m)
+		encoded[repo], failed = raw, errors.Join(failed, err)
+	}
+	if len(encoded) == 0 {
+		return nil, failed
+	}
+	return encoded, failed
 }
 
 // toRows returns pull requests as the database takes them.

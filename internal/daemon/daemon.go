@@ -1,8 +1,10 @@
 // Package daemon is the flow behind zk dashboard run, the background service:
 // it asks Linear for the issues of the projects that zk follows, and GitHub for
 // the pull requests of its repositories, and keeps what they answer in zk's
-// database, internal/store, which zk dashboard reads. It only reads from both,
-// and it does not start or stop itself: zk dashboard does, through launchd.
+// database, internal/store, which zk dashboard reads. Alongside the two poll
+// loops, a single worker evaluates open pull requests and saves their review
+// decisions. The service only reads from both APIs, and it does not start or
+// stop itself: zk dashboard does, through launchd.
 //
 // Linear is asked every 2 minutes and GitHub every minute, each by a loop of
 // its own, so that one that gives no answer does not hold up the other. A loop
@@ -26,10 +28,10 @@ import (
 	"io"
 	"log/slog"
 	"os"
-	"slices"
 	"sync"
 	"time"
 
+	"github.com/spacelions/zhongkui/internal/daemon/pullrequest"
 	"github.com/spacelions/zhongkui/internal/github"
 	"github.com/spacelions/zhongkui/internal/linear"
 	"github.com/spacelions/zhongkui/internal/store"
@@ -110,10 +112,17 @@ func (f Flow) Run(ctx context.Context, stderr io.Writer) (err error) {
 		PID: os.Getpid(), Version: f.version, Started: started,
 	})
 	if err == nil {
-		err = run(ctx, []*loop{
-			{side: f.linearSide(), store: s, log: log, started: started},
-			{side: f.githubSide(), store: s, log: log, started: started},
-		})
+		wake := make(chan struct{}, 1)
+		lin := &loop{
+			side: f.linearSide(), store: s, log: log,
+			started: started, wake: wake,
+		}
+		hub := &loop{
+			side: f.githubSide(), store: s, log: log,
+			started: started, wake: wake,
+		}
+		worker := pullrequest.NewWorker(s, f.home, log, wake)
+		err = run(ctx, lin.run, hub.run, worker.Run)
 	}
 	if err != nil && ctx.Err() == nil {
 		log.Error("zk's database failed", "error", err)
@@ -122,169 +131,22 @@ func (f Flow) Run(ctx context.Context, stderr io.Writer) (err error) {
 	return nil
 }
 
-// run runs the loops until ctx is done, and ends them all when one fails.
-func run(ctx context.Context, loops []*loop) error {
+// run runs all background loops until ctx is done, ending the rest when one
+// fails.
+func run(
+	ctx context.Context, workers ...func(context.Context) error,
+) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	failed := make([]error, len(loops))
+	failed := make([]error, len(workers))
 	var wg sync.WaitGroup
-	for i, l := range loops {
+	for i, work := range workers {
 		wg.Go(func() {
-			if failed[i] = l.run(ctx); failed[i] != nil {
+			if failed[i] = work(ctx); failed[i] != nil {
 				cancel()
 			}
 		})
 	}
 	wg.Wait()
 	return errors.Join(failed...)
-}
-
-// side is one outside service, as a loop asks it.
-type side struct {
-	// name is that of the look's row, and title what people call the service.
-	name, title string
-	interval    time.Duration
-	// last picks the last look at it out of the state.
-	last func(store.State) store.Look
-	// keys returns the key of each thing of the service's that is followed.
-	keys func([]store.Followed) []string
-	// ask asks it for the look that is being made, after the one before.
-	ask func(
-		ctx context.Context, s store.Store, look, last store.Look,
-	) (got, error)
-}
-
-// got is what came of asking an outside service.
-type got struct {
-	answers []store.Answer
-	seen    map[string]string
-	// failure is why it gave no answer, or nil.
-	failure error
-}
-
-// loop asks one outside service, time after time.
-type loop struct {
-	side
-	store store.Store
-	log   *slog.Logger
-	// started is when this service did.
-	started time.Time
-	// wait is how long to leave between looks, when that is longer than usual.
-	wait time.Duration
-}
-
-// run takes turns until ctx is done or the database fails.
-func (l *loop) run(ctx context.Context) error {
-	for {
-		// What fails as the service stops is not a failure.
-		if err := l.turn(ctx); err != nil && ctx.Err() == nil {
-			return err
-		}
-		select {
-		case <-ctx.Done():
-			return nil
-		case <-time.After(pause):
-		}
-	}
-}
-
-// turn looks at what is to be done, and does it.
-func (l *loop) turn(ctx context.Context) error {
-	state, err := store.ReadState(ctx, l.store)
-	if err != nil {
-		return err
-	}
-	last := l.last(state)
-	now := time.Now().Round(0)
-	changed := !last.Service.Equal(l.started) ||
-		!slices.Equal(last.Following, state.Following)
-	// A last look in the future means that the clock was set back.
-	due := last.Asked.After(now) ||
-		now.Sub(last.Asked) >= max(l.wait, l.interval)
-	look := store.Look{
-		Service: l.started, Following: state.Following,
-		Answered: last.Answered, Until: last.Until,
-		// One that is followed again is looked at for the first time.
-		FollowedSince: stillFollowed(last.FollowedSince, l.keys(state.Following)),
-	}
-	switch {
-	case len(state.Following) == 0:
-		if !changed && !due {
-			return nil
-		}
-		look.Asked = now
-		// While a wait lasts, why stays for what is followed next.
-		if now.Before(last.Until) {
-			look.Failure, look.Redirected = last.Failure, last.Redirected
-		}
-	case now.Before(last.Until):
-		if !changed {
-			return nil
-		}
-		look.Failure, look.Redirected = last.Failure, last.Redirected
-		look.Seen = last.Seen
-	case changed || due:
-		look.Asked, look.Until = now, time.Time{}
-		return l.look(ctx, last, look)
-	default:
-		return nil
-	}
-	return l.store.KeepLook(ctx, l.name, look)
-}
-
-// look asks the outside service, and keeps what came of it. look is what is
-// written when it answers, but for what the answer holds.
-func (l *loop) look(ctx context.Context, last, look store.Look) error {
-	answer, err := l.ask(ctx, l.store, look, last)
-	// A look that was cut off writes and logs nothing.
-	if err != nil || ctx.Err() != nil {
-		return err
-	}
-	if answer.failure == nil {
-		look.Answered, look.Seen, l.wait = look.Asked, answer.seen, 0
-		look.FollowedSince = followedFrom(
-			look.FollowedSince, l.keys(look.Following), look.Asked,
-		)
-	} else {
-		look.Failure, look.Seen = answer.failure.Error(), last.Seen
-		// github.ErrRedirect is the same error, so this finds GitHub's too.
-		look.Redirected = errors.Is(answer.failure, linear.ErrRedirect)
-		look.Until = l.after(answer.failure)
-	}
-	err = l.store.KeepLook(ctx, l.name, look, answer.answers...)
-	if err != nil {
-		return err
-	}
-	switch {
-	case last.Failure == "" && look.Failure != "":
-		l.log.Warn(l.title+" gives no answer", "error", look.Failure)
-	case last.Failure != "" && look.Failure == "":
-		l.log.Info(l.title + " answers again")
-	}
-	return nil
-}
-
-// refusal is an error that gives the server's answer, as the clients return
-// for one.
-type refusal interface {
-	error
-	StatusCode() int
-	RetryAt() time.Time
-}
-
-// after returns when failure says to ask again, or the zero time, and then
-// makes the wait longer for a server that is asked too often or is broken.
-func (l *loop) after(failure error) time.Time {
-	refused, ok := errors.AsType[refusal](failure)
-	if !ok {
-		return time.Time{}
-	}
-	if at := refused.RetryAt(); !at.IsZero() {
-		return at
-	}
-	code := refused.StatusCode()
-	if code == tooManyRequests || code >= serverError {
-		l.wait = min(2*max(l.wait, l.interval), longestWait)
-	}
-	return time.Time{}
 }

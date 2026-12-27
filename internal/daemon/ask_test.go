@@ -231,3 +231,37 @@ func TestRepositoriesAndProjects(t *testing.T) {
 		t.Error(got, projects(all))
 	}
 }
+
+// TestAskDatabaseErrorsAndMain checks deterministic database read error paths
+// in askLinear and askGitHub, and that askGitHub encodes repository main
+// metadata when GitHub supplies it.
+func TestAskDatabaseErrorsAndMain(t *testing.T) {
+	home := t.TempDir()
+	apply(t, home,
+		`insert into issues values ('b', 'SPA-2', 'p', '', 'no JSON')`,
+		`insert into pull_requests values ('o/r', 1, '', 'no JSON')`)
+	api := testutil.NewFakeAPI(200, noIssues)
+	f := served(t, home, api, api)
+	s := opened(t, home)
+	if _, err := f.askLinear(t.Context(), s, followed, store.Look{}); err == nil {
+		t.Error("expected askLinear database error on corrupt issue")
+	}
+	if _, err := f.askGitHub(t.Context(), s, followed, store.Look{}); err == nil {
+		t.Error("expected askGitHub database error on corrupt pull request")
+	}
+
+	home2 := t.TempDir()
+	sha := strings.Repeat("a", 40)
+	mainAPI := testutil.NewFakeAPI(200, `{"data":{"repository":{`+
+		`"main":{"target":{"oid":"`+sha+`","settings":null},`+
+		`"rules":{"totalCount":0,"pageInfo":{"hasNextPage":false},"nodes":[]}},`+
+		`"open":{"pageInfo":{},"nodes":[]},`+
+		`"recent":{"pageInfo":{},"nodes":[]}}}}`)
+	f2 := served(t, home2, api, mainAPI)
+	s2 := opened(t, home2)
+	ans, err := f2.askGitHub(t.Context(), s2, followed, store.Look{})
+	if err != nil || ans.failure != nil || len(ans.main["o/r"]) == 0 ||
+		!strings.Contains(string(ans.main["o/r"]), sha) {
+		t.Fatalf("askGitHub main = %+v, err = %v", ans.main, err)
+	}
+}

@@ -1,0 +1,204 @@
+// This file turns stored pull request review decisions into display lines when
+// zk dashboard reads the store. It hides stale lines as soon as a pull request
+// gets a new head commit or its linked acceptance criteria change, and keeps
+// storage free of display state.
+
+package dashboard
+
+import (
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/spacelions/zhongkui/internal/assemble/issue"
+	assemblepr "github.com/spacelions/zhongkui/internal/assemble/pullrequest"
+	"github.com/spacelions/zhongkui/internal/linear"
+	"github.com/spacelions/zhongkui/internal/store"
+	"github.com/spacelions/zhongkui/internal/workflow"
+)
+
+// LineStatus is the display state of one review line shown under a pull
+// request.
+type LineStatus string
+
+// Display statuses for pull request review lines.
+const (
+	LineWaiting LineStatus = "waiting"
+	LineBlocked LineStatus = "blocked"
+)
+
+// ReviewLine is one read-time display line projected for a pull request.
+type ReviewLine struct {
+	HeadSHA  string
+	Criteria string
+	Role     string
+	Round    int
+	Vendor   string
+	Status   LineStatus
+	Reason   string
+	Since    time.Time
+	RetryAt  time.Time
+}
+
+// projectReviewLines projects current display lines for open pull requests
+// from stored review decisions, hiding stale lines immediately when a PR head
+// or unambiguously resolved criteria have changed.
+func projectReviewLines(
+	now time.Time,
+	reviews map[string]store.ReviewDecision,
+	pullRequests []PullRequest,
+	issues []linear.Issue,
+) map[string][]ReviewLine {
+	if len(reviews) == 0 || len(pullRequests) == 0 {
+		return nil
+	}
+	issuesByID := indexIssues(issues)
+	var out map[string][]ReviewLine
+	for _, pr := range pullRequests {
+		key := pr.Key()
+		dec, ok := reviews[key]
+		if !ok {
+			continue
+		}
+		lines := projectPRLines(now, dec, pr, issuesByID)
+		if len(lines) == 0 {
+			continue
+		}
+		if out == nil {
+			out = map[string][]ReviewLine{}
+		}
+		out[key] = lines
+	}
+	return out
+}
+
+func indexIssues(issues []linear.Issue) map[string][]linear.Issue {
+	byID := make(map[string][]linear.Issue, len(issues))
+	for _, i := range issues {
+		key := strings.ToUpper(i.Identifier)
+		byID[key] = append(byID[key], i)
+	}
+	return byID
+}
+
+func projectPRLines(
+	now time.Time,
+	dec store.ReviewDecision,
+	pr PullRequest,
+	issuesByID map[string][]linear.Issue,
+) []ReviewLine {
+	if dec.Skipped {
+		return nil
+	}
+	if dec.HeadSHA != "" && pr.HeadRefOID != "" && dec.HeadSHA != pr.HeadRefOID {
+		return nil
+	}
+	if dec.HasInput {
+		if criteria, ok := currentCriteria(pr.Title, issuesByID); ok &&
+			dec.Criteria != criteria {
+			return nil
+		}
+	}
+	if !dec.HasInput || dec.Path == "" {
+		return preStepLines(now, dec)
+	}
+	return roleLines(now, dec)
+}
+
+func currentCriteria(
+	title string, issuesByID map[string][]linear.Issue,
+) (string, bool) {
+	ref := assemblepr.ExtractIssueID(title)
+	switch ref.Kind {
+	case assemblepr.IssueNone, assemblepr.IssueSkip:
+		return "", true
+	case assemblepr.IssueFound:
+	}
+	matched := issuesByID[strings.ToUpper(ref.Identifier)]
+	if len(matched) != 1 {
+		return "", false
+	}
+	res, err := issue.ExtractCriteria(matched[0].Description)
+	if err != nil {
+		return "", false
+	}
+	return res.Text, true
+}
+
+func preStepLines(now time.Time, dec store.ReviewDecision) []ReviewLine {
+	if dec.WaitReason == "" {
+		return nil
+	}
+	status := LineWaiting
+	if hasAskAction(dec.Actions) || (!dec.HasInput && dec.WaitDue.IsZero()) {
+		status = LineBlocked
+	}
+	return []ReviewLine{{
+		HeadSHA:  dec.HeadSHA,
+		Criteria: dec.Criteria,
+		Role:     assemblepr.StepReview,
+		Vendor:   dec.Vendor,
+		Status:   status,
+		Reason:   dec.WaitReason,
+		Since:    waitSince(dec.WaitSince, "", now),
+		RetryAt:  dec.WaitDue,
+	}}
+}
+
+func roleLines(now time.Time, dec store.ReviewDecision) []ReviewLine {
+	actionByStep := make(map[string]store.ReviewAction, len(dec.Actions))
+	for _, a := range dec.Actions {
+		actionByStep[a.Step] = a
+	}
+	var lines []ReviewLine
+	for _, role := range []string{
+		assemblepr.StepReview, assemblepr.StepSecurityReview,
+	} {
+		act := actionByStep[role]
+		if act.Kind == "" || act.Kind == string(workflow.ActionDone) {
+			continue
+		}
+		if role == assemblepr.StepSecurityReview &&
+			act.Kind == string(workflow.ActionWait) {
+			continue
+		}
+		round := dec.PrimaryRound
+		if role == assemblepr.StepSecurityReview {
+			round = dec.SecurityRound
+		}
+		status, reason := LineWaiting, act.Reason
+		if act.Kind == string(workflow.ActionStart) {
+			reason = "waiting for a place"
+		}
+		if act.Kind == string(workflow.ActionAsk) {
+			status = LineBlocked
+		}
+		lines = append(lines, ReviewLine{
+			HeadSHA:  dec.HeadSHA,
+			Criteria: dec.Criteria,
+			Role:     role,
+			Round:    round,
+			Vendor:   dec.Vendor,
+			Status:   status,
+			Reason:   reason,
+			Since:    waitSince(dec.WaitSince, role, now),
+			RetryAt:  act.Due,
+		})
+	}
+	return lines
+}
+
+func hasAskAction(actions []store.ReviewAction) bool {
+	return slices.ContainsFunc(actions, func(a store.ReviewAction) bool {
+		return a.Kind == string(workflow.ActionAsk)
+	})
+}
+
+func waitSince(
+	m map[string]time.Time, key string, fallback time.Time,
+) time.Time {
+	if t := m[key]; !t.IsZero() {
+		return t
+	}
+	return fallback
+}
