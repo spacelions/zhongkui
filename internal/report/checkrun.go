@@ -2,6 +2,9 @@ package report
 
 import "strings"
 
+// ProtectedCheckName is the name of the protected-files check run on GitHub.
+const ProtectedCheckName = "Protected files"
+
 // CheckRun is the text of a check result that zk posts on GitHub: a title
 // of one line, and a summary in Markdown.
 type CheckRun struct {

@@ -78,7 +78,7 @@ func (f Flow) Run(ctx context.Context, head string) error {
 	touched := check.Protected(settings.Protected, changed)
 	text := report.ProtectedCheckRun(touched)
 	err = f.client.CreateCheckRun(ctx, f.repository, github.CheckRun{
-		Name:       "Protected files",
+		Name:       report.ProtectedCheckName,
 		HeadSHA:    sha,
 		Status:     "completed",
 		Conclusion: conclusion(touched),
