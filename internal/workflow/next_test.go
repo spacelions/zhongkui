@@ -221,3 +221,56 @@ func TestNextAnswerKindsAndUnknownDependency(t *testing.T) {
 		}
 	}
 }
+
+func TestNextOptionalPrerequisiteAndCycleGuard(t *testing.T) {
+	now := time.Date(2026, 12, 27, 14, 0, 0, 0, time.UTC)
+
+	// 3-step expense claim: receipt -> second check (if >$1000) -> pay.
+	steps := []Step{
+		{Name: "receipt", Kind: StepCheck},
+		{
+			Name:     "second check",
+			Kind:     StepTask,
+			After:    []string{"receipt"},
+			Question: "over $1000",
+		},
+		{Name: "pay", Kind: StepTask, After: []string{"second check"}},
+	}
+
+	// receipt=yes and over $1000=no -> second check is Done and pay Starts.
+	got := Next(steps, now, "claim-9:$400", map[string]Answer{
+		"receipt":    {Kind: AnswerYes},
+		"over $1000": {Kind: AnswerNo, Reason: "under limit"},
+	}, nil)
+	if len(got) != 3 ||
+		got[0].Kind != ActionDone ||
+		got[1].Kind != ActionDone ||
+		got[2].Kind != ActionStart {
+		t.Fatalf("optional dep skipped with receipt yes = %+v", got)
+	}
+
+	// receipt=wait and over $1000=no -> pay must still Wait (receipt unmet).
+	got = Next(steps, now, "claim-9:$400", map[string]Answer{
+		"receipt":    {Kind: AnswerWait, Reason: "receipt pending"},
+		"over $1000": {Kind: AnswerNo, Reason: "under limit"},
+	}, nil)
+	if len(got) != 3 ||
+		got[0].Kind != ActionWait ||
+		got[1].Kind != ActionWait ||
+		got[2].Kind != ActionWait {
+		t.Fatalf("optional dep skipped with receipt wait = %+v", got)
+	}
+
+	// Malformed cyclic After graph returns ActionWait without recursing forever.
+	cyclic := []Step{
+		{Name: "a", Kind: StepTask, After: []string{"b"}, Question: "qa"},
+		{Name: "b", Kind: StepTask, After: []string{"a"}, Question: "qb"},
+	}
+	got = Next(cyclic, now, "in", map[string]Answer{
+		"qa": {Kind: AnswerNo},
+		"qb": {Kind: AnswerNo},
+	}, nil)
+	if len(got) != 2 || got[0].Kind != ActionWait || got[1].Kind != ActionWait {
+		t.Fatalf("cyclic After graph = %+v, want ActionWait for both", got)
+	}
+}

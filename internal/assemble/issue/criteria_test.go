@@ -1,33 +1,10 @@
-package assemble
+package issue
 
 import (
 	"slices"
 	"strings"
 	"testing"
 )
-
-func TestExtractIssueID(t *testing.T) {
-	tests := []struct {
-		title string
-		want  IssueRef
-	}{
-		{"feat(cli)[SPA-283]: add rules", IssueRef{IssueFound, "SPA-283"}},
-		{"[WIP] fix(core)[spa-42]: lowercase", IssueRef{IssueFound, "SPA-42"}},
-		{"feat(a)[SPA-10]: also mentions [SPA-20]", IssueRef{IssueFound, "SPA-10"}},
-		{"feat(a)[A1-99]: alphanumeric team key", IssueRef{IssueFound, "A1-99"}},
-		{"docs(readme)[SPA-0]: no issue", IssueRef{IssueSkip, "SPA-0"}},
-		{"docs(readme)[SPA-00]: all zeros", IssueRef{IssueSkip, "SPA-00"}},
-		{"docs(readme)[SPA-0]: mentions [SPA-283]", IssueRef{IssueSkip, "SPA-0"}},
-		{"chore: no bracketed identifier at all", IssueRef{Kind: IssueNone}},
-		{"[not-an-issue] plain title", IssueRef{Kind: IssueNone}},
-	}
-	for _, tc := range tests {
-		if got := ExtractIssueID(tc.title); got != tc.want {
-			t.Errorf("ExtractIssueID(%q) = %+v, want %+v",
-				tc.title, got, tc.want)
-		}
-	}
-}
 
 func TestExtractCriteriaFormatsAndBoundaries(t *testing.T) {
 	desc := strings.Join([]string{

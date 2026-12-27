@@ -1,9 +1,9 @@
-// prround.go reconciles pull request review rounds, unsettled must-change
-// items and primary review security signals across stored runs and submitted
+// round.go reconciles pull request review rounds, unsettled must-change items
+// and primary review security signals across stored runs and submitted
 // reviews. Failures and cancellations consume no round, and a manual heading
 // alone neither settles findings nor triggers security review.
 
-package assemble
+package pullrequest
 
 import (
 	"cmp"
@@ -11,6 +11,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/spacelions/zhongkui/internal/check/gate"
 	"github.com/spacelions/zhongkui/internal/workflow"
 )
 
@@ -27,23 +28,6 @@ const (
 	ReviewFailed    ReviewState = "failed"
 	ReviewCancelled ReviewState = "cancelled"
 )
-
-// FindingRef identifies one earlier open must-change item by round and number.
-type FindingRef struct{ Round, Number int }
-
-// FindingItem is one must-change finding reported by a completed review.
-type FindingItem struct {
-	Number int
-	Title  string
-}
-
-// FindingSettlement records whether a later completed review settled an
-// earlier finding.
-type FindingSettlement struct {
-	Round, Number int
-	Settled       bool
-	Why           string
-}
 
 // SecuritySignal is the current primary review's answer on security review.
 type SecuritySignal string
@@ -70,8 +54,8 @@ type ReviewRun struct {
 	State               ReviewState
 	Started, Ended      time.Time
 	Reason, Verdict     string
-	MustChange          []FindingItem
-	Earlier             []FindingSettlement
+	MustChange          []gate.MustChange
+	Earlier             []gate.EarlierStatus
 	SecuritySignal      SecuritySignal
 	SecurityReason      string
 	Marker, Link        string
@@ -82,9 +66,8 @@ type ReviewRun struct {
 // recovered delivery links and primary security signals.
 type RoundPlan struct {
 	HighestCounted  int
-	WaitForPrimary  bool
 	NextRound       map[string]int
-	OpenFindings    map[string][]FindingRef
+	OpenFindings    map[string][]gate.EarlierRef
 	ManualRounds    map[string][]int
 	ReconciledLinks map[string]string
 	Signals         map[string]SecuritySignalAnswer
@@ -121,8 +104,7 @@ type roundLedger struct {
 // rounds once, assigns the shared next round per role, tracks unsettled
 // earlier items, and reports completed security signals on current.
 func ReconcileRounds(
-	current Input, primaryPlanned bool,
-	runs []ReviewRun, reviews []SubmittedReview,
+	current Input, runs []ReviewRun, reviews []SubmittedReview,
 ) RoundPlan {
 	reconciled, matched := reconcileReceipts(runs, reviews)
 	manualByRole, highestManual, counted := collectManualRounds(reviews, matched)
@@ -136,10 +118,13 @@ func ReconcileRounds(
 			l.committed[run.Input] = run.Round
 		}
 	}
-	nextRound, waitPrimary := l.assignNextRounds(current, primaryPlanned)
 	return RoundPlan{
-		l.highest, waitPrimary, nextRound, l.openFindings(),
-		manualByRole, reconciled, l.currentSignals(current),
+		HighestCounted:  l.highest,
+		NextRound:       l.assignNextRounds(current),
+		OpenFindings:    l.openFindings(),
+		ManualRounds:    manualByRole,
+		ReconciledLinks: reconciled,
+		Signals:         l.currentSignals(current),
 	}
 }
 
@@ -148,23 +133,21 @@ func isEffectiveCompleted(run ReviewRun, reconciled map[string]string) bool {
 	return run.State == ReviewCompleted || (run.State == ReviewPosting && ok)
 }
 
-func (l roundLedger) assignNextRounds(
-	current Input, primaryPlanned bool,
-) (map[string]int, bool) {
+func reviewTimestamp(r ReviewRun) time.Time {
+	if !r.Ended.IsZero() {
+		return r.Ended
+	}
+	return r.Started
+}
+
+func (l roundLedger) assignNextRounds(current Input) map[string]int {
 	r := cmp.Or(
 		l.committed[current], l.activeRound(current), l.retryRound(current),
 	)
-	if r > 0 {
-		return map[string]int{StepReview: r, StepSecurityReview: r}, false
+	if r == 0 {
+		r = l.highest + 1
 	}
-	if !primaryPlanned {
-		return map[string]int{StepSecurityReview: 1}, false
-	}
-	next := l.highest + 1
-	hasPrimary := slices.ContainsFunc(l.runs, func(run ReviewRun) bool {
-		return run.Role == StepReview && run.Input == current
-	})
-	return map[string]int{StepReview: next, StepSecurityReview: next}, !hasPrimary
+	return map[string]int{StepReview: r, StepSecurityReview: r}
 }
 
 func (l roundLedger) activeRound(current Input) int {
@@ -196,8 +179,8 @@ func (l roundLedger) retryRound(current Input) int {
 	return 0
 }
 
-func (l roundLedger) openFindings() map[string][]FindingRef {
-	out := map[string][]FindingRef{}
+func (l roundLedger) openFindings() map[string][]gate.EarlierRef {
+	out := map[string][]gate.EarlierRef{}
 	for _, role := range reviewRoles {
 		if list := l.openFindingsForRole(role); len(list) > 0 {
 			out[role] = list
@@ -206,7 +189,7 @@ func (l roundLedger) openFindings() map[string][]FindingRef {
 	return out
 }
 
-func (l roundLedger) openFindingsForRole(role string) []FindingRef {
+func (l roundLedger) openFindingsForRole(role string) []gate.EarlierRef {
 	var done []ReviewRun
 	for _, run := range l.runs {
 		if run.Role == role && isEffectiveCompleted(run, l.reconciled) {
@@ -214,23 +197,29 @@ func (l roundLedger) openFindingsForRole(role string) []FindingRef {
 		}
 	}
 	slices.SortFunc(done, func(a, b ReviewRun) int {
-		return cmp.Or(cmp.Compare(a.Round, b.Round), a.Ended.Compare(b.Ended),
-			a.Started.Compare(b.Started), cmp.Compare(a.ID, b.ID))
+		return cmp.Or(
+			reviewTimestamp(a).Compare(reviewTimestamp(b)),
+			a.Started.Compare(b.Started),
+			cmp.Compare(a.Round, b.Round),
+			cmp.Compare(a.ID, b.ID),
+		)
 	})
-	open := map[FindingRef]struct{}{}
+	open := map[gate.EarlierRef]struct{}{}
 	for _, run := range done {
 		for _, e := range run.Earlier {
-			if ref := (FindingRef{e.Round, e.Number}); e.Settled {
+			ref := gate.EarlierRef{Round: e.Round, Number: e.Number}
+			if e.Settled {
 				delete(open, ref)
 			} else {
 				open[ref] = struct{}{}
 			}
 		}
 		for _, it := range run.MustChange {
-			open[FindingRef{run.Round, it.Number}] = struct{}{}
+			ref := gate.EarlierRef{Round: run.Round, Number: it.Number}
+			open[ref] = struct{}{}
 		}
 	}
-	return slices.SortedFunc(maps.Keys(open), func(a, b FindingRef) int {
+	return slices.SortedFunc(maps.Keys(open), func(a, b gate.EarlierRef) int {
 		return cmp.Or(cmp.Compare(a.Round, b.Round), cmp.Compare(a.Number, b.Number))
 	})
 }

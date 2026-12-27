@@ -1,4 +1,4 @@
-package assemble
+package pullrequest
 
 import (
 	"slices"
@@ -6,7 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/spacelions/zhongkui/internal/check"
+	"github.com/spacelions/zhongkui/internal/assemble"
+	"github.com/spacelions/zhongkui/internal/check/gate"
 	"github.com/spacelions/zhongkui/internal/config"
 	"github.com/spacelions/zhongkui/internal/workflow"
 )
@@ -121,10 +122,10 @@ func TestEvaluateSecurityQuestion(t *testing.T) {
 	}
 }
 
-func TestDecidePRWorkflowEndToEnd(t *testing.T) {
+func TestDecideWorkflowEndToEnd(t *testing.T) {
 	now := time.Date(2026, 12, 27, 14, 0, 0, 0, time.UTC)
-	f := basePRFacts()
-	f.Settings.Content = validPRSettingsWithScanTOML
+	f := baseFacts()
+	f.Settings.Content = validSettingsWithScanTOML
 	f.CheckAttempts = []Attempt{
 		{
 			Kind: CheckRun, Name: "Lint", AppID: 15368,
@@ -136,19 +137,17 @@ func TestDecidePRWorkflowEndToEnd(t *testing.T) {
 		},
 	}
 
-	// 1. Cheap facts + CI pass, diff absent -> ActionNeed diff.
-	dec := DecidePR(now, f)
+	dec := Decide(now, f)
 	if len(dec.Actions) != 1 || dec.Actions[0].Kind != workflow.ActionNeed ||
 		dec.StepsReady {
 		t.Fatalf("missing diff = %+v, want ActionNeed", dec)
 	}
 
-	// 2. Auth code changed -> both review and security review start in order.
 	f.Diff = DiffFact{
-		Presence: Known, MainSHA: f.MainSHA, HeadSHA: f.HeadSHA,
-		MergeBase: f.MainSHA, ChangedFiles: []string{"internal/auth/key.go"},
+		Presence: assemble.Known, MainSHA: f.MainSHA, HeadSHA: f.HeadSHA,
+		ChangedFiles: []string{"internal/auth/key.go"},
 	}
-	dec = DecidePR(now, f)
+	dec = Decide(now, f)
 	if dec.Path != ScopeFull || !dec.StepsReady ||
 		len(dec.Actions) != 3 ||
 		dec.Actions[1].Kind != workflow.ActionStart ||
@@ -158,38 +157,34 @@ func TestDecidePRWorkflowEndToEnd(t *testing.T) {
 		t.Fatalf("auth PR = %+v", dec)
 	}
 
-	// 3. Docs-only PR skips reviews.
 	docsPR := f
 	docsPR.Diff.ChangedFiles = []string{"README.md"}
-	if d := DecidePR(now, docsPR); !d.Skipped ||
+	if d := Decide(now, docsPR); !d.Skipped ||
 		d.Path != ScopeSkip || d.Actions[0].Kind != workflow.ActionDone {
 		t.Fatalf("docs PR = %+v, want Skipped", d)
 	}
 
-	// 4. CI failing waits before diff fetch.
 	ciFail := f
 	ciFail.CheckAttempts = slices.Clone(f.CheckAttempts)
 	ciFail.CheckAttempts[0].Conclusion = "FAILURE"
-	ciFail.Diff = DiffFact{Presence: Absent}
-	if d := DecidePR(now, ciFail); d.Actions[0].Kind != workflow.ActionWait ||
+	ciFail.Diff = DiffFact{Presence: assemble.Absent}
+	if d := Decide(now, ciFail); d.Actions[0].Kind != workflow.ActionWait ||
 		d.StepsReady || !strings.Contains(d.WaitReason, "Lint") {
 		t.Fatalf("CI fail = %+v, want Wait on Lint", d)
 	}
 
-	// 5. Head commit change stops running reviews immediately.
 	oldInput := Input{Head: "oldsha", Detail: dec.Input.Detail}
 	headChanged := ciFail
 	headChanged.Runs = []ReviewRun{{
 		ID: "live-1", Role: StepReview, Round: 1, Input: oldInput,
 		State: ReviewRunning, Started: now,
 	}}
-	if d := DecidePR(now, headChanged); len(d.Actions) != 1 ||
+	if d := Decide(now, headChanged); len(d.Actions) != 1 ||
 		d.Actions[0].Kind != workflow.ActionStop ||
 		d.Actions[0].Reason != "head commit changed" {
 		t.Fatalf("head change stop = %+v", d)
 	}
 
-	// 6. Criteria change while both run stops both in step order.
 	critChanged := f
 	critChanged.Runs = []ReviewRun{
 		{
@@ -203,28 +198,25 @@ func TestDecidePRWorkflowEndToEnd(t *testing.T) {
 			State: ReviewRunning, Started: now,
 		},
 	}
-	if d := DecidePR(now, critChanged); len(d.Actions) != 2 ||
+	if d := Decide(now, critChanged); len(d.Actions) != 2 ||
 		d.Actions[0].RunID != "live-rev" ||
 		d.Actions[1].RunID != "live-sec" ||
 		d.Actions[0].Reason != "acceptance criteria changed" {
 		t.Fatalf("criteria change stops = %+v", d)
 	}
 
-	// 7. Ended (merged) PR stops live runs with merged reason.
 	merged := f
 	merged.State = "MERGED"
 	merged.Runs = []ReviewRun{{
 		ID: "live-1", Role: StepReview, Round: 1, Input: dec.Input,
 		State: ReviewRunning, Started: now,
 	}}
-	if d := DecidePR(now, merged); !d.Ended || len(d.Actions) != 1 ||
+	if d := Decide(now, merged); !d.Ended || len(d.Actions) != 1 ||
 		d.Actions[0].Kind != workflow.ActionStop ||
 		d.Actions[0].Reason != "pull request is merged" {
 		t.Fatalf("merged PR = %+v", d)
 	}
 
-	// 8. Reconciled posting primary with security=yes immediately starts 5b,
-	// while non-author receipt markers and PENDING reviews are ignored.
 	reconcilePR := f
 	reconcilePR.Diff.ChangedFiles = []string{"internal/plain/a.go"}
 	reconcilePR.Runs = []ReviewRun{{
@@ -236,37 +228,35 @@ func TestDecidePRWorkflowEndToEnd(t *testing.T) {
 		ID: "gh1", ViewerDidAuthor: true, State: "COMMENTED",
 		CommitOID: f.HeadSHA, URL: "https://gh/1",
 		Body: "**Round 1 review (Gemini)**\n" +
-			check.ReceiptMarkerPrefix + "mk1 -->",
+			gate.ReceiptMarkerPrefix + "mk1 -->",
 	}}
-	if d := DecidePR(now, reconcilePR); d.Actions[1].Kind != workflow.ActionDone ||
+	if d := Decide(now, reconcilePR); d.Actions[1].Kind != workflow.ActionDone ||
 		d.Actions[2].Kind != workflow.ActionStart {
 		t.Fatalf("reconciled posting = %+v", d)
 	}
 
-	// 8a. ViewerDidAuthor=false carrying a valid receipt marker is NOT matched.
 	forgedReceipt := reconcilePR
 	forgedReceipt.Reviews = []SubmittedReview{{
 		ID: "gh-other", ViewerDidAuthor: false, State: "COMMENTED",
 		CommitOID: f.HeadSHA, URL: "https://gh/other",
 		Body: "**Round 1 review (Gemini)**\n" +
-			check.ReceiptMarkerPrefix + "mk1 -->",
+			gate.ReceiptMarkerPrefix + "mk1 -->",
 	}}
-	if d := DecidePR(now, forgedReceipt); len(d.Rounds.ReconciledLinks) != 0 ||
+	if d := Decide(now, forgedReceipt); len(d.Rounds.ReconciledLinks) != 0 ||
 		d.Rounds.HighestCounted != 0 ||
 		d.Actions[1].Kind != workflow.ActionWait ||
 		d.Actions[2].Kind != workflow.ActionWait {
 		t.Fatalf("non-author receipt must not reconcile = %+v", d)
 	}
 
-	// 8b. State=PENDING is ignored for receipt matching and manual rounds.
 	pendingReceipt := reconcilePR
 	pendingReceipt.Reviews = []SubmittedReview{{
 		ID: "gh-pending", ViewerDidAuthor: true, State: "PENDING",
 		CommitOID: f.HeadSHA, URL: "https://gh/pending",
 		Body: "**Round 1 review (Gemini)**\n" +
-			check.ReceiptMarkerPrefix + "mk1 -->",
+			gate.ReceiptMarkerPrefix + "mk1 -->",
 	}}
-	if d := DecidePR(now, pendingReceipt); len(d.Rounds.ReconciledLinks) != 0 ||
+	if d := Decide(now, pendingReceipt); len(d.Rounds.ReconciledLinks) != 0 ||
 		d.Rounds.HighestCounted != 0 ||
 		d.Actions[1].Kind != workflow.ActionWait ||
 		d.Actions[2].Kind != workflow.ActionWait {
@@ -279,34 +269,33 @@ func TestDecidePRWorkflowEndToEnd(t *testing.T) {
 		CommitOID: f.HeadSHA, URL: "https://gh/pm",
 		Body: "**Round 3 review (Gemini)**\nDraft manual review",
 	}}
-	if d := DecidePR(now, pendingManual); d.Rounds.HighestCounted != 0 ||
+	if d := Decide(now, pendingManual); d.Rounds.HighestCounted != 0 ||
 		d.Rounds.NextRound[StepReview] != 1 ||
 		len(d.Rounds.ManualRounds) != 0 {
 		t.Fatalf("PENDING manual review must be ignored = %+v", d)
 	}
 
-	// 9. Non-ready Ask, Blocked and Legacy decisions.
 	askPR := f
 	askPR.Issue.Description = "no criteria"
-	if d := DecidePR(now, askPR); d.Actions[0].Kind != workflow.ActionAsk {
+	if d := Decide(now, askPR); d.Actions[0].Kind != workflow.ActionAsk {
 		t.Fatalf("ask PR = %+v, want ActionAsk", d)
 	}
 	forkPR := f
 	forkPR.Fork.Value = true
-	if d := DecidePR(now, forkPR); d.Actions[0].Kind != workflow.ActionWait {
+	if d := Decide(now, forkPR); d.Actions[0].Kind != workflow.ActionWait {
 		t.Fatalf("fork PR = %+v, want ActionWait", d)
 	}
 	legacyPR := f
 	legacyPR.Legacy = true
-	if d := DecidePR(now, legacyPR); !d.Legacy || len(d.Actions) != 0 {
+	if d := Decide(now, legacyPR); !d.Legacy || len(d.Actions) != 0 {
 		t.Fatalf("legacy PR = %+v, want Legacy with no actions", d)
 	}
 }
 
-func TestDecidePRToProjectLinesEarlyExitsAndAsk(t *testing.T) {
+func TestDecideEarlyExitsAndAsk(t *testing.T) {
 	t0 := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
 	t1 := t0.Add(2 * time.Minute)
-	f := basePRFacts()
+	f := baseFacts()
 	c1 := Input{
 		Head:   f.HeadSHA,
 		Detail: "## Acceptance criteria\n\n- **AC1:** works.",
@@ -318,84 +307,145 @@ func TestDecidePRToProjectLinesEarlyExitsAndAsk(t *testing.T) {
 		Started: t0, Ended: t0.Add(time.Minute), Link: "https://gh/r1",
 	}}
 
-	// 1. Old c1 completed + new head c2 with failed GitHub look -> hides c1.
 	ghFailC2 := f
 	ghFailC2.HeadSHA = c2SHA
-	ghFailC2.GitHubLook = LookStatus{
+	ghFailC2.GitHubLook = LookHealth{
 		Current: false, Failure: "GitHub 503", Until: t1.Add(time.Minute),
 	}
 	ghFailC2.Runs = completedC1
-	dec := DecidePR(t1, ghFailC2)
-	got := ProjectLines(t1, dec, ghFailC2.Runs, nil)
-	if len(got) != 1 || got[0].Status != LineWaiting ||
-		got[0].Verdict != "" || got[0].Reason != "GitHub 503" {
-		t.Fatalf("failed GitHub on c2 = %+v (dec=%+v)", got, dec)
+	dec := Decide(t1, ghFailC2)
+	if dec.HasInput || dec.Input.Head != c2SHA ||
+		len(dec.Actions) != 1 || dec.Actions[0].Kind != workflow.ActionWait ||
+		dec.WaitReason != "GitHub 503" {
+		t.Fatalf("failed GitHub on c2 = %+v", dec)
 	}
 
-	// 2. Old c1 completed + new head c2 with broken settings -> hides c1.
 	badCfgC2 := f
 	badCfgC2.HeadSHA = c2SHA
 	badCfgC2.Settings = SettingsFact{
-		Presence: Unavailable, Reason: "settings unreadable",
+		Presence: assemble.Unavailable, Reason: "settings unreadable",
 	}
 	badCfgC2.Runs = completedC1
-	dec = DecidePR(t1, badCfgC2)
-	got = ProjectLines(t1, dec, badCfgC2.Runs, nil)
-	if len(got) != 1 || got[0].Status != LineBlocked ||
-		got[0].Verdict != "" || got[0].Reason != "settings unreadable" {
-		t.Fatalf("broken settings on c2 = %+v", got)
+	dec = Decide(t1, badCfgC2)
+	if dec.HasInput || dec.Input.Head != c2SHA ||
+		len(dec.Actions) != 1 || dec.Actions[0].Kind != workflow.ActionWait ||
+		dec.WaitReason != "settings unreadable" {
+		t.Fatalf("broken settings on c2 = %+v", dec)
 	}
 
-	// 3. Old c1 completed + same head c1 with removed criteria (FactsAsk)
-	// -> hides c1 verdict and shows blocked question to the maintainer.
 	askC1 := f
 	askC1.Issue.Description = "## Summary\nCriteria removed."
 	askC1.Runs = completedC1
-	dec = DecidePR(t1, askC1)
-	got = ProjectLines(t1, dec, askC1.Runs, nil)
-	if len(got) != 1 || got[0].Status != LineBlocked ||
-		got[0].Verdict != "" || got[0].Link != "" {
-		t.Fatalf("FactsAsk must hide stale c1 verdict = %+v", got)
+	dec = Decide(t1, askC1)
+	if dec.HasInput || dec.Input.Head != f.HeadSHA ||
+		len(dec.Actions) != 1 || dec.Actions[0].Kind != workflow.ActionAsk {
+		t.Fatalf("FactsAsk on c1 = %+v", dec)
 	}
 
-	// 4. Old c1 completed + same head c1 with transient GitHub failure ->
-	// keeps c1 verdict & link visible.
 	ghFailC1 := f
-	ghFailC1.GitHubLook = LookStatus{
+	ghFailC1.GitHubLook = LookHealth{
 		Current: false, Failure: "GitHub 503", Until: t1.Add(time.Minute),
 	}
 	ghFailC1.Runs = completedC1
-	dec = DecidePR(t1, ghFailC1)
-	got = ProjectLines(t1, dec, ghFailC1.Runs, nil)
-	if len(got) != 1 || got[0].Status != LineCompleted ||
-		got[0].Verdict != "nothing must change" ||
-		got[0].Link != "https://gh/r1" {
-		t.Fatalf("transient GitHub on c1 must keep verdict = %+v", got)
+	dec = Decide(t1, ghFailC1)
+	if dec.HasInput || dec.Input.Head != f.HeadSHA ||
+		len(dec.Actions) != 1 || dec.Actions[0].Kind != workflow.ActionWait {
+		t.Fatalf("transient GitHub on c1 = %+v", dec)
 	}
 
-	// 5. Live ReviewRunning + FactsAsk -> keeps live running line visible.
-	liveAsk := askC1
-	liveAsk.Runs = []ReviewRun{{
-		ID: "r2", Role: StepReview, Round: 2, Vendor: "gemini",
-		Input: c1, State: ReviewRunning, Started: t0,
-	}}
-	dec = DecidePR(t1, liveAsk)
-	got = ProjectLines(t1, dec, liveAsk.Runs, nil)
-	if len(got) != 1 || got[0].Status != LineRunning || got[0].Round != 2 {
-		t.Fatalf("live running + FactsAsk = %+v", got)
-	}
-
-	// 6. confirmedStaleStops during Linear outage -> HasInput is false.
 	staleLinearDown := f
 	staleLinearDown.HeadSHA = c2SHA
-	staleLinearDown.LinearLook = LookStatus{Current: false, Failure: "502"}
+	staleLinearDown.LinearLook = LookHealth{Current: false, Failure: "502"}
 	staleLinearDown.Runs = []ReviewRun{{
 		ID: "r2", Role: StepReview, Round: 2, Vendor: "gemini",
 		Input: c1, State: ReviewRunning, Started: t0,
 	}}
-	dec = DecidePR(t1, staleLinearDown)
-	if dec.HasInput || len(dec.Actions) != 1 ||
+	dec = Decide(t1, staleLinearDown)
+	if dec.HasInput || dec.Input.Head != c2SHA || len(dec.Actions) != 1 ||
 		dec.Actions[0].Kind != workflow.ActionStop {
 		t.Fatalf("confirmedStaleStops during Linear outage = %+v", dec)
+	}
+}
+
+func TestDecideForcePushBackToEarlierInputFormAndSettlement(t *testing.T) {
+	t0 := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
+	f := baseFacts()
+	f.CheckAttempts = []Attempt{
+		{
+			Kind: CheckRun, Name: "Lint", AppID: 15368,
+			Status: "COMPLETED", Conclusion: "SUCCESS", CompletedAt: t0,
+		},
+		{
+			Kind: CheckRun, Name: "Protected files", AppID: 6324361,
+			Status: "COMPLETED", Conclusion: "SUCCESS", CompletedAt: t0,
+		},
+	}
+	f.Diff = DiffFact{
+		Presence: assemble.Known, MainSHA: f.MainSHA, HeadSHA: f.HeadSHA,
+		ChangedFiles: []string{"internal/plain/a.go"},
+	}
+	criteriaText := "## Acceptance criteria\n\n- **AC1:** works."
+	c1 := Input{Head: f.HeadSHA, Detail: criteriaText}
+	c2 := Input{
+		Head:   "cccccccccccccccccccccccccccccccccccccccc",
+		Detail: criteriaText,
+	}
+
+	f.Runs = []ReviewRun{
+		{
+			ID: "rev-r1", Role: StepReview, Round: 1, Input: c1,
+			State: ReviewCompleted, Started: t0, Ended: t0.Add(time.Minute),
+			SecuritySignal: SignalNo,
+		},
+		{
+			ID: "sec-r2", Role: StepSecurityReview, Round: 2, Input: c2,
+			State: ReviewCompleted, Started: t0.Add(2 * time.Minute),
+			Ended: t0.Add(3 * time.Minute),
+			MustChange: []gate.MustChange{
+				{Number: 1, Title: "Unsafe token check"},
+			},
+		},
+	}
+
+	dec := Decide(t0.Add(4*time.Minute), f)
+	wantOpen := []gate.EarlierRef{{Round: 2, Number: 1}}
+	if dec.Rounds.NextRound[StepSecurityReview] != 1 ||
+		!slices.Equal(dec.Rounds.OpenFindings[StepSecurityReview], wantOpen) ||
+		dec.Actions[1].Kind != workflow.ActionDone ||
+		dec.Actions[2].Kind != workflow.ActionStart {
+		t.Fatalf("force-push back to c1 = %+v", dec)
+	}
+
+	spec := gate.FormSpec{
+		Form:        gate.FormSecurityReview,
+		Version:     gate.FormVersion,
+		Reviewer:    "Gemini",
+		Round:       dec.Rounds.NextRound[StepSecurityReview],
+		EarlierOpen: dec.Rounds.OpenFindings[StepSecurityReview],
+	}
+	if err := gate.ValidateFormSpec(spec); err != nil {
+		t.Fatalf("ValidateFormSpec(reused round 1) failed: %v", err)
+	}
+	rawForm := `{"form":"zk security review","version":1,` +
+		`"verdict":"nothing must change","must_change":[],` +
+		`"earlier":[{"round":2,"number":1,"settled":true,` +
+		`"why":"Reverted change is absent on c1"}],` +
+		`"text":"**Round 1 security review (Gemini)**\n` +
+		`**Nothing must change**\nSettled."}`
+	res, err := gate.ValidateForm(spec, []byte(rawForm))
+	if err != nil {
+		t.Fatalf("ValidateForm(reused round 1) failed: %v", err)
+	}
+
+	f.Runs = append(f.Runs, ReviewRun{
+		ID: "sec-r1", Role: StepSecurityReview, Round: 1, Input: c1,
+		State: ReviewCompleted, Started: t0.Add(5 * time.Minute),
+		Ended:   t0.Add(6 * time.Minute),
+		Earlier: res.Earlier,
+	})
+	dec2 := Decide(t0.Add(7*time.Minute), f)
+	if len(dec2.Rounds.OpenFindings[StepSecurityReview]) != 0 ||
+		dec2.Actions[2].Kind != workflow.ActionDone {
+		t.Fatalf("after round-1 settlement = %+v", dec2)
 	}
 }

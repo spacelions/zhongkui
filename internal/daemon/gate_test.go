@@ -13,7 +13,7 @@ import (
 	"testing"
 
 	"github.com/spacelions/zhongkui/internal/agy"
-	"github.com/spacelions/zhongkui/internal/check"
+	"github.com/spacelions/zhongkui/internal/check/gate"
 )
 
 type gateFixture struct {
@@ -63,9 +63,9 @@ func newGateFixture(t *testing.T) gateFixture {
 		ConvOutRoot: f.convRoot,
 		TryScript:   f.tryScript,
 		ResultFile:  f.resultFile,
-		Form: check.FormSpec{
-			Form:     check.FormSecurityReview,
-			Version:  check.FormVersion,
+		Form: gate.FormSpec{
+			Form:     gate.FormSecurityReview,
+			Version:  gate.FormVersion,
 			Reviewer: "Gemini",
 			Round:    1,
 		},

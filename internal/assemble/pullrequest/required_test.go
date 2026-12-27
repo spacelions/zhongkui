@@ -1,4 +1,4 @@
-package assemble
+package pullrequest
 
 import (
 	"strings"
@@ -12,7 +12,7 @@ func TestEvaluateRequiredChecks(t *testing.T) {
 	t1 := time.Date(2026, 12, 27, 10, 0, 0, 0, time.UTC)
 	t2 := t1.Add(time.Minute)
 
-	if res := EvaluateRequiredChecks(nil, nil); !res.Passed || res.Waiting {
+	if res := EvaluateRequiredChecks(nil, nil); !res.Passed || res.Reason != "" {
 		t.Fatalf("empty required = %+v, want Passed", res)
 	}
 
@@ -62,7 +62,8 @@ func TestEvaluateRequiredChecksAppMatchingAndProtectedException(t *testing.T) {
 		Kind: CheckStatus, Name: "Lint", AppID: 15368,
 		State: "SUCCESS", CreatedAt: t1,
 	}}
-	if res := EvaluateRequiredChecks(req, statusOnly); res.Passed || !res.Waiting {
+	if res := EvaluateRequiredChecks(req, statusOnly); res.Passed ||
+		res.Reason == "" {
 		t.Fatalf("status context for app check = %+v, want Waiting", res)
 	}
 
@@ -70,7 +71,8 @@ func TestEvaluateRequiredChecksAppMatchingAndProtectedException(t *testing.T) {
 		Kind: CheckRun, Name: "Lint", AppID: 99999,
 		Status: "COMPLETED", Conclusion: "SUCCESS", CompletedAt: t1,
 	}}
-	if res := EvaluateRequiredChecks(req, wrongApp); res.Passed || !res.Waiting {
+	if res := EvaluateRequiredChecks(req, wrongApp); res.Passed ||
+		res.Reason == "" {
 		t.Fatalf("wrong app = %+v, want Waiting", res)
 	}
 
@@ -80,7 +82,7 @@ func TestEvaluateRequiredChecksAppMatchingAndProtectedException(t *testing.T) {
 		Status: "IN_PROGRESS", StartedAt: t1,
 	}}
 	if res := EvaluateRequiredChecks(protReq, protRunning); res.Passed ||
-		!res.Waiting {
+		res.Reason == "" {
 		t.Fatalf("running protected check = %+v, want Waiting", res)
 	}
 
@@ -126,7 +128,7 @@ func TestEvaluateRequiredChecksRerunsOrderingAndFailures(t *testing.T) {
 		{Kind: CheckStatus, Name: "ci/build", State: "PENDING", CreatedAt: t2},
 	}
 	if res := EvaluateRequiredChecks(anyReq, pendingStatus); res.Passed ||
-		!res.Waiting {
+		res.Reason == "" {
 		t.Fatalf("pending status = %+v, want Waiting", res)
 	}
 

@@ -3,7 +3,7 @@
 // names one, waits on queued or running reruns and unclear order, and lets the
 // Protected files check finish with a failure.
 
-package assemble
+package pullrequest
 
 import (
 	"cmp"
@@ -48,9 +48,8 @@ type Attempt struct {
 
 // RequiredCheckResult is the evaluation of main's required checks on a head.
 type RequiredCheckResult struct {
-	Passed  bool
-	Waiting bool
-	Reason  string
+	Passed bool
+	Reason string
 }
 
 // EvaluateRequiredChecks matches main's known required checks against observed
@@ -80,14 +79,12 @@ func evaluateOneCheck(
 	}
 	if len(matched) == 0 {
 		return RequiredCheckResult{
-			Waiting: true,
-			Reason:  fmt.Sprintf("waiting for required check %q", req.Name),
+			Reason: fmt.Sprintf("waiting for required check %q", req.Name),
 		}
 	}
 	for _, a := range matched {
 		if !isFinishedAttempt(a) {
 			return RequiredCheckResult{
-				Waiting: true,
 				Reason: fmt.Sprintf(
 					"waiting for required check %q to finish", req.Name,
 				),
@@ -100,7 +97,6 @@ func evaluateOneCheck(
 			return RequiredCheckResult{Passed: true}
 		}
 		return RequiredCheckResult{
-			Waiting: true,
 			Reason: fmt.Sprintf(
 				"required check %q has ambiguous attempt order", req.Name,
 			),
@@ -110,7 +106,6 @@ func evaluateOneCheck(
 		return RequiredCheckResult{Passed: true}
 	}
 	return RequiredCheckResult{
-		Waiting: true,
 		Reason: fmt.Sprintf(
 			"required check %q finished with %s",
 			req.Name, attemptOutcomeText(latest),

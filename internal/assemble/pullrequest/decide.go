@@ -1,13 +1,15 @@
-// prdecide.go defines the pull request review step list — CI first, then
-// review and, when needed, security review — and maps a pull request's facts
-// and GitHub reviews into the minimal workflow engine to produce one decision.
+// decide.go defines the pull request review step list — CI first, then review
+// and, when needed, security review — and maps a pull request's facts and
+// GitHub reviews into the minimal workflow engine to produce one decision.
 
-package assemble
+package pullrequest
 
 import (
 	"strings"
 	"time"
 
+	"github.com/spacelions/zhongkui/internal/assemble"
+	"github.com/spacelions/zhongkui/internal/assemble/issue"
 	"github.com/spacelions/zhongkui/internal/config"
 	"github.com/spacelions/zhongkui/internal/workflow"
 )
@@ -20,10 +22,10 @@ const (
 	QuestionSecurityReview = "the security needs a review"
 )
 
-// PullRequestSteps returns the ordered pull request workflow steps:
+// Steps returns the ordered pull request workflow steps:
 // CI (check), review (task after CI), and security review (task after CI
 // gated on QuestionSecurityReview).
-func PullRequestSteps() []workflow.Step {
+func Steps() []workflow.Step {
 	return []workflow.Step{
 		{Name: StepCI, Kind: workflow.StepCheck},
 		{Name: StepReview, Kind: workflow.StepTask, After: []string{StepCI}},
@@ -36,7 +38,7 @@ func PullRequestSteps() []workflow.Step {
 
 // SecurityQuestionInput holds the facts that answer QuestionSecurityReview.
 type SecurityQuestionInput struct {
-	Path                ChangeScope
+	Path                Scope
 	Rule                *config.Question
 	ChangedFiles        []string
 	AddedLines          []string
@@ -45,16 +47,18 @@ type SecurityQuestionInput struct {
 	PrimaryReason       string
 }
 
-// PRDecision is the complete pure workflow decision for one pull request.
-type PRDecision struct {
-	Legacy, Ended, Skipped, HasInput, StepsReady bool
-	Input                                        Input
-	Vendor, Model, WaitReason                    string
-	WaitDue                                      time.Time
-	Path                                         ChangeScope
-	Criteria                                     Fact[CriteriaResult]
-	Rounds                                       RoundPlan
-	Actions                                      []workflow.Action
+// Decision is the complete pure workflow decision for one pull request.
+type Decision struct {
+	Legacy, Ended, Skipped bool
+	HasInput, StepsReady   bool
+	Input                  Input
+	Vendor, Model          string
+	WaitReason             string
+	WaitDue                time.Time
+	Path                   Scope
+	Criteria               assemble.Fact[issue.CriteriaResult]
+	Rounds                 RoundPlan
+	Actions                []workflow.Action
 }
 
 // EvaluateSecurityQuestion answers "the security needs a review" as an OR of
@@ -136,21 +140,21 @@ func toWorkflowRuns(runs []ReviewRun) []workflow.Run {
 	return out
 }
 
-// DecidePR translates pull request observations into inputs for workflow.Next
+// Decide translates pull request observations into inputs for workflow.Next
 // and returns the complete pure decision for one pull request.
-func DecidePR(now time.Time, facts PRFacts) PRDecision {
-	steps, ev := PullRequestSteps(), EvaluatePRFacts(facts)
+func Decide(now time.Time, facts Facts) Decision {
+	steps, ev := Steps(), BuildFacts(facts)
 	if ev.Outcome == FactsEnded {
 		stops := workflow.Next(steps, now, "", nil, toWorkflowRuns(facts.Runs))
 		for i := range stops {
 			stops[i].Reason = ev.Reason
 		}
-		return PRDecision{
+		return Decision{
 			Ended: true, Actions: stops, WaitReason: ev.Reason,
 		}
 	}
 	if stops := confirmedStaleStops(steps, facts, ev); len(stops) > 0 {
-		return PRDecision{
+		return Decision{
 			Legacy: ev.Outcome == FactsLegacy, Input: ev.Input,
 			HasInput: ev.Outcome == FactsReady,
 			Vendor:   ev.Config.Roles.Acceptance.Vendor,
@@ -160,16 +164,16 @@ func DecidePR(now time.Time, facts PRFacts) PRDecision {
 		}
 	}
 	if ev.Outcome != FactsReady {
-		return nonReadyPRDecision(ev)
+		return nonReadyDecision(ev)
 	}
-	return decideReadyPR(now, facts, steps, ev)
+	return decideReady(now, facts, steps, ev)
 }
 
 func confirmedStaleStops(
-	steps []workflow.Step, facts PRFacts, ev FactsEvaluation,
+	steps []workflow.Step, facts Facts, ev FactsEvaluation,
 ) []workflow.Action {
 	headOK := facts.GitHubLook.Current && facts.HeadSHA != ""
-	critOK := ev.Criteria.Presence == Known
+	critOK := ev.Criteria.Presence == assemble.Known
 	var stops []workflow.Action
 	for _, r := range facts.Runs {
 		if r.State != ReviewRunning {
@@ -192,8 +196,8 @@ func confirmedStaleStops(
 	return stops
 }
 
-func nonReadyPRDecision(ev FactsEvaluation) PRDecision {
-	dec := PRDecision{
+func nonReadyDecision(ev FactsEvaluation) Decision {
+	dec := Decision{
 		Legacy: ev.Outcome == FactsLegacy, Skipped: ev.Outcome == FactsOptOut,
 		Input: ev.Input, Vendor: ev.Config.Roles.Acceptance.Vendor,
 		Model: ev.Config.Roles.Acceptance.Model, WaitReason: ev.Reason,
@@ -214,10 +218,10 @@ func nonReadyPRDecision(ev FactsEvaluation) PRDecision {
 	return dec
 }
 
-func decideReadyPR(
-	now time.Time, facts PRFacts, steps []workflow.Step, ev FactsEvaluation,
-) PRDecision {
-	dec := PRDecision{
+func decideReady(
+	now time.Time, facts Facts, steps []workflow.Step, ev FactsEvaluation,
+) Decision {
+	dec := Decision{
 		Input: ev.Input, HasInput: true,
 		Vendor:   ev.Config.Roles.Acceptance.Vendor,
 		Model:    ev.Config.Roles.Acceptance.Model,
@@ -235,13 +239,13 @@ func decideReadyPR(
 		dec.WaitReason = c.Reason
 		return dec
 	}
-	diff, needAct, ok := RequirePRDiff(facts)
+	diff, needAct, ok := RequireDiff(facts)
 	if !ok {
 		dec.Actions = []workflow.Action{needAct}
 		dec.WaitReason, dec.WaitDue = needAct.Reason, needAct.Due
 		return dec
 	}
-	dec.Path = ClassifyChanges(ev.Config.Protected, diff.ChangedFiles)
+	dec.Path = ClassifyScope(ev.Config.Protected, diff.ChangedFiles)
 	if dec.Path == ScopeSkip {
 		dec.Skipped, dec.WaitReason = true, "unprotected documentation only"
 		dec.Actions = []workflow.Action{{
@@ -250,7 +254,7 @@ func decideReadyPR(
 		return dec
 	}
 	dec.StepsReady = true
-	rounds := ReconcileRounds(ev.Input, true, facts.Runs, facts.Reviews)
+	rounds := ReconcileRounds(ev.Input, facts.Runs, facts.Reviews)
 	dec.Rounds = rounds
 	primary := rounds.Signals[StepReview]
 	secAns := EvaluateSecurityQuestion(SecurityQuestionInput{

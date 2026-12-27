@@ -1,33 +1,16 @@
-// criteria.go reads the first bracketed issue identifier from a pull request's
-// title and extracts the standalone Acceptance criteria section from an
-// issue's description. Missing, empty, duplicated or ambiguous sections return
-// an error instead of guessing.
-
-package assemble
+// Package issue parses issue descriptions into structured facts with zero I/O.
+//
+// criteria.go extracts the standalone Acceptance criteria section and its
+// numbered AC identifiers from an issue description, rejecting missing, empty,
+// duplicated or ambiguous sections instead of guessing.
+package issue
 
 import (
-	"cmp"
 	"errors"
 	"fmt"
 	"regexp"
 	"strings"
 )
-
-// IssueRefKind classifies a PR title's issue reference.
-type IssueRefKind string
-
-// Possible issue reference outcomes from ExtractIssueID.
-const (
-	IssueNone  IssueRefKind = "none"
-	IssueSkip  IssueRefKind = "skip"
-	IssueFound IssueRefKind = "found"
-)
-
-// IssueRef is the first bracketed issue reference extracted from a PR title.
-type IssueRef struct {
-	Kind       IssueRefKind
-	Identifier string
-}
 
 // CriteriaResult holds the extracted Acceptance criteria section of an issue.
 type CriteriaResult struct {
@@ -37,7 +20,6 @@ type CriteriaResult struct {
 }
 
 var (
-	issueTitlePattern = regexp.MustCompile(`\[([A-Za-z][A-Za-z0-9]*)-([0-9]+)\]`)
 	atxHeadingPattern = regexp.MustCompile(`^ {0,3}(#{1,6})[ \t]+(.+?)\s*$`)
 	listEntryPattern  = regexp.MustCompile(
 		`^(?:[*+-]|[0-9]+[.)])[ \t]+(?:\[[ xX]\][ \t]+)?(.*)$`,
@@ -45,74 +27,13 @@ var (
 	acTokenPattern = regexp.MustCompile(`(?i)^AC([1-9][0-9]*)(.*)$`)
 )
 
-// ExtractIssueID returns the first bracketed issue ID ([SPA-0] skips).
-func ExtractIssueID(title string) IssueRef {
-	m := issueTitlePattern.FindStringSubmatch(title)
-	if m == nil {
-		return IssueRef{Kind: IssueNone}
-	}
-	id := strings.ToUpper(m[1]) + "-" + m[2]
-	if strings.Trim(m[2], "0") == "" {
-		return IssueRef{Kind: IssueSkip, Identifier: id}
-	}
-	return IssueRef{Kind: IssueFound, Identifier: id}
-}
-
-// ResolvePRCriteria resolves the title's issue ref and extracts its criteria.
-func ResolvePRCriteria(
-	title string, linearLook LookStatus, issue LinkedIssueFact,
-) (IssueRef, Fact[CriteriaResult], FactsOutcome) {
-	ref := ExtractIssueID(title)
-	if ref.Kind != IssueFound {
-		return ref, Fact[CriteriaResult]{Presence: Known}, FactsReady
-	}
-	fact := Fact[CriteriaResult]{
-		Presence: Unavailable, Value: CriteriaResult{HasIssue: true},
-	}
-	if !linearLook.Current {
-		fact.Reason = cmp.Or(linearLook.Failure, "waiting for current Linear poll")
-		fact.Due = linearLook.Until
-		return ref, fact, FactsWait
-	}
-	if out, stop := checkPRIssueFact(ref.Identifier, issue, &fact); stop {
-		return ref, fact, out
-	}
-	res, err := ExtractCriteria(issue.Description)
-	if err != nil {
-		fact.Reason = fmt.Sprintf("linked issue %s: %s", ref.Identifier, err)
-		return ref, fact, FactsAsk
-	}
-	return ref, Fact[CriteriaResult]{Presence: Known, Value: res}, FactsReady
-}
-
-func checkPRIssueFact(
-	id string, issue LinkedIssueFact, fact *Fact[CriteriaResult],
-) (FactsOutcome, bool) {
-	switch {
-	case issue.Presence == Absent:
-		fact.Presence = Absent
-		fact.Reason = "linked issue " + id + " was not found in followed projects"
-	case issue.Presence != Known:
-		fact.Reason = cmp.Or(issue.Reason, "linked issue "+id+" is unreadable")
-		return FactsWait, true
-	case issue.Ambiguous:
-		fact.Reason = "linked issue " + id +
-			" matched multiple issues in followed projects"
-	case len(issue.TruncatedLists) > 0:
-		fact.Reason = "Linear truncated " +
-			strings.Join(issue.TruncatedLists, ", ") + " for " + id
-	default:
-		return FactsReady, false
-	}
-	return FactsBlocked, true
-}
-
 type sectionSpan struct {
 	start, end, level int
 	intro             string
 }
 
-// ExtractCriteria finds the Acceptance criteria section outside code fences.
+// ExtractCriteria finds the standalone Acceptance criteria heading or bold
+// label outside code fences and extracts its exact text and numbered AC IDs.
 func ExtractCriteria(description string) (CriteriaResult, error) {
 	lines := strings.Split(strings.ReplaceAll(description, "\r\n", "\n"), "\n")
 	spans := findCriteriaSpans(lines)

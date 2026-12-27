@@ -1,11 +1,11 @@
-package check
+package gate
 
 import (
 	"strings"
 	"testing"
 )
 
-func TestDecideGate(t *testing.T) {
+func TestDecide(t *testing.T) {
 	scope := PermissionScope{
 		TryScript:      "/run/try.sh",
 		AllowCheckout:  true,
@@ -14,7 +14,7 @@ func TestDecideGate(t *testing.T) {
 		AllowHandIn:    true,
 	}
 
-	readDec := DecideGate(GateInput{
+	readDec := Decide(Input{
 		Scope: scope,
 		Tool: ToolRequest{
 			Kind: ToolRead, ReadRoot: RootCheckout,
@@ -25,7 +25,7 @@ func TestDecideGate(t *testing.T) {
 		t.Fatalf("read decision = %+v, want allow", readDec)
 	}
 
-	cmdDec := DecideGate(GateInput{
+	cmdDec := Decide(Input{
 		Scope: scope,
 		Tool: ToolRequest{
 			Kind: ToolCommand, CommandLine: "go test ./...",
@@ -36,7 +36,7 @@ func TestDecideGate(t *testing.T) {
 		t.Fatalf("command decision = %+v, want rewrite", cmdDec)
 	}
 
-	deniedWrite := DecideGate(GateInput{
+	deniedWrite := Decide(Input{
 		Scope:         scope,
 		Tool:          ToolRequest{Kind: ToolHandIn},
 		Form:          securitySpec(),
@@ -46,7 +46,7 @@ func TestDecideGate(t *testing.T) {
 		t.Fatalf("unpinned write decision = %+v, want deny", deniedWrite)
 	}
 
-	badHandIn := DecideGate(GateInput{
+	badHandIn := Decide(Input{
 		Scope: scope,
 		Tool: ToolRequest{
 			Kind: ToolHandIn, HandInTargetMatch: true,
@@ -59,7 +59,7 @@ func TestDecideGate(t *testing.T) {
 		t.Fatalf("bad hand-in = %+v, want deny with form reason", badHandIn)
 	}
 
-	goodHandIn := DecideGate(GateInput{
+	goodHandIn := Decide(Input{
 		Scope: scope,
 		Tool: ToolRequest{
 			Kind: ToolHandIn, HandInTargetMatch: true,

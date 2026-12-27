@@ -2,7 +2,7 @@
 // documents or full review scope, and checks mechanical question scan rules
 // against changed paths and case-sensitive added lines.
 
-package assemble
+package pullrequest
 
 import (
 	"slices"
@@ -12,16 +12,16 @@ import (
 	"github.com/spacelions/zhongkui/internal/config"
 )
 
-// ChangeScope classifies how a pull request's changed files should be reviewed.
-type ChangeScope string
+// Scope classifies how a pull request's changed files should be reviewed.
+type Scope string
 
 const (
 	// ScopeSkip skips reviews when all changed paths are unprotected docs.
-	ScopeSkip ChangeScope = "skip"
+	ScopeSkip Scope = "skip"
 	// ScopeProtectedDocs uses protected-document review instructions alone.
-	ScopeProtectedDocs ChangeScope = "protected_documents"
+	ScopeProtectedDocs Scope = "protected_documents"
 	// ScopeFull uses the full review path.
-	ScopeFull ChangeScope = "full"
+	ScopeFull Scope = "full"
 )
 
 var documentationPatterns = []string{
@@ -30,13 +30,13 @@ var documentationPatterns = []string{
 	"docs/**",
 }
 
-// ClassifyChanges classifies changedFiles using main's protected lists.
+// ClassifyScope classifies changedFiles using main's protected lists.
 // Unprotected documentation alone (README.md, AGENTS.md, docs/) returns
 // ScopeSkip. Protected documents alone return ScopeProtectedDocs. Any
 // protected non-document file or ordinary code file returns ScopeFull.
-func ClassifyChanges(
+func ClassifyScope(
 	protected config.Protected, changedFiles []string,
-) ChangeScope {
+) Scope {
 	if len(changedFiles) == 0 {
 		return ScopeFull
 	}

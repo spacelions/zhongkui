@@ -1,4 +1,4 @@
-package check
+package gate
 
 import (
 	"encoding/json"
@@ -141,6 +141,28 @@ func TestValidateFormValid(t *testing.T) {
 		`"text":"**Round 1 review (Gemini)**\n**Nothing must change**\nDone"}`
 	if _, err := ValidateForm(unnum, []byte(rawUnnum)); err != nil {
 		t.Fatalf("unnumbered review rejected: %v", err)
+	}
+
+	// Returning to an earlier committed input reuses its lower round number
+	// while still accounting for open findings and manual rounds from higher
+	// rounds (round > spec.Round is valid; round == spec.Round is refused).
+	reusedLowerRound := FormSpec{
+		Form:         FormSecurityReview,
+		Version:      FormVersion,
+		Reviewer:     "Gemini",
+		Round:        1,
+		EarlierOpen:  []EarlierRef{{Round: 2, Number: 1}},
+		ManualRounds: []int{3},
+	}
+	rawReused := `{"form":"zk security review","version":1,` +
+		`"verdict":"nothing must change","must_change":[],` +
+		`"earlier":[` +
+		`{"round":2,"number":1,"settled":true,"why":"Fixed on c1"},` +
+		`{"round":3,"number":1,"settled":true,"why":"Manual note settled"}],` +
+		`"text":"**Round 1 security review (Gemini)**\n` +
+		`**Nothing must change**\nSettled."}`
+	if _, err := ValidateForm(reusedLowerRound, []byte(rawReused)); err != nil {
+		t.Fatalf("higher earlier/manual round rejected: %v", err)
 	}
 }
 

@@ -1,17 +1,16 @@
-// prreceipt.go parses zk receipt markers and viewer-authored manual review
+// receipt.go parses zk receipt markers and viewer-authored manual review
 // headings from submitted GitHub pull request reviews, and matches lost
 // posting replies back to their stored runs.
 
-package assemble
+package pullrequest
 
 import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 	"unicode"
 
-	"github.com/spacelions/zhongkui/internal/check"
+	"github.com/spacelions/zhongkui/internal/check/gate"
 )
 
 const receiptTagSuffix = "-->"
@@ -26,9 +25,8 @@ var (
 // SubmittedReview is one GitHub pull request review inspected during round
 // and delivery reconciliation.
 type SubmittedReview struct {
-	ID, Author, State, Body, CommitOID, URL string
-	ViewerDidAuthor                         bool
-	SubmittedAt                             time.Time
+	ID, State, Body, CommitOID, URL string
+	ViewerDidAuthor                 bool
 }
 
 // ManualHeading is the parsed opening line of a manually posted PR review.
@@ -45,11 +43,11 @@ func ExtractReceiptMarker(body string) string {
 		return ""
 	}
 	end := len(s) - len(receiptTagSuffix)
-	idx := strings.LastIndex(s[:end], check.ReceiptMarkerPrefix)
+	idx := strings.LastIndex(s[:end], gate.ReceiptMarkerPrefix)
 	if idx < 0 {
 		return ""
 	}
-	inner := strings.TrimSpace(s[idx+len(check.ReceiptMarkerPrefix) : end])
+	inner := strings.TrimSpace(s[idx+len(gate.ReceiptMarkerPrefix) : end])
 	if inner == "" || strings.ContainsAny(inner, " \t\r\n<>") {
 		return ""
 	}

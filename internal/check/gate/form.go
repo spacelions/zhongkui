@@ -5,7 +5,7 @@
 // character limit, no forged zk receipt marker, and the expected opening
 // heading lines.
 
-package check
+package gate
 
 import (
 	"bytes"
@@ -160,7 +160,7 @@ func validateEarlier(spec FormSpec, items []EarlierStatus) error {
 	}
 	seen := map[EarlierRef]struct{}{}
 	for i, item := range items {
-		if item.Round < 1 || item.Round >= spec.Round ||
+		if item.Round < 1 || item.Round == spec.Round ||
 			item.Number < 1 || strings.TrimSpace(item.Why) == "" {
 			return fmt.Errorf("earlier[%d]: invalid round, number or why", i)
 		}

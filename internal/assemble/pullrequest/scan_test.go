@@ -1,4 +1,4 @@
-package assemble
+package pullrequest
 
 import (
 	"strings"
@@ -7,7 +7,7 @@ import (
 	"github.com/spacelions/zhongkui/internal/config"
 )
 
-func TestClassifyChanges(t *testing.T) {
+func TestClassifyScope(t *testing.T) {
 	protected := config.Protected{
 		Documents: []string{"AGENTS.md", "docs/workflow/**"},
 		Files:     []string{".zhongkui/**", "**/.gitattributes", "flake.nix"},
@@ -16,7 +16,7 @@ func TestClassifyChanges(t *testing.T) {
 		name      string
 		protected config.Protected
 		changed   []string
-		want      ChangeScope
+		want      Scope
 	}{
 		{
 			name:      "empty changed list takes full scope",
@@ -75,8 +75,8 @@ func TestClassifyChanges(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := ClassifyChanges(tc.protected, tc.changed); got != tc.want {
-				t.Errorf("ClassifyChanges = %q, want %q", got, tc.want)
+			if got := ClassifyScope(tc.protected, tc.changed); got != tc.want {
+				t.Errorf("ClassifyScope = %q, want %q", got, tc.want)
 			}
 		})
 	}

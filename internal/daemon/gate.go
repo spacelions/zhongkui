@@ -20,22 +20,22 @@ import (
 	"strings"
 
 	"github.com/spacelions/zhongkui/internal/agy"
-	"github.com/spacelions/zhongkui/internal/check"
+	"github.com/spacelions/zhongkui/internal/check/gate"
 )
 
 // GatePolicy is the fixed per-run permission and result-form policy written
 // outside the checkout and passed to the hidden gate helper.
 type GatePolicy struct {
-	RunID        string         `json:"run_id"`
-	CheckoutDir  string         `json:"checkout_dir"`
-	MaterialDir  string         `json:"material_dir"`
-	OutputDir    string         `json:"output_dir,omitempty"`
-	ConvOutRoot  string         `json:"conversation_output_root,omitempty"`
-	Conversation string         `json:"conversation_id,omitempty"`
-	OwnedTasks   []string       `json:"owned_tasks,omitempty"`
-	TryScript    string         `json:"try_script"`
-	ResultFile   string         `json:"result_file"`
-	Form         check.FormSpec `json:"form"`
+	RunID        string        `json:"run_id"`
+	CheckoutDir  string        `json:"checkout_dir"`
+	MaterialDir  string        `json:"material_dir"`
+	OutputDir    string        `json:"output_dir,omitempty"`
+	ConvOutRoot  string        `json:"conversation_output_root,omitempty"`
+	Conversation string        `json:"conversation_id,omitempty"`
+	OwnedTasks   []string      `json:"owned_tasks,omitempty"`
+	TryScript    string        `json:"try_script"`
+	ResultFile   string        `json:"result_file"`
+	Form         gate.FormSpec `json:"form"`
 }
 
 // Gate evaluates one bounded agy PreToolUse request from stdin against the
@@ -57,30 +57,30 @@ func (Flow) Gate(
 	}
 	req, err := agy.DecodeRequest(raw)
 	if err != nil {
-		return emitDecision(policy, req, check.ToolOther,
-			check.GateDecision{
-				Kind: check.PermissionDeny, Reason: err.Error(),
+		return emitDecision(policy, req, gate.ToolOther,
+			gate.Decision{
+				Kind: gate.PermissionDeny, Reason: err.Error(),
 			}, stdout)
 	}
 	in := buildGateInput(policy, req)
 	return emitDecision(
-		policy, req, in.Tool.Kind, check.DecideGate(in), stdout,
+		policy, req, in.Tool.Kind, gate.Decide(in), stdout,
 	)
 }
 
 func emitDecision(
-	policy GatePolicy, req agy.HookRequest, action check.ToolKind,
-	decision check.GateDecision, stdout io.Writer,
+	policy GatePolicy, req agy.HookRequest, action gate.ToolKind,
+	decision gate.Decision, stdout io.Writer,
 ) error {
 	spec := agy.ResponseSpec{Kind: agy.ResponseDeny, Reason: decision.Reason}
 	switch decision.Kind {
-	case check.PermissionAllow:
+	case gate.PermissionAllow:
 		spec = agy.ResponseSpec{Kind: agy.ResponseAllow}
-	case check.PermissionRewrite:
+	case gate.PermissionRewrite:
 		spec = agy.ResponseSpec{
 			Kind: agy.ResponseRewrite, TryScript: decision.TryScript,
 		}
-	case check.PermissionDeny:
+	case gate.PermissionDeny:
 	}
 	resp, err := agy.BuildResponse(req, spec)
 	if err == nil {
@@ -153,7 +153,7 @@ func validateGatePolicy(p GatePolicy) error {
 		(p.ConvOutRoot != "" && !validPolicyPath(p.ConvOutRoot)) {
 		return errors.New("gate policy output roots must be absolute paths")
 	}
-	return check.ValidateFormSpec(p.Form)
+	return gate.ValidateFormSpec(p.Form)
 }
 
 func validPolicyPath(path string) bool {
@@ -161,33 +161,33 @@ func validPolicyPath(path string) bool {
 		filepath.Clean(path) != "/"
 }
 
-func buildGateInput(policy GatePolicy, req agy.HookRequest) check.GateInput {
-	scope := check.PermissionScope{
+func buildGateInput(policy GatePolicy, req agy.HookRequest) gate.Input {
+	scope := gate.PermissionScope{
 		TryScript:      policy.TryScript,
 		AllowCheckout:  true,
 		AllowMaterial:  true,
 		AllowOwnOutput: policy.OutputDir != "" || policy.ConvOutRoot != "",
 		AllowHandIn:    true,
 	}
-	tool := check.ToolRequest{
+	tool := gate.ToolRequest{
 		ToolName: req.ToolName,
 		ConversationMismatch: policy.Conversation != "" &&
 			req.ConversationID != policy.Conversation,
 	}
-	in := check.GateInput{Scope: scope, Form: policy.Form}
+	in := gate.Input{Scope: scope, Form: policy.Form}
 	switch req.ToolName {
 	case agy.ToolReadFile:
-		tool.Kind = check.ToolRead
+		tool.Kind = gate.ToolRead
 		resolveReadTarget(policy, req, &tool)
 	case agy.ToolRunCommand:
-		tool.Kind, tool.CommandLine = check.ToolCommand, req.CommandLine
+		tool.Kind, tool.CommandLine = gate.ToolCommand, req.CommandLine
 		tool.BypassSandbox, tool.IsDaemon = req.BypassSandbox, req.IsDaemon
 	case agy.ToolManageTask:
-		tool.Kind = check.ToolTask
-		tool.TaskAction = check.TaskAction(req.TaskAction)
+		tool.Kind = gate.ToolTask
+		tool.TaskAction = gate.TaskAction(req.TaskAction)
 		tool.TaskID, tool.TaskOwned = req.TaskID, taskOwned(policy, req)
 	case agy.ToolWriteFile:
-		tool.Kind = check.ToolHandIn
+		tool.Kind = gate.ToolHandIn
 		tool.HandInAppend = req.Append
 		tool.HandInArtifactMeta = req.HasArtifactMetadata
 		tool.HandInTargetMatch, tool.HandInDeniedReason = resolveHandInTarget(
@@ -203,7 +203,7 @@ func taskOwned(policy GatePolicy, req agy.HookRequest) bool {
 	if req.ConversationID == "" {
 		return false
 	}
-	if req.TaskAction == string(check.TaskList) {
+	if req.TaskAction == string(gate.TaskList) {
 		return true
 	}
 	if policy.OwnedTasks != nil {

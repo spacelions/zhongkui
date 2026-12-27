@@ -1,10 +1,10 @@
-// Package assemble parses pull request and issue facts, evaluates required
-// checks and change scopes, reconciles review rounds, projects review display
-// lines, and wires pull request steps into internal/workflow with zero I/O.
+// Package pullrequest turns pull request observations into workflow steps,
+// round plans and decisions on top of internal/workflow, internal/check and
+// internal/assemble/issue with zero I/O.
 //
-// prfacts.go holds fact presence, comparable PR inputs, and eligibility checks
-// that run before fetching git diffs.
-package assemble
+// facts.go checks PR eligibility, resolves linked issue criteria, and validates
+// pinned diff evidence before fetching code from git.
+package pullrequest
 
 import (
 	"cmp"
@@ -12,35 +12,14 @@ import (
 	"strings"
 	"time"
 
+	"github.com/spacelions/zhongkui/internal/assemble"
+	"github.com/spacelions/zhongkui/internal/assemble/issue"
 	"github.com/spacelions/zhongkui/internal/config"
 	"github.com/spacelions/zhongkui/internal/workflow"
 )
 
-// Presence distinguishes a known fact from confirmed absence or unavailable
-// evidence.
-type Presence string
-
-const (
-	// Known means the observation succeeded and Value is authoritative.
-	Known Presence = "known"
-	// Absent means the observation confirmed the fact does not exist.
-	Absent Presence = "absent"
-	// Unavailable means the fact was not read, failed or is incomplete.
-	Unavailable Presence = "unavailable"
-)
-
-// Fact pairs a typed value with whether it is known, absent or unavailable.
-type Fact[T any] struct {
-	Presence Presence
-	Value    T
-	Reason   string
-	Due      time.Time
-}
-
 // Input identifies the exact PR head commit and criteria text judged by a run.
-type Input struct {
-	Head, Detail string
-}
+type Input struct{ Head, Detail string }
 
 // Key returns an unambiguous comparable string for Input, or "" when Head is
 // empty.
@@ -51,9 +30,9 @@ func (i Input) Key() string {
 	return strconv.Itoa(len(i.Head)) + ":" + i.Head + ":" + i.Detail
 }
 
-// LookStatus summarizes whether a service poll holds a current successful
+// LookHealth summarizes whether a service poll holds a current successful
 // answer or a failure with an optional wait deadline.
-type LookStatus struct {
+type LookHealth struct {
 	Current bool
 	Failure string
 	Until   time.Time
@@ -61,14 +40,14 @@ type LookStatus struct {
 
 // SettingsFact holds the stored observation of .zhongkui/config.toml on main.
 type SettingsFact struct {
-	Presence        Presence
+	Presence        assemble.Presence
 	Content, Reason string
 }
 
 // LinkedIssueFact holds the stored observation for the Linear issue named in a
 // pull request title.
 type LinkedIssueFact struct {
-	Presence            Presence
+	Presence            assemble.Presence
 	Ambiguous           bool
 	Description, Reason string
 	TruncatedLists      []string
@@ -76,22 +55,22 @@ type LinkedIssueFact struct {
 
 // DiffFact holds the pinned git comparison between main and a PR head.
 type DiffFact struct {
-	Presence                            Presence
-	MainSHA, HeadSHA, MergeBase, Reason string
-	ChangedFiles, AddedLines            []string
-	Due                                 time.Time
+	Presence                 assemble.Presence
+	MainSHA, HeadSHA, Reason string
+	ChangedFiles, AddedLines []string
+	Due                      time.Time
 }
 
-// PRFacts holds every pure observation needed to judge one pull request.
-type PRFacts struct {
+// Facts holds every pure observation needed to judge one pull request.
+type Facts struct {
 	Repository, State, Title, HeadSHA, MainSHA, RulesReason string
 	Number                                                  int
 	CreatedAt                                               time.Time
-	Followed, Removed, IsDraft, Legacy, RulesTruncated      bool
-	GitHubLook, LinearLook                                  LookStatus
-	Fork                                                    Fact[bool]
+	Followed, Removed, Legacy, RulesTruncated               bool
+	GitHubLook, LinearLook                                  LookHealth
+	Fork                                                    assemble.Fact[bool]
 	Settings                                                SettingsFact
-	Rules                                                   Presence
+	Rules                                                   assemble.Presence
 	RequiredChecks                                          []RequiredCheck
 	TruncatedLists                                          []string
 	CheckAttempts                                           []Attempt
@@ -104,7 +83,7 @@ type PRFacts struct {
 // FactsOutcome classifies PR-level eligibility before expensive git fetches.
 type FactsOutcome string
 
-// Eligibility outcomes returned by EvaluatePRFacts.
+// Eligibility outcomes returned by BuildFacts.
 const (
 	FactsReady   FactsOutcome = "ready"
 	FactsEnded   FactsOutcome = "ended"
@@ -122,7 +101,7 @@ type FactsEvaluation struct {
 	Due      time.Time
 	Config   config.Config
 	IssueRef IssueRef
-	Criteria Fact[CriteriaResult]
+	Criteria assemble.Fact[issue.CriteriaResult]
 	Input    Input
 }
 
@@ -130,19 +109,18 @@ func factsResult(out FactsOutcome, reason string) FactsEvaluation {
 	return FactsEvaluation{Outcome: out, Reason: reason}
 }
 
-// IsLegacyPR reports whether f comes from a legacy stored PR row lacking main
-// or rule metadata that must neither start work nor display review lines.
-func IsLegacyPR(f PRFacts) bool {
-	if f.Legacy || f.MainSHA == "" || f.Fork.Presence != Known {
+// IsLegacy reports whether f comes from a legacy stored PR row lacking main or
+// rule metadata that must neither start work nor display review lines.
+func IsLegacy(f Facts) bool {
+	if f.Legacy || f.MainSHA == "" || f.Fork.Presence != assemble.Known {
 		return true
 	}
-	return f.Rules != Known && !f.RulesTruncated && f.RulesReason == ""
+	return f.Rules != assemble.Known && !f.RulesTruncated && f.RulesReason == ""
 }
 
-// CheckPREnded reports whether work on the pull request has ended because the
-// repository is no longer followed or a current GitHub look confirmed closure,
-// merge or removal. A failed GitHub read proves no closure.
-func CheckPREnded(f PRFacts) (bool, string) {
+// CheckEnded reports whether work on the PR has ended because the repository
+// is unfollowed or a current GitHub look confirmed closure, merge or removal.
+func CheckEnded(f Facts) (bool, string) {
 	if !f.Followed {
 		return true, "repository is no longer followed"
 	}
@@ -161,25 +139,25 @@ func CheckPREnded(f PRFacts) (bool, string) {
 	}
 }
 
-// EvaluatePRFacts checks PR eligibility, settings, rules and linked criteria
-// before requesting a diff. Non-ended, non-legacy exits keep f.HeadSHA so
-// display projection hides stale verdicts on a known new commit.
-func EvaluatePRFacts(f PRFacts) FactsEvaluation {
-	if ended, reason := CheckPREnded(f); ended {
+// BuildFacts checks PR eligibility, settings, rules and linked criteria before
+// requesting a diff. Non-ended, non-legacy exits carry f.HeadSHA so downstream
+// callers hide stale verdicts as soon as a new head commit is known.
+func BuildFacts(f Facts) FactsEvaluation {
+	if ended, reason := CheckEnded(f); ended {
 		return factsResult(FactsEnded, reason)
 	}
-	if IsLegacyPR(f) {
+	if IsLegacy(f) {
 		return factsResult(FactsLegacy,
 			"legacy pull request row lacks main or rules metadata")
 	}
-	ev := evaluateOpenPRFacts(f)
+	ev := evaluateOpenFacts(f)
 	if ev.Input.Head == "" {
 		ev.Input.Head = f.HeadSHA
 	}
 	return ev
 }
 
-func evaluateOpenPRFacts(f PRFacts) FactsEvaluation {
+func evaluateOpenFacts(f Facts) FactsEvaluation {
 	if !f.GitHubLook.Current {
 		return FactsEvaluation{
 			Outcome: FactsWait, Due: f.GitHubLook.Until,
@@ -189,17 +167,17 @@ func evaluateOpenPRFacts(f PRFacts) FactsEvaluation {
 	if f.State != "OPEN" {
 		return factsResult(FactsWait, "pull request state is unknown")
 	}
-	if ev, stop := checkPRRepoFacts(f); stop {
+	if ev, stop := checkRepoFacts(f); stop {
 		return ev
 	}
-	cfg, ev, stop := checkPRSettings(f)
+	cfg, ev, stop := checkSettings(f)
 	if stop {
 		return ev
 	}
 	if f.HeadSHA == "" {
 		return factsResult(FactsWait, "pull request head commit is unknown")
 	}
-	ref, crit, outcome := ResolvePRCriteria(f.Title, f.LinearLook, f.Issue)
+	ref, crit, outcome := ResolveCriteria(f.Title, f.LinearLook, f.Issue)
 	if outcome != FactsReady {
 		return FactsEvaluation{
 			Outcome: outcome, Reason: crit.Reason, Due: crit.Due,
@@ -212,11 +190,11 @@ func evaluateOpenPRFacts(f PRFacts) FactsEvaluation {
 	}
 }
 
-func checkPRRepoFacts(f PRFacts) (FactsEvaluation, bool) {
+func checkRepoFacts(f Facts) (FactsEvaluation, bool) {
 	switch {
 	case f.Fork.Value:
 		return factsResult(FactsBlocked, "pull request is from a fork"), true
-	case f.Settings.Presence == Absent:
+	case f.Settings.Presence == assemble.Absent:
 		return factsResult(FactsOptOut,
 			"repository has no .zhongkui/config.toml on main"), true
 	case f.RulesTruncated:
@@ -224,7 +202,7 @@ func checkPRRepoFacts(f PRFacts) (FactsEvaluation, bool) {
 	case len(f.TruncatedLists) > 0:
 		msg := "GitHub truncated " + strings.Join(f.TruncatedLists, ", ")
 		return factsResult(FactsBlocked, msg), true
-	case f.Rules != Known:
+	case f.Rules != assemble.Known:
 		msg := cmp.Or(f.RulesReason, "required checks on main are unknown")
 		return factsResult(FactsBlocked, msg), true
 	default:
@@ -232,8 +210,8 @@ func checkPRRepoFacts(f PRFacts) (FactsEvaluation, bool) {
 	}
 }
 
-func checkPRSettings(f PRFacts) (config.Config, FactsEvaluation, bool) {
-	if f.Settings.Presence != Known {
+func checkSettings(f Facts) (config.Config, FactsEvaluation, bool) {
+	if f.Settings.Presence != assemble.Known {
 		msg := cmp.Or(
 			f.Settings.Reason, ".zhongkui/config.toml on main is unreadable",
 		)
@@ -254,15 +232,17 @@ func checkPRSettings(f PRFacts) (config.Config, FactsEvaluation, bool) {
 	return cfg, FactsEvaluation{}, false
 }
 
-// RequirePRDiff validates that pinned diff evidence matches main and head, or
-// returns the Need or Wait action to obtain or retry it. Call only after cheap
-// facts and required checks pass.
-func RequirePRDiff(f PRFacts) (DiffFact, workflow.Action, bool) {
-	if f.Diff.Presence == Known &&
+// RequireDiff validates that pinned diff evidence matches main and head, or
+// returns Need or Wait. A failed fetch whose recorded main or head commit no
+// longer matches is treated as missing so old backoff never blocks a new head.
+func RequireDiff(f Facts) (DiffFact, workflow.Action, bool) {
+	if f.Diff.Presence == assemble.Known &&
 		f.Diff.MainSHA == f.MainSHA && f.Diff.HeadSHA == f.HeadSHA {
 		return f.Diff, workflow.Action{}, true
 	}
-	if f.Diff.Presence == Unavailable {
+	staleUnavailable := (f.Diff.HeadSHA != "" && f.Diff.HeadSHA != f.HeadSHA) ||
+		(f.Diff.MainSHA != "" && f.Diff.MainSHA != f.MainSHA)
+	if f.Diff.Presence == assemble.Unavailable && !staleUnavailable {
 		msg := cmp.Or(f.Diff.Reason, "git diff fetch failed; waiting to retry")
 		return DiffFact{}, workflow.Action{
 			Kind: workflow.ActionWait, Step: StepReview,

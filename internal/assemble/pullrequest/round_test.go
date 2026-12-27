@@ -1,24 +1,24 @@
-package assemble
+package pullrequest
 
 import (
 	"slices"
 	"testing"
 	"time"
 
-	"github.com/spacelions/zhongkui/internal/check"
+	"github.com/spacelions/zhongkui/internal/check/gate"
 )
 
 func TestExtractReceiptMarkerAndParseManualHeading(t *testing.T) {
 	body := "**Round 1 review (Gemini)**\n" +
-		check.ReceiptMarkerPrefix + "run-abc-1 -->\n"
+		gate.ReceiptMarkerPrefix + "run-abc-1 -->\n"
 	if got := ExtractReceiptMarker(body); got != "run-abc-1" {
 		t.Fatalf("ExtractReceiptMarker = %q, want run-abc-1", got)
 	}
 	for _, bad := range []string{
 		"no receipt here",
-		check.ReceiptMarkerPrefix + " -->",
-		check.ReceiptMarkerPrefix + "has space -->",
-		check.ReceiptMarkerPrefix + "m1 --> trailing text",
+		gate.ReceiptMarkerPrefix + " -->",
+		gate.ReceiptMarkerPrefix + "has space -->",
+		gate.ReceiptMarkerPrefix + "m1 --> trailing text",
 		"<!-- other:m1 -->",
 	} {
 		if m := ExtractReceiptMarker(bad); m != "" {
@@ -100,13 +100,13 @@ func TestReconcileRoundsManualReceiptsAndSharedNumbers(t *testing.T) {
 			ID: "gh1", ViewerDidAuthor: true, State: "COMMENTED",
 			CommitOID: "c1", URL: "https://gh/r4p",
 			Body: "**Round 4 review (Gemini)**\n" +
-				check.ReceiptMarkerPrefix + "m4-p -->",
+				gate.ReceiptMarkerPrefix + "m4-p -->",
 		},
 		{
 			ID: "gh2", ViewerDidAuthor: true, State: "COMMENTED",
 			CommitOID: "c1", URL: "https://gh/r4s",
 			Body: "**Round 4 security review (Gemini)**\n" +
-				check.ReceiptMarkerPrefix + "m4-s -->",
+				gate.ReceiptMarkerPrefix + "m4-s -->",
 		},
 		{
 			ID: "gh-m2", ViewerDidAuthor: true, State: "COMMENTED",
@@ -123,7 +123,6 @@ func TestReconcileRoundsManualReceiptsAndSharedNumbers(t *testing.T) {
 			CommitOID: "c0", URL: "https://gh/m1",
 			Body: "**Round 1 review (Gemini)**\nEarlier manual",
 		},
-		// Non-author, PENDING, and plain comments are ignored.
 		{
 			ID: "gh-other", ViewerDidAuthor: false, State: "COMMENTED",
 			CommitOID: "c0", Body: "**Round 9 review (Other)**\nIgnored",
@@ -138,10 +137,10 @@ func TestReconcileRoundsManualReceiptsAndSharedNumbers(t *testing.T) {
 		},
 	}
 
-	planC1 := ReconcileRounds(c1, true, runs, reviews)
+	planC1 := ReconcileRounds(c1, runs, reviews)
 	if planC1.NextRound[StepReview] != 4 ||
 		planC1.NextRound[StepSecurityReview] != 4 ||
-		planC1.WaitForPrimary || planC1.HighestCounted != 4 ||
+		planC1.HighestCounted != 4 ||
 		planC1.ReconciledLinks["r4-sec"] != "https://gh/r4s" ||
 		planC1.Signals[StepReview] != (SecuritySignalAnswer{
 			Signal: SignalYes, Reason: "auth changed",
@@ -151,18 +150,11 @@ func TestReconcileRoundsManualReceiptsAndSharedNumbers(t *testing.T) {
 		t.Fatalf("planC1 = %+v", planC1)
 	}
 
-	planC2 := ReconcileRounds(c2, true, runs, reviews)
+	planC2 := ReconcileRounds(c2, runs, reviews)
 	if planC2.NextRound[StepReview] != 5 ||
 		planC2.NextRound[StepSecurityReview] != 5 ||
-		!planC2.WaitForPrimary || len(planC2.Signals) != 0 {
+		len(planC2.Signals) != 0 {
 		t.Fatalf("planC2 = %+v", planC2)
-	}
-
-	standalone := ReconcileRounds(c2, false, nil, reviews)
-	if standalone.NextRound[StepReview] != 0 ||
-		standalone.NextRound[StepSecurityReview] != 1 ||
-		standalone.WaitForPrimary {
-		t.Fatalf("standalone = %+v, want Security=1", standalone)
 	}
 }
 
@@ -174,18 +166,17 @@ func TestReconcileRoundsProvisionalRetryFailureAndCancellation(t *testing.T) {
 		{ID: "f1", Role: StepReview, Round: 1, Input: c1, State: ReviewFailed},
 		{ID: "x1", Role: StepReview, Round: 1, Input: c1, State: ReviewCancelled},
 	}
-	plan := ReconcileRounds(c2, true, failedAndCancelled, nil)
-	if plan.NextRound[StepReview] != 1 || plan.HighestCounted != 0 ||
-		!plan.WaitForPrimary {
+	plan := ReconcileRounds(c2, failedAndCancelled, nil)
+	if plan.NextRound[StepReview] != 1 || plan.HighestCounted != 0 {
 		t.Fatalf("after fail+cancel on c1, c2 = %+v, want round 1", plan)
 	}
 
 	running := []ReviewRun{{
 		ID: "r1", Role: StepReview, Round: 2, Input: c2, State: ReviewRunning,
 	}}
-	plan = ReconcileRounds(c2, true, running, nil)
+	plan = ReconcileRounds(c2, running, nil)
 	if plan.NextRound[StepReview] != 2 ||
-		plan.NextRound[StepSecurityReview] != 2 || plan.WaitForPrimary {
+		plan.NextRound[StepSecurityReview] != 2 {
 		t.Fatalf("running provisional = %+v, want round 2", plan)
 	}
 
@@ -199,9 +190,9 @@ func TestReconcileRoundsProvisionalRetryFailureAndCancellation(t *testing.T) {
 			State: ReviewFailed,
 		},
 	}
-	plan = ReconcileRounds(c2, true, retrying, nil)
+	plan = ReconcileRounds(c2, retrying, nil)
 	if plan.NextRound[StepReview] != 2 ||
-		plan.NextRound[StepSecurityReview] != 2 || plan.WaitForPrimary {
+		plan.NextRound[StepSecurityReview] != 2 {
 		t.Fatalf("retry provisional = %+v, want round 2", plan)
 	}
 
@@ -209,9 +200,9 @@ func TestReconcileRoundsProvisionalRetryFailureAndCancellation(t *testing.T) {
 		ID: "m2", ViewerDidAuthor: true, State: "COMMENTED",
 		Body: "**Round 2 review (Gemini)**\nHand re-check",
 	}}
-	plan = ReconcileRounds(c2, true, retrying, manualTook2)
+	plan = ReconcileRounds(c2, retrying, manualTook2)
 	if plan.NextRound[StepReview] != 3 ||
-		plan.NextRound[StepSecurityReview] != 3 || plan.WaitForPrimary {
+		plan.NextRound[StepSecurityReview] != 3 {
 		t.Fatalf("intervening manual round 2 = %+v, want round 3", plan)
 	}
 
@@ -222,10 +213,10 @@ func TestReconcileRoundsProvisionalRetryFailureAndCancellation(t *testing.T) {
 			State: ReviewCompleted,
 		},
 	}
-	plan = ReconcileRounds(c2, true, secFirst, nil)
+	plan = ReconcileRounds(c2, secFirst, nil)
 	if plan.NextRound[StepReview] != 2 ||
 		plan.NextRound[StepSecurityReview] != 2 ||
-		plan.HighestCounted != 2 || plan.WaitForPrimary {
+		plan.HighestCounted != 2 {
 		t.Fatalf("security completed first = %+v, want round 2", plan)
 	}
 
@@ -237,15 +228,17 @@ func TestReconcileRoundsProvisionalRetryFailureAndCancellation(t *testing.T) {
 		ID: "gh-wrong", ViewerDidAuthor: true, State: "COMMENTED",
 		CommitOID: "c1", URL: "https://gh/wrong",
 		Body: "**Round 2 review (Gemini)**\n" +
-			check.ReceiptMarkerPrefix + "mk-wrong -->",
+			gate.ReceiptMarkerPrefix + "mk-wrong -->",
 	}}
-	plan = ReconcileRounds(c2, true, wrongCommit, wrongCommitRev)
+	plan = ReconcileRounds(c2, wrongCommit, wrongCommitRev)
 	if len(plan.ReconciledLinks) != 0 {
 		t.Fatalf("wrong commit reconciled: %+v", plan.ReconciledLinks)
 	}
 }
 
-func TestReconcileRoundsOpenFindingsAndManualBoundary(t *testing.T) {
+func TestReconcileRoundsOpenFindingsChronologicalAndManualBoundary(
+	t *testing.T,
+) {
 	t1 := time.Date(2026, 12, 27, 10, 0, 0, 0, time.UTC)
 	c1 := Input{Head: "c1", Detail: "ac"}
 	c2 := Input{Head: "c2", Detail: "ac"}
@@ -254,8 +247,8 @@ func TestReconcileRoundsOpenFindingsAndManualBoundary(t *testing.T) {
 	runs := []ReviewRun{
 		{
 			ID: "s1", Role: StepSecurityReview, Round: 1, Input: c1,
-			State: ReviewCompleted, Started: t1, Ended: t1.Add(time.Minute),
-			MustChange: []FindingItem{
+			State: ReviewCompleted, Started: t1,
+			MustChange: []gate.MustChange{
 				{Number: 1, Title: "Missing token check"},
 				{Number: 2, Title: "Path traversal"},
 			},
@@ -263,7 +256,7 @@ func TestReconcileRoundsOpenFindingsAndManualBoundary(t *testing.T) {
 		{
 			ID: "s2-fail", Role: StepSecurityReview, Round: 2, Input: c2,
 			State: ReviewFailed,
-			Earlier: []FindingSettlement{
+			Earlier: []gate.EarlierStatus{
 				{Round: 1, Number: 1, Settled: true, Why: "ignored"},
 			},
 		},
@@ -271,7 +264,7 @@ func TestReconcileRoundsOpenFindingsAndManualBoundary(t *testing.T) {
 			ID: "s2", Role: StepSecurityReview, Round: 2, Input: c2,
 			State: ReviewCompleted, Started: t1.Add(2 * time.Minute),
 			Ended: t1.Add(3 * time.Minute),
-			Earlier: []FindingSettlement{
+			Earlier: []gate.EarlierStatus{
 				{Round: 1, Number: 1, Settled: true, Why: "fixed"},
 				{Round: 1, Number: 2, Settled: false, Why: "still vulnerable"},
 				{Round: 1, Number: 9, Settled: false, Why: "manual item open"},
@@ -283,8 +276,8 @@ func TestReconcileRoundsOpenFindingsAndManualBoundary(t *testing.T) {
 		Body: "**Round 3 security review (Gemini)**\n**Nothing must change**",
 	}}
 
-	plan := ReconcileRounds(c3, true, runs, manualReviews)
-	wantOpen := []FindingRef{{Round: 1, Number: 2}, {Round: 1, Number: 9}}
+	plan := ReconcileRounds(c3, runs, manualReviews)
+	wantOpen := []gate.EarlierRef{{Round: 1, Number: 2}, {Round: 1, Number: 9}}
 	if !slices.Equal(plan.OpenFindings[StepSecurityReview], wantOpen) {
 		t.Fatalf("OpenFindings = %+v, want %+v",
 			plan.OpenFindings[StepSecurityReview], wantOpen)
@@ -294,5 +287,26 @@ func TestReconcileRoundsOpenFindingsAndManualBoundary(t *testing.T) {
 	}
 	if len(plan.Signals) != 0 {
 		t.Fatalf("manual review must not set signals: %+v", plan.Signals)
+	}
+
+	forcePushBack := []ReviewRun{
+		{
+			ID: "sec-r2", Role: StepSecurityReview, Round: 2, Input: c2,
+			State: ReviewCompleted, Started: t1, Ended: t1.Add(2 * time.Minute),
+			MustChange: []gate.MustChange{{Number: 1, Title: "Leaky log"}},
+		},
+		{
+			ID: "sec-r1-later", Role: StepSecurityReview, Round: 1, Input: c1,
+			State: ReviewCompleted, Started: t1.Add(4 * time.Minute),
+			Ended: t1.Add(5 * time.Minute),
+			Earlier: []gate.EarlierStatus{
+				{Round: 2, Number: 1, Settled: true, Why: "Not present on c1"},
+			},
+		},
+	}
+	replayed := ReconcileRounds(c1, forcePushBack, nil)
+	if len(replayed.OpenFindings[StepSecurityReview]) != 0 {
+		t.Fatalf("later round-1 run must settle round-2 finding: %+v",
+			replayed.OpenFindings)
 	}
 }

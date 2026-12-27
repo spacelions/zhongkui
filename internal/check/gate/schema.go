@@ -2,7 +2,7 @@
 // at the end of a review, embeds the two JSON Schema files that describe them,
 // and checks that a run's form settings are valid before validation starts.
 
-package check
+package gate
 
 import (
 	_ "embed"
@@ -128,7 +128,7 @@ func checkFormContract(form string, version int) error {
 func checkEarlierSpec(spec FormSpec) error {
 	seen := map[EarlierRef]struct{}{}
 	for _, item := range spec.EarlierOpen {
-		if item.Round < 1 || item.Round >= spec.Round || item.Number < 1 {
+		if item.Round < 1 || item.Round == spec.Round || item.Number < 1 {
 			return errors.New("earlier open item has invalid round or number")
 		}
 		if _, dup := seen[item]; dup {
@@ -137,8 +137,8 @@ func checkEarlierSpec(spec FormSpec) error {
 		seen[item] = struct{}{}
 	}
 	for _, r := range spec.ManualRounds {
-		if r < 1 || r >= spec.Round {
-			return errors.New("manual round must be earlier than current round")
+		if r < 1 || r == spec.Round {
+			return errors.New("manual round must differ from current round")
 		}
 	}
 	return nil

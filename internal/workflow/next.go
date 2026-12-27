@@ -94,7 +94,7 @@ func staleLiveStops(steps []Step, input string, runs []Run) []Action {
 
 func (e stepEval) evaluateStep(step Step) Action {
 	for _, dep := range step.After {
-		if !e.prerequisiteMet(dep) {
+		if !e.prerequisiteMet(dep, []string{step.Name}) {
 			return act(ActionWait, step.Name, "waiting for "+dep)
 		}
 	}
@@ -121,7 +121,10 @@ func (e stepEval) evaluateStep(step Step) Action {
 	return e.retryOrStart(step.Name)
 }
 
-func (e stepEval) prerequisiteMet(dep string) bool {
+func (e stepEval) prerequisiteMet(dep string, visited []string) bool {
+	if slices.Contains(visited, dep) {
+		return false
+	}
 	target, ok := e.byName[dep]
 	if !ok {
 		return false
@@ -130,9 +133,21 @@ func (e stepEval) prerequisiteMet(dep string) bool {
 		ans, has := e.answers[dep]
 		return has && ans.Kind == AnswerYes
 	}
-	return slices.ContainsFunc(e.runs, func(r Run) bool {
+	if slices.ContainsFunc(e.runs, func(r Run) bool {
 		return r.Step == dep && r.Input == e.input && r.State == RunCompleted
-	})
+	}) {
+		return true
+	}
+	if target.Question == "" || e.answers[target.Question].Kind != AnswerNo {
+		return false
+	}
+	visited = append(slices.Clip(visited), dep)
+	for _, parent := range target.After {
+		if !e.prerequisiteMet(parent, visited) {
+			return false
+		}
+	}
+	return true
 }
 
 func (e stepEval) activeOrCompleted(step string) (Action, bool) {

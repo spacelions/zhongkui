@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/spacelions/zhongkui/internal/check"
+	"github.com/spacelions/zhongkui/internal/check/gate"
 	"github.com/spacelions/zhongkui/internal/daemon"
 )
 
@@ -31,9 +31,9 @@ func TestDashboardGateCommand(t *testing.T) {
 		MaterialDir: material,
 		TryScript:   filepath.Join(dir, "try.sh"),
 		ResultFile:  filepath.Join(dir, "result.json"),
-		Form: check.FormSpec{
-			Form:     check.FormSecurityReview,
-			Version:  check.FormVersion,
+		Form: gate.FormSpec{
+			Form:     gate.FormSecurityReview,
+			Version:  gate.FormVersion,
 			Reviewer: "Gemini",
 			Round:    1,
 		},
