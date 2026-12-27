@@ -15,7 +15,7 @@ import (
 type stepEval struct {
 	byName  map[string]Step
 	now     time.Time
-	input   string
+	input   Input
 	answers map[string]Answer
 	runs    []StepRun
 }
@@ -26,14 +26,14 @@ type stepEval struct {
 func Next(
 	steps []Step,
 	now time.Time,
-	input string,
+	input Input,
 	answers map[string]Answer,
 	runs []StepRun,
 ) []Action {
 	if stops := staleLiveStops(steps, input, runs); len(stops) > 0 {
 		return stops
 	}
-	if input == "" {
+	if input.Head == "" {
 		return nil
 	}
 	byName := make(map[string]Step, len(steps))
@@ -48,40 +48,9 @@ func Next(
 	return actions
 }
 
-func act(kind ActionKind, step, reason string) Action {
-	return Action{Kind: kind, Step: step, Reason: reason}
-}
-
-func toStepRuns(runs []ReviewRun, reconciled map[string]string) []StepRun {
-	out := make([]StepRun, 0, len(runs))
-	for _, r := range runs {
-		sr := r.StepRun()
-		if _, ok := reconciled[r.ID]; ok && sr.State == RunPosting {
-			sr.State = RunCompleted
-		}
-		out = append(out, sr)
-	}
-	return out
-}
-
-func staleLiveStops(steps []Step, input string, runs []StepRun) []Action {
-	reason := "input changed"
-	if input == "" {
-		reason = "work has ended"
-	}
-	var stops []Action
-	for _, r := range runs {
-		if r.State == RunRunning && (input == "" || r.Input != input) {
-			stops = append(stops, Action{
-				Kind: ActionStop, Step: r.Step, Reason: reason, RunID: r.ID,
-			})
-		}
-	}
-	sortStops(steps, stops)
-	return stops
-}
-
-func sortStops(steps []Step, stops []Action) {
+// SortStops orders stop actions by their step order in steps, then by step
+// name and run ID.
+func SortStops(steps []Step, stops []Action) {
 	order := make(map[string]int, len(steps))
 	for i, s := range steps {
 		order[s.Name] = i
@@ -100,6 +69,27 @@ func sortStops(steps []Step, stops []Action) {
 			cmp.Compare(a.RunID, b.RunID),
 		)
 	})
+}
+
+func act(kind ActionKind, step, reason string) Action {
+	return Action{Kind: kind, Step: step, Reason: reason}
+}
+
+func staleLiveStops(steps []Step, input Input, runs []StepRun) []Action {
+	reason := "input changed"
+	if input.Head == "" {
+		reason = "work has ended"
+	}
+	var stops []Action
+	for _, r := range runs {
+		if r.State == RunRunning && (input.Head == "" || r.Input != input) {
+			stops = append(stops, Action{
+				Kind: ActionStop, Step: r.Step, Reason: reason, RunID: r.ID,
+			})
+		}
+	}
+	SortStops(steps, stops)
+	return stops
 }
 
 func (e stepEval) evaluateStep(step Step) Action {

@@ -1,124 +1,112 @@
-// This file works out which round number a pull request's reviews share and
-// which earlier must-change items are still open. It matches lost replies by
-// receipt, counts viewer-written manual headings without letting a heading
-// close an item, and keeps failures and stops from taking a round.
+// This file works out which round number a workflow's judge steps share and
+// which earlier required items are still open. It matches lost replies by
+// receipt marker, counts author-owned manual headings without letting a
+// heading close an item, and keeps failures and stops from taking a round.
 
 package workflow
 
 import (
 	"cmp"
 	"maps"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 	"unicode"
 )
 
-const (
-	receiptTagPrefix = "<!-- zk:review-receipt:"
-	receiptTagSuffix = "-->"
-)
+const receiptTagSuffix = "-->"
 
-var (
-	manualHeadingPattern = regexp.MustCompile(
-		`^\*\*Round ([1-9][0-9]*) (security review|review) \(([^()]+)\)\*\*$`,
-	)
-	reviewRoles     = [2]string{StepReview, StepSecurityReview}
-	submittedStates = []string{
-		"APPROVED", "CHANGES_REQUESTED", "COMMENTED", "DISMISSED",
-	}
-)
-
-// SubmittedReview is one submitted GitHub PR review for round reconciliation.
-type SubmittedReview struct {
-	ID, Author, State, Body, CommitOID, URL string
-	ViewerDidAuthor                         bool
-	SubmittedAt                             time.Time
-}
-
-// ManualReview is a viewer-authored manual review with no matching zk receipt.
-type ManualReview struct {
-	Role, Reviewer, ReviewID, URL string
-	Round                         int
-}
-
-// OpenFinding is an unsettled must-change item carried forward per role.
-type OpenFinding struct {
-	Role, Title   string
-	Round, Number int
-}
-
-// RoundPlan holds reconciled rounds, manual rounds, open findings and links.
-type RoundPlan struct {
-	PrimaryRound, SecurityRound, HighestCounted int
-	WaitForPrimary                              bool
-	ManualReviews                               []ManualReview
-	ManualRoundsByRole                          map[string][]int
-	OpenFindings                                map[string][]OpenFinding
-	ReconciledLinks                             map[string]string
-	CurrentPrimarySignal                        PrimarySecuritySignal
-	CurrentPrimaryReason                        string
-}
-
-type findingKey struct{ round, number int }
-
-// ExtractReceiptMarker returns the opaque marker from a trailing receipt tag.
-func ExtractReceiptMarker(body string) (string, bool) {
+// ExtractReceiptMarker returns the opaque marker inside a trailing receipt
+// tag starting with prefix, or "" when no valid receipt tag is present.
+func ExtractReceiptMarker(prefix, body string) string {
 	s := strings.TrimRight(body, " \t\r\n")
-	idx := strings.LastIndex(s, receiptTagPrefix)
-	if !strings.HasSuffix(s, receiptTagSuffix) || idx < 0 {
-		return "", false
+	if prefix == "" || !strings.HasSuffix(s, receiptTagSuffix) {
+		return ""
 	}
-	inner := strings.TrimSpace(
-		s[idx+len(receiptTagPrefix) : len(s)-len(receiptTagSuffix)],
-	)
+	end := len(s) - len(receiptTagSuffix)
+	idx := strings.LastIndex(s[:end], prefix)
+	if idx < 0 {
+		return ""
+	}
+	inner := strings.TrimSpace(s[idx+len(prefix) : end])
 	if inner == "" || strings.ContainsAny(inner, " \t\r\n<>") {
-		return "", false
+		return ""
 	}
-	return inner, true
+	return inner
 }
 
-// ParseManualReview recognizes a viewer-authored submitted review opening with
-// **Round N review (Name)** or **Round N security review (Name)**.
-func ParseManualReview(rev SubmittedReview) (ManualReview, bool) {
-	if !rev.ViewerDidAuthor ||
-		!slices.Contains(submittedStates, strings.ToUpper(rev.State)) {
-		return ManualReview{}, false
+// ParseManualHeading recognizes an opening line of the form
+// **Round <N> <stepName> (<author>)** for any step name in stepNames, matching
+// longer step names before shorter prefixes.
+func ParseManualHeading(stepNames []string, body string) (ManualHeading, bool) {
+	first, _, _ := strings.Cut(body, "\n")
+	rest, ok := strings.CutPrefix(strings.TrimSuffix(first, "\r"), "**Round ")
+	if !ok {
+		return ManualHeading{}, false
 	}
-	first, _, _ := strings.Cut(rev.Body, "\n")
-	m := manualHeadingPattern.FindStringSubmatch(strings.TrimSuffix(first, "\r"))
-	if m == nil {
-		return ManualReview{}, false
+	rest, ok = strings.CutSuffix(rest, ")**")
+	if !ok {
+		return ManualHeading{}, false
 	}
-	round, err := strconv.Atoi(m[1])
-	if err != nil || strings.TrimSpace(m[3]) == "" ||
-		strings.ContainsFunc(m[3], unicode.IsControl) {
-		return ManualReview{}, false
+	numStr, afterNum, ok := strings.Cut(rest, " ")
+	if !ok || numStr == "" || numStr[0] < '1' || numStr[0] > '9' {
+		return ManualHeading{}, false
 	}
-	return ManualReview{m[2], m[3], rev.ID, rev.URL, round}, true
+	round, err := strconv.Atoi(numStr)
+	if err != nil {
+		return ManualHeading{}, false
+	}
+	for _, name := range sortedStepNames(stepNames) {
+		author, matched := strings.CutPrefix(afterNum, name+" (")
+		if !matched {
+			continue
+		}
+		if strings.TrimSpace(author) == "" ||
+			strings.ContainsAny(author, "()") ||
+			strings.ContainsFunc(author, unicode.IsControl) {
+			return ManualHeading{}, false
+		}
+		return ManualHeading{Step: name, Round: round, Author: author}, true
+	}
+	return ManualHeading{}, false
+}
+
+func sortedStepNames(stepNames []string) []string {
+	out := make([]string, 0, len(stepNames))
+	for _, name := range stepNames {
+		if name != "" {
+			out = append(out, name)
+		}
+	}
+	slices.SortFunc(out, func(a, b string) int {
+		return cmp.Or(cmp.Compare(len(b), len(a)), cmp.Compare(a, b))
+	})
+	return out
 }
 
 type roundLedger struct {
-	runs       []ReviewRun
+	judgeSteps []string
+	runs       []StepRun
 	reconciled map[string]string
 	counted    map[int]bool
 	committed  map[Input]int
 	highest    int
 }
 
-// ReconcileRounds reconciles posting receipts, counts committed and manual
-// rounds once, assigns the shared round for current, and tracks open findings.
+// ReconcileRounds reconciles pending delivery receipts, counts completed and
+// manual rounds once, assigns the shared next round per judge step, collects
+// unsettled earlier items, and reports completed step signals on currentInput.
 func ReconcileRounds(
-	current Input, primaryPlanned bool,
-	runs []ReviewRun, reviews []SubmittedReview,
+	steps []Step, currentInput Input, markerPrefix string,
+	countExisting bool, runs []StepRun, replies []SubmittedReply,
 ) RoundPlan {
-	reconciled, matched := reconcilePostingReceipts(runs, reviews)
-	manual, manualByRole := collectManualReviews(reviews, matched)
-	l := roundLedger{runs, reconciled, map[int]bool{}, map[Input]int{}, 0}
-	for _, m := range manual {
-		l.counted[m.Round], l.highest = true, max(l.highest, m.Round)
+	judgeSteps := judgeStepNames(steps)
+	reconciled, matched := reconcileReceipts(markerPrefix, runs, replies)
+	manualByStep, highestManual, counted := collectManualRounds(
+		judgeSteps, replies, matched,
+	)
+	l := roundLedger{
+		judgeSteps, runs, reconciled, counted, map[Input]int{}, highestManual,
 	}
 	for _, run := range runs {
 		if !isEffectiveCompleted(run, reconciled) || run.Round < 1 {
@@ -129,34 +117,32 @@ func ReconcileRounds(
 			l.committed[run.Input] = run.Round
 		}
 	}
-	pRound, sRound, waitPrimary := l.assignCurrent(current, primaryPlanned)
-	sig, why := l.currentPrimarySecurity(current)
+	nextRound, waitFirst := l.assignNextRounds(currentInput, countExisting)
 	return RoundPlan{
-		pRound, sRound, l.highest, waitPrimary, manual, manualByRole,
-		l.openFindings(), reconciled, sig, why,
+		l.highest, waitFirst, nextRound, l.openFindings(),
+		manualByStep, reconciled, l.currentSignals(currentInput),
 	}
 }
 
-func reconcilePostingReceipts(
-	runs []ReviewRun, reviews []SubmittedReview,
+func reconcileReceipts(
+	markerPrefix string, runs []StepRun, replies []SubmittedReply,
 ) (map[string]string, map[int]bool) {
 	reconciled, matched := map[string]string{}, map[int]bool{}
-	markers, links := map[string]ReviewRun{}, map[string]bool{}
+	markers, links := map[string]StepRun{}, map[string]bool{}
 	for _, run := range runs {
 		if run.Marker != "" {
 			markers[run.Marker] = run
 		}
 		links[run.Link] = run.Link != ""
 	}
-	for i, rev := range reviews {
-		if links[rev.URL] {
+	for i, reply := range replies {
+		if links[reply.Link] {
 			matched[i] = true
 		}
-		if run, ok := matchReceiptRun(rev, markers); ok {
+		if run, ok := matchReceiptRun(markerPrefix, reply, markers); ok {
 			matched[i] = true
-			if run.State == RunPosting && rev.ViewerDidAuthor &&
-				slices.Contains(submittedStates, strings.ToUpper(rev.State)) {
-				reconciled[run.ID] = rev.URL
+			if run.State == RunPosting && reply.AuthorOwned && reply.Active {
+				reconciled[run.ID] = reply.Link
 			}
 		}
 	}
@@ -164,62 +150,75 @@ func reconcilePostingReceipts(
 }
 
 func matchReceiptRun(
-	rev SubmittedReview, markers map[string]ReviewRun,
-) (ReviewRun, bool) {
-	marker, ok := ExtractReceiptMarker(rev.Body)
+	markerPrefix string, reply SubmittedReply, markers map[string]StepRun,
+) (StepRun, bool) {
+	marker := ExtractReceiptMarker(markerPrefix, reply.Body)
 	run, exists := markers[marker]
-	if !ok || !exists ||
-		(run.Input.HeadSHA != "" && rev.CommitOID != run.Input.HeadSHA) {
-		return ReviewRun{}, false
+	if marker == "" || !exists ||
+		(run.Input.Head != "" && reply.TargetHead != run.Input.Head) {
+		return StepRun{}, false
 	}
 	return run, true
 }
 
-func collectManualReviews(
-	reviews []SubmittedReview, matched map[int]bool,
-) ([]ManualReview, map[string][]int) {
-	var manual []ManualReview
-	byRole := map[string][]int{}
-	for i, rev := range reviews {
-		if m, ok := ParseManualReview(rev); !matched[i] && ok {
-			manual = append(manual, m)
-			if !slices.Contains(byRole[m.Role], m.Round) {
-				byRole[m.Role] = append(byRole[m.Role], m.Round)
-			}
+func collectManualRounds(
+	judgeSteps []string, replies []SubmittedReply, matched map[int]bool,
+) (map[string][]int, int, map[int]bool) {
+	byStep, counted, highest := map[string][]int{}, map[int]bool{}, 0
+	for i, reply := range replies {
+		if matched[i] || !reply.AuthorOwned || !reply.Active {
+			continue
+		}
+		h, ok := ParseManualHeading(judgeSteps, reply.Body)
+		if !ok {
+			continue
+		}
+		counted[h.Round], highest = true, max(highest, h.Round)
+		if !slices.Contains(byStep[h.Step], h.Round) {
+			byStep[h.Step] = append(byStep[h.Step], h.Round)
 		}
 	}
-	for role := range byRole {
-		slices.Sort(byRole[role])
+	for step := range byStep {
+		slices.Sort(byStep[step])
 	}
-	return manual, byRole
+	return byStep, highest, counted
 }
 
-func isEffectiveCompleted(run ReviewRun, reconciled map[string]string) bool {
+func isEffectiveCompleted(run StepRun, reconciled map[string]string) bool {
 	_, ok := reconciled[run.ID]
 	return run.State == RunCompleted || (run.State == RunPosting && ok)
 }
 
-func (l roundLedger) assignCurrent(
-	current Input, primaryPlanned bool,
-) (int, int, bool) {
-	if r := cmp.Or(
+func (l roundLedger) assignNextRounds(
+	current Input, countExisting bool,
+) (map[string]int, bool) {
+	out := make(map[string]int, len(l.judgeSteps))
+	if len(l.judgeSteps) == 0 {
+		return out, false
+	}
+	r := cmp.Or(
 		l.committed[current], l.activeRound(current), l.retryRound(current),
-	); r > 0 {
-		return r, r, false
+	)
+	waitFirst := false
+	if r == 0 && !countExisting {
+		r = 1
+	} else if r == 0 {
+		r = l.highest + 1
+		hasFirst := slices.ContainsFunc(l.runs, func(run StepRun) bool {
+			return run.Step == l.judgeSteps[0] && run.Input == current
+		})
+		waitFirst = len(l.judgeSteps) > 1 && !hasFirst
 	}
-	if !primaryPlanned {
-		return 0, 1, false
+	for _, step := range l.judgeSteps {
+		out[step] = r
 	}
-	hasPrimary := slices.ContainsFunc(l.runs, func(r ReviewRun) bool {
-		return r.Role == StepReview && r.Input == current
-	})
-	return l.highest + 1, l.highest + 1, !hasPrimary
+	return out, waitFirst
 }
 
 func (l roundLedger) activeRound(current Input) int {
-	for _, role := range reviewRoles {
-		if i := slices.IndexFunc(l.runs, func(r ReviewRun) bool {
-			return r.Role == role && r.Input == current && r.Round > 0 &&
+	for _, step := range l.judgeSteps {
+		if i := slices.IndexFunc(l.runs, func(r StepRun) bool {
+			return r.Step == step && r.Input == current && r.Round > 0 &&
 				!isEffectiveCompleted(r, l.reconciled) &&
 				(r.State == RunRunning || r.State == RunPosting)
 		}); i >= 0 {
@@ -230,10 +229,10 @@ func (l roundLedger) activeRound(current Input) int {
 }
 
 func (l roundLedger) retryRound(current Input) int {
-	for _, role := range reviewRoles {
+	for _, step := range l.judgeSteps {
 		fails, latest := 0, 0
 		for _, r := range l.runs {
-			if r.Role == role && r.Input == current && r.State == RunFailed {
+			if r.Step == step && r.Input == current && r.State == RunFailed {
 				fails, latest = fails+1, cmp.Or(r.Round, latest)
 			}
 		}
@@ -245,55 +244,55 @@ func (l roundLedger) retryRound(current Input) int {
 	return 0
 }
 
-func (l roundLedger) openFindings() map[string][]OpenFinding {
-	out := map[string][]OpenFinding{}
-	for _, role := range reviewRoles {
-		if list := l.openFindingsForRole(role); len(list) > 0 {
-			out[role] = list
+func (l roundLedger) openFindings() map[string][]ItemRef {
+	out := map[string][]ItemRef{}
+	for _, step := range l.judgeSteps {
+		if list := l.openFindingsForStep(step); len(list) > 0 {
+			out[step] = list
 		}
 	}
 	return out
 }
 
-func (l roundLedger) openFindingsForRole(role string) []OpenFinding {
-	var done []ReviewRun
+func (l roundLedger) openFindingsForStep(step string) []ItemRef {
+	var done []StepRun
 	for _, run := range l.runs {
-		if run.Role == role && isEffectiveCompleted(run, l.reconciled) {
+		if run.Step == step && isEffectiveCompleted(run, l.reconciled) {
 			done = append(done, run)
 		}
 	}
-	slices.SortFunc(done, func(a, b ReviewRun) int {
+	slices.SortFunc(done, func(a, b StepRun) int {
 		return cmp.Or(cmp.Compare(a.Round, b.Round), a.Ended.Compare(b.Ended),
 			a.Started.Compare(b.Started), cmp.Compare(a.ID, b.ID))
 	})
-	open := map[findingKey]OpenFinding{}
+	open := map[ItemRef]struct{}{}
 	for _, run := range done {
 		for _, e := range run.Earlier {
-			if k := (findingKey{e.Round, e.Number}); e.Settled {
-				delete(open, k)
-			} else if _, exists := open[k]; !exists {
-				open[k] = OpenFinding{role, e.Why, e.Round, e.Number}
+			if ref := (ItemRef{e.Round, e.Number}); e.Settled {
+				delete(open, ref)
+			} else {
+				open[ref] = struct{}{}
 			}
 		}
 		for _, it := range run.MustChange {
-			open[findingKey{run.Round, it.Number}] = OpenFinding{
-				role, it.Title, run.Round, it.Number,
-			}
+			open[ItemRef{run.Round, it.Number}] = struct{}{}
 		}
 	}
-	return slices.SortedFunc(maps.Values(open), func(a, b OpenFinding) int {
+	return slices.SortedFunc(maps.Keys(open), func(a, b ItemRef) int {
 		return cmp.Or(cmp.Compare(a.Round, b.Round), cmp.Compare(a.Number, b.Number))
 	})
 }
 
-func (l roundLedger) currentPrimarySecurity(
-	cur Input,
-) (PrimarySecuritySignal, string) {
-	for _, r := range l.runs {
-		if r.Role == StepReview && r.Input == cur &&
-			isEffectiveCompleted(r, l.reconciled) {
-			return r.SecuritySignal, r.SecurityReason
+func (l roundLedger) currentSignals(cur Input) map[string]SignalAnswer {
+	out := map[string]SignalAnswer{}
+	for _, step := range l.judgeSteps {
+		for _, r := range l.runs {
+			if r.Step == step && r.Input == cur &&
+				isEffectiveCompleted(r, l.reconciled) && r.Signal != SignalNone {
+				out[step] = SignalAnswer{r.Signal, r.SignalReason}
+				break
+			}
 		}
 	}
-	return SignalNone, ""
+	return out
 }

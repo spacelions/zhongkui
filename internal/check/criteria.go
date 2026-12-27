@@ -1,25 +1,26 @@
-// This file reads the first bracketed issue name from a pull request's title
-// and pulls the Acceptance criteria section out of that issue's description.
-// No issue or [SPA-0] means an empty list with no Linear lookup; missing,
-// duplicated or ambiguous sections stop and ask instead of guessing.
+// criteria.go reads the first bracketed issue identifier from a pull request's
+// title and extracts the standalone Acceptance criteria section from an
+// issue's description. Missing, empty, duplicated or ambiguous sections return
+// an error instead of guessing.
 
-package workflow
+package check
 
 import (
-	"cmp"
 	"errors"
 	"fmt"
 	"regexp"
 	"strings"
 )
 
-// IssueRefKind tells whether a pull request title links a real Linear issue.
+// IssueRefKind tells whether a pull request title links a real issue, skips
+// issue linkage ([SPA-0]), or names no issue at all.
 type IssueRefKind string
 
 // Possible issue reference outcomes from ExtractIssueID.
 const (
-	IssueNone   IssueRefKind = "none"
-	IssueLinked IssueRefKind = "linked"
+	IssueNone  IssueRefKind = "none"
+	IssueSkip  IssueRefKind = "skip"
+	IssueFound IssueRefKind = "found"
 )
 
 // IssueRef is the first bracketed issue reference extracted from a PR title.
@@ -44,67 +45,19 @@ var (
 	acTokenPattern = regexp.MustCompile(`(?i)^AC([1-9][0-9]*)(.*)$`)
 )
 
-// ExtractIssueID returns the first bracketed issue ID, or IssueNone for SPA-0.
+// ExtractIssueID returns the first bracketed issue identifier in title.
+// A zero-numbered identifier such as [SPA-0] returns IssueSkip; titles without
+// a bracketed identifier return IssueNone.
 func ExtractIssueID(title string) IssueRef {
-	if m := issueTitlePattern.FindStringSubmatch(title); m != nil &&
-		strings.Trim(m[2], "0") != "" {
-		return IssueRef{IssueLinked, strings.ToUpper(m[1]) + "-" + m[2]}
+	m := issueTitlePattern.FindStringSubmatch(title)
+	if m == nil {
+		return IssueRef{Kind: IssueNone}
 	}
-	return IssueRef{Kind: IssueNone}
-}
-
-// EmptyCriteriaFact returns a known empty criteria list for issue-less PRs.
-func EmptyCriteriaFact() Fact[CriteriaResult] {
-	return Fact[CriteriaResult]{Presence: Known}
-}
-
-// ResolveCriteria resolves the PR title's issue ref and extracts its criteria.
-func ResolveCriteria(
-	title string, linearLook LookHealth, issue LinkedIssueFact,
-) (IssueRef, Fact[CriteriaResult], FactsOutcome) {
-	ref := ExtractIssueID(title)
-	if ref.Kind == IssueNone {
-		return ref, EmptyCriteriaFact(), FactsReady
+	id := strings.ToUpper(m[1]) + "-" + m[2]
+	if strings.Trim(m[2], "0") == "" {
+		return IssueRef{Kind: IssueSkip, Identifier: id}
 	}
-	fact := Fact[CriteriaResult]{
-		Presence: Unavailable, Value: CriteriaResult{HasIssue: true},
-	}
-	if !linearLook.Current {
-		fact.Reason = cmp.Or(linearLook.Failure, "waiting for current Linear poll")
-		fact.Due = linearLook.Until
-		return ref, fact, FactsWait
-	}
-	if out, stop := checkIssueFact(ref.Identifier, issue, &fact); stop {
-		return ref, fact, out
-	}
-	res, err := ExtractCriteria(issue.Description)
-	if err != nil {
-		fact.Reason = fmt.Sprintf("linked issue %s: %s", ref.Identifier, err)
-		return ref, fact, FactsAsk
-	}
-	return ref, Fact[CriteriaResult]{Presence: Known, Value: res}, FactsReady
-}
-
-func checkIssueFact(
-	id string, issue LinkedIssueFact, fact *Fact[CriteriaResult],
-) (FactsOutcome, bool) {
-	switch {
-	case issue.Presence == Absent:
-		fact.Presence = Absent
-		fact.Reason = "linked issue " + id + " was not found in followed projects"
-	case issue.Presence != Known:
-		fact.Reason = cmp.Or(issue.Reason, "linked issue "+id+" is unreadable")
-		return FactsWait, true
-	case issue.Ambiguous:
-		fact.Reason = "linked issue " + id +
-			" matched multiple issues in followed projects"
-	case len(issue.TruncatedLists) > 0:
-		fact.Reason = "Linear truncated " +
-			strings.Join(issue.TruncatedLists, ", ") + " for " + id
-	default:
-		return FactsReady, false
-	}
-	return FactsBlocked, true
+	return IssueRef{Kind: IssueFound, Identifier: id}
 }
 
 type sectionSpan struct {

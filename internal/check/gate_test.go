@@ -1,14 +1,12 @@
-package workflow
+package check
 
 import (
 	"strings"
 	"testing"
-
-	"github.com/spacelions/zhongkui/internal/check"
 )
 
 func TestDecideGate(t *testing.T) {
-	scope := check.PermissionScope{
+	scope := PermissionScope{
 		TryScript:      "/run/try.sh",
 		AllowCheckout:  true,
 		AllowMaterial:  true,
@@ -18,58 +16,58 @@ func TestDecideGate(t *testing.T) {
 
 	readDec := DecideGate(GateInput{
 		Scope: scope,
-		Tool: check.ToolRequest{
-			Kind: check.ToolRead, ReadRoot: check.RootCheckout,
+		Tool: ToolRequest{
+			Kind: ToolRead, ReadRoot: RootCheckout,
 			ReadPath: "main.go", ReadRegular: true,
 		},
 	})
-	if readDec.Kind != check.PermissionAllow || readDec.Result != nil {
+	if readDec.Kind != PermissionAllow || readDec.Result != nil {
 		t.Fatalf("read decision = %+v, want allow", readDec)
 	}
 
 	cmdDec := DecideGate(GateInput{
 		Scope: scope,
-		Tool: check.ToolRequest{
-			Kind: check.ToolCommand, CommandLine: "go test ./...",
+		Tool: ToolRequest{
+			Kind: ToolCommand, CommandLine: "go test ./...",
 		},
 	})
-	if cmdDec.Kind != check.PermissionRewrite ||
+	if cmdDec.Kind != PermissionRewrite ||
 		cmdDec.TryScript != "/run/try.sh" {
 		t.Fatalf("command decision = %+v, want rewrite", cmdDec)
 	}
 
 	deniedWrite := DecideGate(GateInput{
 		Scope:         scope,
-		Tool:          check.ToolRequest{Kind: check.ToolHandIn},
+		Tool:          ToolRequest{Kind: ToolHandIn},
 		Form:          securitySpec(),
 		HandInContent: []byte(validSecurityJSON()),
 	})
-	if deniedWrite.Kind != check.PermissionDeny {
+	if deniedWrite.Kind != PermissionDeny {
 		t.Fatalf("unpinned write decision = %+v, want deny", deniedWrite)
 	}
 
 	badHandIn := DecideGate(GateInput{
 		Scope: scope,
-		Tool: check.ToolRequest{
-			Kind: check.ToolHandIn, HandInTargetMatch: true,
+		Tool: ToolRequest{
+			Kind: ToolHandIn, HandInTargetMatch: true,
 		},
 		Form:          securitySpec(),
 		HandInContent: []byte(`{"form":"zk security review"}`),
 	})
-	if badHandIn.Kind != check.PermissionDeny ||
+	if badHandIn.Kind != PermissionDeny ||
 		!strings.Contains(badHandIn.Reason, "invalid result form:") {
 		t.Fatalf("bad hand-in = %+v, want deny with form reason", badHandIn)
 	}
 
 	goodHandIn := DecideGate(GateInput{
 		Scope: scope,
-		Tool: check.ToolRequest{
-			Kind: check.ToolHandIn, HandInTargetMatch: true,
+		Tool: ToolRequest{
+			Kind: ToolHandIn, HandInTargetMatch: true,
 		},
 		Form:          securitySpec(),
 		HandInContent: []byte(validSecurityJSON()),
 	})
-	if goodHandIn.Kind != check.PermissionAllow || goodHandIn.Result == nil ||
+	if goodHandIn.Kind != PermissionAllow || goodHandIn.Result == nil ||
 		goodHandIn.Result.Verdict != VerdictNothingMustChange {
 		t.Fatalf("good hand-in = %+v, want allow with result", goodHandIn)
 	}

@@ -1,14 +1,8 @@
-// Package workflow holds zk's review rules that need no files, network, or
-// outside programs: given the facts of a step, it returns the decision.
-//
-// A reviewer finishes a review by handing in a structured JSON file (the
-// result form) that holds its verdict, new items that must change, answers
-// on earlier open items, and the review text. Pull request reviews also list
-// every acceptance criterion and whether a security review is needed.
-//
-// This file defines those result form types, embeds the two JSON Schema
-// files that describe them, and checks that a run's form settings are valid.
-package workflow
+// schema.go defines the structured JSON result forms that a reviewer hands in
+// at the end of a review, embeds the two JSON Schema files that describe them,
+// and checks that a run's form settings are valid before validation starts.
+
+package check
 
 import (
 	_ "embed"

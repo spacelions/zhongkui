@@ -3,21 +3,19 @@
 // rules first; when the step is handing in the finished result file, its
 // contents must also pass form validation before the write is allowed.
 
-package workflow
-
-import "github.com/spacelions/zhongkui/internal/check"
+package check
 
 // GateInput holds the facts needed to decide one reviewer tool request.
 type GateInput struct {
-	Scope         check.PermissionScope
-	Tool          check.ToolRequest
+	Scope         PermissionScope
+	Tool          ToolRequest
 	Form          FormSpec
 	HandInContent []byte
 }
 
 // GateDecision is the single final decision for one reviewer tool request.
 type GateDecision struct {
-	Kind      check.PermissionKind
+	Kind      PermissionKind
 	Reason    string
 	TryScript string
 	Result    *FormResult
@@ -26,8 +24,8 @@ type GateDecision struct {
 // DecideGate checks permission for in.Tool against in.Scope and, for an
 // allowed hand-in, validates in.HandInContent against in.Form.
 func DecideGate(in GateInput) GateDecision {
-	perm := check.Permission(in.Scope, in.Tool)
-	if perm.Kind != check.PermissionAllow || in.Tool.Kind != check.ToolHandIn {
+	perm := Permission(in.Scope, in.Tool)
+	if perm.Kind != PermissionAllow || in.Tool.Kind != ToolHandIn {
 		return GateDecision{
 			Kind:      perm.Kind,
 			Reason:    perm.Reason,
@@ -37,12 +35,12 @@ func DecideGate(in GateInput) GateDecision {
 	res, err := ValidateForm(in.Form, in.HandInContent)
 	if err != nil {
 		return GateDecision{
-			Kind:   check.PermissionDeny,
+			Kind:   PermissionDeny,
 			Reason: "invalid result form: " + err.Error(),
 		}
 	}
 	return GateDecision{
-		Kind:   check.PermissionAllow,
+		Kind:   PermissionAllow,
 		Result: &res,
 	}
 }

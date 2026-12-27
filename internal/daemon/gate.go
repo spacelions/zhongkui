@@ -1,7 +1,7 @@
 // gate.go implements the hidden "zk dashboard gate" helper that agy's hook
 // calls on every reviewer tool request. It loads the run's fixed policy file
 // from outside the checkout, reads one bounded request from standard input,
-// checks any file paths on disk, asks the workflow rules for a decision, and
+// checks any file paths on disk, asks the check rules for a decision, and
 // writes agy's JSON reply to standard output without opening the database.
 
 package daemon
@@ -21,22 +21,21 @@ import (
 
 	"github.com/spacelions/zhongkui/internal/agy"
 	"github.com/spacelions/zhongkui/internal/check"
-	"github.com/spacelions/zhongkui/internal/workflow"
 )
 
 // GatePolicy is the fixed per-run permission and result-form policy written
 // outside the checkout and passed to the hidden gate helper.
 type GatePolicy struct {
-	RunID        string            `json:"run_id"`
-	CheckoutDir  string            `json:"checkout_dir"`
-	MaterialDir  string            `json:"material_dir"`
-	OutputDir    string            `json:"output_dir,omitempty"`
-	ConvOutRoot  string            `json:"conversation_output_root,omitempty"`
-	Conversation string            `json:"conversation_id,omitempty"`
-	OwnedTasks   []string          `json:"owned_tasks,omitempty"`
-	TryScript    string            `json:"try_script"`
-	ResultFile   string            `json:"result_file"`
-	Form         workflow.FormSpec `json:"form"`
+	RunID        string         `json:"run_id"`
+	CheckoutDir  string         `json:"checkout_dir"`
+	MaterialDir  string         `json:"material_dir"`
+	OutputDir    string         `json:"output_dir,omitempty"`
+	ConvOutRoot  string         `json:"conversation_output_root,omitempty"`
+	Conversation string         `json:"conversation_id,omitempty"`
+	OwnedTasks   []string       `json:"owned_tasks,omitempty"`
+	TryScript    string         `json:"try_script"`
+	ResultFile   string         `json:"result_file"`
+	Form         check.FormSpec `json:"form"`
 }
 
 // Gate evaluates one bounded agy PreToolUse request from stdin against the
@@ -59,19 +58,19 @@ func (Flow) Gate(
 	req, err := agy.DecodeRequest(raw)
 	if err != nil {
 		return emitDecision(policy, req, check.ToolOther,
-			workflow.GateDecision{
+			check.GateDecision{
 				Kind: check.PermissionDeny, Reason: err.Error(),
 			}, stdout)
 	}
 	in := buildGateInput(policy, req)
 	return emitDecision(
-		policy, req, in.Tool.Kind, workflow.DecideGate(in), stdout,
+		policy, req, in.Tool.Kind, check.DecideGate(in), stdout,
 	)
 }
 
 func emitDecision(
 	policy GatePolicy, req agy.HookRequest, action check.ToolKind,
-	decision workflow.GateDecision, stdout io.Writer,
+	decision check.GateDecision, stdout io.Writer,
 ) error {
 	spec := agy.ResponseSpec{Kind: agy.ResponseDeny, Reason: decision.Reason}
 	switch decision.Kind {
@@ -154,7 +153,7 @@ func validateGatePolicy(p GatePolicy) error {
 		(p.ConvOutRoot != "" && !validPolicyPath(p.ConvOutRoot)) {
 		return errors.New("gate policy output roots must be absolute paths")
 	}
-	return workflow.ValidateFormSpec(p.Form)
+	return check.ValidateFormSpec(p.Form)
 }
 
 func validPolicyPath(path string) bool {
@@ -162,7 +161,7 @@ func validPolicyPath(path string) bool {
 		filepath.Clean(path) != "/"
 }
 
-func buildGateInput(policy GatePolicy, req agy.HookRequest) workflow.GateInput {
+func buildGateInput(policy GatePolicy, req agy.HookRequest) check.GateInput {
 	scope := check.PermissionScope{
 		TryScript:      policy.TryScript,
 		AllowCheckout:  true,
@@ -175,7 +174,7 @@ func buildGateInput(policy GatePolicy, req agy.HookRequest) workflow.GateInput {
 		ConversationMismatch: policy.Conversation != "" &&
 			req.ConversationID != policy.Conversation,
 	}
-	in := workflow.GateInput{Scope: scope, Form: policy.Form}
+	in := check.GateInput{Scope: scope, Form: policy.Form}
 	switch req.ToolName {
 	case agy.ToolReadFile:
 		tool.Kind = check.ToolRead

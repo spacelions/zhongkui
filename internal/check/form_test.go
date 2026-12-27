@@ -1,4 +1,4 @@
-package workflow
+package check
 
 import (
 	"encoding/json"

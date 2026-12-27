@@ -1,12 +1,15 @@
-package workflow
+package daemon
 
 import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/spacelions/zhongkui/internal/check"
+	"github.com/spacelions/zhongkui/internal/workflow"
 )
 
-const validSettingsTOML = `
+const validPRSettingsTOML = `
 [protected]
 documents = ["AGENTS.md", "docs/workflow/**"]
 files = [".zhongkui/**", ".golangci.yml", "**/.gitattributes"]
@@ -34,7 +37,7 @@ vendor = "claude"
 model = "opus"
 `
 
-const validSettingsWithScanTOML = validSettingsTOML + `
+const validPRSettingsWithScanTOML = validPRSettingsTOML + `
 [questions."the security needs a review"]
 yes_if = [
   { fact = "changed files", matches = ["internal/auth/**", ".zhongkui/**"] },
@@ -50,43 +53,43 @@ func basePRFacts() PRFacts {
 		State:      "OPEN",
 		Title:      "feat(workflow)[SPA-283]: add pure rules",
 		HeadSHA:    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-		GitHubLook: LookHealth{Current: true},
-		LinearLook: LookHealth{Current: true},
-		Fork:       Fact[bool]{Presence: Known, Value: false},
+		GitHubLook: LookStatus{Current: true},
+		LinearLook: LookStatus{Current: true},
+		Fork:       workflow.Fact[bool]{Presence: workflow.Known, Value: false},
 		MainSHA:    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-		Settings:   Fact[string]{Presence: Known, Value: validSettingsTOML},
-		Rules:      Known,
-		RequiredChecks: []RequiredCheck{
+		Settings: SettingsFact{
+			Presence: workflow.Known, Content: validPRSettingsTOML,
+		},
+		Rules: workflow.Known,
+		RequiredChecks: []check.RequiredCheck{
 			{Name: "Lint", AppID: 15368},
 			{Name: "Protected files", AppID: 6324361},
 		},
 		Issue: LinkedIssueFact{
-			Presence:    Known,
+			Presence:    workflow.Known,
 			Description: "## Acceptance criteria\n\n- **AC1:** works.\n",
 		},
 	}
 }
 
-func TestCheckEndedAndFailedLook(t *testing.T) {
+func TestCheckPREndedAndFailedLook(t *testing.T) {
 	f := basePRFacts()
-	if ended, _ := CheckEnded(f); ended {
+	if ended, _ := CheckPREnded(f); ended {
 		t.Fatal("open followed PR should not be ended")
 	}
 
-	// Unfollowed ends immediately even if GitHub look failed.
 	unfollowed := f
 	unfollowed.Followed = false
-	unfollowed.GitHubLook = LookHealth{Current: false, Failure: "timeout"}
-	if ended, reason := CheckEnded(unfollowed); !ended ||
+	unfollowed.GitHubLook = LookStatus{Current: false, Failure: "timeout"}
+	if ended, reason := CheckPREnded(unfollowed); !ended ||
 		!strings.Contains(reason, "no longer followed") {
 		t.Fatalf("unfollowed = (%v, %q), want ended", ended, reason)
 	}
 
-	// Failed GitHub read proves no closure, merge or removal.
 	failedMerged := f
 	failedMerged.State = "MERGED"
-	failedMerged.GitHubLook = LookHealth{Current: false, Failure: "503"}
-	if ended, _ := CheckEnded(failedMerged); ended {
+	failedMerged.GitHubLook = LookStatus{Current: false, Failure: "503"}
+	if ended, _ := CheckPREnded(failedMerged); ended {
 		t.Fatal("failed GitHub read must not prove closure")
 	}
 
@@ -102,17 +105,17 @@ func TestCheckEndedAndFailedLook(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			p := f
 			tc.mut(&p)
-			ev := EvaluateFacts(p)
+			ev := EvaluatePRFacts(p)
 			if ev.Outcome != FactsEnded ||
 				!strings.Contains(ev.Reason, tc.match) {
-				t.Fatalf("EvaluateFacts = %+v, want FactsEnded (%s)",
+				t.Fatalf("EvaluatePRFacts = %+v, want FactsEnded (%s)",
 					ev, tc.match)
 			}
 		})
 	}
 }
 
-func TestEvaluateFactsEligibilityGates(t *testing.T) {
+func TestEvaluatePRFactsEligibilityGates(t *testing.T) {
 	due := time.Date(2026, 12, 27, 12, 5, 0, 0, time.UTC)
 
 	tests := []struct {
@@ -131,8 +134,8 @@ func TestEvaluateFactsEligibilityGates(t *testing.T) {
 			name: "SPA-0 succeeds even when Linear poll failed",
 			mut: func(p *PRFacts) {
 				p.Title = "docs(readme)[SPA-0]: clarify note"
-				p.LinearLook = LookHealth{Current: false, Failure: "Linear 502"}
-				p.Issue = LinkedIssueFact{Presence: Absent}
+				p.LinearLook = LookStatus{Current: false, Failure: "Linear 502"}
+				p.Issue = LinkedIssueFact{Presence: workflow.Absent}
 			},
 			wantOutcome: FactsReady,
 		},
@@ -149,21 +152,23 @@ func TestEvaluateFactsEligibilityGates(t *testing.T) {
 			wantReason:  "legacy",
 		},
 		{
-			name:        "legacy missing fork origin",
-			mut:         func(p *PRFacts) { p.Fork = Fact[bool]{Presence: Unavailable} },
+			name: "legacy missing fork origin",
+			mut: func(p *PRFacts) {
+				p.Fork = workflow.Fact[bool]{Presence: workflow.Unavailable}
+			},
 			wantOutcome: FactsLegacy,
 			wantReason:  "legacy",
 		},
 		{
 			name:        "legacy missing rules without explicit reason",
-			mut:         func(p *PRFacts) { p.Rules = Unavailable },
+			mut:         func(p *PRFacts) { p.Rules = workflow.Unavailable },
 			wantOutcome: FactsLegacy,
 			wantReason:  "legacy",
 		},
 		{
 			name: "GitHub poll failed waits with server deadline",
 			mut: func(p *PRFacts) {
-				p.GitHubLook = LookHealth{
+				p.GitHubLook = LookStatus{
 					Current: false, Failure: "rate limited", Until: due,
 				}
 			},
@@ -174,7 +179,7 @@ func TestEvaluateFactsEligibilityGates(t *testing.T) {
 		{
 			name: "GitHub poll not current default message",
 			mut: func(p *PRFacts) {
-				p.GitHubLook = LookHealth{Current: false}
+				p.GitHubLook = LookStatus{Current: false}
 			},
 			wantOutcome: FactsWait,
 			wantReason:  "waiting for current GitHub poll",
@@ -188,8 +193,8 @@ func TestEvaluateFactsEligibilityGates(t *testing.T) {
 		{
 			name: "fork rejected before settings or fetch",
 			mut: func(p *PRFacts) {
-				p.Fork = Fact[bool]{Presence: Known, Value: true}
-				p.Settings = Fact[string]{Presence: Absent}
+				p.Fork = workflow.Fact[bool]{Presence: workflow.Known, Value: true}
+				p.Settings = SettingsFact{Presence: workflow.Absent}
 			},
 			wantOutcome: FactsBlocked,
 			wantReason:  "fork",
@@ -197,7 +202,7 @@ func TestEvaluateFactsEligibilityGates(t *testing.T) {
 		{
 			name: "missing config opts out",
 			mut: func(p *PRFacts) {
-				p.Settings = Fact[string]{Presence: Absent}
+				p.Settings = SettingsFact{Presence: workflow.Absent}
 			},
 			wantOutcome: FactsOptOut,
 			wantReason:  "no .zhongkui/config.toml",
@@ -219,7 +224,7 @@ func TestEvaluateFactsEligibilityGates(t *testing.T) {
 		{
 			name: "unreadable classic protection blocks with reason",
 			mut: func(p *PRFacts) {
-				p.Rules = Unavailable
+				p.Rules = workflow.Unavailable
 				p.RulesReason = "classic branch protection unreadable"
 			},
 			wantOutcome: FactsBlocked,
@@ -228,8 +233,9 @@ func TestEvaluateFactsEligibilityGates(t *testing.T) {
 		{
 			name: "unreadable settings blocks with reason",
 			mut: func(p *PRFacts) {
-				p.Settings = Fact[string]{
-					Presence: Unavailable, Reason: "settings blob is binary",
+				p.Settings = SettingsFact{
+					Presence: workflow.Unavailable,
+					Reason:   "settings blob is binary",
 				}
 			},
 			wantOutcome: FactsBlocked,
@@ -238,9 +244,9 @@ func TestEvaluateFactsEligibilityGates(t *testing.T) {
 		{
 			name: "invalid settings TOML blocks",
 			mut: func(p *PRFacts) {
-				p.Settings = Fact[string]{
-					Presence: Known,
-					Value:    "[roles.acceptance]\nvendor = \"claude\"\nmodel = \"sonnet\"\n",
+				p.Settings = SettingsFact{
+					Presence: workflow.Known,
+					Content:  "[roles.acceptance]\nvendor = \"claude\"\nmodel = \"sonnet\"\n",
 				}
 			},
 			wantOutcome: FactsBlocked,
@@ -249,9 +255,9 @@ func TestEvaluateFactsEligibilityGates(t *testing.T) {
 		{
 			name: "no roles configured opts out",
 			mut: func(p *PRFacts) {
-				p.Settings = Fact[string]{
-					Presence: Known,
-					Value:    "[protected]\ndocuments = [\"AGENTS.md\"]\n",
+				p.Settings = SettingsFact{
+					Presence: workflow.Known,
+					Content:  "[protected]\ndocuments = [\"AGENTS.md\"]\n",
 				}
 			},
 			wantOutcome: FactsOptOut,
@@ -260,9 +266,9 @@ func TestEvaluateFactsEligibilityGates(t *testing.T) {
 		{
 			name: "missing acceptance role while coding set blocks",
 			mut: func(p *PRFacts) {
-				p.Settings = Fact[string]{
-					Presence: Known,
-					Value:    "[roles.coding]\nvendor = \"claude\"\nmodel = \"sonnet\"\n",
+				p.Settings = SettingsFact{
+					Presence: workflow.Known,
+					Content:  "[roles.coding]\nvendor = \"claude\"\nmodel = \"sonnet\"\n",
 				}
 			},
 			wantOutcome: FactsBlocked,
@@ -277,7 +283,7 @@ func TestEvaluateFactsEligibilityGates(t *testing.T) {
 		{
 			name: "missing named issue blocks",
 			mut: func(p *PRFacts) {
-				p.Issue = LinkedIssueFact{Presence: Absent}
+				p.Issue = LinkedIssueFact{Presence: workflow.Absent}
 			},
 			wantOutcome: FactsBlocked,
 			wantReason:  "SPA-283 was not found",
@@ -286,7 +292,8 @@ func TestEvaluateFactsEligibilityGates(t *testing.T) {
 			name: "missing criteria section asks for clarification",
 			mut: func(p *PRFacts) {
 				p.Issue = LinkedIssueFact{
-					Presence: Known, Description: "## Summary\nNo criteria.",
+					Presence:    workflow.Known,
+					Description: "## Summary\nNo criteria.",
 				}
 			},
 			wantOutcome: FactsAsk,
@@ -298,7 +305,7 @@ func TestEvaluateFactsEligibilityGates(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			p := basePRFacts()
 			tc.mut(&p)
-			ev := EvaluateFacts(p)
+			ev := EvaluatePRFacts(p)
 			if ev.Outcome != tc.wantOutcome {
 				t.Fatalf("Outcome = %q, want %q (reason: %q)",
 					ev.Outcome, tc.wantOutcome, ev.Reason)
@@ -314,48 +321,105 @@ func TestEvaluateFactsEligibilityGates(t *testing.T) {
 	}
 }
 
-func TestRequireDiff(t *testing.T) {
+func TestResolvePRCriteriaPresenceDistinction(t *testing.T) {
+	due := time.Date(2026, 12, 27, 13, 0, 0, 0, time.UTC)
+
+	ref, fact, out := ResolvePRCriteria(
+		"chore(nix)[SPA-0]: bump",
+		LookStatus{Current: false, Failure: "Linear down"},
+		LinkedIssueFact{Presence: workflow.Absent},
+	)
+	if ref.Kind != check.IssueSkip || fact.Presence != workflow.Known ||
+		fact.Value.HasIssue || fact.Value.Text != "" || out != FactsReady {
+		t.Fatalf("SPA-0 = (%+v, %+v, %q), want Known empty list",
+			ref, fact, out)
+	}
+
+	ref, fact, out = ResolvePRCriteria(
+		"feat(x)[SPA-283]: test",
+		LookStatus{Current: false, Failure: "Linear 500", Until: due},
+		LinkedIssueFact{},
+	)
+	if ref.Identifier != "SPA-283" || fact.Presence != workflow.Unavailable ||
+		!fact.Value.HasIssue || out != FactsWait || !fact.Due.Equal(due) {
+		t.Fatalf("linear fail = (%+v, %+v, %q)", ref, fact, out)
+	}
+
+	_, fact, out = ResolvePRCriteria(
+		"feat(x)[SPA-283]: test",
+		LookStatus{Current: true},
+		LinkedIssueFact{Presence: workflow.Absent},
+	)
+	if fact.Presence != workflow.Absent || out != FactsBlocked ||
+		!strings.Contains(fact.Reason, "was not found") {
+		t.Fatalf("missing issue = (%+v, %q)", fact, out)
+	}
+
+	_, fact, out = ResolvePRCriteria(
+		"feat(x)[SPA-283]: test",
+		LookStatus{Current: true},
+		LinkedIssueFact{Presence: workflow.Unavailable},
+	)
+	if fact.Presence != workflow.Unavailable || out != FactsWait ||
+		!strings.Contains(fact.Reason, "is unreadable") {
+		t.Fatalf("unreadable issue = (%+v, %q)", fact, out)
+	}
+
+	_, fact, out = ResolvePRCriteria(
+		"feat(x)[SPA-283]: test",
+		LookStatus{Current: true},
+		LinkedIssueFact{Presence: workflow.Known, Ambiguous: true},
+	)
+	if out != FactsBlocked || !strings.Contains(fact.Reason, "multiple issues") {
+		t.Fatalf("ambiguous issue = (%+v, %q)", fact, out)
+	}
+
+	_, fact, out = ResolvePRCriteria(
+		"feat(x)[SPA-283]: test",
+		LookStatus{Current: true},
+		LinkedIssueFact{
+			Presence:       workflow.Known,
+			TruncatedLists: []string{"stateHistory"},
+		},
+	)
+	if out != FactsBlocked ||
+		!strings.Contains(fact.Reason, "Linear truncated stateHistory") {
+		t.Fatalf("truncated issue = (%+v, %q)", fact, out)
+	}
+}
+
+func TestRequirePRDiff(t *testing.T) {
 	f := basePRFacts()
 	due := time.Date(2026, 12, 27, 12, 5, 0, 0, time.UTC)
 
-	// Absent diff requests diff at pinned commits.
-	f.Diff = Fact[DiffEvidence]{Presence: Absent}
-	if _, act, ok := RequireDiff(f); ok || act.Kind != ActionNeed {
+	f.Diff = DiffFact{Presence: workflow.Absent}
+	if _, act, ok := RequirePRDiff(f); ok || act.Kind != workflow.ActionNeed {
 		t.Fatalf("absent diff = (%+v, %v), want ActionNeed", act, ok)
 	}
 
-	// Stale cached diff (mismatched main or head) requests fresh diff.
-	f.Diff = Fact[DiffEvidence]{
-		Presence: Known,
-		Value: DiffEvidence{
-			MainSHA: "oldmain", HeadSHA: f.HeadSHA,
-			ChangedFiles: []string{"internal/a.go"},
-		},
+	f.Diff = DiffFact{
+		Presence: workflow.Known, MainSHA: "oldmain", HeadSHA: f.HeadSHA,
+		ChangedFiles: []string{"internal/a.go"},
 	}
-	if _, act, ok := RequireDiff(f); ok || act.Kind != ActionNeed {
+	if _, act, ok := RequirePRDiff(f); ok || act.Kind != workflow.ActionNeed {
 		t.Fatalf("stale diff = (%+v, %v), want ActionNeed", act, ok)
 	}
 
-	// Unavailable diff (fetch failure) waits until retry deadline.
-	f.Diff = Fact[DiffEvidence]{
-		Presence: Unavailable, Reason: "fetch timed out", Due: due,
+	f.Diff = DiffFact{
+		Presence: workflow.Unavailable, Reason: "fetch timed out", Due: due,
 	}
-	if _, act, ok := RequireDiff(f); ok || act.Kind != ActionWait ||
+	if _, act, ok := RequirePRDiff(f); ok || act.Kind != workflow.ActionWait ||
 		act.Reason != "fetch timed out" || !act.Due.Equal(due) {
 		t.Fatalf("unavailable diff = (%+v, %v), want ActionWait", act, ok)
 	}
 
-	// Matching pinned diff passes.
-	f.Diff = Fact[DiffEvidence]{
-		Presence: Known,
-		Value: DiffEvidence{
-			MainSHA: f.MainSHA, HeadSHA: f.HeadSHA,
-			MergeBase:    f.MainSHA,
-			ChangedFiles: []string{"internal/workflow/next.go"},
-		},
+	f.Diff = DiffFact{
+		Presence: workflow.Known, MainSHA: f.MainSHA, HeadSHA: f.HeadSHA,
+		MergeBase:    f.MainSHA,
+		ChangedFiles: []string{"internal/workflow/next.go"},
 	}
-	got, act, ok := RequireDiff(f)
-	if !ok || act != (Action{}) || len(got.ChangedFiles) != 1 {
+	got, act, ok := RequirePRDiff(f)
+	if !ok || act != (workflow.Action{}) || len(got.ChangedFiles) != 1 {
 		t.Fatalf("matching diff = (%+v, %+v, %v), want ok", got, act, ok)
 	}
 }

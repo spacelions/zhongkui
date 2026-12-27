@@ -1,9 +1,9 @@
-// This file decides whether a pull request's latest commit has passed every
+// required.go decides whether a pull request's latest commit has passed every
 // check that main requires. It matches each check to its GitHub App when main
 // names one, waits on queued or running reruns and unclear order, and lets the
 // Protected files check finish with a failure.
 
-package workflow
+package check
 
 import (
 	"cmp"
@@ -22,19 +22,19 @@ type RequiredCheck struct {
 	AppID int64
 }
 
-// CheckKind distinguishes a GitHub CheckRun from a plain commit status.
-type CheckKind string
+// AttemptKind distinguishes a GitHub CheckRun from a plain commit status.
+type AttemptKind string
 
 const (
 	// CheckRun is a GitHub Checks API run that can carry an AppID.
-	CheckRun CheckKind = "check_run"
+	CheckRun AttemptKind = "check_run"
 	// CheckStatus is a plain GitHub commit status context with no AppID.
-	CheckStatus CheckKind = "status_context"
+	CheckStatus AttemptKind = "status_context"
 )
 
-// CheckAttempt is one observed check run or commit status on a PR head.
-type CheckAttempt struct {
-	Kind        CheckKind
+// Attempt is one observed check run or commit status on a PR head.
+type Attempt struct {
+	Kind        AttemptKind
 	Name        string
 	AppID       int64
 	Status      string
@@ -46,47 +46,47 @@ type CheckAttempt struct {
 	DatabaseID  int64
 }
 
-// ChecksResult is the evaluation of main's required checks on a PR head.
-type ChecksResult struct {
+// RequiredCheckResult is the evaluation of main's required checks on a head.
+type RequiredCheckResult struct {
 	Passed  bool
 	Waiting bool
 	Reason  string
 }
 
-// EvaluateChecks matches main's known required checks against observed head
-// attempts. A known empty required set is satisfied. Unrelated attempts are
-// ignored. A plain commit status never satisfies an app-specific requirement.
+// EvaluateRequiredChecks matches main's known required checks against observed
+// head attempts. A known empty required set is satisfied. Unrelated attempts
+// are ignored. A plain commit status never satisfies an app-specific check.
 // Any queued or running matching attempt blocks an older success. The exact
 // Protected files check must finish and may fail.
-func EvaluateChecks(
-	required []RequiredCheck, attempts []CheckAttempt,
-) ChecksResult {
+func EvaluateRequiredChecks(
+	required []RequiredCheck, attempts []Attempt,
+) RequiredCheckResult {
 	for _, req := range required {
 		if res := evaluateOneCheck(req, attempts); !res.Passed {
 			return res
 		}
 	}
-	return ChecksResult{Passed: true}
+	return RequiredCheckResult{Passed: true}
 }
 
 func evaluateOneCheck(
-	req RequiredCheck, attempts []CheckAttempt,
-) ChecksResult {
-	var matched []CheckAttempt
+	req RequiredCheck, attempts []Attempt,
+) RequiredCheckResult {
+	var matched []Attempt
 	for _, a := range attempts {
 		if matchesRequiredCheck(req, a) {
 			matched = append(matched, a)
 		}
 	}
 	if len(matched) == 0 {
-		return ChecksResult{
+		return RequiredCheckResult{
 			Waiting: true,
 			Reason:  fmt.Sprintf("waiting for required check %q", req.Name),
 		}
 	}
 	for _, a := range matched {
 		if !isFinishedAttempt(a) {
-			return ChecksResult{
+			return RequiredCheckResult{
 				Waiting: true,
 				Reason: fmt.Sprintf(
 					"waiting for required check %q to finish", req.Name,
@@ -97,9 +97,9 @@ func evaluateOneCheck(
 	latest, ok := latestAttempt(matched)
 	if !ok {
 		if allPassingAttempts(req.Name, matched) {
-			return ChecksResult{Passed: true}
+			return RequiredCheckResult{Passed: true}
 		}
-		return ChecksResult{
+		return RequiredCheckResult{
 			Waiting: true,
 			Reason: fmt.Sprintf(
 				"required check %q has ambiguous attempt order", req.Name,
@@ -107,9 +107,9 @@ func evaluateOneCheck(
 		}
 	}
 	if isPassingAttempt(req.Name, latest) {
-		return ChecksResult{Passed: true}
+		return RequiredCheckResult{Passed: true}
 	}
-	return ChecksResult{
+	return RequiredCheckResult{
 		Waiting: true,
 		Reason: fmt.Sprintf(
 			"required check %q finished with %s",
@@ -118,7 +118,7 @@ func evaluateOneCheck(
 	}
 }
 
-func matchesRequiredCheck(req RequiredCheck, a CheckAttempt) bool {
+func matchesRequiredCheck(req RequiredCheck, a Attempt) bool {
 	if a.Name != req.Name {
 		return false
 	}
@@ -128,7 +128,7 @@ func matchesRequiredCheck(req RequiredCheck, a CheckAttempt) bool {
 	return a.Kind == CheckRun || a.Kind == CheckStatus
 }
 
-func isFinishedAttempt(a CheckAttempt) bool {
+func isFinishedAttempt(a Attempt) bool {
 	if a.Kind == CheckStatus {
 		state := strings.ToUpper(a.State)
 		return state != "" && state != "PENDING" && state != "EXPECTED"
@@ -136,7 +136,7 @@ func isFinishedAttempt(a CheckAttempt) bool {
 	return strings.EqualFold(a.Status, "COMPLETED")
 }
 
-func latestAttempt(attempts []CheckAttempt) (CheckAttempt, bool) {
+func latestAttempt(attempts []Attempt) (Attempt, bool) {
 	best := 0
 	for i := 1; i < len(attempts); i++ {
 		if order, ok := compareFinished(attempts[i], attempts[best]); ok &&
@@ -150,13 +150,13 @@ func latestAttempt(attempts []CheckAttempt) (CheckAttempt, bool) {
 		}
 		order, ok := compareFinished(attempts[best], attempts[i])
 		if !ok || order <= 0 {
-			return CheckAttempt{}, false
+			return Attempt{}, false
 		}
 	}
 	return attempts[best], true
 }
 
-func compareFinished(a, b CheckAttempt) (int, bool) {
+func compareFinished(a, b Attempt) (int, bool) {
 	ta, tb := attemptTime(a), attemptTime(b)
 	bothIDs := a.Kind == CheckRun && b.Kind == CheckRun &&
 		a.DatabaseID > 0 && b.DatabaseID > 0 && a.DatabaseID != b.DatabaseID
@@ -173,7 +173,7 @@ func compareFinished(a, b CheckAttempt) (int, bool) {
 	return 0, false
 }
 
-func attemptTime(a CheckAttempt) time.Time {
+func attemptTime(a Attempt) time.Time {
 	if a.Kind == CheckStatus {
 		return a.CreatedAt
 	}
@@ -186,13 +186,13 @@ func attemptTime(a CheckAttempt) time.Time {
 	return a.CreatedAt
 }
 
-func allPassingAttempts(name string, attempts []CheckAttempt) bool {
-	return !slices.ContainsFunc(attempts, func(a CheckAttempt) bool {
+func allPassingAttempts(name string, attempts []Attempt) bool {
+	return !slices.ContainsFunc(attempts, func(a Attempt) bool {
 		return !isPassingAttempt(name, a)
 	})
 }
 
-func isPassingAttempt(name string, a CheckAttempt) bool {
+func isPassingAttempt(name string, a Attempt) bool {
 	protected := name == report.ProtectedCheckName
 	if a.Kind == CheckStatus {
 		state := strings.ToUpper(a.State)
@@ -208,7 +208,7 @@ func isPassingAttempt(name string, a CheckAttempt) bool {
 	}
 }
 
-func attemptOutcomeText(a CheckAttempt) string {
+func attemptOutcomeText(a Attempt) string {
 	if a.Kind == CheckStatus {
 		return strings.ToLower(a.State)
 	}

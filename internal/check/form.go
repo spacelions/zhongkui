@@ -5,7 +5,7 @@
 // character limit, no forged zk receipt marker, and the expected opening
 // heading lines.
 
-package workflow
+package check
 
 import (
 	"bytes"
