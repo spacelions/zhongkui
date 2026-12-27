@@ -1,3 +1,8 @@
+// This file decides whether a pull request's latest commit has passed every
+// check that main requires. It matches each check to its GitHub App when main
+// names one, waits on queued or running reruns and unclear order, and lets the
+// Protected files check finish with a failure.
+
 package workflow
 
 import (

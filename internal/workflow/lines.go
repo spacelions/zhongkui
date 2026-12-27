@@ -1,3 +1,8 @@
+// This file turns a pull request's review decision and run history into the
+// data that zk dashboard shows, bound to the current commit and criteria. It
+// hides stale verdicts as soon as the input changes, keeps a wait's start time
+// while its reason stays the same, and leaves legacy rows without review lines.
+
 package workflow
 
 import (

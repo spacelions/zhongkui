@@ -1,3 +1,8 @@
+// This file reads the first bracketed issue name from a pull request's title
+// and pulls the Acceptance criteria section out of that issue's description.
+// No issue or [SPA-0] means an empty list with no Linear lookup; missing,
+// duplicated or ambiguous sections stop and ask instead of guessing.
+
 package workflow
 
 import (
@@ -39,8 +44,7 @@ var (
 	acTokenPattern = regexp.MustCompile(`(?i)^AC([1-9][0-9]*)(.*)$`)
 )
 
-// ExtractIssueID reads the first bracketed issue ID from title; none or SPA-0
-// yields IssueNone with no Linear lookup.
+// ExtractIssueID returns the first bracketed issue ID, or IssueNone for SPA-0.
 func ExtractIssueID(title string) IssueRef {
 	if m := issueTitlePattern.FindStringSubmatch(title); m != nil &&
 		strings.Trim(m[2], "0") != "" {
@@ -54,8 +58,7 @@ func EmptyCriteriaFact() Fact[CriteriaResult] {
 	return Fact[CriteriaResult]{Presence: Known}
 }
 
-// ResolveCriteria resolves the PR title's issue ref and extracts criteria,
-// separating absent or unavailable evidence from a true empty list.
+// ResolveCriteria resolves the PR title's issue ref and extracts its criteria.
 func ResolveCriteria(
 	title string, linearLook LookHealth, issue LinkedIssueFact,
 ) (IssueRef, Fact[CriteriaResult], FactsOutcome) {
@@ -138,8 +141,7 @@ func ExtractCriteria(description string) (CriteriaResult, error) {
 
 func findCriteriaSpans(lines []string) []sectionSpan {
 	var spans []sectionSpan
-	var fence fenceState
-	inSection, prevBlank := false, true
+	fence, inSection, prevBlank := fenceState{}, false, true
 	for i, line := range lines {
 		if fence.update(line) {
 			prevBlank = false
@@ -202,9 +204,8 @@ func matchCriteriaStart(line string) (int, string, bool) {
 }
 
 func isCriteriaLabel(s string) bool {
-	return strings.EqualFold(
-		strings.TrimRight(strings.TrimSpace(s), ":."), "acceptance criteria",
-	)
+	s = strings.TrimRight(strings.TrimSpace(s), ":.")
+	return strings.EqualFold(s, "acceptance criteria")
 }
 
 func leadingBold(line string) (string, string, bool) {
@@ -269,9 +270,8 @@ func parseACEntry(line string) (string, bool) {
 	if label, _, ok := leadingBold(line); ok {
 		return extractACPrefix(label, true)
 	}
-	if m := listEntryPattern.FindStringSubmatch(
-		strings.TrimLeft(line, " \t"),
-	); m != nil {
+	trimmed := strings.TrimLeft(line, " \t")
+	if m := listEntryPattern.FindStringSubmatch(trimmed); m != nil {
 		return extractACPrefix(m[1], false)
 	}
 	return "", false
@@ -289,8 +289,8 @@ func extractACPrefix(text string, allowSpace bool) (string, bool) {
 	if rest == "" || (allowSpace && (rest[0] == ' ' || rest[0] == '\t')) {
 		return "AC" + m[1], true
 	}
-	rest = strings.TrimLeft(rest, " \t")
-	if rest == "" || strings.ContainsAny(rest[:1], ":,.)-") ||
+	if rest = strings.TrimLeft(rest, " \t"); rest == "" ||
+		strings.ContainsAny(rest[:1], ":,.)-") ||
 		strings.HasPrefix(rest, "—") || strings.HasPrefix(rest, "–") {
 		return "AC" + m[1], true
 	}

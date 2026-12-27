@@ -1,8 +1,8 @@
-// Package workflow holds zk's pure judging workflow rules: step models,
-// evidence checks, criteria extraction, required-check matching, security
-// triggers, round and open-finding reconciliation, step progression and
-// display projection. It reads no files, starts no processes, makes no
-// network calls and never reads the system clock.
+// This file names the steps of a pull request review — checks first, then the
+// code review and, when needed, the security review — and the decisions a step
+// can reach: need, start, stop, wait, ask or done. It also maps a pull
+// request's facts into those steps and hands them to Next.
+
 package workflow
 
 import (

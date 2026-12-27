@@ -1,3 +1,8 @@
+// This file decides the next action for any ordered list of steps from their
+// prerequisites, question answers, prior attempts and current input alone. It
+// stops live runs whose input changed, keeps pending deliveries from starting
+// a duplicate, and retries failures after 5 and 30 minutes up to three tries.
+
 package workflow
 
 import (

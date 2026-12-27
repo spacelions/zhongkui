@@ -1,3 +1,8 @@
+// This file decides whether a pull request is open for review before zk fetches
+// any code from git. It ends work on closed, merged or unfollowed pull
+// requests, holds back forks, legacy rows, truncated lists and broken settings,
+// and asks for the git diff only after the cheap checks pass.
+
 package workflow
 
 import (

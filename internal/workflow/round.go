@@ -1,3 +1,8 @@
+// This file works out which round number a pull request's reviews share and
+// which earlier must-change items are still open. It matches lost replies by
+// receipt, counts viewer-written manual headings without letting a heading
+// close an item, and keeps failures and stops from taking a round.
+
 package workflow
 
 import (
@@ -89,9 +94,7 @@ func ParseManualReview(rev SubmittedReview) (ManualReview, bool) {
 	}
 	round, err := strconv.Atoi(m[1])
 	if err != nil || strings.TrimSpace(m[3]) == "" ||
-		strings.ContainsFunc(m[3], func(r rune) bool {
-			return unicode.Is(unicode.Cc, r)
-		}) {
+		strings.ContainsFunc(m[3], unicode.IsControl) {
 		return ManualReview{}, false
 	}
 	return ManualReview{m[2], m[3], rev.ID, rev.URL, round}, true
@@ -217,9 +220,8 @@ func (l roundLedger) activeRound(current Input) int {
 	for _, role := range reviewRoles {
 		if i := slices.IndexFunc(l.runs, func(r ReviewRun) bool {
 			return r.Role == role && r.Input == current && r.Round > 0 &&
-				(r.State == RunRunning ||
-					(r.State == RunPosting &&
-						!isEffectiveCompleted(r, l.reconciled)))
+				!isEffectiveCompleted(r, l.reconciled) &&
+				(r.State == RunRunning || r.State == RunPosting)
 		}); i >= 0 {
 			return l.runs[i].Round
 		}
@@ -280,17 +282,15 @@ func (l roundLedger) openFindingsForRole(role string) []OpenFinding {
 		}
 	}
 	return slices.SortedFunc(maps.Values(open), func(a, b OpenFinding) int {
-		return cmp.Or(
-			cmp.Compare(a.Round, b.Round), cmp.Compare(a.Number, b.Number),
-		)
+		return cmp.Or(cmp.Compare(a.Round, b.Round), cmp.Compare(a.Number, b.Number))
 	})
 }
 
 func (l roundLedger) currentPrimarySecurity(
-	current Input,
+	cur Input,
 ) (PrimarySecuritySignal, string) {
 	for _, r := range l.runs {
-		if r.Role == StepReview && r.Input == current &&
+		if r.Role == StepReview && r.Input == cur &&
 			isEffectiveCompleted(r, l.reconciled) {
 			return r.SecuritySignal, r.SecurityReason
 		}

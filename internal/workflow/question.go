@@ -1,3 +1,8 @@
+// This file chooses how a pull request is reviewed from the files it changed:
+// skip plain documentation, use the protected-document path for protected
+// documents alone, or run the full review. It also answers whether a security
+// review is needed from scan rules, open security items and the code review.
+
 package workflow
 
 import (
