@@ -11,11 +11,43 @@ import (
 	"time"
 )
 
-// marksQuery asks little about a repository's pull requests: the open ones,
-// and all of them by when they last changed, newest first.
+// markVersion is bumped whenever new fields are added to PullRequest so the
+// first look after an upgrade refreshes every stored pull request.
+const markVersion = 2
+
+// marksQuery asks little about a repository's pull requests and main's pin,
+// settings blob and required checks: the open ones, and all of them by when
+// they last changed, newest first.
 const marksQuery = `query($owner: String!, $name: String!, $open: String,
   $recent: String) {
   repository(owner: $owner, name: $name, followRenames: false) {
+    main: ref(qualifiedName: "refs/heads/main") {
+      target {
+        ... on Commit {
+          oid
+          settings: file(path: ".zhongkui/config.toml") {
+            type oid object { ... on Blob { oid text isBinary isTruncated } }
+          }
+        }
+      }
+      rules(first: 100) {
+        totalCount pageInfo { hasNextPage }
+        nodes {
+          type
+          parameters {
+            ... on RequiredStatusChecksParameters {
+              requiredStatusChecks { context integrationId }
+            }
+          }
+        }
+      }
+      branchProtectionRule {
+        requiresStatusChecks
+        requiredStatusChecks { context app { databaseId } }
+        requiredStatusCheckContexts
+      }
+      refUpdateRule { requiredStatusCheckContexts }
+    }
     open: pullRequests(states: OPEN, first: 30, after: $open) {
       pageInfo { hasNextPage endCursor } nodes { ...mark }
     }
@@ -35,8 +67,9 @@ fragment counts on StatusCheckRollup { contexts {
   statusContextCountsByState { state count }
 } }`
 
-// mark is what tells whether a pull request has changed.
+// mark is what tells whether a pull request or main's rules/settings changed.
 type mark struct {
+	Version          int       `json:"v"`
 	ID               string    `json:"id"`
 	State            string    `json:"state"`
 	IsDraft          bool      `json:"isDraft"`
@@ -49,7 +82,11 @@ type mark struct {
 			Commit countedCommit `json:"commit"`
 		} `json:"nodes"`
 	} `json:"commits"`
-	MergeCommit *countedCommit `json:"mergeCommit"`
+	MergeCommit    *countedCommit  `json:"mergeCommit"`
+	SettingsStatus SettingsStatus  `json:"settingsStatus,omitempty"`
+	SettingsBlobID string          `json:"settingsBlobId,omitempty"`
+	RulesStatus    RulesStatus     `json:"rulesStatus,omitempty"`
+	RequiredChecks []RequiredCheck `json:"requiredChecks,omitempty"`
 }
 
 // countedCommit is a commit, with how many checks are in each state.
@@ -82,9 +119,14 @@ func (c countedCommit) sort() {
 	}
 }
 
-// text returns the mark as a text that is the same as long as the pull request
-// is.
-func (m *mark) text() ([]byte, error) {
+// text returns the mark as a text that stays the same while the pull request
+// and main's settings and required checks stay the same.
+func (m *mark) text(main RepositoryMain) ([]byte, error) {
+	m.Version = markVersion
+	m.SettingsStatus = main.SettingsStatus
+	m.SettingsBlobID = main.SettingsBlobID
+	m.RulesStatus = main.RulesStatus
+	m.RequiredChecks = main.RequiredChecks
 	for _, n := range m.Commits.Nodes {
 		n.Commit.sort()
 	}
@@ -103,8 +145,9 @@ type markPage struct {
 	Nodes []*mark `json:"nodes"`
 }
 
-// markPages are a page of the open pull requests and one of the recent ones.
+// markPages are main's state plus one page each of open and recent PRs.
 type markPages struct {
+	Main   *mainRef  `json:"main"`
 	Open   *markPage `json:"open"`
 	Recent *markPage `json:"recent"`
 }
@@ -146,28 +189,44 @@ func (w *walk) on(
 // PullRequestMarks returns a mark of each open pull request of repository,
 // owner/name, and of each that changed since then, by its ID. With a zero since
 // the other ones are only the newest few. A mark is a text that stays the same
-// until the pull request changes. An answer that is not whole is an error,
-// never a shorter list: a flow would take what is missing for closed.
+// until the pull request or main's settings or required checks change. An
+// answer that is not whole is an error, never a shorter list: a flow would
+// take what is missing for closed.
 func (c Client) PullRequestMarks(
 	ctx context.Context, repository string, since time.Time,
 ) (map[string]string, error) {
+	marks, _, err := c.pullRequestMarks(ctx, repository, since)
+	return marks, err
+}
+
+// pullRequestMarks is the shared reader for PullRequestMarks and Query,
+// returning both the versioned marks and main's pin, settings and rules.
+func (c Client) pullRequestMarks(
+	ctx context.Context, repository string, since time.Time,
+) (map[string]string, RepositoryMain, error) {
 	if !repositoryPattern.MatchString(repository) {
-		return nil, fmt.Errorf("%q %w", repository, ErrRepository)
+		return nil, RepositoryMain{}, fmt.Errorf("%q %w", repository,
+			ErrRepository)
 	}
 	doing := "asking GitHub for the pull requests of " + repository
 	owner, name, _ := strings.Cut(repository, "/")
 	variables := map[string]any{"owner": owner, "name": name}
 	marks := map[string]string{}
+	var repoMain RepositoryMain
+	gotMain := false
 	open := walk{variable: "open", asked: map[string]bool{}}
 	recent := walk{variable: "recent", asked: map[string]bool{}}
 	for !open.done || !recent.done {
 		pages, err := c.markPages(ctx, repository, variables)
 		if err != nil {
-			return nil, err
+			return nil, RepositoryMain{}, err
 		}
-		err = addMarks(marks, pages.Open.Nodes)
+		if !gotMain {
+			repoMain, gotMain = pages.Main.parse(), true
+		}
+		err = addMarks(marks, pages.Open.Nodes, repoMain)
 		if err == nil {
-			err = addMarks(marks, pages.Recent.Nodes)
+			err = addMarks(marks, pages.Recent.Nodes, repoMain)
 		}
 		if err == nil {
 			err = open.on(variables, pages.Open, false)
@@ -176,10 +235,10 @@ func (c Client) PullRequestMarks(
 			err = recent.on(variables, pages.Recent, pages.reaches(since))
 		}
 		if err != nil {
-			return nil, fmt.Errorf("%s: %w", doing, err)
+			return nil, RepositoryMain{}, fmt.Errorf("%s: %w", doing, err)
 		}
 	}
-	return marks, nil
+	return marks, repoMain, nil
 }
 
 // markPages asks for a page of each list of repository.
@@ -206,7 +265,9 @@ func (c Client) markPages(
 }
 
 // addMarks adds the mark of each of nodes to marks.
-func addMarks(marks map[string]string, nodes []*mark) error {
+func addMarks(
+	marks map[string]string, nodes []*mark, main RepositoryMain,
+) error {
 	var failed error
 	for _, m := range nodes {
 		// A null is not a pull request that is gone.
@@ -216,7 +277,7 @@ func addMarks(marks map[string]string, nodes []*mark) error {
 		if m.ID == "" {
 			return errors.New("the answer has a pull request without an ID")
 		}
-		text, err := m.text()
+		text, err := m.text(main)
 		marks[m.ID], failed = string(text), errors.Join(failed, err)
 	}
 	return failed

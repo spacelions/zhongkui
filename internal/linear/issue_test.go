@@ -1,6 +1,7 @@
 package linear
 
 import (
+	"fmt"
 	"net/http/httptest"
 	"slices"
 	"strings"
@@ -126,7 +127,7 @@ func TestListsThatGoOn(t *testing.T) {
 			continue
 		}
 		for i, want := range [][]string{
-			{`"first": 25`, `"each": 30`, `"archived": false`, `"nin": [`},
+			{`"first": 20`, `"each": 30`, `"archived": false`, `"nin": [`},
 			{`"first": 1` + "\n", `"each": 250`, `"archived": true`, `"2"`},
 		} {
 			for _, part := range want {
@@ -285,5 +286,174 @@ func TestIssue(t *testing.T) {
 	if i.Since().Hour() != 10 || !(Issue{}).Since().IsZero() ||
 		!slices.Equal(holds, want) {
 		t.Errorf("issue: %+v, holds %q", i, holds)
+	}
+}
+
+// TestStateHistoryOrderAndTruncation checks that Issue.Since keeps the newest
+// status time regardless of order, that truncated stateHistory retries with
+// entriesAlone, and that a still-truncated stateHistory stays local without
+// failing the whole poll.
+func TestStateHistoryOrderAndTruncation(t *testing.T) {
+	api, client := fake(t)
+	first := `{"id":"1","identifier":"SPA-1","stateHistory":{` +
+		`"pageInfo":{"hasPreviousPage":true},` +
+		`"nodes":[{"startedAt":"2026-12-25T10:00:00Z",` +
+		`"state":{"name":"Todo","type":"unstarted"}}]}}`
+	second := `{"id":"1","identifier":"SPA-1","stateHistory":{` +
+		`"pageInfo":{"hasPreviousPage":true},` +
+		`"nodes":[` +
+		`{"startedAt":"2026-12-24T08:00:00Z","endedAt":"2026-12-25T10:00:00Z",` +
+		`"state":{"name":"Backlog","type":"backlog"}},` +
+		`{"startedAt":"2026-12-26T12:00:00Z",` +
+		`"state":{"name":"In Progress","type":"started"}},` +
+		`{"startedAt":"2026-12-25T10:00:00Z",` +
+		`"state":{"name":"Todo","type":"unstarted"}}]}}`
+	api.RespondOnce(200, list(first, last))
+	api.RespondOnce(200, list(second, last))
+	got, err := client.OpenIssues(
+		t.Context(), "a-key", []string{"p"}, time.Time{},
+	)
+	if err != nil || len(got) != 1 {
+		t.Fatalf("OpenIssues = %v, %v", got, err)
+	}
+	i := got[0]
+	if !i.StateHistory.PageInfo.HasPreviousPage ||
+		len(i.StateHistory.Nodes) != 3 ||
+		!i.Since().Equal(time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)) ||
+		i.StateHistory.Nodes[0].State.Name != "Backlog" ||
+		i.StateHistory.Nodes[0].EndedAt.IsZero() {
+		t.Errorf("stateHistory = %+v, since = %v", i.StateHistory, i.Since())
+	}
+	if requests := api.Take(); len(requests) != 2 ||
+		!strings.Contains(requests[1].String(), `"each": 250`) {
+		t.Errorf("requests: %v", requests)
+	}
+}
+
+// TestLongCommentThread checks that an issue with >250 comments falls back to
+// top-level comment pagination from page 1, replaces the partial list once,
+// preserves parent links and keeps sibling issues in the same poll.
+func TestLongCommentThread(t *testing.T) {
+	api, client := fake(t)
+	var page1, wantIDs []string
+	for n := 1; n <= 250; n++ {
+		id := fmt.Sprintf("c%d", n)
+		wantIDs = append(wantIDs, id)
+		page1 = append(page1, fmt.Sprintf(
+			`{"id":%q,"body":"comment %d","user":{"name":"Ada"}}`, id, n,
+		))
+	}
+	wantIDs = append(wantIDs, "c251")
+	page2 := `{"id":"c251","body":"reply","parent":{"id":"c1"},` +
+		`"editedAt":"2026-12-26T15:00:00Z","user":{"name":"Bob"}}`
+
+	cut := `{"id":"i1","identifier":"SPA-1","comments":{` +
+		`"pageInfo":{"hasNextPage":true,"endCursor":"c30"},` +
+		`"nodes":[{"id":"c1","body":"partial"}]}}`
+	sibling := `{"id":"i2","identifier":"SPA-2","comments":{` +
+		`"pageInfo":{"hasNextPage":false},"nodes":[]}}`
+	alone := `{"id":"i1","identifier":"SPA-1","comments":{` +
+		`"pageInfo":{"hasNextPage":true,"endCursor":"c250"},` +
+		`"nodes":[{"id":"c1","body":"partial"}]}}`
+
+	api.RespondOnce(200, list(cut+","+sibling, last))
+	api.RespondOnce(200, list(alone, last))
+	api.RespondOnce(200, list(
+		strings.Join(page1, ","),
+		`{"hasNextPage":true,"endCursor":"p1"}`,
+	))
+	api.RespondOnce(200, list(page2, last))
+
+	got, err := client.OpenIssues(
+		t.Context(), "a-key", []string{"p"}, time.Time{},
+	)
+	if err != nil || len(got) != 2 || got[1].Identifier != "SPA-2" {
+		t.Fatalf("OpenIssues = %d issues, %v", len(got), err)
+	}
+	comments := got[0].Comments
+	if comments.PageInfo.HasNextPage || len(comments.Nodes) != 251 {
+		t.Fatalf("comments count = %d, pageInfo = %+v",
+			len(comments.Nodes), comments.PageInfo)
+	}
+	var gotIDs []string
+	for _, c := range comments.Nodes {
+		gotIDs = append(gotIDs, c.ID)
+	}
+	if !slices.Equal(gotIDs, wantIDs) {
+		t.Fatalf("IDs mismatch: first=%q last=%q len=%d",
+			gotIDs[0], gotIDs[len(gotIDs)-1], len(gotIDs))
+	}
+	reply := comments.Nodes[250]
+	if reply.Parent == nil || reply.Parent.ID != "c1" ||
+		reply.Author() != "Bob" || reply.EditedAt.IsZero() {
+		t.Errorf("reply = %+v", reply)
+	}
+	requests := api.Take()
+	if len(requests) != 4 ||
+		strings.Contains(requests[2].String(), `"after"`) ||
+		!strings.Contains(requests[2].String(), `"id": "i1"`) ||
+		!strings.Contains(requests[3].String(), `"after": "p1"`) {
+		t.Errorf("unexpected pagination requests: %v", requests)
+	}
+}
+
+// TestLongCommentThreadFailures checks that a failure on the last page or a
+// repeated cursor fails the poll cleanly without returning partial data.
+func TestLongCommentThreadFailures(t *testing.T) {
+	alone := `{"id":"i1","identifier":"SPA-1","comments":{` +
+		`"pageInfo":{"hasNextPage":true,"endCursor":"c250"},"nodes":[]}}`
+	for name, tc := range map[string]struct {
+		pages []struct {
+			code int
+			body string
+		}
+		want string
+	}{
+		"last page fails": {
+			pages: []struct {
+				code int
+				body string
+			}{
+				{200, list(`{"id":"c1"}`, next)},
+				{500, `{}`},
+			},
+			want: "500",
+		},
+		"repeated cursor": {
+			pages: []struct {
+				code int
+				body string
+			}{
+				{200, list(`{"id":"c1"}`, next)},
+				{200, list(`{"id":"c2"}`, next)},
+			},
+			want: "asking Linear for comments: " +
+				"the answer's next page has no new cursor",
+		},
+		"other list still cut": {
+			want: "asking Linear for issues: cannot get all of SPA-1",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			api, client := fake(t)
+			if name == "other list still cut" {
+				both := `{"id":"i1","identifier":"SPA-1",` +
+					`"relations":{"pageInfo":{"hasNextPage":true},"nodes":[]},` +
+					`"comments":{"pageInfo":{"hasNextPage":true,` +
+					`"endCursor":"c250"},"nodes":[]}}`
+				api.RespondOnce(200, list(both, last))
+				api.RespondOnce(200, list(both, last))
+			} else {
+				api.RespondOnce(200, list(alone, last))
+				api.RespondOnce(200, list(alone, last))
+				for _, p := range tc.pages {
+					api.RespondOnce(p.code, p.body)
+				}
+			}
+			got, err := client.IssuesByID(t.Context(), "a-key", "i1")
+			if got != nil || err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("got = %v, err = %v; want %q", got, err, tc.want)
+			}
+		})
 	}
 }

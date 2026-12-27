@@ -27,14 +27,29 @@ import (
 //   - a directory that a pattern goes through before its last segment and
 //     its first `**`: docs and DOCS/RULES for `docs/rules/**`.
 func Protected(lists config.Protected, changed []string) []string {
-	patterns := slices.Concat(lists.Documents, lists.Files)
+	return MatchingPaths(slices.Concat(lists.Documents, lists.Files), changed)
+}
+
+// MatchesPath reports whether changing path touches what pattern covers,
+// using the same path-matching and Mac name-folding rules as Protected.
+func MatchesPath(pattern, path string) bool {
+	return touches(
+		strings.Split(fold(pattern), "/"),
+		strings.Split(fold(path), "/"),
+	)
+}
+
+// MatchingPaths returns the paths in changed that touch what any pattern in
+// patterns covers, as they were given and in the order given.
+func MatchingPaths(patterns, changed []string) []string {
+	folded := make([]string, len(patterns))
 	for i, pattern := range patterns {
-		patterns[i] = fold(pattern)
+		folded[i] = fold(pattern)
 	}
 	var touched []string
 	for _, name := range changed {
 		segments := strings.Split(fold(name), "/")
-		if slices.ContainsFunc(patterns, func(pattern string) bool {
+		if slices.ContainsFunc(folded, func(pattern string) bool {
 			return touches(strings.Split(pattern, "/"), segments)
 		}) {
 			touched = append(touched, name)

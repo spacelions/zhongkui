@@ -122,6 +122,35 @@ case "$1 $#" in
 	mkdir -p "$dir/guard" || exit 99
 	printf '#!/bin/sh\nexec "%s/security" "$@"\n' "$own" > "$dir/guard/security"
 	chmod +x "$dir/guard/security" || exit 99
+	if [ -n "${FAKE_GIT_ROOT-}" ]; then
+		real_git=$(command -v git) || exit 99
+		cat > "$dir/guard/git" <<EOF
+#!/bin/sh
+root="$FAKE_GIT_ROOT"
+real="$real_git"
+first=1
+for arg in "\$@"; do
+	if [ "\$first" = 1 ]; then
+		set --
+		first=0
+	fi
+	case "\$arg" in
+	https://github.com/*)
+		arg="\$root/\${arg#https://github.com/}"
+		;;
+	http://* | https://*)
+		echo "fake git refuses outside URL" >&2
+		exit 128
+		;;
+	esac
+	set -- "\$@" "\$arg"
+done
+exec "\$real" "\$@"
+EOF
+		chmod +x "$dir/guard/git" || exit 99
+	else
+		rm -f "$dir/guard/git"
+	fi
 	agent "$3" > "$dir/agent" || exit 5
 	sed -n 's/^label://p' "$dir/agent" > "$dir/label"
 	sh "$0" supervise </dev/null >/dev/null 2>&1 &

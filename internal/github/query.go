@@ -1,7 +1,9 @@
 package github
 
 import (
+	"cmp"
 	"context"
+	"encoding/json"
 	"maps"
 	"slices"
 	"strings"
@@ -35,6 +37,9 @@ type Answer struct {
 	Changes      []Change
 	// Seen is the mark of each pull request now, for the next look.
 	Seen map[string]string
+	// Main holds each repository's main pin, settings and required checks
+	// from this look, by the repository name in lower case.
+	Main map[string]RepositoryMain
 }
 
 // goneState is the state that zk gives a pull request that GitHub no longer
@@ -52,11 +57,11 @@ func (p PullRequest) Closed() string {
 	return closedAs[p.State]
 }
 
-// Query asks GitHub for the pull requests of the repositories that changed, and
-// for the stored open ones that have no mark, and compares them with what is
-// stored. An error of Stored is returned as it is.
+// Query asks GitHub for the pull requests of the repositories that changed,
+// for incomplete cached reads and for stored open ones that have no mark, and
+// compares them with what is stored. An error of Stored is returned as it is.
 func (c Client) Query(ctx context.Context, look Look) (Answer, error) {
-	seen, first, err := c.marks(ctx, look)
+	seen, first, main, err := c.marks(ctx, look)
 	if err != nil {
 		return Answer{}, err
 	}
@@ -66,7 +71,7 @@ func (c Client) Query(ctx context.Context, look Look) (Answer, error) {
 	for id := range first {
 		delete(before, id)
 	}
-	pulls, err := c.changed(ctx, seen, before, look.Open)
+	pulls, err := c.changed(ctx, seen, before, look.Open, main)
 	if err != nil {
 		return Answer{}, err
 	}
@@ -76,7 +81,9 @@ func (c Client) Query(ctx context.Context, look Look) (Answer, error) {
 	}
 	changes := changesOf(stored, pulls, look.Watched)
 	keepMergeable(pulls, stored)
-	return Answer{PullRequests: pulls, Changes: changes, Seen: seen}, nil
+	return Answer{
+		PullRequests: pulls, Changes: changes, Seen: seen, Main: main,
+	}, nil
 }
 
 // keepMergeable keeps what was stored of whether an open pull request can be
@@ -96,52 +103,58 @@ func keepMergeable(pulls, stored []PullRequest) {
 }
 
 // marks asks GitHub, one repository after the other, for a mark of each pull
-// request that is open or changed. For a repository that is looked at for the
-// first time, only the open ones and the newest few are asked for, and first
-// holds their IDs.
+// request that is open or changed and for main's pin, settings and rules. For
+// a repository looked at for the first time, only the open ones and the newest
+// few are asked for, and first holds their IDs.
 func (c Client) marks(
 	ctx context.Context, look Look,
-) (all, first map[string]string, err error) {
+) (all, first map[string]string, main map[string]RepositoryMain, err error) {
 	all, first = map[string]string{}, map[string]string{}
+	main = map[string]RepositoryMain{}
 	for _, repository := range look.Repositories {
-		_, before := look.Watched[strings.ToLower(repository)]
+		key := strings.ToLower(repository)
+		_, before := look.Watched[key]
 		since := look.ChangedSince
 		if !before {
 			since = time.Time{}
 		}
-		marks, err := c.PullRequestMarks(ctx, repository, since)
+		marks, repoMain, err := c.pullRequestMarks(ctx, repository, since)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
+		main[key] = repoMain
 		maps.Copy(all, marks)
 		if !before {
 			maps.Copy(first, marks)
 		}
 	}
-	return all, first, nil
+	return all, first, main, nil
 }
 
-// changed asks GitHub in full for each pull request whose mark in seen is not
-// the one in before, and for those of stored, the stored open ones, that have
-// no mark: they were probably merged or closed a while ago. One that GitHub
-// does not return loses its mark in seen, so it is asked for again.
+// changed asks GitHub in full for each pull request whose mark changed, each
+// cached open pull request that lacks complete read metadata when main is
+// known, and stored open ones that have no mark.
 func (c Client) changed(
-	ctx context.Context, seen, before map[string]string, stored []PullRequest,
+	ctx context.Context, seen, before map[string]string,
+	stored []PullRequest, main map[string]RepositoryMain,
 ) ([]PullRequest, error) {
-	var ids []string
-	for _, id := range slices.Sorted(maps.Keys(seen)) {
+	ask := map[string]bool{}
+	for id := range seen {
 		if seen[id] != before[id] {
-			ids = append(ids, id)
+			ask[id] = true
 		}
 	}
 	var missing []PullRequest
 	for _, p := range stored {
 		if _, there := seen[p.ID]; !there {
 			missing = append(missing, p)
-			ids = append(ids, p.ID)
+			ask[p.ID] = true
+		} else if needsRefresh(p, main) {
+			ask[p.ID] = true
 		}
 	}
 	// With no ID, nothing is asked.
+	ids := slices.Sorted(maps.Keys(ask))
 	all, err := c.PullRequestsByID(ctx, ids)
 	if err != nil {
 		return nil, err
@@ -162,4 +175,107 @@ func (c Client) changed(
 		}
 	}
 	return all, nil
+}
+
+// needsRefresh reports whether a cached open PR lacks fields required for
+// review decisions when GitHub supplied main's current pin.
+func needsRefresh(p PullRequest, main map[string]RepositoryMain) bool {
+	if main[strings.ToLower(p.Repository.NameWithOwner)].SHA == "" {
+		return false
+	}
+	return p.IsCrossRepository == nil ||
+		p.HeadRefOID != "" && len(p.Commits.Nodes) == 0
+}
+
+// mainRef is the GraphQL wire shape of main: ref(qualifiedName: ...).
+type mainRef struct {
+	Target *struct {
+		OID      string          `json:"oid"`
+		Settings json.RawMessage `json:"settings"`
+	} `json:"target"`
+	Rules                *rulesPage            `json:"rules"`
+	BranchProtectionRule *branchProtectionRule `json:"branchProtectionRule"`
+	RefUpdateRule        *refUpdateRule        `json:"refUpdateRule"`
+}
+
+type rulesPage struct {
+	TotalCount int `json:"totalCount"`
+	PageInfo   struct {
+		HasNextPage bool `json:"hasNextPage"`
+	} `json:"pageInfo"`
+	Nodes []*refRule `json:"nodes"`
+}
+
+type refRule struct {
+	Type       string `json:"type"`
+	Parameters *struct {
+		RequiredStatusChecks *[]struct {
+			Context       string `json:"context"`
+			IntegrationID *int64 `json:"integrationId"`
+		} `json:"requiredStatusChecks"`
+	} `json:"parameters"`
+}
+
+type classicCheck struct {
+	Context string `json:"context"`
+	App     *struct {
+		DatabaseID int64 `json:"databaseId"`
+	} `json:"app"`
+}
+
+type branchProtectionRule struct {
+	RequiresStatusChecks bool            `json:"requiresStatusChecks"`
+	RequiredStatusChecks *[]classicCheck `json:"requiredStatusChecks"`
+	Contexts             *[]string       `json:"requiredStatusCheckContexts"`
+}
+
+type refUpdateRule struct {
+	RequiredStatusCheckContexts []string `json:"requiredStatusCheckContexts"`
+}
+
+// parse turns the GraphQL main ref into a RepositoryMain. Missing, malformed
+// or truncated evidence never produces a known empty rule set.
+func (r *mainRef) parse() RepositoryMain {
+	if r == nil || r.Target == nil || r.Target.OID == "" {
+		return RepositoryMain{}
+	}
+	status, blobID, text := parseSettings(r.Target.Settings)
+	rulesStatus, checks := parseRules(r)
+	return RepositoryMain{
+		SHA:            r.Target.OID,
+		SettingsStatus: status,
+		SettingsBlobID: blobID,
+		SettingsText:   text,
+		RulesStatus:    rulesStatus,
+		RequiredChecks: checks,
+	}
+}
+
+// parseRules extracts sorted required status checks from active ref rules and
+// classic branch protection.
+func parseRules(r *mainRef) (RulesStatus, []RequiredCheck) {
+	if r.Rules == nil || r.Rules.Nodes == nil {
+		return RulesUnknown, nil
+	}
+	if r.Rules.PageInfo.HasNextPage ||
+		r.Rules.TotalCount > len(r.Rules.Nodes) {
+		return RulesTruncated, nil
+	}
+	checks, ok := extractRefChecks(r.Rules.Nodes)
+	if !ok {
+		return RulesUnknown, nil
+	}
+	checks, ok = mergeBranchProtection(
+		checks, r.BranchProtectionRule, r.RefUpdateRule,
+	)
+	if !ok {
+		return RulesUnknown, nil
+	}
+	slices.SortFunc(checks, func(a, b RequiredCheck) int {
+		return cmp.Or(
+			cmp.Compare(a.Name, b.Name),
+			cmp.Compare(a.AppID, b.AppID),
+		)
+	})
+	return RulesKnown, slices.Compact(checks)
 }

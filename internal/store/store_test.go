@@ -66,6 +66,77 @@ func TestAnswerComesBack(t *testing.T) {
 	}
 }
 
+// TestReadIssuesByIdentifier checks case-insensitive lookup within followed
+// projects, covering empty, missing, unique, closed, unfollowed, multi-repo
+// shared project, ambiguous and corrupt rows.
+func TestReadIssuesByIdentifier(t *testing.T) {
+	ctx := t.Context()
+	s := opened(t, t.TempDir())
+	one := answer{Title: "One"}
+	two := answer{Title: "Two"}
+	closed := answer{Title: "Closed"}
+	unfollowed := answer{Title: "Unfollowed"}
+	err := errors.Join(
+		s.Follow(ctx, "o/r1", []Followed{
+			{Repository: "o/r1", Project: "p1", Name: "one"},
+			{Repository: "o/r1", Project: "p2", Name: "two"},
+		}),
+		s.Follow(ctx, "o/r2", []Followed{
+			{Repository: "o/r2", Project: "p1", Name: "one"},
+		}),
+		s.KeepLook(ctx, Linear, Look{}, IssueAnswer([]Issue{
+			{ID: "i1", Identifier: "SPA-1", Project: "p1", Answer: one},
+			{
+				ID: "i2", Identifier: "SPA-2", Project: "p1",
+				Closed: "finished", Answer: closed,
+			},
+			{ID: "i3", Identifier: "SPA-3", Project: "p1", Answer: one},
+			{ID: "i4", Identifier: "SPA-3", Project: "p2", Answer: two},
+			{
+				ID: "i5", Identifier: "SPA-9", Project: "p9",
+				Answer: unfollowed,
+			},
+		})),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := ReadIssuesByIdentifier[answer](ctx, s, ""); err != nil ||
+		got != nil {
+		t.Errorf("empty identifier = %v, %v", got, err)
+	}
+	if got, err := ReadIssuesByIdentifier[answer](ctx, s, "SPA-404"); err !=
+		nil || len(got) != 0 {
+		t.Errorf("missing identifier = %v, %v", got, err)
+	}
+	if got, err := ReadIssuesByIdentifier[answer](ctx, s, "SPA-9"); err != nil ||
+		len(got) != 0 {
+		t.Errorf("unfollowed project = %v, %v", got, err)
+	}
+	if got, err := ReadIssuesByIdentifier[answer](ctx, s, "spa-1"); err != nil ||
+		!slices.Equal(got, []answer{one}) {
+		t.Errorf("case-insensitive unique = %v, %v", got, err)
+	}
+	if got, err := ReadIssuesByIdentifier[answer](ctx, s, "SPA-2"); err != nil ||
+		!slices.Equal(got, []answer{closed}) {
+		t.Errorf("closed issue = %v, %v", got, err)
+	}
+	if got, err := ReadIssuesByIdentifier[answer](ctx, s, "SPA-3"); err != nil ||
+		!slices.Equal(got, []answer{one, two}) {
+		t.Errorf("ambiguous = %v, %v", got, err)
+	}
+	_, err = s.db.ExecContext(ctx,
+		`insert into issues values ('bad', 'SPA-BAD', 'p1', '', 'not JSON')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = ReadIssuesByIdentifier[answer](ctx, s, "SPA-BAD")
+	if err == nil || !strings.Contains(err.Error(), s.path) ||
+		!strings.Contains(err.Error(), "a stored JSON text") {
+		t.Errorf("broken JSON = %v", err)
+	}
+}
+
 // TestBrokenPullRequest checks that a stored pull request that cannot be
 // decoded is an error that names the database.
 func TestBrokenPullRequest(t *testing.T) {

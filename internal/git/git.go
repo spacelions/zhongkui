@@ -36,13 +36,19 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"slices"
 	"strings"
+	"syscall"
+	"time"
 )
 
 // Repo is the git repository that contains Dir.
 type Repo struct {
-	// Dir is a directory inside the repository's working tree.
-	Dir string
+	// Dir is a directory inside the repository's working tree, or a bare copy
+	// owned by zk when isolated is set.
+	Dir      string
+	isolated bool
 }
 
 // Commit returns the full SHA of the commit that rev names, and whether rev
@@ -199,11 +205,70 @@ func (r Repo) resolve(
 	return strings.TrimSuffix(string(out), "\n"), true, nil
 }
 
+// isolatedConfig overrides settings that could run hooks, credential helpers,
+// external diff drivers, text conversions, filters or submodules on zk's bare
+// copy.
+var isolatedConfig = []string{
+	"-c", "credential.helper=",
+	"-c", "core.hooksPath=" + os.DevNull,
+	"-c", "core.fsmonitor=false",
+	"-c", "core.symlinks=false",
+	"-c", "core.autocrlf=false",
+	"-c", "core.quotePath=true",
+	"-c", "submodule.recurse=false",
+	"-c", "diff.external=",
+	"-c", "diff.renames=false",
+	"-c", "diff.relative=false",
+	"-c", "diff.mnemonicPrefix=false",
+	"-c", "diff.noprefix=false",
+	"-c", "filter.lfs.process=",
+	"-c", "filter.lfs.smudge=",
+	"-c", "filter.lfs.clean=",
+}
+
+// isolatedEnv builds a clean environment for zk's bare copy with no user
+// configuration, prompts, credentials or inherited GIT_* variables. HOME is
+// set to dir so libcurl never falls back to reading ~/.netrc via UID.
+func isolatedEnv(dir string) []string {
+	env := []string{
+		"LC_ALL=C",
+		"HOME=" + dir,
+		"GIT_TERMINAL_PROMPT=0",
+		"GIT_CONFIG_NOSYSTEM=1",
+		"GIT_CONFIG_GLOBAL=" + os.DevNull,
+		"GIT_ASKPASS=",
+		"SSH_ASKPASS=",
+		"GCM_INTERACTIVE=never",
+		"GIT_CEILING_DIRECTORIES=" + filepath.Dir(dir),
+	}
+	for _, name := range []string{
+		"PATH", "TMPDIR", "SSL_CERT_FILE", "SSL_CERT_DIR", "NIX_SSL_CERT_FILE",
+	} {
+		if value, ok := os.LookupEnv(name); ok {
+			env = append(env, name+"="+value)
+		}
+	}
+	return env
+}
+
 // git runs git with args and returns its standard output and exit code.
 func (r Repo) git(ctx context.Context, args ...string) ([]byte, int, error) {
+	sub := args[0]
+	if r.isolated {
+		args = append(slices.Clone(isolatedConfig), args...)
+	}
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Dir = r.Dir
-	cmd.Env = append(os.Environ(), "LC_ALL=C")
+	if r.isolated {
+		cmd.Env = isolatedEnv(r.Dir)
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		cmd.Cancel = func() error {
+			return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		}
+		cmd.WaitDelay = 5 * time.Second
+	} else {
+		cmd.Env = append(os.Environ(), "LC_ALL=C")
+	}
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
@@ -217,7 +282,7 @@ func (r Repo) git(ctx context.Context, args ...string) ([]byte, int, error) {
 	msg := strings.TrimPrefix(strings.TrimSpace(stderr.String()), "fatal: ")
 	if msg == "" {
 		// git did not run, or said nothing: keep the cause.
-		return nil, code, fmt.Errorf("git %s: %w", args[0], err)
+		return nil, code, fmt.Errorf("git %s: %w", sub, err)
 	}
-	return nil, code, fmt.Errorf("git %s: %s", args[0], msg)
+	return nil, code, fmt.Errorf("git %s: %s", sub, msg)
 }

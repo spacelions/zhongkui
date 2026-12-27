@@ -107,6 +107,30 @@ func ReadIssues[I any](
 	return issues, err
 }
 
+// ReadIssuesByIdentifier returns the stored issues with identifier, whatever
+// its case, in the followed projects, open or not. With an empty identifier it
+// does not ask the database.
+func ReadIssuesByIdentifier[I any](
+	ctx context.Context, s Store, identifier string,
+) ([]I, error) {
+	if identifier == "" {
+		return nil, nil
+	}
+	var issues []I
+	err := s.reading(ctx, func(ctx context.Context, tx bun.Tx) error {
+		var texts []string
+		err := tx.NewSelect().Model((*issueRow)(nil)).Column("issue").
+			Where("identifier = ?", identifier).
+			Where("project in (?)", followedProjects(tx)).
+			Order("id").
+			Scan(ctx, &texts)
+		var broken error
+		issues, broken = decoded[I](texts)
+		return errors.Join(err, broken)
+	})
+	return issues, err
+}
+
 // Answer is what a service answered, to keep.
 type Answer struct{ statements []statement }
 

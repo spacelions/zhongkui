@@ -1,6 +1,7 @@
 package check
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/spacelions/zhongkui/internal/config"
@@ -219,5 +220,39 @@ func TestProtectedCollisions(t *testing.T) {
 				t.Errorf("%q matches %q", tt.pattern, name)
 			}
 		}
+	}
+}
+
+func TestSharedPathMatcher(t *testing.T) {
+	if !MatchesPath("internal/workflow/**", "internal/workflow/next.go") {
+		t.Error("MatchesPath missed nested file")
+	}
+	if !MatchesPath(".zhongkui/**", ".ZHONGKUI") {
+		t.Error("MatchesPath missed folded directory collision")
+	}
+	if MatchesPath("internal/workflow/**", "internal/cli/cli.go") {
+		t.Error("MatchesPath matched unrelated path")
+	}
+	patterns := []string{
+		"internal/workflow/**",
+		"internal/check/protected.go",
+		"**/.gitattributes",
+	}
+	changed := []string{
+		"README.md",
+		"sub/.GITATTRIBUTES",
+		"internal/workflow/steps.go",
+		"internal/check/protected.go",
+	}
+	want := []string{
+		"sub/.GITATTRIBUTES",
+		"internal/workflow/steps.go",
+		"internal/check/protected.go",
+	}
+	if got := MatchingPaths(patterns, changed); !slices.Equal(got, want) {
+		t.Errorf("MatchingPaths = %q, want %q", got, want)
+	}
+	if got := MatchingPaths(nil, changed); len(got) != 0 {
+		t.Errorf("MatchingPaths(nil) = %q, want empty", got)
 	}
 }

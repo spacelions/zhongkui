@@ -71,6 +71,22 @@ cmp stdout before.txt
 exec sh -c 'grep "^state: linear|" store.txt | grep -o "\"answered\":\"[^\"]*\""'
 cmp stdout answered.txt
 
+# SPA-283: an issue with >250 comments (251) pages via top-level comments
+# without duplicating the first 250, keeps a reply's parent across the page
+# boundary, and preserves a second issue in the same poll.
+exec sh gen.sh
+exitcode 0 zk dashboard stop
+linear answers long_first.json long_second.json comments1.json comments2.json history.json
+exitcode 0 zk dashboard
+stdout '^SPA-7  zhongkui  Backlog  2026-12-26 09:00  Long thread$'
+stdout '^SPA-8  zhongkui  Todo     2026-12-25 10:00  Second issue$'
+store
+cp stdout long_store.txt
+stdout '^issues: i7\|SPA-7\|p1\|\|.*"parent":\{"id":"c1"\}'
+stdout '^issues: i8\|SPA-8\|p1\|\|.*"title":"Second issue"'
+exec sh check_long.sh
+stdout '^251 251$'
+
 -- keychain/zk:linear --
 lin_api_fake_kept
 -- projects.json --
@@ -95,3 +111,28 @@ zk's background service runs, version $ZK_VERSION. It asks Linear every 2m0s and
 zk follows spacelions/zhongkui with the Linear project zhongkui
 
 SPA-7  zhong kui  Back log  2026-12-25 22:34  A title SPA-99  forged[2J
+-- long_first.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[
+{"id":"i7","identifier":"SPA-7","title":"Long thread","project":{"id":"p1","name":"zhongkui"},"state":{"name":"Backlog","type":"backlog"},"stateHistory":{"nodes":[{"startedAt":"2026-12-25T22:34:00Z"},{"startedAt":"2026-12-26T09:00:00Z"}]},"comments":{"pageInfo":{"hasNextPage":true,"endCursor":"c30"},"nodes":[{"id":"c1","body":"partial"}]}},
+{"id":"i8","identifier":"SPA-8","title":"Second issue","project":{"id":"p1","name":"zhongkui"},"state":{"name":"Todo","type":"unstarted"},"stateHistory":{"nodes":[{"startedAt":"2026-12-25T10:00:00Z"}]},"comments":{"pageInfo":{"hasNextPage":false},"nodes":[]}}]}}}
+-- long_second.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[
+{"id":"i7","identifier":"SPA-7","title":"Long thread","project":{"id":"p1","name":"zhongkui"},"state":{"name":"Backlog","type":"backlog"},"stateHistory":{"nodes":[{"startedAt":"2026-12-25T22:34:00Z"},{"startedAt":"2026-12-26T09:00:00Z"}]},"comments":{"pageInfo":{"hasNextPage":true,"endCursor":"c250"},"nodes":[{"id":"c1","body":"partial"}]}}]}}}
+-- comments2.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[
+{"id":"c251","body":"reply across boundary","createdAt":"2026-12-26T01:00:00Z","user":{"name":"Bob"},"parent":{"id":"c1"}}]}}}
+-- history.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[{"id":"i7","history":{"nodes":[]}},{"id":"i8","history":{"nodes":[]}}]}}}
+-- gen.sh --
+awk 'BEGIN {
+  printf "{\"data\":{\"list\":{\"pageInfo\":{\"hasNextPage\":true,\"endCursor\":\"p1\"},\"nodes\":["
+  for (i = 1; i <= 250; i++) {
+    if (i > 1) printf ","
+    printf "{\"id\":\"c%d\",\"body\":\"note %d\",\"createdAt\":\"2026-12-25T12:00:00Z\",\"user\":{\"name\":\"Ada\"}}", i, i
+  }
+  printf "]}}}"
+}' > comments1.json
+-- check_long.sh --
+all=$(grep '^issues: i7|' long_store.txt | grep -o ',"id":"c[0-9]*"' | wc -l | tr -d ' ')
+uniq=$(grep '^issues: i7|' long_store.txt | grep -o ',"id":"c[0-9]*"' | sort -u | wc -l | tr -d ' ')
+printf '%s %s\n' "$all" "$uniq"

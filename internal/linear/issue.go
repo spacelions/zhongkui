@@ -1,120 +1,12 @@
 package linear
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"maps"
 	"slices"
 	"time"
 )
-
-// Project is a Linear project.
-type Project struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-}
-
-// Issue is an issue as Linear answers it. Its JSON form has the field names of
-// that answer.
-type Issue struct {
-	ID            string `json:"id"`
-	Identifier    string `json:"identifier"`
-	Title         string `json:"title"`
-	URL           string `json:"url"`
-	Description   string `json:"description"`
-	PriorityLabel string `json:"priorityLabel"`
-	// ArchivedAt is when the issue was archived or deleted, or "".
-	ArchivedAt string `json:"archivedAt"`
-	State      struct {
-		Name string `json:"name"`
-		Type string `json:"type"`
-	} `json:"state"`
-	// Project is zero for an issue that is in none.
-	Project          Project   `json:"project"`
-	ProjectMilestone milestone `json:"projectMilestone"`
-	StateHistory     struct {
-		Nodes []struct {
-			StartedAt time.Time `json:"startedAt"`
-		} `json:"nodes"`
-	} `json:"stateHistory"`
-	Relations        page[relation]   `json:"relations"`
-	InverseRelations page[relation]   `json:"inverseRelations"`
-	Attachments      page[attachment] `json:"attachments"`
-	Comments         page[Comment]    `json:"comments"`
-	CreatedAt        time.Time        `json:"createdAt"`
-	// AddedToProjectAt is when it last came into its project.
-	AddedToProjectAt time.Time `json:"addedToProjectAt"`
-	Creator          named     `json:"creator"`
-}
-
-// named is something of which zk asks the name only.
-type named struct {
-	Name string `json:"name"`
-}
-
-// milestone is the milestone of an issue's project.
-type milestone struct {
-	Name string `json:"name"`
-	ID   string `json:"id"`
-}
-
-// relation links an issue to another one: RelatedIssue in a relation of the
-// issue, and Issue in an inverse one.
-type relation struct {
-	Type         string     `json:"type"`
-	Issue        identified `json:"issue"`
-	RelatedIssue identified `json:"relatedIssue"`
-}
-
-// identified is another issue, by the ID that people use.
-type identified struct {
-	Identifier string `json:"identifier"`
-}
-
-// attachment is a link on an issue.
-type attachment struct {
-	URL string `json:"url"`
-	ID  string `json:"id"`
-}
-
-// Comment is one comment on an issue.
-type Comment struct {
-	Body         string    `json:"body"`
-	CreatedAt    time.Time `json:"createdAt"`
-	User         named     `json:"user"`
-	BotActor     named     `json:"botActor"`
-	ExternalUser named     `json:"externalUser"`
-	ID           string    `json:"id"`
-	URL          string    `json:"url"`
-	// EditedAt is when its author last edited it, or zero.
-	EditedAt time.Time `json:"editedAt"`
-	// SourceActor is the program that it came through, or nil.
-	SourceActor *named `json:"sourceActor"`
-}
-
-// Author returns the name of who wrote the comment, or "" when Linear names
-// nobody.
-func (c Comment) Author() string {
-	return cmp.Or(c.User.Name, c.BotActor.Name, c.ExternalUser.Name)
-}
-
-// Since returns when the issue got its status, or the zero time when Linear
-// did not say.
-func (i Issue) Since() time.Time {
-	if len(i.StateHistory.Nodes) == 0 {
-		return time.Time{}
-	}
-	return i.StateHistory.Nodes[0].StartedAt
-}
-
-// goesOn reports whether one of the issue's lists has more than came.
-func (i Issue) goesOn() bool {
-	return i.Relations.PageInfo.HasNextPage ||
-		i.InverseRelations.PageInfo.HasNextPage ||
-		i.Attachments.PageInfo.HasNextPage ||
-		i.Comments.PageInfo.HasNextPage
-}
 
 const projectsQuery = `query($after: String) {
   list: projects(first: 250, after: $after) {
@@ -130,6 +22,11 @@ const linkingQuery = `query($url: String!, $after: String) {
   }
 }`
 
+const commentFields = `
+          body createdAt
+          user { name } botActor { name } externalUser { name }
+          id url editedAt sourceActor { name } parent { id }`
+
 const issuesQuery = `query($filter: IssueFilter!, $archived: Boolean!,
   $first: Int!, $each: Int!, $after: String) {
   list: issues(filter: $filter, includeArchived: $archived,
@@ -139,7 +36,10 @@ const issuesQuery = `query($filter: IssueFilter!, $archived: Boolean!,
       id identifier title url description priorityLabel archivedAt
       state { name type } project { id name } projectMilestone { name id }
       createdAt addedToProjectAt creator { name }
-      stateHistory(last: 1) { nodes { startedAt } }
+      stateHistory(last: $each) {
+        pageInfo { hasPreviousPage }
+        nodes { startedAt endedAt state { name type } }
+      }
       relations(first: $each) {
         pageInfo { hasNextPage } nodes { type relatedIssue { identifier } }
       }
@@ -148,22 +48,30 @@ const issuesQuery = `query($filter: IssueFilter!, $archived: Boolean!,
       }
       attachments(first: $each) { pageInfo { hasNextPage } nodes { url id } }
       comments(first: $each) {
-        pageInfo { hasNextPage }
-        nodes {
-          body createdAt
-          user { name } botActor { name } externalUser { name }
-          id url editedAt sourceActor { name }
+        pageInfo { hasNextPage endCursor }
+        nodes {` + commentFields + `
         }
       }
     }
   }
 }`
 
+const commentsQuery = `query($id: ID!, $after: String) {
+  list: comments(filter: { issue: { id: { eq: $id } } },
+    first: 250, after: $after) {
+    pageInfo { hasNextPage endCursor }
+    nodes {` + commentFields + `
+    }
+  }
+}`
+
 // The issues of one question, and how many entries of each of an issue's lists
 // come with it. An issue whose list goes on is asked for again alone, with
-// more. Linear limits how much one question may bring.
+// more. Linear caps one query at 10,000 complexity points: at 20 issues with
+// 30 entries across five child connections (including stateHistory and
+// comments with parent), static complexity stays near 9,130.
 const (
-	issuesPerPage = 25
+	issuesPerPage = 20
 	entriesEach   = 30
 	entriesAlone  = 250
 )
@@ -255,19 +163,56 @@ func (c Client) wholeIssues(
 		if !all[i].goesOn() {
 			continue
 		}
-		again, err := c.issues(
-			ctx, key, byID(all[i].ID), true, 1, entriesAlone,
-		)
+		whole, err := c.wholeIssue(ctx, key, all[i])
 		if err != nil {
 			return nil, err
 		}
-		if len(again) != 1 || again[0].goesOn() {
-			return nil, errors.New("asking Linear for issues: cannot get " +
-				"all of " + all[i].Identifier)
-		}
-		all[i] = again[0]
+		all[i] = whole
 	}
 	return all, nil
+}
+
+// wholeIssue asks for one issue alone with larger limits, and pages its
+// comments when more than entriesAlone exist and Linear returned a cursor.
+func (c Client) wholeIssue(
+	ctx context.Context, key string, issue Issue,
+) (Issue, error) {
+	again, err := c.issues(
+		ctx, key, byID(issue.ID), true, 1, entriesAlone,
+	)
+	if err != nil {
+		return Issue{}, err
+	}
+	notWhole := errors.New(
+		"asking Linear for issues: cannot get all of " + issue.Identifier,
+	)
+	if len(again) != 1 || again[0].otherListsGoOn() {
+		return Issue{}, notWhole
+	}
+	whole := again[0]
+	if !whole.Comments.PageInfo.HasNextPage {
+		return whole, nil
+	}
+	if whole.Comments.PageInfo.EndCursor == "" {
+		return Issue{}, notWhole
+	}
+	comments, err := c.comments(ctx, key, whole.ID)
+	if err != nil {
+		return Issue{}, err
+	}
+	whole.Comments = page[Comment]{Nodes: comments}
+	return whole, nil
+}
+
+// comments returns all comments of the issue with this ID, page after page.
+func (c Client) comments(
+	ctx context.Context, key, id string,
+) ([]Comment, error) {
+	return pages[Comment](ctx, c, key, question{
+		doing:     "asking Linear for comments",
+		query:     commentsQuery,
+		variables: map[string]any{"id": id},
+	})
 }
 
 // issues asks for the issues that filter takes, first at a time, with each

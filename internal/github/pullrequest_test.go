@@ -370,3 +370,377 @@ func TestPullRequestsByIDNotWhole(t *testing.T) {
 		}
 	}
 }
+
+// mainResponse builds a marks GraphQL response with a main ref block and open
+// pull request nodes.
+func mainResponse(mainJSON, openNodes string) string {
+	return `{"data":{"repository":{"main":` + mainJSON +
+		`,"open":{"pageInfo":{},"nodes":[` + openNodes +
+		`]},"recent":{"pageInfo":{},"nodes":[]}}}}`
+}
+
+// TestRepositoryMainAndVersionedMarks checks main pin, settings status,
+// rulesets, classic branch protection, truncation and versioned mark behavior.
+func TestRepositoryMainAndVersionedMarks(t *testing.T) {
+	t.Setenv("GITHUB_TOKEN", testToken)
+	sha1 := strings.Repeat("a", 40)
+	sha2 := strings.Repeat("b", 40)
+	const cfgText = "[roles.acceptance]\nvendor = \"gemini\"\n"
+	blob := `{"type":"blob","oid":"b1","object":{"oid":"b2","text":"` +
+		strings.ReplaceAll(strings.ReplaceAll(cfgText, `"`, `\"`), "\n", `\n`) +
+		`","isBinary":false,"isTruncated":false}}`
+
+	// Rulesets + classic branch protection, unsorted and with duplicates.
+	rulesA := `{"totalCount":2,"pageInfo":{"hasNextPage":false},"nodes":[` +
+		`{"type":"PULL_REQUEST","parameters":{}},` +
+		`{"type":"REQUIRED_STATUS_CHECKS","parameters":{"requiredStatusChecks":[` +
+		`{"context":"Tests","integrationId":15368},` +
+		`{"context":"Protected files","integrationId":6324361},` +
+		`{"context":"Any","integrationId":null},` +
+		`{"context":"Neg","integrationId":-1}]}}]}`
+	bpA := `{"requiresStatusChecks":true,` +
+		`"requiredStatusChecks":[` +
+		`{"context":"Tests","app":{"databaseId":15368}},` +
+		`{"context":"Classic","app":{"databaseId":99}},` +
+		`{"context":"ClassicAny","app":null}],` +
+		`"requiredStatusCheckContexts":["Classic","LegacyOnly"]}`
+	mainA := `{"target":{"oid":"` + sha1 + `","settings":` + blob + `},` +
+		`"rules":` + rulesA + `,"branchProtectionRule":` + bpA + `}`
+
+	_, client := fakeGitHub(t, http.StatusOK, mainResponse(mainA, `{"id":"p1"}`))
+	marksA, gotMain, err := client.pullRequestMarks(
+		t.Context(), "o/r", time.Time{},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantChecks := []RequiredCheck{
+		{Name: "Any", AppID: 0},
+		{Name: "Classic", AppID: 99},
+		{Name: "ClassicAny", AppID: 0},
+		{Name: "LegacyOnly", AppID: 0},
+		{Name: "Neg", AppID: 0},
+		{Name: "Protected files", AppID: 6324361},
+		{Name: "Tests", AppID: 15368},
+	}
+	if gotMain.SHA != sha1 || gotMain.SettingsStatus != SettingsPresent ||
+		gotMain.SettingsBlobID != "b2" || gotMain.SettingsText != cfgText ||
+		gotMain.RulesStatus != RulesKnown ||
+		!slices.Equal(gotMain.RequiredChecks, wantChecks) {
+		t.Fatalf("gotMain = %+v", gotMain)
+	}
+	if !strings.Contains(marksA["p1"], `"v":2`) {
+		t.Errorf("mark missing version: %s", marksA["p1"])
+	}
+
+	// Moving main SHA alone (same settings blob & same rules in different
+	// order) keeps the exact same mark!
+	rulesReordered := `{"totalCount":1,"pageInfo":{"hasNextPage":false},` +
+		`"nodes":[{"type":"REQUIRED_STATUS_CHECKS","parameters":{` +
+		`"requiredStatusChecks":[` +
+		`{"context":"LegacyOnly","integrationId":null},` +
+		`{"context":"Protected files","integrationId":6324361},` +
+		`{"context":"Tests","integrationId":15368},` +
+		`{"context":"Any","integrationId":0},` +
+		`{"context":"Neg","integrationId":null},` +
+		`{"context":"Classic","integrationId":99},` +
+		`{"context":"ClassicAny","integrationId":null}]}}]}`
+	mainMoved := `{"target":{"oid":"` + sha2 + `","settings":` + blob + `},` +
+		`"rules":` + rulesReordered + `,"branchProtectionRule":null,` +
+		`"refUpdateRule":{"requiredStatusCheckContexts":[]}}`
+	_, client2 := fakeGitHub(
+		t, http.StatusOK, mainResponse(mainMoved, `{"id":"p1"}`),
+	)
+	marksMoved, gotMoved, err := client2.pullRequestMarks(
+		t.Context(), "o/r", time.Time{},
+	)
+	if err != nil || gotMoved.SHA != sha2 || marksMoved["p1"] != marksA["p1"] {
+		t.Errorf("moved main: sha=%q mark match=%v err=%v",
+			gotMoved.SHA, marksMoved["p1"] == marksA["p1"], err)
+	}
+
+	// Changing settings blob ID or required check changes the mark.
+	blobNew := `{"type":"blob","oid":"b3","object":{"text":"x"}}`
+	mainSettingsChanged := `{"target":{"oid":"` + sha2 + `","settings":` +
+		blobNew + `},"rules":` + rulesReordered + `}`
+	_, client3 := fakeGitHub(
+		t, http.StatusOK, mainResponse(mainSettingsChanged, `{"id":"p1"}`),
+	)
+	marksSettings, gotSettings, err := client3.pullRequestMarks(
+		t.Context(), "o/r", time.Time{},
+	)
+	if err != nil || gotSettings.SettingsBlobID != "b3" ||
+		marksSettings["p1"] == marksA["p1"] {
+		t.Errorf("settings change did not change mark: %+v", gotSettings)
+	}
+
+	// Cover every settings & rules status edge case.
+	cases := []struct {
+		name     string
+		mainJSON string
+		wantSet  SettingsStatus
+		wantRule RulesStatus
+		wantLen  int
+	}{
+		{"null main", "null", SettingsUnknown, RulesUnknown, 0},
+		{"empty target", `{"target":{}}`, SettingsUnknown, RulesUnknown, 0},
+		{
+			"missing settings & known empty rules",
+			`{"target":{"oid":"` + sha1 + `","settings":null},` +
+				`"rules":{"totalCount":0,"nodes":[]},` +
+				`"branchProtectionRule":{"requiresStatusChecks":false}}`,
+			SettingsMissing, RulesKnown, 0,
+		},
+		{
+			"omitted settings & missing rules",
+			`{"target":{"oid":"` + sha1 + `"}}`,
+			SettingsUnknown, RulesUnknown, 0,
+		},
+		{
+			"settings not object",
+			`{"target":{"oid":"` + sha1 + `","settings":"bad"},` +
+				`"rules":{"totalCount":0,"nodes":[]}}`,
+			SettingsUnreadable, RulesKnown, 0,
+		},
+		{
+			"settings directory",
+			`{"target":{"oid":"` + sha1 + `","settings":{"type":"tree","oid":"x"}},` +
+				`"rules":{"totalCount":0,"nodes":[]}}`,
+			SettingsUnreadable, RulesKnown, 0,
+		},
+		{
+			"settings binary",
+			`{"target":{"oid":"` + sha1 + `","settings":{"type":"blob","oid":"x",` +
+				`"object":{"oid":"x","text":"a","isBinary":true}}},` +
+				`"rules":{"totalCount":0,"nodes":[]}}`,
+			SettingsUnreadable, RulesKnown, 0,
+		},
+		{
+			"settings truncated",
+			`{"target":{"oid":"` + sha1 + `","settings":{"type":"blob","oid":"x",` +
+				`"object":{"oid":"x","text":"a","isTruncated":true}}},` +
+				`"rules":{"totalCount":0,"nodes":[]}}`,
+			SettingsUnreadable, RulesKnown, 0,
+		},
+		{
+			"settings missing oid",
+			`{"target":{"oid":"` + sha1 + `","settings":{"type":"blob",` +
+				`"object":{"text":"a"}}},` +
+				`"rules":{"totalCount":0,"nodes":[]}}`,
+			SettingsUnreadable, RulesKnown, 0,
+		},
+		{
+			"rules truncated via pageInfo",
+			`{"target":{"oid":"` + sha1 + `","settings":null},` +
+				`"rules":{"totalCount":1,"pageInfo":{"hasNextPage":true},"nodes":[{}]}}`,
+			SettingsMissing, RulesTruncated, 0,
+		},
+		{
+			"rules truncated via totalCount",
+			`{"target":{"oid":"` + sha1 + `","settings":null},` +
+				`"rules":{"totalCount":5,"nodes":[]}}`,
+			SettingsMissing, RulesTruncated, 0,
+		},
+		{
+			"rules nil node",
+			`{"target":{"oid":"` + sha1 + `","settings":null},` +
+				`"rules":{"totalCount":1,"nodes":[null]}}`,
+			SettingsMissing, RulesUnknown, 0,
+		},
+		{
+			"required checks missing parameters",
+			`{"target":{"oid":"` + sha1 + `","settings":null},` +
+				`"rules":{"totalCount":1,"nodes":[{"type":"REQUIRED_STATUS_CHECKS"}]}}`,
+			SettingsMissing, RulesUnknown, 0,
+		},
+		{
+			"required checks empty context",
+			`{"target":{"oid":"` + sha1 + `","settings":null},` +
+				`"rules":{"totalCount":1,"nodes":[{"type":"REQUIRED_STATUS_CHECKS",` +
+				`"parameters":{"requiredStatusChecks":[{"context":""}]}}]}}`,
+			SettingsMissing, RulesUnknown, 0,
+		},
+		{
+			"classic protection unreadable via refUpdateRule",
+			`{"target":{"oid":"` + sha1 + `","settings":null},` +
+				`"rules":{"totalCount":0,"nodes":[]},` +
+				`"branchProtectionRule":null,` +
+				`"refUpdateRule":{"requiredStatusCheckContexts":["ci"]}}`,
+			SettingsMissing, RulesUnknown, 0,
+		},
+		{
+			"classic protection requires checks with nil lists",
+			`{"target":{"oid":"` + sha1 + `","settings":null},` +
+				`"rules":{"totalCount":0,"nodes":[]},` +
+				`"branchProtectionRule":{"requiresStatusChecks":true}}`,
+			SettingsMissing, RulesUnknown, 0,
+		},
+		{
+			"classic protection empty check context",
+			`{"target":{"oid":"` + sha1 + `","settings":null},` +
+				`"rules":{"totalCount":0,"nodes":[]},` +
+				`"branchProtectionRule":{"requiresStatusChecks":true,` +
+				`"requiredStatusChecks":[{"context":""}]}}`,
+			SettingsMissing, RulesUnknown, 0,
+		},
+		{
+			"classic protection contexts only with empty name",
+			`{"target":{"oid":"` + sha1 + `","settings":null},` +
+				`"rules":{"totalCount":0,"nodes":[]},` +
+				`"branchProtectionRule":{"requiresStatusChecks":true,` +
+				`"requiredStatusCheckContexts":[""]}}`,
+			SettingsMissing, RulesUnknown, 0,
+		},
+		{
+			"classic protection contexts only valid",
+			`{"target":{"oid":"` + sha1 + `","settings":null},` +
+				`"rules":{"totalCount":0,"nodes":[]},` +
+				`"branchProtectionRule":{"requiresStatusChecks":true,` +
+				`"requiredStatusCheckContexts":["ci"]}}`,
+			SettingsMissing, RulesKnown, 1,
+		},
+		{
+			"classic protection checks without legacy contexts",
+			`{"target":{"oid":"` + sha1 + `","settings":null},` +
+				`"rules":{"totalCount":0,"nodes":[]},` +
+				`"branchProtectionRule":{"requiresStatusChecks":true,` +
+				`"requiredStatusChecks":[{"context":"ci","app":{"databaseId":15368}}]}}`,
+			SettingsMissing, RulesKnown, 1,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, c := fakeGitHub(
+				t, http.StatusOK, mainResponse(tc.mainJSON, `{"id":"p1"}`),
+			)
+			_, m, err := c.pullRequestMarks(t.Context(), "o/r", time.Time{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if m.SettingsStatus != tc.wantSet ||
+				m.RulesStatus != tc.wantRule ||
+				len(m.RequiredChecks) != tc.wantLen {
+				t.Errorf("got %+v; want settings=%q rules=%q len=%d",
+					m, tc.wantSet, tc.wantRule, tc.wantLen)
+			}
+		})
+	}
+}
+
+// TestQueryMainPinAndIncompleteRefresh checks that Query updates Answer.Main
+// when cached bodies are reused and refreshes legacy/incomplete open PRs.
+func TestQueryMainPinAndIncompleteRefresh(t *testing.T) {
+	t.Setenv("GITHUB_TOKEN", testToken)
+	sha1 := strings.Repeat("a", 40)
+	sha2 := strings.Repeat("b", 40)
+	main1 := `{"target":{"oid":"` + sha1 + `","settings":null},` +
+		`"rules":{"totalCount":0,"nodes":[]}}`
+	main2 := `{"target":{"oid":"` + sha2 + `","settings":null},` +
+		`"rules":{"totalCount":0,"nodes":[]}}`
+
+	api, client := fakeGitHub(t, http.StatusOK, mainResponse(main1, `{"id":"p1"}`))
+	firstMarks, err := client.PullRequestMarks(t.Context(), "o/r", time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	api.Take()
+
+	// Cached PR with IsCrossRepository != nil and matching mark: main moves to
+	// sha2, body is NOT re-fetched, Answer.Main gets sha2.
+	notFork := false
+	cachedComplete := PullRequest{
+		ID: "p1", Number: 1, State: "OPEN", HeadRefOID: "abc",
+		Repository:        Repository{NameWithOwner: "O/R"},
+		IsCrossRepository: &notFork,
+		Commits:           List[headCommit]{Nodes: []headCommit{{}}},
+	}
+	api.RespondOnce(http.StatusOK, mainResponse(main2, `{"id":"p1"}`))
+	ans, err := client.Query(t.Context(), Look{
+		Repositories: []string{"O/R"},
+		Watched:      map[string]Watch{"o/r": {}},
+		Seen:         firstMarks,
+		Open:         []PullRequest{cachedComplete},
+		Stored:       func([]PullRequest) ([]PullRequest, error) { return nil, nil },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ans.Main["o/r"].SHA != sha2 || len(ans.PullRequests) != 0 ||
+		len(api.Take()) != 1 {
+		t.Fatalf("cached reuse: main=%+v pulls=%d",
+			ans.Main["o/r"], len(ans.PullRequests))
+	}
+
+	// Legacy cached PR (IsCrossRepository == nil) with matching mark IS
+	// refreshed once main is known.
+	legacyPR := PullRequest{
+		ID: "p1", Number: 1, State: "OPEN",
+		Repository: Repository{NameWithOwner: "O/R"},
+	}
+	api.RespondOnce(http.StatusOK, mainResponse(main2, `{"id":"p1"}`))
+	api.RespondOnce(http.StatusOK, `{"data":{"nodes":[`+
+		`{"id":"p1","number":1,"state":"OPEN","isCrossRepository":false,`+
+		`"repository":{"nameWithOwner":"O/R"}}]}}`)
+	ans, err = client.Query(t.Context(), Look{
+		Repositories: []string{"O/R"},
+		Watched:      map[string]Watch{"o/r": {}},
+		Seen:         firstMarks,
+		Open:         []PullRequest{legacyPR},
+		Stored:       func([]PullRequest) ([]PullRequest, error) { return nil, nil },
+	})
+	if err != nil || len(ans.PullRequests) != 1 ||
+		ans.PullRequests[0].IsCrossRepository == nil ||
+		*ans.PullRequests[0].IsCrossRepository {
+		t.Fatalf("legacy refresh: %+v, %v", ans.PullRequests, err)
+	}
+}
+
+// TestPullRequestOriginReviewsChecksAndTruncation checks decoding of the new
+// PullRequest fields and TruncatedLists reporting.
+func TestPullRequestOriginReviewsChecksAndTruncation(t *testing.T) {
+	t.Setenv("GITHUB_TOKEN", testToken)
+	body := `{"data":{"nodes":[{` +
+		`"id":"p1","number":7,"state":"OPEN","isCrossRepository":true,` +
+		`"repository":{"nameWithOwner":"o/r"},` +
+		`"comments":{"totalCount":2,"pageInfo":{"hasPreviousPage":true},` +
+		`"nodes":[{"id":"c1","body":"hi"}]},` +
+		`"reviews":{"totalCount":2,"pageInfo":{"hasPreviousPage":true},` +
+		`"nodes":[{"id":"r1","state":"COMMENTED","viewerDidAuthor":true,` +
+		`"commit":{"oid":"deadbeef"},"body":"ok",` +
+		`"comments":{"totalCount":1,"pageInfo":{"hasPreviousPage":true},` +
+		`"nodes":[{"id":"rc1","body":"nit"}]}}]},` +
+		`"commits":{"nodes":[{"commit":{"statusCheckRollup":{"contexts":{` +
+		`"totalCount":2,"pageInfo":{"hasPreviousPage":true},"nodes":[` +
+		`{"name":"Lint","status":"COMPLETED","conclusion":"SUCCESS",` +
+		`"databaseId":500,"checkSuite":{"app":{"slug":"github-actions",` +
+		`"databaseId":15368}}}]}}}}]}` +
+		`}]}}`
+	_, client := fakeGitHub(t, http.StatusOK, body)
+	pulls, err := client.PullRequestsByID(t.Context(), []string{"p1"})
+	if err != nil || len(pulls) != 1 {
+		t.Fatalf("PullRequestsByID = %v, %v", pulls, err)
+	}
+	p := pulls[0]
+	if p.IsCrossRepository == nil || !*p.IsCrossRepository {
+		t.Errorf("IsCrossRepository = %v", p.IsCrossRepository)
+	}
+	r := p.Reviews.Nodes[0]
+	if !r.ViewerDidAuthor || r.Commit == nil || r.Commit.OID != "deadbeef" {
+		t.Errorf("review = %+v", r)
+	}
+	chk := p.Commits.Nodes[0].Commit.StatusCheckRollup.Contexts.Nodes[0]
+	if chk.DatabaseID != 500 || chk.CheckSuite.App.DatabaseID != 15368 {
+		t.Errorf("check = %+v", chk)
+	}
+	wantCut := []string{"checks", "reviews", "review comments", "comments"}
+	if got := p.TruncatedLists(); !slices.Equal(got, wantCut) {
+		t.Errorf("TruncatedLists = %q, want %q", got, wantCut)
+	}
+	// Clean PR has no truncated lists.
+	clean := PullRequest{
+		Reviews: List[Review]{TotalCount: 1, Nodes: []Review{{}}},
+	}
+	if got := clean.TruncatedLists(); len(got) != 0 {
+		t.Errorf("clean TruncatedLists = %q", got)
+	}
+}
