@@ -209,3 +209,112 @@ func TestProjectLinesRunningPostingRetryAndExhausted(t *testing.T) {
 		t.Fatalf("ask step line = %+v", got)
 	}
 }
+
+func TestProjectLinesPreStepKeepsLiveAndCurrentRuns(t *testing.T) {
+	t0 := time.Date(2026, 12, 27, 11, 52, 0, 0, time.UTC)
+	t1 := t0.Add(2 * time.Minute)
+	c1 := Input{HeadSHA: "c1", Criteria: "ac1"}
+	c2 := Input{HeadSHA: "c2", Criteria: "ac1"}
+
+	// Required check rerunning (HasInput=true, Path="") keeps live running
+	// review with its round and start time.
+	rerunDec := PRDecision{
+		HasInput: true, Input: c1, Vendor: "gemini",
+		WaitReason: "waiting for required check \"Lint\" to finish",
+		Actions:    []Action{{Kind: ActionWait, Step: StepCI}},
+	}
+	running := []ReviewRun{{
+		ID: "r2", Role: StepReview, Round: 2, Vendor: "gemini",
+		Input: c1, State: RunRunning, Started: t0,
+	}}
+	got := ProjectLines(t1, rerunDec, running, nil)
+	if len(got) != 1 || got[0].Status != LineRunning ||
+		got[0].Round != 2 || !got[0].Since.Equal(t0) {
+		t.Fatalf("rerun with running review = %+v", got)
+	}
+
+	// Required check rerunning keeps completed verdict & link for same input.
+	completed := []ReviewRun{{
+		ID: "r1", Role: StepReview, Round: 1, Vendor: "gemini",
+		Input: c1, State: RunCompleted, Verdict: "nothing must change",
+		Started: t0, Ended: t0.Add(time.Minute), Link: "https://gh/r1",
+	}}
+	got = ProjectLines(t1, rerunDec, completed, nil)
+	if len(got) != 1 || got[0].Status != LineCompleted ||
+		got[0].Verdict != "nothing must change" ||
+		got[0].Link != "https://gh/r1" || got[0].Attempts != 1 {
+		t.Fatalf("rerun with completed review = %+v", got)
+	}
+
+	// Transient GitHub/Linear failure (HasInput=false, HeadSHA="") keeps
+	// latest completed verdict or live running work (live beats old done).
+	transientDec := PRDecision{
+		HasInput: false, Vendor: "gemini",
+		WaitReason: "GitHub 503", WaitDue: t1.Add(time.Minute),
+		Actions: []Action{{Kind: ActionWait, Step: StepReview}},
+	}
+	multiCompleted := []ReviewRun{
+		{
+			ID: "r1", Role: StepReview, Round: 1, Vendor: "gemini",
+			Input: c1, State: RunCompleted, Verdict: "changes needed",
+			Started: t0, Ended: t0.Add(time.Minute), Link: "https://gh/r1",
+		},
+		{
+			ID: "r2", Role: StepReview, Round: 2, Vendor: "gemini",
+			Input: c2, State: RunCompleted, Verdict: "nothing must change",
+			Started: t0, Ended: t1, Link: "https://gh/r2",
+		},
+		{
+			ID: "r2-newer", Role: StepReview, Round: 2, Vendor: "gemini",
+			Input: c2, State: RunCompleted, Verdict: "nothing must change",
+			Started: t0, Ended: t1.Add(time.Second), Link: "https://gh/r2b",
+		},
+	}
+	got = ProjectLines(t1, transientDec, multiCompleted, nil)
+	if len(got) != 1 || got[0].Status != LineCompleted ||
+		got[0].Round != 2 || got[0].Link != "https://gh/r2b" {
+		t.Fatalf("transient outage latest completed = %+v", got)
+	}
+
+	liveAndOldDone := []ReviewRun{
+		completed[0],
+		{
+			ID: "r2", Role: StepReview, Round: 2, Vendor: "gemini",
+			Input: c2, State: RunRunning, Started: t1,
+		},
+	}
+	got = ProjectLines(t1, transientDec, liveAndOldDone, nil)
+	if len(got) != 1 || got[0].Status != LineRunning || got[0].Round != 2 {
+		t.Fatalf("transient outage live review = %+v", got)
+	}
+
+	// New commit known (HasInput=false, HeadSHA=c2) hides stale c1 verdict
+	// and shows the pre-step blocked/waiting line instead.
+	newHeadDec := PRDecision{
+		HasInput: false, Input: Input{HeadSHA: "c2"}, Vendor: "gemini",
+		WaitReason: "waiting for current Linear poll",
+		WaitDue:    t1.Add(time.Minute),
+		Actions:    []Action{{Kind: ActionWait, Step: StepReview}},
+	}
+	got = ProjectLines(t1, newHeadDec, completed, nil)
+	if len(got) != 1 || got[0].Status != LineWaiting ||
+		got[0].Verdict != "" || got[0].Link != "" ||
+		got[0].Reason != "waiting for current Linear poll" {
+		t.Fatalf("new head must hide stale c1 verdict = %+v", got)
+	}
+
+	// RunPosting during early wait stays visible (even on security role
+	// while primary shows pre-step wait line first).
+	postingSec := []ReviewRun{{
+		ID: "s1", Role: StepSecurityReview, Round: 1, Vendor: "gemini",
+		Input: c1, State: RunPosting, Started: t0,
+		PostRetryAt: t1.Add(5 * time.Minute),
+	}}
+	got = ProjectLines(t1, newHeadDec, postingSec, nil)
+	if len(got) != 2 ||
+		got[0].Role != StepReview || got[0].Status != LineWaiting ||
+		got[1].Role != StepSecurityReview || got[1].Status != LinePosting ||
+		!got[1].RetryAt.Equal(t1.Add(5*time.Minute)) {
+		t.Fatalf("posting during early wait = %+v", got)
+	}
+}

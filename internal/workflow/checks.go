@@ -8,6 +8,7 @@ package workflow
 import (
 	"cmp"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -95,6 +96,9 @@ func evaluateOneCheck(
 	}
 	latest, ok := latestAttempt(matched)
 	if !ok {
+		if allPassingAttempts(req.Name, matched) {
+			return ChecksResult{Passed: true}
+		}
 		return ChecksResult{
 			Waiting: true,
 			Reason: fmt.Sprintf(
@@ -180,6 +184,12 @@ func attemptTime(a CheckAttempt) time.Time {
 		return a.StartedAt
 	}
 	return a.CreatedAt
+}
+
+func allPassingAttempts(name string, attempts []CheckAttempt) bool {
+	return !slices.ContainsFunc(attempts, func(a CheckAttempt) bool {
+		return !isPassingAttempt(name, a)
+	})
 }
 
 func isPassingAttempt(name string, a CheckAttempt) bool {

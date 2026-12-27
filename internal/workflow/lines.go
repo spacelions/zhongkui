@@ -24,22 +24,14 @@ const (
 	LineBlocked   LineStatus = "blocked"
 )
 
-// ReviewLine is the pure display projection of one review role for a pull
-// request, bound to Input. Formatting, column alignment and local-time
-// conversion belong in CLI.
+// ReviewLine is the pure display projection of one review role bound to Input.
+// Formatting, column alignment and local-time conversion belong in CLI.
 type ReviewLine struct {
-	Input        Input
-	Role         string
-	Round        int
-	Vendor       string
-	Status       LineStatus
-	Verdict      string
-	Reason       string
-	Since        time.Time
-	RetryAt      time.Time
-	Attempts     int
-	FindingCount int
-	Link         string
+	Input                               Input
+	Role, Vendor, Verdict, Reason, Link string
+	Round, Attempts, FindingCount       int
+	Status                              LineStatus
+	Since, RetryAt                      time.Time
 }
 
 type lineProjector struct {
@@ -49,23 +41,17 @@ type lineProjector struct {
 	previous []ReviewLine
 }
 
-// ProjectLines projects pure display lines for one pull request bound to
-// decision.Input. Legacy rows and skipped PRs produce no lines. Stale verdicts
-// from earlier inputs are hidden immediately. Waiting timestamps are preserved
-// while both input and reason stay unchanged.
+// ProjectLines projects display lines bound to decision.Input, hiding stale
+// verdicts on input change and suppressing lines on legacy or skipped rows.
 func ProjectLines(
-	now time.Time,
-	decision PRDecision,
-	runs []ReviewRun,
-	previous []ReviewLine,
+	now time.Time, decision PRDecision,
+	runs []ReviewRun, previous []ReviewLine,
 ) []ReviewLine {
 	if decision.Legacy || decision.Skipped {
 		return nil
 	}
-	p := lineProjector{
-		now: now, decision: decision, runs: runs, previous: previous,
-	}
-	if decision.Ended || hasStopAction(decision.Actions) {
+	p := lineProjector{now, decision, runs, previous}
+	if decision.Ended || hasAction(decision.Actions, ActionStop) {
 		return p.stoppingLines()
 	}
 	if !decision.HasInput || decision.Path == "" {
@@ -76,7 +62,7 @@ func ProjectLines(
 		actionByStep[a.Step] = a
 	}
 	var lines []ReviewLine
-	for _, role := range []string{StepReview, StepSecurityReview} {
+	for _, role := range reviewRoles {
 		round := decision.Rounds.PrimaryRound
 		if role == StepSecurityReview {
 			round = decision.Rounds.SecurityRound
@@ -88,9 +74,9 @@ func ProjectLines(
 	return lines
 }
 
-func hasStopAction(actions []Action) bool {
+func hasAction(actions []Action, kind ActionKind) bool {
 	return slices.ContainsFunc(actions, func(a Action) bool {
-		return a.Kind == ActionStop
+		return a.Kind == kind
 	})
 }
 
@@ -103,40 +89,98 @@ func (p lineProjector) stoppingLines() []ReviewLine {
 		lines = append(lines, ReviewLine{
 			Input: r.Input, Role: r.Role, Round: r.Round,
 			Vendor: cmp.Or(r.Vendor, p.decision.Vendor),
-			Status: LineRunning, Reason: p.decision.WaitReason,
-			Since: r.Started,
+			Status: LineRunning, Reason: p.decision.WaitReason, Since: r.Started,
 		})
 	}
 	return lines
 }
 
 func (p lineProjector) preStepLines() []ReviewLine {
-	if p.decision.WaitReason == "" {
-		return nil
+	var lines []ReviewLine
+	hasPrimary := false
+	for _, role := range reviewRoles {
+		if line, ok := p.activeOrDoneLine(
+			role, p.summarizePreStepRole(role),
+		); ok {
+			lines, hasPrimary = append(lines, line), hasPrimary || role == StepReview
+		}
 	}
+	if !hasPrimary && p.decision.WaitReason != "" {
+		lines = append([]ReviewLine{p.preStepWaitLine()}, lines...)
+	}
+	return lines
+}
+
+func (p lineProjector) preStepWaitLine() ReviewLine {
 	status := LineWaiting
-	if slices.ContainsFunc(p.decision.Actions, func(a Action) bool {
-		return a.Kind == ActionAsk
-	}) || (!p.decision.HasInput && p.decision.WaitDue.IsZero()) {
+	if hasAction(p.decision.Actions, ActionAsk) ||
+		(!p.decision.HasInput && p.decision.WaitDue.IsZero()) {
 		status = LineBlocked
 	}
-	since := p.preserveSince(
-		p.decision.Input, StepReview, status, p.decision.WaitReason,
-	)
-	return []ReviewLine{{
+	return ReviewLine{
 		Input: p.decision.Input, Role: StepReview, Vendor: p.decision.Vendor,
 		Status: status, Reason: p.decision.WaitReason,
-		Since: since, RetryAt: p.decision.WaitDue,
-	}}
+		Since: p.preserveSince(
+			p.decision.Input, StepReview, status, p.decision.WaitReason,
+		),
+		RetryAt: p.decision.WaitDue,
+	}
+}
+
+func (p lineProjector) summarizePreStepRole(role string) roleRuns {
+	var s roleRuns
+	for i := range p.runs {
+		r := &p.runs[i]
+		if r.Role != role {
+			continue
+		}
+		switch {
+		case r.State == RunRunning:
+			s.running = r
+		case isEffectiveCompleted(*r, p.decision.Rounds.ReconciledLinks):
+			if p.completedStillCurrent(r.Input) &&
+				(s.completed == nil || newerRun(*r, *s.completed)) {
+				s.completed = r
+			}
+		case r.State == RunPosting:
+			s.posting = r
+		}
+	}
+	if s.running != nil || s.posting != nil {
+		s.completed = nil
+	}
+	if chosen := cmp.Or(s.completed, s.running, s.posting); chosen != nil {
+		s.attempts = p.countAttempts(role, chosen.Input)
+	}
+	return s
+}
+
+func (p lineProjector) countAttempts(role string, in Input) int {
+	n := 0
+	for _, r := range p.runs {
+		if r.Role == role && r.Input == in {
+			n++
+		}
+	}
+	return n
+}
+
+func (p lineProjector) completedStillCurrent(in Input) bool {
+	if p.decision.HasInput {
+		return in == p.decision.Input
+	}
+	return p.decision.Input.HeadSHA == "" || in.HeadSHA == p.decision.Input.HeadSHA
+}
+
+func newerRun(a, b ReviewRun) bool {
+	return cmp.Or(
+		cmp.Compare(a.Round, b.Round), runTimestamp(a).Compare(runTimestamp(b)),
+	) >= 0
 }
 
 type roleRuns struct {
-	completed    *ReviewRun
-	running      *ReviewRun
-	posting      *ReviewRun
-	latestFailed *ReviewRun
-	attempts     int
-	failures     int
+	completed, running, posting, latestFailed *ReviewRun
+	attempts, failures                        int
 }
 
 func (p lineProjector) summarizeRole(role string) roleRuns {
@@ -155,8 +199,7 @@ func (p lineProjector) summarizeRole(role string) roleRuns {
 		case r.State == RunPosting:
 			s.posting = r
 		case r.State == RunFailed:
-			s.failures++
-			s.latestFailed = r
+			s.failures, s.latestFailed = s.failures+1, r
 		}
 	}
 	return s
@@ -170,13 +213,11 @@ func (p lineProjector) roleLine(
 		return line, true
 	}
 	if s.failures >= MaxFailedRuns && s.latestFailed != nil {
+		f := s.latestFailed
 		return ReviewLine{
-			Input: p.decision.Input, Role: role,
-			Round:    cmp.Or(s.latestFailed.Round, round),
-			Vendor:   cmp.Or(s.latestFailed.Vendor, p.decision.Vendor),
-			Status:   LineFailed,
-			Reason:   cmp.Or(s.latestFailed.Reason, action.Reason),
-			Since:    runTimestamp(*s.latestFailed),
+			Input: p.decision.Input, Role: role, Round: cmp.Or(f.Round, round),
+			Vendor: cmp.Or(f.Vendor, p.decision.Vendor), Status: LineFailed,
+			Reason: cmp.Or(f.Reason, action.Reason), Since: runTimestamp(*f),
 			Attempts: s.failures,
 		}, true
 	}
@@ -186,40 +227,28 @@ func (p lineProjector) roleLine(
 func (p lineProjector) activeOrDoneLine(
 	role string, s roleRuns,
 ) (ReviewLine, bool) {
-	if s.completed != nil {
-		link := cmp.Or(
-			s.completed.Link,
-			p.decision.Rounds.ReconciledLinks[s.completed.ID],
-		)
+	if r := s.completed; r != nil {
 		return ReviewLine{
-			Input: p.decision.Input, Role: role, Round: s.completed.Round,
-			Vendor:       cmp.Or(s.completed.Vendor, p.decision.Vendor),
-			Status:       LineCompleted,
-			Verdict:      s.completed.Verdict,
-			Since:        runTimestamp(*s.completed),
-			Attempts:     s.attempts,
-			FindingCount: s.completed.FindingCount,
-			Link:         link,
+			Input: r.Input, Role: role, Round: r.Round,
+			Vendor: cmp.Or(r.Vendor, p.decision.Vendor), Status: LineCompleted,
+			Verdict: r.Verdict, Since: runTimestamp(*r), Attempts: s.attempts,
+			FindingCount: r.FindingCount,
+			Link:         cmp.Or(r.Link, p.decision.Rounds.ReconciledLinks[r.ID]),
 		}, true
 	}
-	if s.running != nil {
+	if r := s.running; r != nil {
 		return ReviewLine{
-			Input: p.decision.Input, Role: role, Round: s.running.Round,
-			Vendor:   cmp.Or(s.running.Vendor, p.decision.Vendor),
-			Status:   LineRunning,
-			Since:    s.running.Started,
-			Attempts: s.attempts,
+			Input: r.Input, Role: role, Round: r.Round,
+			Vendor: cmp.Or(r.Vendor, p.decision.Vendor), Status: LineRunning,
+			Since: r.Started, Attempts: s.attempts,
 		}, true
 	}
-	if s.posting != nil {
+	if r := s.posting; r != nil {
 		return ReviewLine{
-			Input: p.decision.Input, Role: role, Round: s.posting.Round,
-			Vendor:   cmp.Or(s.posting.Vendor, p.decision.Vendor),
-			Status:   LinePosting,
-			Reason:   cmp.Or(s.posting.Reason, "posting review"),
-			Since:    runTimestamp(*s.posting),
-			RetryAt:  s.posting.PostRetryAt,
-			Attempts: s.attempts,
+			Input: r.Input, Role: role, Round: r.Round,
+			Vendor: cmp.Or(r.Vendor, p.decision.Vendor), Status: LinePosting,
+			Reason: cmp.Or(r.Reason, "posting review"), Since: runTimestamp(*r),
+			RetryAt: r.PostRetryAt, Attempts: s.attempts,
 		}, true
 	}
 	return ReviewLine{}, false
@@ -228,11 +257,9 @@ func (p lineProjector) activeOrDoneLine(
 func (p lineProjector) pendingActionLine(
 	role string, round int, action Action, s roleRuns,
 ) (ReviewLine, bool) {
-	if action.Kind == "" || action.Kind == ActionDone {
-		return ReviewLine{}, false
-	}
-	if role == StepSecurityReview &&
-		action.Kind == ActionWait && s.failures == 0 {
+	if action.Kind == "" || action.Kind == ActionDone ||
+		(role == StepSecurityReview &&
+			action.Kind == ActionWait && s.failures == 0) {
 		return ReviewLine{}, false
 	}
 	status, reason := LineWaiting, action.Reason
@@ -245,9 +272,8 @@ func (p lineProjector) pendingActionLine(
 	return ReviewLine{
 		Input: p.decision.Input, Role: role, Round: round,
 		Vendor: p.decision.Vendor, Status: status, Reason: reason,
-		Since:    p.preserveSince(p.decision.Input, role, status, reason),
-		RetryAt:  action.Due,
-		Attempts: s.failures,
+		Since:   p.preserveSince(p.decision.Input, role, status, reason),
+		RetryAt: action.Due, Attempts: s.failures,
 	}, true
 }
 

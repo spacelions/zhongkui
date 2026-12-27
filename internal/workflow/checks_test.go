@@ -204,7 +204,7 @@ func TestEvaluateChecksRerunsOrderingAndFailures(t *testing.T) {
 		t.Fatalf("ambiguous same time = %+v, want Waiting(ambiguous)", res)
 	}
 
-	// Ambiguous order: time and DatabaseID disagree.
+	// Ambiguous order: time and DatabaseID disagree with mixed outcomes waits.
 	disagreeOrder := []CheckAttempt{
 		{
 			Kind: CheckRun, Name: "Lint", AppID: 15368, DatabaseID: 200,
@@ -218,6 +218,22 @@ func TestEvaluateChecksRerunsOrderingAndFailures(t *testing.T) {
 	if res := EvaluateChecks(req, disagreeOrder); res.Passed ||
 		!strings.Contains(res.Reason, "ambiguous") {
 		t.Fatalf("disagreeing order = %+v, want Waiting(ambiguous)", res)
+	}
+
+	// Conflicting DatabaseID/timestamp when every finished attempt passed
+	// (for example push + pull_request workflows) passes.
+	allPassingCrossed := []CheckAttempt{
+		{
+			Kind: CheckRun, Name: "Lint", AppID: 15368, DatabaseID: 200,
+			Status: "COMPLETED", Conclusion: "SUCCESS", CompletedAt: t1,
+		},
+		{
+			Kind: CheckRun, Name: "Lint", AppID: 15368, DatabaseID: 100,
+			Status: "COMPLETED", Conclusion: "SUCCESS", CompletedAt: t2,
+		},
+	}
+	if res := EvaluateChecks(req, allPassingCrossed); !res.Passed {
+		t.Fatalf("all-passing crossed order = %+v, want Passed", res)
 	}
 
 	// Completed check run with empty conclusion waits with "no conclusion".

@@ -235,8 +235,8 @@ func confirmedStaleStops(
 func nonReadyDecision(ev FactsEvaluation) PRDecision {
 	dec := PRDecision{
 		Legacy: ev.Outcome == FactsLegacy, Skipped: ev.Outcome == FactsOptOut,
-		Vendor: ev.Config.Roles.Acceptance.Vendor,
-		Model:  ev.Config.Roles.Acceptance.Model, Criteria: ev.Criteria,
+		Input: ev.Input, Vendor: ev.Config.Roles.Acceptance.Vendor,
+		Model: ev.Config.Roles.Acceptance.Model, Criteria: ev.Criteria,
 		WaitReason: ev.Reason, WaitDue: ev.Due,
 	}
 	switch ev.Outcome {

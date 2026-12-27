@@ -189,6 +189,7 @@ func EvaluateFacts(f PRFacts) FactsEvaluation {
 		return FactsEvaluation{
 			Outcome: outcome, Reason: crit.Reason, Due: crit.Due,
 			Config: cfg, IssueRef: ref, Criteria: crit,
+			Input: Input{HeadSHA: f.HeadSHA},
 		}
 	}
 	return FactsEvaluation{
