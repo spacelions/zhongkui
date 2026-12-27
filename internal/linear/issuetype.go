@@ -1,3 +1,8 @@
+// This file holds the shapes of Linear's answers on projects, issues, status
+// history, and comments, separated from the queries in issue.go. Its fields
+// match Linear's JSON so zk can store each answer whole, find when an issue
+// last changed status, keep reply links, and tell when a list was cut short.
+
 package linear
 
 import (

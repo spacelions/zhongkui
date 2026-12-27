@@ -1,3 +1,9 @@
+// zk keeps its own bare copy of each followed repository so it never touches
+// the maintainer's working tree or git settings. This file opens that copy,
+// fetches main and a pull request's commit over public HTTPS in a clean
+// environment, checks main against the pinned commit, and reads the changed
+// paths and added lines from a plain text diff for the review rules.
+
 package git
 
 import (
