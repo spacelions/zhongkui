@@ -43,28 +43,42 @@ func validatePath(name, path string) error {
 	return nil
 }
 
-// resolveDirs validates and canonicalizes RunDir, CheckoutDir and ScratchDir
-// and checks that their containment layout cannot expose control files or make
-// the checkout writable.
-func resolveDirs(
-	opts Options,
-) (runDir, checkoutDir, scratchDir string, err error) {
-	runDir, err = resolveDir("run directory", opts.RunDir)
+// resolvedDirs holds the canonicalized directory paths for a prepared run.
+type resolvedDirs struct {
+	runDir      string
+	checkoutDir string
+	scratchDir  string
+	gitDir      string
+}
+
+// resolveDirs validates and canonicalizes RunDir, CheckoutDir, ScratchDir and
+// optional GitDir and checks that their containment layout cannot expose
+// control files or make read-only directories writable.
+func resolveDirs(opts Options) (resolvedDirs, error) {
+	var dirs resolvedDirs
+	var err error
+	dirs.runDir, err = resolveDir("run directory", opts.RunDir)
 	if err != nil {
-		return "", "", "", err
+		return resolvedDirs{}, err
 	}
-	checkoutDir, err = resolveDir("checkout directory", opts.CheckoutDir)
+	dirs.checkoutDir, err = resolveDir("checkout directory", opts.CheckoutDir)
 	if err != nil {
-		return "", "", "", err
+		return resolvedDirs{}, err
 	}
-	scratchDir, err = resolveDir("scratch directory", opts.ScratchDir)
+	dirs.scratchDir, err = resolveDir("scratch directory", opts.ScratchDir)
 	if err != nil {
-		return "", "", "", err
+		return resolvedDirs{}, err
 	}
-	if err := checkLayout(runDir, checkoutDir, scratchDir); err != nil {
-		return "", "", "", err
+	if opts.GitDir != "" {
+		dirs.gitDir, err = resolveDir("git directory", opts.GitDir)
+		if err != nil {
+			return resolvedDirs{}, err
+		}
 	}
-	return runDir, checkoutDir, scratchDir, nil
+	if err := checkLayout(dirs); err != nil {
+		return resolvedDirs{}, err
+	}
+	return dirs, nil
 }
 
 // resolveDir checks that path is a clean absolute path pointing to a real
@@ -88,18 +102,36 @@ func resolveDir(name, path string) (string, error) {
 }
 
 // checkLayout rejects directory layouts where control files could be read or
-// written from inside the sandbox, or where checkout and scratch overlap.
-func checkLayout(runDir, checkoutDir, scratchDir string) error {
-	if within(runDir, scratchDir) {
+// written from inside the sandbox, or where read-only and writable areas
+// overlap.
+func checkLayout(dirs resolvedDirs) error {
+	if within(dirs.runDir, dirs.scratchDir) {
 		return errors.New("run directory must not sit inside scratch directory")
 	}
-	if within(runDir, checkoutDir) {
+	if within(dirs.runDir, dirs.checkoutDir) {
 		return errors.New("run directory must not sit inside checkout directory")
 	}
-	if within(checkoutDir, scratchDir) || within(scratchDir, checkoutDir) {
+	if overlaps(dirs.checkoutDir, dirs.scratchDir) {
 		return errors.New("checkout and scratch directories must not overlap")
 	}
+	if dirs.gitDir == "" {
+		return nil
+	}
+	if overlaps(dirs.gitDir, dirs.runDir) {
+		return errors.New("git and run directories must not overlap")
+	}
+	if overlaps(dirs.gitDir, dirs.scratchDir) {
+		return errors.New("git and scratch directories must not overlap")
+	}
+	if overlaps(dirs.gitDir, dirs.checkoutDir) {
+		return errors.New("git and checkout directories must not overlap")
+	}
 	return nil
+}
+
+// overlaps reports whether a and b are equal or one sits inside the other.
+func overlaps(a, b string) bool {
+	return within(a, b) || within(b, a)
 }
 
 // within reports whether child equals parent or sits inside parent.

@@ -104,19 +104,35 @@ func verifyControlFilesIntact(
 	}
 }
 
-// cloneRepoFixture exports the repository's HEAD into checkoutDir as an
-// independent git repository with no remotes or hooks so git fsck, gitleaks,
-// nix develop and Go commands run against a clean PR checkout.
-func cloneRepoFixture(t *testing.T, srcRepo, checkoutDir string) {
+// cloneWorktreeFixture exports the repository's HEAD into a clean bare repo
+// at bareDir and checks out a detached worktree at checkoutDir so git fsck,
+// git status, git log, gitleaks, nix develop and Go commands exercise the real
+// detached-worktree layout with an external bare git directory.
+func cloneWorktreeFixture(t *testing.T, srcRepo, bareDir, checkoutDir string) {
 	t.Helper()
+	seedDir := filepath.Join(t.TempDir(), "seed")
+	if err := os.MkdirAll(seedDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	archive := filepath.Join(t.TempDir(), "head.tar")
 	runHost(t, srcRepo, "git", "archive", "--format=tar", "-o", archive, "HEAD")
-	runHost(t, checkoutDir, "tar", "-xf", archive)
-	runHost(t, checkoutDir, "git", "init", "-b", "main")
-	runHost(t, checkoutDir, "git", "config", "user.name", "Fixture")
-	runHost(t, checkoutDir, "git", "config", "user.email", "fix@example.com")
-	runHost(t, checkoutDir, "git", "add", "-A")
-	runHost(t, checkoutDir, "git", "commit", "-m", "fixture commit")
+	runHost(t, seedDir, "tar", "-xf", archive)
+	runHost(t, seedDir, "git", "init", "-b", "main")
+	runHost(t, seedDir, "git", "config", "user.name", "Fixture")
+	runHost(t, seedDir, "git", "config", "user.email", "fix@example.com")
+	runHost(t, seedDir, "git", "add", "-A")
+	runHost(t, seedDir, "git", "commit", "-m", "fixture commit")
+	runHost(t, seedDir, "git", "clone", "--bare", seedDir, bareDir)
+	runHost(t, bareDir, "git", "worktree", "add", "--detach",
+		checkoutDir, "HEAD")
+	if err := os.Chmod(checkoutDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	dotGit, err := os.Lstat(filepath.Join(checkoutDir, ".git"))
+	if err != nil || !dotGit.Mode().IsRegular() {
+		t.Fatalf("expected detached worktree .git file: info=%v err=%v",
+			dotGit, err)
+	}
 }
 
 // nixSystem returns the Nix system string for the local Mac.
@@ -144,7 +160,8 @@ func TestLocalRealNixBuildTestLintAndSecurity(t *testing.T) {
 	runDir := filepath.Join(t.TempDir(), "run-real")
 	checkoutDir := filepath.Join(runDir, "checkout")
 	scratchDir := filepath.Join(runDir, "tmp")
-	for _, dir := range []string{runDir, checkoutDir, scratchDir} {
+	bareDir := filepath.Join(t.TempDir(), "repo.git")
+	for _, dir := range []string{runDir, scratchDir} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -155,12 +172,13 @@ func TestLocalRealNixBuildTestLintAndSecurity(t *testing.T) {
 		}
 	})
 	controls := writeControlFiles(t, runDir)
-	cloneRepoFixture(t, src, checkoutDir)
+	cloneWorktreeFixture(t, src, bareDir, checkoutDir)
 
 	runner, err := Prepare(Options{
 		RunID:       "local-real-sheets",
 		RunDir:      runDir,
 		CheckoutDir: checkoutDir,
+		GitDir:      bareDir,
 		ScratchDir:  scratchDir,
 	})
 	if err != nil {
@@ -180,6 +198,11 @@ func TestLocalRealNixBuildTestLintAndSecurity(t *testing.T) {
 		name string
 		cmd  string
 	}{
+		{
+			"git",
+			"nix develop --no-update-lock-file -c sh -c " +
+				"\"git status --porcelain && git log -1 --oneline\"",
+		},
 		{
 			"build",
 			"nix develop --no-update-lock-file -c go build ./...",
@@ -218,6 +241,26 @@ func TestLocalRealNixBuildTestLintAndSecurity(t *testing.T) {
 		})
 	}
 
+	// Writing inside the external bare git directory must be denied.
+	t.Run("deny write gitDir", func(t *testing.T) {
+		for _, target := range []string{
+			filepath.Join(runner.GitDir, "pwn"),
+			filepath.Join(runner.GitDir, "refs", "pwn"),
+		} {
+			res, err := Run(t.Context(), runner, "touch '"+target+"'")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if res.ExitCode == 0 {
+				t.Errorf("write to %s unexpectedly succeeded:\n%s\n%s",
+					target, res.Stdout, res.Stderr)
+			}
+			if _, err := os.Lstat(target); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("file %s should not exist: %v", target, err)
+			}
+		}
+	})
+
 	// Caches were populated in private scratch space; checkout and control
 	// files stayed clean and intact.
 	for _, sub := range []string{"gomod", "gocache"} {
@@ -254,8 +297,9 @@ func TestLocalPRFlakeToolAndNixBuildIsolation(t *testing.T) {
 	); err != nil {
 		t.Fatal(err)
 	}
-	// World-readable file in hostHome checks Nix build sandbox isolation beyond
-	// Unix permissions alone.
+	// World-readable file inside a 0700 directory: Unix 0700 directory
+	// permissions (not Seatbelt) keep _nixbld out of host and other-run files,
+	// so run directories must stay 0700.
 	hostReadable := filepath.Join(hostSecretDir, "readable.txt")
 	if err := os.WriteFile(
 		hostReadable, []byte("HOST_READABLE_999"), 0o644,
@@ -521,13 +565,32 @@ func TestLocalDenialsAndIsolation(t *testing.T) {
 	})
 	outsidePID := strconv.Itoa(outsideCmd.Process.Pid)
 
+	realHostSecret, err := filepath.EvalSymlinks(hostSecret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	realHostTmpFile, err := filepath.EvalSymlinks(hostTmpFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dataHostSecret := "/System/Volumes/Data" + realHostSecret
+	dataHostTmpFile := "/System/Volumes/Data" + realHostTmpFile
+	for _, dataPath := range []string{dataHostSecret, dataHostTmpFile} {
+		if _, err := os.Stat(dataPath); err != nil {
+			t.Fatalf("expected macOS Data volume firmlink path %s: %v",
+				dataPath, err)
+		}
+	}
+
 	mustFail := []struct {
 		name string
 		cmd  string
 	}{
 		{"read host home secret", "cat '" + hostSecret + "'"},
+		{"read host home via Data volume", "cat '" + dataHostSecret + "'"},
 		{"write host home", "touch '" + filepath.Join(hostSecretDir, "w") + "'"},
 		{"read host /tmp", "cat '" + hostTmpFile + "'"},
+		{"read host /tmp via Data volume", "cat '" + dataHostTmpFile + "'"},
 		{"write host /tmp", "touch '" + filepath.Join(hostTmpDir, "w") + "'"},
 		{"read other run", "cat '" + otherFile + "'"},
 		{"write other run", "touch '" + filepath.Join(otherRun, "w") + "'"},

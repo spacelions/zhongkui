@@ -11,7 +11,9 @@
   (subpath "/usr/bin")
   (subpath "/usr/sbin")
   (subpath "/usr/libexec")
-  (subpath "/System")
+  (subpath "/System/Library")
+  (subpath "/System/Cryptexes")
+  (subpath "/System/iOSSupport")
   (subpath "/nix/store")
   (subpath "/nix/var/nix/profiles")
   (subpath "{{.NixDir}}")
@@ -44,7 +46,9 @@
 ;; binaries inside this run's private scratch area.
 (allow file-map-executable
   (subpath "/Library/Apple")
-  (subpath "/System")
+  (subpath "/System/Library")
+  (subpath "/System/Cryptexes")
+  (subpath "/System/iOSSupport")
   (subpath "/usr/lib")
   (subpath "/nix/store")
   (subpath "{{.ScratchDir}}"))
@@ -101,8 +105,15 @@
   (literal "/")
   (subpath "/bin")
   (subpath "/sbin")
-  (subpath "/usr")
-  (subpath "/System")
+  (subpath "/usr/bin")
+  (subpath "/usr/lib")
+  (subpath "/usr/libexec")
+  (subpath "/usr/sbin")
+  (subpath "/usr/share")
+  (subpath "/usr/include")
+  (subpath "/System/Library")
+  (subpath "/System/Cryptexes")
+  (subpath "/System/iOSSupport")
   (subpath "/Library/Apple")
   (subpath "/Library/Preferences")
   (subpath "/nix/store")
@@ -164,7 +175,11 @@
 ;; Read-only PR checkout directory.
 (allow file-read*
   (subpath "{{.CheckoutDir}}"))
-
+{{if .GitDir}}
+;; Read-only bare git repository directory for detached worktree checkouts.
+(allow file-read*
+  (subpath "{{.GitDir}}"))
+{{end}}
 ;; Private writable scratch area (home, tmp, build caches and local sockets).
 (allow file-read* file-write*
   (subpath "{{.ScratchDir}}"))

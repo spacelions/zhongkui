@@ -62,6 +62,9 @@ type Options struct {
 	// CheckoutDir is the pull request's checkout folder, mounted read-only as
 	// the command's working directory.
 	CheckoutDir string
+	// GitDir is the optional bare repository directory referenced by a
+	// detached worktree's .git file. When non-empty, it is mounted read-only.
+	GitDir string
 	// ScratchDir is the run's private writable folder, where home, tmp and
 	// build caches are created.
 	ScratchDir string
@@ -84,6 +87,9 @@ type Runner struct {
 	ProfilePath string
 	// CheckoutDir is the canonical path of the read-only checkout folder.
 	CheckoutDir string
+	// GitDir is the canonical path of the optional read-only bare repository
+	// directory, or empty when the checkout is standalone.
+	GitDir string
 	// ScratchDir is the canonical path of the writable scratch folder.
 	ScratchDir string
 }
@@ -109,6 +115,7 @@ type templateData struct {
 	RunID        string
 	RunDir       string
 	CheckoutDir  string
+	GitDir       string
 	ScratchDir   string
 	SandboxExec  string
 	ProfilePath  string
@@ -129,7 +136,7 @@ func Prepare(opts Options) (Runner, error) {
 	if err := validateRunID(opts.RunID); err != nil {
 		return Runner{}, err
 	}
-	runDir, checkoutDir, scratchDir, err := resolveDirs(opts)
+	dirs, err := resolveDirs(opts)
 	if err != nil {
 		return Runner{}, err
 	}
@@ -137,39 +144,43 @@ func Prepare(opts Options) (Runner, error) {
 	if err != nil {
 		return Runner{}, err
 	}
-	if err := prepareScratch(scratchDir); err != nil {
+	if err := prepareScratch(dirs.scratchDir); err != nil {
 		return Runner{}, fmt.Errorf("preparing scratch directory: %w", err)
 	}
-	profilePath := filepath.Join(runDir, profileName)
-	ancestors, runAncestors := splitAncestors(
-		runDir, checkoutDir, scratchDir, nixDir,
-	)
+	profilePath := filepath.Join(dirs.runDir, profileName)
+	targets := []string{dirs.checkoutDir, dirs.scratchDir, nixDir}
+	if dirs.gitDir != "" {
+		targets = append(targets, dirs.gitDir)
+	}
+	ancestors, runAncestors := splitAncestors(dirs.runDir, targets...)
 	data := templateData{
 		RunID:        opts.RunID,
-		RunDir:       runDir,
-		CheckoutDir:  checkoutDir,
-		ScratchDir:   scratchDir,
+		RunDir:       dirs.runDir,
+		CheckoutDir:  dirs.checkoutDir,
+		GitDir:       dirs.gitDir,
+		ScratchDir:   dirs.scratchDir,
 		SandboxExec:  sandboxExec,
 		ProfilePath:  profilePath,
 		NixDir:       nixDir,
 		Path:         nixDir + ":" + systemPath,
-		HomeDir:      filepath.Join(scratchDir, "home"),
-		TmpDir:       filepath.Join(scratchDir, "tmp"),
-		CacheDir:     filepath.Join(scratchDir, "cache"),
-		GoModDir:     filepath.Join(scratchDir, "gomod"),
-		GoCacheDir:   filepath.Join(scratchDir, "gocache"),
+		HomeDir:      filepath.Join(dirs.scratchDir, "home"),
+		TmpDir:       filepath.Join(dirs.scratchDir, "tmp"),
+		CacheDir:     filepath.Join(dirs.scratchDir, "cache"),
+		GoModDir:     filepath.Join(dirs.scratchDir, "gomod"),
+		GoCacheDir:   filepath.Join(dirs.scratchDir, "gocache"),
 		Ancestors:    ancestors,
 		RunAncestors: runAncestors,
 	}
-	if err := writeRunnerFiles(runDir, data); err != nil {
+	if err := writeRunnerFiles(dirs.runDir, data); err != nil {
 		return Runner{}, fmt.Errorf("writing sandbox files: %w", err)
 	}
 	return Runner{
 		RunID:       opts.RunID,
-		TryPath:     filepath.Join(runDir, scriptName),
+		TryPath:     filepath.Join(dirs.runDir, scriptName),
 		ProfilePath: profilePath,
-		CheckoutDir: checkoutDir,
-		ScratchDir:  scratchDir,
+		CheckoutDir: dirs.checkoutDir,
+		GitDir:      dirs.gitDir,
+		ScratchDir:  dirs.scratchDir,
 	}, nil
 }
 
@@ -183,12 +194,18 @@ func Run(
 	if err := validatePath("runner try.sh", runner.TryPath); err != nil {
 		return Result{}, err
 	}
+	if err := validatePath(
+		"runner checkout directory", runner.CheckoutDir,
+	); err != nil {
+		return Result{}, err
+	}
 	if strings.TrimSpace(command) == "" {
 		return Result{}, errors.New("sandbox command is empty")
 	}
 	var stdout, stderr bytes.Buffer
 	var killed atomic.Bool
 	cmd := exec.CommandContext(ctx, runner.TryPath, "--", command)
+	cmd.Dir = runner.CheckoutDir
 	cmd.Env = []string{"PATH=" + systemPath}
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr

@@ -113,7 +113,8 @@ func TestPrepareAndRenderedFiles(t *testing.T) {
 	}
 	if runner.RunID != "run-42" ||
 		runner.TryPath != filepath.Join(realRun, scriptName) ||
-		runner.ProfilePath != filepath.Join(realRun, profileName) {
+		runner.ProfilePath != filepath.Join(realRun, profileName) ||
+		runner.GitDir != "" {
 		t.Fatalf("unexpected runner: %+v", runner)
 	}
 
@@ -155,6 +156,15 @@ func TestPrepareAndRenderedFiles(t *testing.T) {
 		"(allow file-read*\n  (subpath \"" + runner.CheckoutDir + "\"))",
 		"(allow file-read* file-write*\n  (subpath \"" +
 			runner.ScratchDir + "\"))",
+		"(subpath \"/System/Library\")",
+		"(subpath \"/System/Cryptexes\")",
+		"(subpath \"/System/iOSSupport\")",
+		"(subpath \"/usr/bin\")",
+		"(subpath \"/usr/lib\")",
+		"(subpath \"/usr/libexec\")",
+		"(subpath \"/usr/sbin\")",
+		"(subpath \"/usr/share\")",
+		"(subpath \"/usr/include\")",
 		"(literal \"/nix/var/nix/daemon-socket/socket\")",
 		"(literal \"/private/var/run/nix-daemon.socket\")",
 		"(literal \"/private/var/run/mDNSResponder\")",
@@ -163,13 +173,24 @@ func TestPrepareAndRenderedFiles(t *testing.T) {
 			t.Errorf("try.sb missing %q:\n%s", want, sb)
 		}
 	}
+	for _, unwanted := range []string{
+		"(subpath \"/System\")",
+		"(subpath \"/usr\")",
+		"bare git repository",
+	} {
+		if strings.Contains(sb, unwanted) {
+			t.Errorf("try.sb unexpectedly contains %q:\n%s", unwanted, sb)
+		}
+	}
 
-	// Sibling layout with spaces in directory names and PATH tool resolution.
+	// Sibling layout with spaces, optional read-only GitDir and PATH lookup.
 	base := filepath.Join(t.TempDir(), "with spaces")
 	sibRun := filepath.Join(base, "run dir")
 	sibCheckout := filepath.Join(base, "checkout dir")
 	sibScratch := filepath.Join(base, "scratch dir")
-	for _, dir := range []string{sibRun, sibCheckout, sibScratch} {
+	sibGitParent := filepath.Join(t.TempDir(), "bare repos")
+	sibGitDir := filepath.Join(sibGitParent, "zk.git")
+	for _, dir := range []string{sibRun, sibCheckout, sibScratch, sibGitDir} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -180,17 +201,39 @@ func TestPrepareAndRenderedFiles(t *testing.T) {
 		RunID:       "run-sibling",
 		RunDir:      sibRun,
 		CheckoutDir: sibCheckout,
+		GitDir:      sibGitDir,
 		ScratchDir:  sibScratch,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	sibSB, err := os.ReadFile(sibRunner.ProfilePath)
+	realGitDir, err := filepath.EvalSymlinks(sibGitDir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(sibSB), "Restore metadata stat") {
+	if sibRunner.GitDir != realGitDir {
+		t.Fatalf("runner.GitDir = %q, want %q", sibRunner.GitDir, realGitDir)
+	}
+	sibSBBytes, err := os.ReadFile(sibRunner.ProfilePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sibSB := string(sibSBBytes)
+	if strings.Contains(sibSB, "Restore metadata stat") {
 		t.Errorf("sibling layout should not emit RunAncestors:\n%s", sibSB)
+	}
+	wantGitRule := "(allow file-read*\n  (subpath \"" + realGitDir + "\"))"
+	if !strings.Contains(sibSB, wantGitRule) {
+		t.Errorf("try.sb missing read-only GitDir rule %q:\n%s",
+			wantGitRule, sibSB)
+	}
+	wantGitAncestor := "(literal \"" + filepath.Dir(realGitDir) + "\")"
+	if !strings.Contains(sibSB, wantGitAncestor) {
+		t.Errorf("try.sb missing GitDir ancestor %q:\n%s",
+			wantGitAncestor, sibSB)
+	}
+	if strings.Contains(sibSB, "file-write*\n  (subpath \""+realGitDir) {
+		t.Errorf("try.sb unexpectedly allows writes to GitDir:\n%s", sibSB)
 	}
 }
 
@@ -339,6 +382,76 @@ func TestPrepareValidation(t *testing.T) {
 				o.ScratchDir = nested
 			},
 			"must not overlap",
+		},
+		{
+			"relative gitDir",
+			func(o *Options) { o.GitDir = "rel.git" },
+			"clean absolute path",
+		},
+		{
+			"gitDir with quote",
+			func(o *Options) { o.GitDir = "/tmp/a'b.git" },
+			"unsafe character",
+		},
+		{
+			"missing gitDir",
+			func(o *Options) { o.GitDir = filepath.Join(tmp, "missing.git") },
+			"resolving git directory",
+		},
+		{
+			"symlink gitDir",
+			func(o *Options) { o.GitDir = dirLink },
+			"real directory",
+		},
+		{
+			"file gitDir",
+			func(o *Options) { o.GitDir = regularFile },
+			"real directory",
+		},
+		{
+			"gitDir equals runDir",
+			func(o *Options) { o.GitDir = runDir },
+			"git and run directories must not overlap",
+		},
+		{
+			"gitDir inside runDir",
+			func(o *Options) {
+				nested := filepath.Join(runDir, "nested.git")
+				if err := os.MkdirAll(nested, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				o.GitDir = nested
+			},
+			"git and run directories must not overlap",
+		},
+		{
+			"runDir inside gitDir",
+			func(o *Options) { o.GitDir = filepath.Dir(runDir) },
+			"git and run directories must not overlap",
+		},
+		{
+			"gitDir equals scratchDir",
+			func(o *Options) {
+				sib := filepath.Join(t.TempDir(), "sib-scratch")
+				if err := os.MkdirAll(sib, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				o.ScratchDir = sib
+				o.GitDir = sib
+			},
+			"git and scratch directories must not overlap",
+		},
+		{
+			"gitDir equals checkoutDir",
+			func(o *Options) {
+				sib := filepath.Join(t.TempDir(), "sib-checkout")
+				if err := os.MkdirAll(sib, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				o.CheckoutDir = sib
+				o.GitDir = sib
+			},
+			"git and checkout directories must not overlap",
 		},
 		{
 			"relative sandbox-exec",
@@ -597,9 +710,12 @@ func TestRunSuccessNonZeroAndEnvIsolation(t *testing.T) {
 	runDir, checkoutDir, scratchDir := makeRunLayout(t)
 	toolDir := t.TempDir()
 	envLog := filepath.Join(toolDir, "outer-env.txt")
-	// Fake sandbox-exec records its own inherited env before running env -i.
+	pwdLog := filepath.Join(toolDir, "outer-pwd.txt")
+	// Fake sandbox-exec records its own inherited env and working directory
+	// before try.sh changes directory or runs env -i.
 	sandboxExec := writeExec(t, toolDir, "sandbox-exec", "#!/bin/sh\n"+
 		"env > '"+envLog+"'\n"+
+		"pwd > '"+pwdLog+"'\n"+
 		"shift 2\n"+
 		"exec \"$@\"\n")
 	nixBin := writeExec(t, toolDir, "nix", "#!/bin/sh\necho nix-ran\n")
@@ -627,6 +743,14 @@ func TestRunSuccessNonZeroAndEnvIsolation(t *testing.T) {
 	outerEnv, err := os.ReadFile(envLog)
 	if err != nil {
 		t.Fatal(err)
+	}
+	outerPwd, err := os.ReadFile(pwdLog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.TrimSpace(string(outerPwd)); got != runner.CheckoutDir {
+		t.Errorf("sandbox-exec initial cwd = %q, want %q",
+			got, runner.CheckoutDir)
 	}
 	for _, secret := range []string{
 		"GITHUB_TOKEN", "LINEAR_API_KEY", "ZK_HOST_SECRET",
@@ -699,11 +823,30 @@ func TestRunErrorsAndProcessGroupCleanup(t *testing.T) {
 	if _, err := Run(t.Context(), Runner{TryPath: "rel"}, "true"); err == nil {
 		t.Error("Run accepted relative TryPath")
 	}
-	if _, err := Run(t.Context(), Runner{TryPath: "/bin/true"}, "  "); err == nil {
+	if _, err := Run(
+		t.Context(), Runner{TryPath: "/bin/true"}, "true",
+	); err == nil {
+		t.Error("Run accepted empty CheckoutDir")
+	}
+	if _, err := Run(
+		t.Context(), Runner{TryPath: "/bin/true", CheckoutDir: "rel"}, "true",
+	); err == nil {
+		t.Error("Run accepted relative CheckoutDir")
+	}
+	validCheckout := t.TempDir()
+	if _, err := Run(
+		t.Context(),
+		Runner{TryPath: "/bin/true", CheckoutDir: validCheckout},
+		"  ",
+	); err == nil {
 		t.Error("Run accepted empty command")
 	}
 	missing := filepath.Join(t.TempDir(), "missing-try.sh")
-	if _, err := Run(t.Context(), Runner{TryPath: missing}, "true"); err == nil ||
+	if _, err := Run(
+		t.Context(),
+		Runner{TryPath: missing, CheckoutDir: validCheckout},
+		"true",
+	); err == nil ||
 		!strings.Contains(err.Error(), "running sandbox command") {
 		t.Errorf("missing try.sh: got %v", err)
 	}
