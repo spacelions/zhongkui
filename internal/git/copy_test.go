@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/spacelions/zhongkui/internal/testutil"
 )
 
 // fakeRemote builds a bare git repository at root/owner/name.git plus a fake
@@ -22,6 +24,7 @@ type fakeRemote struct {
 
 func setupRemote(t *testing.T, owner, name string) (*fakeRemote, string) {
 	t.Helper()
+	testutil.ClearRepoEnv(t)
 	realGit, err := exec.LookPath("git")
 	if err != nil {
 		t.Fatal(err)
@@ -85,12 +88,13 @@ exec "` + realGit + `" "$@"
 func initWork(t *testing.T, work string) {
 	t.Helper()
 	for k, v := range map[string]string{
-		"GIT_AUTHOR_NAME":     "zk test",
-		"GIT_AUTHOR_EMAIL":    "zk@example.invalid",
-		"GIT_COMMITTER_NAME":  "zk test",
-		"GIT_COMMITTER_EMAIL": "zk@example.invalid",
-		"GIT_CONFIG_GLOBAL":   os.DevNull,
-		"GIT_CONFIG_NOSYSTEM": "1",
+		"GIT_AUTHOR_NAME":         "zk test",
+		"GIT_AUTHOR_EMAIL":        "zk@example.invalid",
+		"GIT_COMMITTER_NAME":      "zk test",
+		"GIT_COMMITTER_EMAIL":     "zk@example.invalid",
+		"GIT_CONFIG_GLOBAL":       os.DevNull,
+		"GIT_CONFIG_NOSYSTEM":     "1",
+		"GIT_CEILING_DIRECTORIES": filepath.Dir(work),
 	} {
 		t.Setenv(k, v)
 	}
@@ -105,6 +109,7 @@ func initWork(t *testing.T, work string) {
 }
 
 func TestOpenCopyValidation(t *testing.T) {
+	testutil.ClearRepoEnv(t)
 	if _, err := OpenCopy(t.Context(), "relative/path", "o/r"); err == nil {
 		t.Error("relative root succeeded")
 	}
@@ -121,6 +126,12 @@ func TestOpenCopyValidation(t *testing.T) {
 	if err != nil || len(entries) != 0 {
 		t.Errorf("root touched on bad inputs: %v, %v", entries, err)
 	}
+
+	// OpenCopy strips inherited GIT_* variables before running git init.
+	t.Setenv("GIT_DIR", "/nonexistent-git-dir")
+	t.Setenv("GIT_WORK_TREE", "/nonexistent-work-tree")
+	t.Setenv("GIT_INDEX_FILE", "/nonexistent-index")
+	t.Setenv("GIT_OBJECT_DIRECTORY", "/nonexistent-objects")
 
 	// Valid names with dots, underscores and capitals map to lowercase path.
 	cp, err := OpenCopy(t.Context(), root, "Owner/My.Repo_1")
@@ -168,6 +179,7 @@ func TestOpenCopyValidation(t *testing.T) {
 }
 
 func TestCopyFetchAndCompare(t *testing.T) {
+	testutil.ClearRepoEnv(t)
 	remote, work := setupRemote(t, "owner", "repo")
 	mergeBase := revParse(t, work, "main")
 
@@ -208,11 +220,19 @@ func TestCopyFetchAndCompare(t *testing.T) {
 	runGit(t, cp.Repo().Dir, "config", "diff.evil.textconv", "exit 1")
 	runGit(t, cp.Repo().Dir, "config", "diff.evil.command", "exit 1")
 
+	// Truncate the wrapper log so it records only the isolated Copy calls.
+	if err := os.WriteFile(remote.logFile, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
 	// Pollute environment with secrets & user git vars to prove isolation.
 	t.Setenv("GITHUB_TOKEN", "ghp_secret_must_not_leak")
 	t.Setenv("GH_TOKEN", "gho_secret_must_not_leak")
 	t.Setenv("GIT_CONFIG_GLOBAL", "/tmp/nonexistent-user-config")
 	t.Setenv("GIT_DIR", filepath.Join(work, ".git"))
+	t.Setenv("GIT_WORK_TREE", work)
+	t.Setenv("GIT_INDEX_FILE", filepath.Join(work, ".git", "index"))
+	t.Setenv("GIT_OBJECT_DIRECTORY", filepath.Join(work, ".git", "objects"))
 	t.Setenv("HOME", "/tmp/fake-user-home")
 
 	branch, err := cp.Fetch(t.Context(), mainPin, headSHA)
@@ -263,7 +283,8 @@ func TestCopyFetchAndCompare(t *testing.T) {
 	text := string(logged)
 	for _, secret := range []string{
 		"ghp_secret_must_not_leak", "gho_secret_must_not_leak",
-		"GIT_DIR=", "HOME=/tmp/fake-user-home",
+		"GIT_DIR=", "GIT_WORK_TREE=", "GIT_INDEX_FILE=",
+		"GIT_OBJECT_DIRECTORY=", "HOME=/tmp/fake-user-home",
 	} {
 		if strings.Contains(text, secret) {
 			t.Errorf("isolated git leaked %q:\n%s", secret, text)
@@ -282,6 +303,7 @@ func TestCopyFetchAndCompare(t *testing.T) {
 }
 
 func TestCopyErrors(t *testing.T) {
+	testutil.ClearRepoEnv(t)
 	remote, work := setupRemote(t, "owner", "repo")
 	mainSHA := revParse(t, work, "main")
 	treeSHA := revParse(t, work, "main^{tree}")
