@@ -194,7 +194,7 @@ func DecidePR(now time.Time, facts PRFacts) PRDecision {
 	if stops := confirmedStaleStops(steps, facts, ev); len(stops) > 0 {
 		return PRDecision{
 			Legacy: ev.Outcome == FactsLegacy, Input: ev.Input,
-			HasInput: ev.Input.HeadSHA != "", Criteria: ev.Criteria,
+			HasInput: ev.Outcome == FactsReady, Criteria: ev.Criteria,
 			Vendor:  ev.Config.Roles.Acceptance.Vendor,
 			Model:   ev.Config.Roles.Acceptance.Model,
 			Actions: stops, WaitReason: stops[0].Reason,

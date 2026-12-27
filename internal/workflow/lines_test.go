@@ -318,3 +318,100 @@ func TestProjectLinesPreStepKeepsLiveAndCurrentRuns(t *testing.T) {
 		t.Fatalf("posting during early wait = %+v", got)
 	}
 }
+
+func TestDecidePRToProjectLinesEarlyExitsAndAsk(t *testing.T) {
+	t0 := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
+	t1 := t0.Add(2 * time.Minute)
+	f := basePRFacts()
+	c1 := Input{
+		HeadSHA:  f.HeadSHA,
+		Criteria: "## Acceptance criteria\n\n- **AC1:** works.",
+	}
+	c2SHA := "cccccccccccccccccccccccccccccccccccccccc"
+	completedC1 := []ReviewRun{{
+		ID: "r1", Role: StepReview, Round: 1, Vendor: "gemini",
+		Input: c1, State: RunCompleted, Verdict: "nothing must change",
+		Started: t0, Ended: t0.Add(time.Minute), Link: "https://gh/r1",
+	}}
+
+	// 1. Old c1 completed + new head c2 with failed GitHub look -> hides c1.
+	ghFailC2 := f
+	ghFailC2.HeadSHA = c2SHA
+	ghFailC2.GitHubLook = LookHealth{
+		Current: false, Failure: "GitHub 503", Until: t1.Add(time.Minute),
+	}
+	ghFailC2.Runs = completedC1
+	dec := DecidePR(t1, ghFailC2)
+	got := ProjectLines(t1, dec, ghFailC2.Runs, nil)
+	if len(got) != 1 || got[0].Status != LineWaiting ||
+		got[0].Verdict != "" || got[0].Reason != "GitHub 503" {
+		t.Fatalf("failed GitHub on c2 = %+v (dec=%+v)", got, dec)
+	}
+
+	// 2. Old c1 completed + new head c2 with broken settings -> hides c1.
+	badCfgC2 := f
+	badCfgC2.HeadSHA = c2SHA
+	badCfgC2.Settings = Fact[string]{
+		Presence: Unavailable, Reason: "settings unreadable",
+	}
+	badCfgC2.Runs = completedC1
+	dec = DecidePR(t1, badCfgC2)
+	got = ProjectLines(t1, dec, badCfgC2.Runs, nil)
+	if len(got) != 1 || got[0].Status != LineBlocked ||
+		got[0].Verdict != "" || got[0].Reason != "settings unreadable" {
+		t.Fatalf("broken settings on c2 = %+v", got)
+	}
+
+	// 3. Old c1 completed + same head c1 with removed criteria (FactsAsk)
+	// -> hides c1 verdict and shows blocked question to the maintainer.
+	askC1 := f
+	askC1.Issue.Description = "## Summary\nCriteria removed."
+	askC1.Runs = completedC1
+	dec = DecidePR(t1, askC1)
+	got = ProjectLines(t1, dec, askC1.Runs, nil)
+	if len(got) != 1 || got[0].Status != LineBlocked ||
+		got[0].Verdict != "" || got[0].Link != "" {
+		t.Fatalf("FactsAsk must hide stale c1 verdict = %+v", got)
+	}
+
+	// 4. Old c1 completed + same head c1 with transient GitHub failure ->
+	// keeps c1 verdict & link visible.
+	ghFailC1 := f
+	ghFailC1.GitHubLook = LookHealth{
+		Current: false, Failure: "GitHub 503", Until: t1.Add(time.Minute),
+	}
+	ghFailC1.Runs = completedC1
+	dec = DecidePR(t1, ghFailC1)
+	got = ProjectLines(t1, dec, ghFailC1.Runs, nil)
+	if len(got) != 1 || got[0].Status != LineCompleted ||
+		got[0].Verdict != "nothing must change" ||
+		got[0].Link != "https://gh/r1" {
+		t.Fatalf("transient GitHub on c1 must keep verdict = %+v", got)
+	}
+
+	// 5. Live RunRunning + FactsAsk -> keeps live running line visible.
+	liveAsk := askC1
+	liveAsk.Runs = []ReviewRun{{
+		ID: "r2", Role: StepReview, Round: 2, Vendor: "gemini",
+		Input: c1, State: RunRunning, Started: t0,
+	}}
+	dec = DecidePR(t1, liveAsk)
+	got = ProjectLines(t1, dec, liveAsk.Runs, nil)
+	if len(got) != 1 || got[0].Status != LineRunning || got[0].Round != 2 {
+		t.Fatalf("live running + FactsAsk = %+v", got)
+	}
+
+	// 6. confirmedStaleStops during Linear outage -> HasInput is false.
+	staleLinearDown := f
+	staleLinearDown.HeadSHA = c2SHA
+	staleLinearDown.LinearLook = LookHealth{Current: false, Failure: "502"}
+	staleLinearDown.Runs = []ReviewRun{{
+		ID: "r2", Role: StepReview, Round: 2, Vendor: "gemini",
+		Input: c1, State: RunRunning, Started: t0,
+	}}
+	dec = DecidePR(t1, staleLinearDown)
+	if dec.HasInput || len(dec.Actions) != 1 ||
+		dec.Actions[0].Kind != ActionStop {
+		t.Fatalf("confirmedStaleStops during Linear outage = %+v", dec)
+	}
+}

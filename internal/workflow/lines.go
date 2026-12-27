@@ -117,13 +117,11 @@ func (p lineProjector) preStepWaitLine() ReviewLine {
 		(!p.decision.HasInput && p.decision.WaitDue.IsZero()) {
 		status = LineBlocked
 	}
+	in, why := p.decision.Input, p.decision.WaitReason
 	return ReviewLine{
-		Input: p.decision.Input, Role: StepReview, Vendor: p.decision.Vendor,
-		Status: status, Reason: p.decision.WaitReason,
-		Since: p.preserveSince(
-			p.decision.Input, StepReview, status, p.decision.WaitReason,
-		),
-		RetryAt: p.decision.WaitDue,
+		Input: in, Role: StepReview, Vendor: p.decision.Vendor,
+		Status: status, Reason: why, RetryAt: p.decision.WaitDue,
+		Since: p.preserveSince(in, StepReview, status, why),
 	}
 }
 
@@ -166,6 +164,9 @@ func (p lineProjector) countAttempts(role string, in Input) int {
 }
 
 func (p lineProjector) completedStillCurrent(in Input) bool {
+	if hasAction(p.decision.Actions, ActionAsk) {
+		return false
+	}
 	if p.decision.HasInput {
 		return in == p.decision.Input
 	}

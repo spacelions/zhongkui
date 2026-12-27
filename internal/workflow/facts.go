@@ -158,6 +158,14 @@ func EvaluateFacts(f PRFacts) FactsEvaluation {
 			Reason:  "legacy pull request row lacks main or rules metadata",
 		}
 	}
+	ev := evaluateOpenFacts(f)
+	if ev.Input.HeadSHA == "" {
+		ev.Input.HeadSHA = f.HeadSHA
+	}
+	return ev
+}
+
+func evaluateOpenFacts(f PRFacts) FactsEvaluation {
 	if !f.GitHubLook.Current {
 		return FactsEvaluation{
 			Outcome: FactsWait,
@@ -189,7 +197,6 @@ func EvaluateFacts(f PRFacts) FactsEvaluation {
 		return FactsEvaluation{
 			Outcome: outcome, Reason: crit.Reason, Due: crit.Due,
 			Config: cfg, IssueRef: ref, Criteria: crit,
-			Input: Input{HeadSHA: f.HeadSHA},
 		}
 	}
 	return FactsEvaluation{
