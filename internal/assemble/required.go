@@ -3,7 +3,7 @@
 // names one, waits on queued or running reruns and unclear order, and lets the
 // Protected files check finish with a failure.
 
-package check
+package assemble
 
 import (
 	"cmp"

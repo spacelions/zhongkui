@@ -3,7 +3,7 @@
 // issue's description. Missing, empty, duplicated or ambiguous sections return
 // an error instead of guessing.
 
-package check
+package assemble
 
 import (
 	"errors"

@@ -26,14 +26,14 @@ func TestEvaluateSecurityQuestion(t *testing.T) {
 	}
 
 	if ans := EvaluateSecurityQuestion(SecurityQuestionInput{
-		Path: check.ScopeSkip,
+		Path: ScopeSkip,
 	}); ans.Kind != workflow.AnswerNo {
 		t.Fatalf("ScopeSkip = %+v, want AnswerNo", ans)
 	}
 
 	// Changed-file mechanical match returns AnswerYes even when 5a says no.
 	ans := EvaluateSecurityQuestion(SecurityQuestionInput{
-		Path:          check.ScopeFull,
+		Path:          ScopeFull,
 		Rule:          scanRule,
 		ChangedFiles:  []string{"internal/auth/key.go"},
 		PrimarySignal: workflow.SignalNo,
@@ -45,7 +45,7 @@ func TestEvaluateSecurityQuestion(t *testing.T) {
 
 	// Added-line match is case-sensitive literal containment.
 	noCaseMatch := EvaluateSecurityQuestion(SecurityQuestionInput{
-		Path:         check.ScopeFull,
+		Path:         ScopeFull,
 		Rule:         scanRule,
 		ChangedFiles: []string{"internal/plain/a.go"},
 		AddedLines:   []string{`import "OS/EXEC"`, `os.getenv("X")`},
@@ -55,7 +55,7 @@ func TestEvaluateSecurityQuestion(t *testing.T) {
 	}
 
 	lineMatch := EvaluateSecurityQuestion(SecurityQuestionInput{
-		Path:         check.ScopeFull,
+		Path:         ScopeFull,
 		Rule:         scanRule,
 		ChangedFiles: []string{"internal/plain/a.go"},
 		AddedLines:   []string{`cmd := os.Getenv("HOME")`},
@@ -67,7 +67,7 @@ func TestEvaluateSecurityQuestion(t *testing.T) {
 
 	// Nil rule disables only mechanical match; open item and 5a escalation stay.
 	openFinding := EvaluateSecurityQuestion(SecurityQuestionInput{
-		Path:                check.ScopeFull,
+		Path:                ScopeFull,
 		Rule:                nil,
 		ChangedFiles:        []string{"internal/auth/key.go"},
 		HasOpenSecurityItem: true,
@@ -79,7 +79,7 @@ func TestEvaluateSecurityQuestion(t *testing.T) {
 	}
 
 	escalatedUnsure := EvaluateSecurityQuestion(SecurityQuestionInput{
-		Path:          check.ScopeFull,
+		Path:          ScopeFull,
 		Rule:          nil,
 		PrimarySignal: workflow.SignalUnsure,
 		PrimaryReason: "touches shell quoting",
@@ -92,7 +92,7 @@ func TestEvaluateSecurityQuestion(t *testing.T) {
 
 	// Protected-document path skips mechanical scan but honors 5a escalation.
 	protDocWait := EvaluateSecurityQuestion(SecurityQuestionInput{
-		Path: check.ScopeProtectedDocs,
+		Path: ScopeProtectedDocs,
 		Rule: &config.Question{
 			YesIf: []config.Rule{{
 				Fact: config.FactChangedFiles, Matches: []string{"AGENTS.md"},
@@ -106,7 +106,7 @@ func TestEvaluateSecurityQuestion(t *testing.T) {
 	}
 
 	protDocYes := EvaluateSecurityQuestion(SecurityQuestionInput{
-		Path:          check.ScopeProtectedDocs,
+		Path:          ScopeProtectedDocs,
 		PrimarySignal: workflow.SignalYes,
 	})
 	if protDocYes.Kind != workflow.AnswerYes ||
@@ -115,7 +115,7 @@ func TestEvaluateSecurityQuestion(t *testing.T) {
 	}
 
 	noneNo := EvaluateSecurityQuestion(SecurityQuestionInput{
-		Path:          check.ScopeFull,
+		Path:          ScopeFull,
 		Rule:          scanRule,
 		ChangedFiles:  []string{"internal/plain/a.go"},
 		PrimarySignal: workflow.SignalNo,
@@ -129,13 +129,13 @@ func TestDecidePRWorkflowEndToEnd(t *testing.T) {
 	now := time.Date(2026, 12, 27, 14, 0, 0, 0, time.UTC)
 	f := basePRFacts()
 	f.Settings.Content = validPRSettingsWithScanTOML
-	f.CheckAttempts = []check.Attempt{
+	f.CheckAttempts = []Attempt{
 		{
-			Kind: check.CheckRun, Name: "Lint", AppID: 15368,
+			Kind: CheckRun, Name: "Lint", AppID: 15368,
 			Status: "COMPLETED", Conclusion: "SUCCESS", CompletedAt: now,
 		},
 		{
-			Kind: check.CheckRun, Name: "Protected files", AppID: 6324361,
+			Kind: CheckRun, Name: "Protected files", AppID: 6324361,
 			Status: "COMPLETED", Conclusion: "FAILURE", CompletedAt: now,
 		},
 	}
@@ -153,7 +153,7 @@ func TestDecidePRWorkflowEndToEnd(t *testing.T) {
 		MergeBase: f.MainSHA, ChangedFiles: []string{"internal/auth/key.go"},
 	}
 	dec = DecidePR(now, f)
-	if dec.Path != check.ScopeFull || !dec.StepsReady ||
+	if dec.Path != ScopeFull || !dec.StepsReady ||
 		len(dec.Actions) != 3 ||
 		dec.Actions[1].Kind != workflow.ActionStart ||
 		dec.Actions[1].Step != StepReview ||
@@ -166,7 +166,7 @@ func TestDecidePRWorkflowEndToEnd(t *testing.T) {
 	docsPR := f
 	docsPR.Diff.ChangedFiles = []string{"README.md"}
 	if d := DecidePR(now, docsPR); !d.Skipped ||
-		d.Path != check.ScopeSkip || d.Actions[0].Kind != workflow.ActionDone {
+		d.Path != ScopeSkip || d.Actions[0].Kind != workflow.ActionDone {
 		t.Fatalf("docs PR = %+v, want Skipped", d)
 	}
 

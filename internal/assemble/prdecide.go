@@ -50,7 +50,7 @@ type SubmittedPRReview struct {
 
 // SecurityQuestionInput holds the facts that answer QuestionSecurityReview.
 type SecurityQuestionInput struct {
-	Path                check.ChangeScope
+	Path                ChangeScope
 	Rule                *config.Question
 	ChangedFiles        []string
 	AddedLines          []string
@@ -62,8 +62,8 @@ type SecurityQuestionInput struct {
 // PRDecision is the complete pure workflow decision for one pull request.
 type PRDecision struct {
 	workflow.Decision
-	Path     check.ChangeScope
-	Criteria workflow.Fact[check.CriteriaResult]
+	Path     ChangeScope
+	Criteria workflow.Fact[CriteriaResult]
 }
 
 // EvaluateSecurityQuestion answers "the security needs a review" as an OR of
@@ -72,16 +72,16 @@ type PRDecision struct {
 // yes or unsure. A negative primary answer never undoes a mechanical match or
 // an open security finding.
 func EvaluateSecurityQuestion(in SecurityQuestionInput) workflow.Answer {
-	if in.Path == check.ScopeSkip {
+	if in.Path == ScopeSkip {
 		return workflow.Answer{
 			Kind:   workflow.AnswerNo,
 			Reason: "unprotected documentation only",
 		}
 	}
 	var reasons []string
-	if in.Path == check.ScopeFull && in.Rule != nil {
+	if in.Path == ScopeFull && in.Rule != nil {
 		for _, rule := range in.Rule.YesIf {
-			if why, ok := check.QuestionRuleMatch(
+			if why, ok := QuestionRuleMatch(
 				rule, in.ChangedFiles, in.AddedLines,
 			); ok {
 				reasons = append(reasons, why)
@@ -230,7 +230,7 @@ func decideReadyPR(
 		Model:    ev.Config.Roles.Acceptance.Model,
 		Criteria: ev.Criteria,
 	}
-	if c := check.EvaluateRequiredChecks(
+	if c := EvaluateRequiredChecks(
 		facts.RequiredChecks, facts.CheckAttempts,
 	); !c.Passed {
 		ans := map[string]workflow.Answer{
@@ -246,8 +246,8 @@ func decideReadyPR(
 		dec.WaitReason, dec.WaitDue = needAct.Reason, needAct.Due
 		return dec
 	}
-	dec.Path = check.ClassifyChanges(ev.Config.Protected, diff.ChangedFiles)
-	if dec.Path == check.ScopeSkip {
+	dec.Path = ClassifyChanges(ev.Config.Protected, diff.ChangedFiles)
+	if dec.Path == ScopeSkip {
 		dec.Skipped, dec.WaitReason = true, "unprotected documentation only"
 		dec.Actions = []workflow.Action{{
 			Kind: workflow.ActionDone, Step: StepReview, Reason: dec.WaitReason,

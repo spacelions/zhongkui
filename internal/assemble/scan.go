@@ -2,12 +2,13 @@
 // documents or full review scope, and checks mechanical question scan rules
 // against changed paths and case-sensitive added lines.
 
-package check
+package assemble
 
 import (
 	"slices"
 	"strings"
 
+	"github.com/spacelions/zhongkui/internal/check"
 	"github.com/spacelions/zhongkui/internal/config"
 )
 
@@ -39,17 +40,17 @@ func ClassifyChanges(
 	if len(changedFiles) == 0 {
 		return ScopeFull
 	}
-	if len(Protected(protected, changedFiles)) == 0 {
-		if len(MatchingPaths(documentationPatterns, changedFiles)) ==
+	if len(check.Protected(protected, changedFiles)) == 0 {
+		if len(check.MatchingPaths(documentationPatterns, changedFiles)) ==
 			len(changedFiles) {
 			return ScopeSkip
 		}
 		return ScopeFull
 	}
-	if len(MatchingPaths(protected.Files, changedFiles)) > 0 {
+	if len(check.MatchingPaths(protected.Files, changedFiles)) > 0 {
 		return ScopeFull
 	}
-	if len(MatchingPaths(protected.Documents, changedFiles)) ==
+	if len(check.MatchingPaths(protected.Documents, changedFiles)) ==
 		len(changedFiles) {
 		return ScopeProtectedDocs
 	}
@@ -63,7 +64,7 @@ func QuestionRuleMatch(
 ) (string, bool) {
 	switch rule.Fact {
 	case config.FactChangedFiles:
-		if hits := MatchingPaths(rule.Matches, changedFiles); len(hits) > 0 {
+		if hits := check.MatchingPaths(rule.Matches, changedFiles); len(hits) > 0 {
 			return "changed files matched security scan: " +
 				strings.Join(hits, ", "), true
 		}

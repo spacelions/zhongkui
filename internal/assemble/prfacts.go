@@ -1,6 +1,6 @@
-// Package assemble turns plain domain facts into workflow inputs, steps and
-// decisions on top of internal/workflow and internal/check, starting with pull
-// request review. It performs no I/O and imports no outside-world packages.
+// Package assemble parses pull request and issue facts, evaluates required
+// checks and change scopes, and assembles workflow inputs, steps and decisions
+// on top of internal/workflow and internal/check with zero I/O.
 //
 // prfacts.go decides whether a pull request is eligible before git fetches.
 package assemble
@@ -11,7 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/spacelions/zhongkui/internal/check"
 	"github.com/spacelions/zhongkui/internal/config"
 	"github.com/spacelions/zhongkui/internal/workflow"
 )
@@ -57,9 +56,9 @@ type PRFacts struct {
 	Fork                                                    workflow.Fact[bool]
 	Settings                                                SettingsFact
 	Rules                                                   workflow.Presence
-	RequiredChecks                                          []check.RequiredCheck
+	RequiredChecks                                          []RequiredCheck
 	TruncatedLists                                          []string
-	CheckAttempts                                           []check.Attempt
+	CheckAttempts                                           []Attempt
 	Issue                                                   LinkedIssueFact
 	Diff                                                    DiffFact
 	Reviews                                                 []SubmittedPRReview
@@ -86,8 +85,8 @@ type FactsEvaluation struct {
 	Reason   string
 	Due      time.Time
 	Config   config.Config
-	IssueRef check.IssueRef
-	Criteria workflow.Fact[check.CriteriaResult]
+	IssueRef IssueRef
+	Criteria workflow.Fact[CriteriaResult]
 	Input    workflow.Input
 }
 
@@ -224,15 +223,15 @@ func checkPRSettings(f PRFacts) (config.Config, FactsEvaluation, bool) {
 // list without needing a current Linear poll.
 func ResolvePRCriteria(
 	title string, linearLook LookStatus, issue LinkedIssueFact,
-) (check.IssueRef, workflow.Fact[check.CriteriaResult], FactsOutcome) {
-	ref := check.ExtractIssueID(title)
-	if ref.Kind != check.IssueFound {
-		empty := workflow.Fact[check.CriteriaResult]{Presence: workflow.Known}
+) (IssueRef, workflow.Fact[CriteriaResult], FactsOutcome) {
+	ref := ExtractIssueID(title)
+	if ref.Kind != IssueFound {
+		empty := workflow.Fact[CriteriaResult]{Presence: workflow.Known}
 		return ref, empty, FactsReady
 	}
-	fact := workflow.Fact[check.CriteriaResult]{
+	fact := workflow.Fact[CriteriaResult]{
 		Presence: workflow.Unavailable,
-		Value:    check.CriteriaResult{HasIssue: true},
+		Value:    CriteriaResult{HasIssue: true},
 	}
 	if !linearLook.Current {
 		fact.Reason = cmp.Or(linearLook.Failure, "waiting for current Linear poll")
@@ -242,12 +241,12 @@ func ResolvePRCriteria(
 	if out, stop := checkPRIssueFact(ref.Identifier, issue, &fact); stop {
 		return ref, fact, out
 	}
-	res, err := check.ExtractCriteria(issue.Description)
+	res, err := ExtractCriteria(issue.Description)
 	if err != nil {
 		fact.Reason = fmt.Sprintf("linked issue %s: %s", ref.Identifier, err)
 		return ref, fact, FactsAsk
 	}
-	known := workflow.Fact[check.CriteriaResult]{
+	known := workflow.Fact[CriteriaResult]{
 		Presence: workflow.Known, Value: res,
 	}
 	return ref, known, FactsReady
@@ -255,7 +254,7 @@ func ResolvePRCriteria(
 
 func checkPRIssueFact(
 	id string, issue LinkedIssueFact,
-	fact *workflow.Fact[check.CriteriaResult],
+	fact *workflow.Fact[CriteriaResult],
 ) (FactsOutcome, bool) {
 	switch {
 	case issue.Presence == workflow.Absent:

@@ -5,7 +5,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/spacelions/zhongkui/internal/check"
 	"github.com/spacelions/zhongkui/internal/workflow"
 )
 
@@ -61,7 +60,7 @@ func basePRFacts() PRFacts {
 			Presence: workflow.Known, Content: validPRSettingsTOML,
 		},
 		Rules: workflow.Known,
-		RequiredChecks: []check.RequiredCheck{
+		RequiredChecks: []RequiredCheck{
 			{Name: "Lint", AppID: 15368},
 			{Name: "Protected files", AppID: 6324361},
 		},
@@ -329,7 +328,7 @@ func TestResolvePRCriteriaPresenceDistinction(t *testing.T) {
 		LookStatus{Current: false, Failure: "Linear down"},
 		LinkedIssueFact{Presence: workflow.Absent},
 	)
-	if ref.Kind != check.IssueSkip || fact.Presence != workflow.Known ||
+	if ref.Kind != IssueSkip || fact.Presence != workflow.Known ||
 		fact.Value.HasIssue || fact.Value.Text != "" || out != FactsReady {
 		t.Fatalf("SPA-0 = (%+v, %+v, %q), want Known empty list",
 			ref, fact, out)
