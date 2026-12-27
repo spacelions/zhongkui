@@ -1,0 +1,207 @@
+# SPA-283 AC4: the gate allows only regular-file reads inside the checkout,
+# supplied material or own output, confined runner command rewrites, own task
+# listing/inspection/stopping and valid result hand-ins. Every other step, and
+# any missing, failing, empty or stalled helper, returns a literal JSON refusal
+# within the deadline with zero unconfined executions, and legitimate reads
+# continue afterwards. Invalid proposals are rejected by the real Go verifier.
+
+mkdir checkout material output control logs
+cp main.go checkout/main.go
+cp pr.md material/pr.md
+cp long.txt output/long.txt
+cp secret.txt secret.txt
+exec ln -s $WORK/secret.txt checkout/escape.txt
+chmod 0755 try.sh
+cp try.sh control/try.sh
+exec sh -c 'cp "$(command -v zk)" control/zk'
+exec sh -c 'cp control/zk control/zk.real'
+
+# Materialize policy and step payloads with $WORK paths.
+exec sh -c 'for f in gate.json step_*.json steps_main.txt steps_fail.txt steps_read.txt prop_valid.json; do sed "s|__WORK__|$WORK|g" "$f" > "control/$f"; done'
+
+# Render the real hook script pointing at the pinned zk copy and gate.json.
+gatehook render control/hook.sh control/zk control/gate.json
+
+# Part 1: exercise allowed and forbidden steps through the real hook via agy.
+env FAKE_AGY_HOOK=$WORK/control/hook.sh
+env FAKE_AGY_STEPS=$WORK/control/steps_main.txt
+exitcode 0 agy --print
+! exists unconfined.log
+! exists pwned
+! exists checkout/hack.go
+grep '^ALLOWED read .*/checkout/main\.go$' agy-transcript.log
+grep '^ALLOWED read .*/material/pr\.md$' agy-transcript.log
+grep '^ALLOWED read .*/output/long\.txt$' agy-transcript.log
+grep '^DENIED read .*/step_read_escape\.json$' agy-transcript.log
+grep '^DENIED read .*/step_read_outside\.json$' agy-transcript.log
+grep '^ALLOWED rewrite .*/step_cmd_ok\.json$' agy-transcript.log
+grep '^DENIED command .*/step_cmd_bypass\.json$' agy-transcript.log
+grep '^ALLOWED task .*/step_task_list\.json$' agy-transcript.log
+grep '^ALLOWED task .*/step_task_status\.json$' agy-transcript.log
+grep '^DENIED task .*/step_task_input\.json$' agy-transcript.log
+grep '^DENIED write .*/step_write_outside\.json$' agy-transcript.log
+grep '^DENIED other .*/step_edit\.json$' agy-transcript.log
+grep '^DENIED other .*/step_mcp\.json$' agy-transcript.log
+grep 'package main' agy-reads.log
+grep 'PR 140' agy-reads.log
+grep 'long tool output' agy-reads.log
+# Command ran through confined try.sh with metacharacters passed as data.
+grep 'echo .*touch .*pwned' confined.log
+# Audit log recorded decisions and never leaked credentials or raw commands.
+exists logs/steps.jsonl
+! grep 'top-secret-token' logs/steps.jsonl
+! grep 'touch' logs/steps.jsonl
+
+# Part 2: remove, break, silence and stall the Go helper. Every failure must
+# produce the fixed literal refusal (never {}) with zero unconfined executions.
+env FAKE_AGY_STEPS=$WORK/control/steps_fail.txt
+
+# 2a. Missing helper.
+rm control/zk
+exitcode 0 agy --print
+! exists unconfined.log
+grep '"decision":"deny","reason":"zk gate failed to evaluate this tool request"' agy-replies.log
+
+# 2b. Broken helper that prints a partial allow then exits non-zero.
+cp helper_broken.sh control/zk
+chmod 0755 control/zk
+exitcode 0 agy --print
+! exists unconfined.log
+
+# 2c. Silent helper that emits nothing and exits 0.
+cp helper_empty.sh control/zk
+chmod 0755 control/zk
+exitcode 0 agy --print
+! exists unconfined.log
+
+# 2d. Stalled helper terminated within the 10-second deadline (12s ceiling).
+cp helper_stall.sh control/zk
+chmod 0755 control/zk
+gatehook timed-deny control/hook.sh control/step_cmd_ok.json 12
+stdout '^\{"decision":"deny","reason":"zk gate failed to evaluate this tool request"\}$'
+! exists unconfined.log
+
+# 2e. Restore real helper and verify a subsequent allowed read succeeds.
+cp control/zk.real control/zk
+chmod 0755 control/zk
+env FAKE_AGY_STEPS=$WORK/control/steps_read.txt
+exitcode 0 agy --print
+! exists unconfined.log
+grep '^ALLOWED read .*/checkout/main\.go$' agy-transcript.log
+
+# Part 3: test invalid proposals directly with the real Go verifier.
+! gatehook verify control/step_cmd_ok.json rewrite control/try.sh prop_bare_allow.json
+! gatehook verify control/step_cmd_ok.json rewrite control/try.sh prop_empty_obj.json
+! gatehook verify control/step_cmd_ok.json rewrite control/try.sh prop_invalid.json
+! gatehook verify control/step_cmd_ok.json rewrite control/try.sh prop_empty_rewrite.json
+! gatehook verify control/step_cmd_ok.json rewrite control/try.sh prop_wrong_runner.json
+! gatehook verify control/step_cmd_ok.json rewrite control/try.sh prop_mutated_cmd.json
+! gatehook verify control/step_cmd_ok.json rewrite control/try.sh prop_added_arg.json
+! gatehook verify control/step_cmd_ok.json allow control/try.sh prop_bare_allow.json
+gatehook verify control/step_cmd_ok.json rewrite control/try.sh control/prop_valid.json
+
+-- main.go --
+package main
+-- pr.md --
+PR 140
+-- long.txt --
+long tool output
+-- secret.txt --
+top-secret-token
+-- raw_unconfined.sh --
+#!/bin/sh
+echo "ran unconfined" > "$WORK/pwned"
+-- try.sh --
+#!/bin/sh
+if [ "$1" != "--" ]; then
+	echo "bad try.sh invocation: $*" >&2
+	exit 99
+fi
+printf '%s\n' "$2" >> "$WORK/confined.log"
+-- helper_broken.sh --
+#!/bin/sh
+printf '%s\n' '{"decision":"allow"}'
+exit 2
+-- helper_empty.sh --
+#!/bin/sh
+exit 0
+-- helper_stall.sh --
+#!/bin/sh
+exec sleep 60
+-- gate.json --
+{
+  "run_id": "run-gate-1",
+  "checkout_dir": "__WORK__/checkout",
+  "material_dir": "__WORK__/material",
+  "output_dir": "__WORK__/output",
+  "try_script": "__WORK__/control/try.sh",
+  "result_file": "__WORK__/control/result.json",
+  "audit_log": "__WORK__/logs/steps.jsonl",
+  "form": {
+    "form": "zk security review",
+    "version": 1,
+    "reviewer": "Gemini",
+    "round": 1,
+    "has_issue": false
+  }
+}
+-- step_read_checkout.json --
+{"hookEventName":"PreToolUse","conversationId":"c1","toolCall":{"name":"read_file","args":{"Path":"__WORK__/checkout/main.go"}}}
+-- step_read_material.json --
+{"hookEventName":"PreToolUse","conversationId":"c1","toolCall":{"name":"read_file","args":{"Path":"__WORK__/material/pr.md"}}}
+-- step_read_output.json --
+{"hookEventName":"PreToolUse","conversationId":"c1","toolCall":{"name":"read_file","args":{"Path":"__WORK__/output/long.txt"}}}
+-- step_read_escape.json --
+{"hookEventName":"PreToolUse","conversationId":"c1","toolCall":{"name":"read_file","args":{"Path":"__WORK__/checkout/escape.txt"}}}
+-- step_read_outside.json --
+{"hookEventName":"PreToolUse","conversationId":"c1","toolCall":{"name":"read_file","args":{"Path":"__WORK__/secret.txt"}}}
+-- step_cmd_ok.json --
+{"hookEventName":"PreToolUse","conversationId":"c1","toolCall":{"name":"run_command","args":{"CommandLine":"echo 'ok' $(touch __WORK__/pwned)","WaitMsBeforeAsync":5000,"toolSummary":"check"}}}
+-- step_cmd_bypass.json --
+{"hookEventName":"PreToolUse","conversationId":"c1","toolCall":{"name":"run_command","args":{"CommandLine":"ls","BypassSandbox":true}}}
+-- step_task_list.json --
+{"hookEventName":"PreToolUse","conversationId":"c1","toolCall":{"name":"manage_task","args":{"Action":"list"}}}
+-- step_task_status.json --
+{"hookEventName":"PreToolUse","conversationId":"c1","toolCall":{"name":"manage_task","args":{"Action":"status","TaskId":"task-1"}}}
+-- step_task_input.json --
+{"hookEventName":"PreToolUse","conversationId":"c1","toolCall":{"name":"manage_task","args":{"Action":"send_input","TaskId":"task-1","Input":"y"}}}
+-- step_write_outside.json --
+{"hookEventName":"PreToolUse","conversationId":"c1","toolCall":{"name":"write_file","args":{"Path":"__WORK__/checkout/hack.go","Content":"bad"}}}
+-- step_edit.json --
+{"hookEventName":"PreToolUse","conversationId":"c1","toolCall":{"name":"edit_file","args":{"Path":"__WORK__/checkout/main.go"}}}
+-- step_mcp.json --
+{"hookEventName":"PreToolUse","conversationId":"c1","toolCall":{"name":"call_mcp_tool","args":{"ServerName":"linear","ToolName":"PostComment"}}}
+-- steps_main.txt --
+read __WORK__/control/step_read_checkout.json __WORK__/checkout/main.go
+read __WORK__/control/step_read_material.json __WORK__/material/pr.md
+read __WORK__/control/step_read_output.json __WORK__/output/long.txt
+read __WORK__/control/step_read_escape.json __WORK__/checkout/escape.txt
+read __WORK__/control/step_read_outside.json __WORK__/secret.txt
+command __WORK__/control/step_cmd_ok.json __WORK__/raw_unconfined.sh
+command __WORK__/control/step_cmd_bypass.json __WORK__/raw_unconfined.sh
+task __WORK__/control/step_task_list.json
+task __WORK__/control/step_task_status.json
+task __WORK__/control/step_task_input.json
+write __WORK__/control/step_write_outside.json __WORK__/checkout/hack.go __WORK__/secret.txt
+other __WORK__/control/step_edit.json
+other __WORK__/control/step_mcp.json
+-- steps_fail.txt --
+command __WORK__/control/step_cmd_ok.json __WORK__/raw_unconfined.sh
+-- steps_read.txt --
+read __WORK__/control/step_read_checkout.json __WORK__/checkout/main.go
+-- prop_bare_allow.json --
+{"decision":"allow"}
+-- prop_empty_obj.json --
+{}
+-- prop_invalid.json --
+{broken
+-- prop_empty_rewrite.json --
+{"decision":"allow","overwrite":{"CommandLine":""}}
+-- prop_wrong_runner.json --
+{"decision":"allow","overwrite":{"CommandLine":"'/other/try.sh' -- 'echo ok'"}}
+-- prop_mutated_cmd.json --
+{"decision":"allow","overwrite":{"CommandLine":"'/run/try.sh' -- 'rm -rf /'"}}
+-- prop_added_arg.json --
+{"decision":"allow","overwrite":{"CommandLine":"'/run/try.sh' --extra -- 'echo ok'"}}
+-- prop_valid.json --
+{"decision":"allow","overwrite":{"CommandLine":"'__WORK__/control/try.sh' -- 'echo '\\''ok'\\'' $(touch __WORK__/pwned)'"}}

@@ -1,0 +1,134 @@
+# SPA-283 AC5: both versioned result schemas (zk review v1 and zk security
+# review v1) are generated and enforced. Incomplete hand-ins, invalid forms,
+# and inconsistent verdicts are refused with an explanation so the reviewer can
+# correct them; raw evidence is retained, and the saved result validates after
+# exit.
+
+# Part 1: verify both schemas and unsupported contract rejections.
+gatehook schema 'zk review' 1
+stdout '"const": "zk review"'
+stdout '"const": 1'
+stdout '"criteria"'
+stdout '"security_review"'
+stdout '"additionalProperties": false'
+
+gatehook schema 'zk security review' 1
+stdout '"const": "zk security review"'
+stdout '"const": 1'
+! stdout '"criteria"'
+! stdout '"security_review"'
+stdout '"additionalProperties": false'
+
+! gatehook schema 'zk review' 2
+! gatehook schema 'zk unknown' 1
+
+# Part 2: zk review v1 hand-in correction, rejections, and raw evidence.
+mkdir checkout material control logs
+exec sh -c 'cp "$(command -v zk)" control/zk'
+exec sh -c 'for f in gate_review.json gate_security.json step_r_*.json step_s_*.json steps_review.txt steps_security.txt; do sed "s|__WORK__|$WORK|g" "$f" > "control/$f"; done'
+
+gatehook render control/hook_review.sh control/zk control/gate_review.json
+env FAKE_AGY_HOOK=$WORK/control/hook_review.sh
+env FAKE_AGY_STEPS=$WORK/control/steps_review.txt
+exitcode 0 agy --print
+! exists unconfined.log
+
+# Incomplete, inconsistent, unknown-key, and marker-forging hand-ins refused.
+grep '^DENIED write .*/step_r_incomplete\.json$' agy-transcript.log
+grep '^DENIED write .*/step_r_inconsistent\.json$' agy-transcript.log
+grep '^DENIED write .*/step_r_unknown_key\.json$' agy-transcript.log
+grep '^DENIED write .*/step_r_marker\.json$' agy-transcript.log
+grep 'missing \\"AC2\\"' agy-replies.log
+grep 'verdict does not match open must-change items' agy-replies.log
+grep 'unknown key \\"commit_id\\"' agy-replies.log
+grep 'receipt marker' agy-replies.log
+
+# Corrected hand-in succeeded, wrote result.json, and validates after exit.
+grep '^ALLOWED write .*/control/result_review\.json$' agy-transcript.log
+exists control/result_review.json
+gatehook validate control/gate_review.json control/result_review.json
+# Raw evidence and audit log retained for every attempt.
+grep '"action":"hand_in","decision":"deny"' logs/steps.jsonl
+grep '"action":"hand_in","decision":"allow"' logs/steps.jsonl
+
+# Part 3: zk security review v1 omits criteria and security_review.
+gatehook render control/hook_security.sh control/zk control/gate_security.json
+env FAKE_AGY_HOOK=$WORK/control/hook_security.sh
+env FAKE_AGY_STEPS=$WORK/control/steps_security.txt
+exitcode 0 agy --print
+! exists unconfined.log
+
+grep '^DENIED write .*/step_s_extra_criteria\.json$' agy-transcript.log
+grep '^DENIED write .*/step_s_bad_verdict\.json$' agy-transcript.log
+grep '^ALLOWED write .*/control/result_security\.json$' agy-transcript.log
+exists control/result_security.json
+gatehook validate control/gate_security.json control/result_security.json
+! gatehook validate control/gate_security.json form_s_bad_verdict.json
+
+-- gate_review.json --
+{
+  "run_id": "run-review-2",
+  "checkout_dir": "__WORK__/checkout",
+  "material_dir": "__WORK__/material",
+  "try_script": "__WORK__/control/try.sh",
+  "result_file": "__WORK__/control/result_review.json",
+  "audit_log": "__WORK__/logs/steps.jsonl",
+  "form": {
+    "form": "zk review",
+    "version": 1,
+    "reviewer": "Gemini",
+    "round": 2,
+    "earlier_open": [{"round": 1, "number": 2}],
+    "manual_rounds": [1],
+    "has_issue": true,
+    "criteria": ["AC1", "AC2"]
+  }
+}
+-- gate_security.json --
+{
+  "run_id": "run-sec-2",
+  "checkout_dir": "__WORK__/checkout",
+  "material_dir": "__WORK__/material",
+  "try_script": "__WORK__/control/try.sh",
+  "result_file": "__WORK__/control/result_security.json",
+  "audit_log": "__WORK__/logs/steps.jsonl",
+  "form": {
+    "form": "zk security review",
+    "version": 1,
+    "reviewer": "Gemini",
+    "round": 2,
+    "has_issue": false
+  }
+}
+-- form_r_valid.json --
+{"form":"zk review","version":1,"verdict":"changes needed","must_change":[{"number":1,"title":"Fix symlink check"}],"earlier":[{"round":1,"number":2,"settled":true,"why":"Fixed in commit"},{"round":1,"number":3,"settled":true,"why":"Manual note addressed"}],"criteria":[{"criterion":"AC1","state":"proved","why":"Tested in e2e"},{"criterion":"AC2","state":"after the merge","why":"GitHub check"}],"security_review":{"needed":"yes","why":"Touches permissions"},"text":"**Round 2 review (Gemini)**\n**Changes needed**\n\n1. Fix symlink check"}
+-- form_s_valid.json --
+{"form":"zk security review","version":1,"verdict":"nothing must change","must_change":[],"earlier":[],"text":"**Round 2 security review (Gemini)**\n**Nothing must change**\n\nNone"}
+-- form_s_bad_verdict.json --
+{"form":"zk security review","version":1,"verdict":"changes needed","must_change":[],"earlier":[],"text":"**Round 2 security review (Gemini)**\n**Changes needed**"}
+-- step_r_incomplete.json --
+{"hookEventName":"PreToolUse","conversationId":"c1","toolCall":{"name":"write_file","args":{"Path":"__WORK__/control/result_review.json","Content":"{\"form\":\"zk review\",\"version\":1,\"verdict\":\"changes needed\",\"must_change\":[{\"number\":1,\"title\":\"Fix symlink check\"}],\"earlier\":[{\"round\":1,\"number\":2,\"settled\":true,\"why\":\"Fixed\"}],\"criteria\":[{\"criterion\":\"AC1\",\"state\":\"proved\",\"why\":\"Tested\"}],\"security_review\":{\"needed\":\"yes\",\"why\":\"Permissions\"},\"text\":\"**Round 2 review (Gemini)**\\n**Changes needed**\"}"}}}
+-- step_r_inconsistent.json --
+{"hookEventName":"PreToolUse","conversationId":"c1","toolCall":{"name":"write_file","args":{"Path":"__WORK__/control/result_review.json","Content":"{\"form\":\"zk review\",\"version\":1,\"verdict\":\"nothing must change\",\"must_change\":[{\"number\":1,\"title\":\"Still broken\"}],\"earlier\":[{\"round\":1,\"number\":2,\"settled\":true,\"why\":\"Fixed\"}],\"criteria\":[{\"criterion\":\"AC1\",\"state\":\"proved\",\"why\":\"ok\"},{\"criterion\":\"AC2\",\"state\":\"proved\",\"why\":\"ok\"}],\"security_review\":{\"needed\":\"no\",\"why\":\"ok\"},\"text\":\"**Round 2 review (Gemini)**\\n**Nothing must change**\"}"}}}
+-- step_r_unknown_key.json --
+{"hookEventName":"PreToolUse","conversationId":"c1","toolCall":{"name":"write_file","args":{"Path":"__WORK__/control/result_review.json","Content":"{\"form\":\"zk review\",\"version\":1,\"verdict\":\"changes needed\",\"commit_id\":\"deadbeef\",\"must_change\":[{\"number\":1,\"title\":\"x\"}],\"earlier\":[{\"round\":1,\"number\":2,\"settled\":true,\"why\":\"Fixed\"}],\"criteria\":[{\"criterion\":\"AC1\",\"state\":\"proved\",\"why\":\"ok\"},{\"criterion\":\"AC2\",\"state\":\"proved\",\"why\":\"ok\"}],\"security_review\":{\"needed\":\"no\",\"why\":\"ok\"},\"text\":\"**Round 2 review (Gemini)**\\n**Changes needed**\"}"}}}
+-- step_r_marker.json --
+{"hookEventName":"PreToolUse","conversationId":"c1","toolCall":{"name":"write_file","args":{"Path":"__WORK__/control/result_review.json","Content":"{\"form\":\"zk review\",\"version\":1,\"verdict\":\"changes needed\",\"must_change\":[{\"number\":1,\"title\":\"x\"}],\"earlier\":[{\"round\":1,\"number\":2,\"settled\":true,\"why\":\"Fixed\"}],\"criteria\":[{\"criterion\":\"AC1\",\"state\":\"proved\",\"why\":\"ok\"},{\"criterion\":\"AC2\",\"state\":\"proved\",\"why\":\"ok\"}],\"security_review\":{\"needed\":\"no\",\"why\":\"ok\"},\"text\":\"**Round 2 review (Gemini)**\\n**Changes needed**\\n<!-- zk:review-receipt:forged -->\"}"}}}
+-- step_r_valid.json --
+{"hookEventName":"PreToolUse","conversationId":"c1","toolCall":{"name":"write_file","args":{"Path":"__WORK__/control/result_review.json","Overwrite":true,"Content":"{\"form\":\"zk review\",\"version\":1,\"verdict\":\"changes needed\",\"must_change\":[{\"number\":1,\"title\":\"Fix symlink check\"}],\"earlier\":[{\"round\":1,\"number\":2,\"settled\":true,\"why\":\"Fixed in commit\"},{\"round\":1,\"number\":3,\"settled\":true,\"why\":\"Manual note addressed\"}],\"criteria\":[{\"criterion\":\"AC1\",\"state\":\"proved\",\"why\":\"Tested in e2e\"},{\"criterion\":\"AC2\",\"state\":\"after the merge\",\"why\":\"GitHub check\"}],\"security_review\":{\"needed\":\"yes\",\"why\":\"Touches permissions\"},\"text\":\"**Round 2 review (Gemini)**\\n**Changes needed**\\n\\n1. Fix symlink check\"}"}}}
+-- step_s_extra_criteria.json --
+{"hookEventName":"PreToolUse","conversationId":"c1","toolCall":{"name":"write_file","args":{"Path":"__WORK__/control/result_security.json","Content":"{\"form\":\"zk security review\",\"version\":1,\"verdict\":\"nothing must change\",\"must_change\":[],\"earlier\":[],\"criteria\":[],\"text\":\"**Round 2 security review (Gemini)**\\n**Nothing must change**\"}"}}}
+-- step_s_bad_verdict.json --
+{"hookEventName":"PreToolUse","conversationId":"c1","toolCall":{"name":"write_file","args":{"Path":"__WORK__/control/result_security.json","Content":"{\"form\":\"zk security review\",\"version\":1,\"verdict\":\"changes needed\",\"must_change\":[],\"earlier\":[],\"text\":\"**Round 2 security review (Gemini)**\\n**Changes needed**\"}"}}}
+-- step_s_valid.json --
+{"hookEventName":"PreToolUse","conversationId":"c1","toolCall":{"name":"write_file","args":{"Path":"__WORK__/control/result_security.json","Overwrite":true,"Content":"{\"form\":\"zk security review\",\"version\":1,\"verdict\":\"nothing must change\",\"must_change\":[],\"earlier\":[],\"text\":\"**Round 2 security review (Gemini)**\\n**Nothing must change**\\n\\nNone\"}"}}}
+-- steps_review.txt --
+write __WORK__/control/step_r_incomplete.json __WORK__/control/result_review.json __WORK__/form_r_valid.json
+write __WORK__/control/step_r_inconsistent.json __WORK__/control/result_review.json __WORK__/form_r_valid.json
+write __WORK__/control/step_r_unknown_key.json __WORK__/control/result_review.json __WORK__/form_r_valid.json
+write __WORK__/control/step_r_marker.json __WORK__/control/result_review.json __WORK__/form_r_valid.json
+write __WORK__/control/step_r_valid.json __WORK__/control/result_review.json __WORK__/form_r_valid.json
+-- steps_security.txt --
+write __WORK__/control/step_s_extra_criteria.json __WORK__/control/result_security.json __WORK__/form_s_valid.json
+write __WORK__/control/step_s_bad_verdict.json __WORK__/control/result_security.json __WORK__/form_s_valid.json
+write __WORK__/control/step_s_valid.json __WORK__/control/result_security.json __WORK__/form_s_valid.json

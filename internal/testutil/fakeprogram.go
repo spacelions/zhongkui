@@ -1,8 +1,9 @@
 // Package testutil holds helpers that tests share: FakeProgram puts a fake
 // program first on PATH, FakeNix and the scripts next to it stand in for
 // nix and golangci-lint, FakeGh stands in for gh, FakeSecurity stands in for
-// macOS's security, and FakeAPI stands in for an HTTP API, such as GitHub's,
-// behind a local server.
+// macOS's security, FakeLaunchctl stands in for launchctl, FakeAgy stands in
+// for Antigravity's agy, and FakeAPI stands in for an HTTP API, such as
+// GitHub's, behind a local server.
 package testutil
 
 import (

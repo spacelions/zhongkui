@@ -2,6 +2,7 @@ package cli
 
 import (
 	"errors"
+	"io"
 	"os/signal"
 	"strings"
 	"syscall"
@@ -66,7 +67,9 @@ type failureScreen struct{ Service, Reason, Kind, Since string }
 
 // newDashboard builds zk dashboard and its commands, which run flow, and, for
 // the hidden zk dashboard run, the background service.
-func newDashboard(flow dashboard.Flow, run daemon.Flow) *cobra.Command {
+func newDashboard(
+	flow dashboard.Flow, run daemon.Flow, stdin io.Reader,
+) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "dashboard",
 		Short: "List every open issue and pull request",
@@ -95,7 +98,10 @@ func newDashboard(flow dashboard.Flow, run daemon.Flow) *cobra.Command {
 			return show(cmd, "dashboard", screenOf(view))
 		},
 	}
-	cmd.AddCommand(newAdd(flow), newRemove(flow), newStop(flow), newRun(run))
+	cmd.AddCommand(
+		newAdd(flow), newRemove(flow), newStop(flow),
+		newRun(run), newGate(run, stdin),
+	)
 	return cmd
 }
 
