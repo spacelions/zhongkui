@@ -275,14 +275,14 @@ func validToken(s string) bool {
 	})
 }
 
-func invalidPattern(pattern string) bool {
-	if strings.TrimSpace(pattern) == "" || strings.Contains(pattern, `\`) ||
-		strings.ContainsFunc(pattern, func(r rune) bool {
+func invalidPattern(p string) bool {
+	if strings.TrimSpace(p) == "" || strings.ContainsAny(p, `\?[]{}`) ||
+		strings.ContainsFunc(p, func(r rune) bool {
 			return r < ' ' || r == 0x7f
 		}) {
 		return true
 	}
-	for seg := range strings.SplitSeq(pattern, "/") {
+	for seg := range strings.SplitSeq(p, "/") {
 		if seg == "" || seg == "." || seg == ".." ||
 			(strings.Contains(seg, "**") && seg != "**") {
 			return true

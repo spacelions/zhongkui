@@ -39,6 +39,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
+	"time"
 )
 
 // Repo is the git repository that contains Dir.
@@ -225,10 +227,12 @@ var isolatedConfig = []string{
 }
 
 // isolatedEnv builds a clean environment for zk's bare copy with no user
-// configuration, prompts, credentials or inherited GIT_* variables.
+// configuration, prompts, credentials or inherited GIT_* variables. HOME is
+// set to dir so libcurl never falls back to reading ~/.netrc via UID.
 func isolatedEnv(dir string) []string {
 	env := []string{
 		"LC_ALL=C",
+		"HOME=" + dir,
 		"GIT_TERMINAL_PROMPT=0",
 		"GIT_CONFIG_NOSYSTEM=1",
 		"GIT_CONFIG_GLOBAL=" + os.DevNull,
@@ -257,6 +261,11 @@ func (r Repo) git(ctx context.Context, args ...string) ([]byte, int, error) {
 	cmd.Dir = r.Dir
 	if r.isolated {
 		cmd.Env = isolatedEnv(r.Dir)
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		cmd.Cancel = func() error {
+			return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		}
+		cmd.WaitDelay = 5 * time.Second
 	} else {
 		cmd.Env = append(os.Environ(), "LC_ALL=C")
 	}

@@ -67,9 +67,11 @@ const commentsQuery = `query($id: ID!, $after: String) {
 
 // The issues of one question, and how many entries of each of an issue's lists
 // come with it. An issue whose list goes on is asked for again alone, with
-// more. Linear limits how much one question may bring.
+// more. Linear caps one query at 10,000 complexity points: at 20 issues with
+// 30 entries across five child connections (including stateHistory and
+// comments with parent), static complexity stays near 9,130.
 const (
-	issuesPerPage = 25
+	issuesPerPage = 20
 	entriesEach   = 30
 	entriesAlone  = 250
 )

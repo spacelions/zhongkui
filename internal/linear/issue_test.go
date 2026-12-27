@@ -127,7 +127,7 @@ func TestListsThatGoOn(t *testing.T) {
 			continue
 		}
 		for i, want := range [][]string{
-			{`"first": 25`, `"each": 30`, `"archived": false`, `"nin": [`},
+			{`"first": 20`, `"each": 30`, `"archived": false`, `"nin": [`},
 			{`"first": 1` + "\n", `"each": 250`, `"archived": true`, `"2"`},
 		} {
 			for _, part := range want {

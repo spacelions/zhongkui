@@ -346,7 +346,8 @@ func TestParseQuestionValidation(t *testing.T) {
 
 	malformed := []string{
 		"", "   ", "/abs/path", "dir/", "a//b", ".", "..",
-		"./a", "../a", "a/../b", `a\b`, "**.go", "a/**.go",
+		"./a", "../a", "a/../b", `a\b`, "a?.go", "a[bc].go", "a].go",
+		"a{b,c}.go", "a}.go", "**.go", "a/**.go",
 		"***", "a**b", "a\nb", "a\x00b", "a\x7fb",
 	}
 	for _, pat := range malformed {

@@ -1,13 +1,17 @@
 package git
 
 import (
+	"context"
 	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/spacelions/zhongkui/internal/testutil"
 )
@@ -294,6 +298,7 @@ func TestCopyFetchAndCompare(t *testing.T) {
 		"[credential.helper=]", "[core.hooksPath=" + os.DevNull + "]",
 		"[submodule.recurse=false]", "[--no-tags]", "[--no-recurse-submodules]",
 		"[--end-of-options]", "[https://github.com/owner/repo.git]",
+		"HOME=" + cp.Repo().Dir,
 		"GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_NOSYSTEM=1",
 	} {
 		if !strings.Contains(text, flag) {
@@ -466,5 +471,93 @@ exec "` + remote.realGit + `" "$@"
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	if _, err := cp.Fetch(t.Context(), mainSHA, mainSHA); err == nil {
 		t.Error("expected error when head Commit check fails")
+	}
+}
+
+func TestCopyFetchCancelKillsGroup(t *testing.T) {
+	testutil.ClearRepoEnv(t)
+	cp, err := OpenCopy(t.Context(), t.TempDir(), "owner/repo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pidFile := filepath.Join(t.TempDir(), "child.pid")
+	bin := t.TempDir()
+	// Spawn a background grandchild holding stdout/stderr open so Fetch would
+	// hang if cancellation only killed the immediate git process.
+	script := `#!/bin/sh
+sleep 30 &
+child=$!
+printf '%s\n' "$child" > "` + pidFile + `.tmp"
+mv "` + pidFile + `.tmp" "` + pidFile + `"
+wait "$child"
+`
+	if err := os.WriteFile(
+		filepath.Join(bin, "git"), []byte(script), 0o755,
+	); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	sha := strings.Repeat("a", 40)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, fetchErr := cp.Fetch(ctx, sha, sha)
+		done <- fetchErr
+	}()
+
+	childPID := waitForPID(t, pidFile)
+	t.Cleanup(func() { _ = syscall.Kill(childPID, syscall.SIGKILL) })
+	cancel()
+
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("Fetch succeeded after cancel")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Fetch hung after cancellation")
+	}
+
+	waitForGone(t, childPID)
+}
+
+func waitForPID(t *testing.T, path string) int {
+	t.Helper()
+	tick := time.NewTicker(10 * time.Millisecond)
+	defer tick.Stop()
+	deadline := time.After(5 * time.Second)
+	for {
+		data, err := os.ReadFile(path)
+		if err == nil {
+			pid, convErr := strconv.Atoi(strings.TrimSpace(string(data)))
+			if convErr != nil {
+				t.Fatal(convErr)
+			}
+			return pid
+		}
+		select {
+		case <-tick.C:
+		case <-deadline:
+			t.Fatalf("timed out waiting for %s", path)
+		}
+	}
+}
+
+func waitForGone(t *testing.T, pid int) {
+	t.Helper()
+	tick := time.NewTicker(10 * time.Millisecond)
+	defer tick.Stop()
+	deadline := time.After(2 * time.Second)
+	for {
+		if errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) {
+			return
+		}
+		select {
+		case <-tick.C:
+		case <-deadline:
+			t.Fatalf("grandchild process %d survived cancellation", pid)
+		}
 	}
 }
