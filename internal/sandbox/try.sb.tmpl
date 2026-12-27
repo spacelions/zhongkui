@@ -1,0 +1,194 @@
+(version 1)
+(deny default)
+
+;; Review run: {{.RunID}}
+;; Processes inside this sandbox may fork, run approved binaries, inspect only
+;; themselves and their children, and signal only processes in this sandbox.
+(allow process-fork)
+(allow process-exec
+  (subpath "/bin")
+  (subpath "/sbin")
+  (subpath "/usr/bin")
+  (subpath "/usr/sbin")
+  (subpath "/usr/libexec")
+  (subpath "/System")
+  (subpath "/nix/store")
+  (subpath "/nix/var/nix/profiles")
+  (subpath "{{.NixDir}}")
+  (subpath "{{.CheckoutDir}}")
+  (subpath "{{.ScratchDir}}"))
+
+(allow process-info*
+  (target self)
+  (target children))
+
+(allow signal
+  (target same-sandbox))
+
+(deny job-creation)
+(deny lsopen)
+(deny mach-cross-domain-lookup)
+(deny mach-priv-host-port)
+(deny mach-priv-task-port)
+(deny mach-task-special-port*)
+
+;; Allow standard sysctl reads needed by Go, dyld and Nix, while blocking
+;; process-table and process-argument/environment inspection.
+(allow sysctl-read)
+(deny sysctl-read
+  (sysctl-name-prefix "kern.proc"))
+
+(allow system-info)
+
+;; Allow mapping system frameworks, Nix store libraries and compiled Go test
+;; binaries inside this run's private scratch area.
+(allow file-map-executable
+  (subpath "/Library/Apple")
+  (subpath "/System")
+  (subpath "/usr/lib")
+  (subpath "/nix/store")
+  (subpath "{{.ScratchDir}}"))
+
+;; Minimal Mach services for libc/dyld, DNS resolution and TLS trust checks.
+;; Keychain, pasteboard, launch services and user preference agents stay denied.
+(allow mach-lookup
+  (global-name "com.apple.SystemConfiguration.DNSConfiguration")
+  (global-name "com.apple.SystemConfiguration.configd")
+  (global-name "com.apple.dnssd.service")
+  (global-name "com.apple.system.DirectoryService.libinfo_v1")
+  (global-name "com.apple.system.logger")
+  (global-name "com.apple.system.notification_center")
+  (global-name "com.apple.system.opendirectoryd.libinfo")
+  (global-name "com.apple.system.opendirectoryd.membership")
+  (global-name "com.apple.trustd")
+  (global-name "com.apple.trustd.agent"))
+
+(allow ipc-posix-shm-read*
+  (ipc-posix-name "apple.shm.notification_center"))
+
+;; Allow metadata traversal on root, standard symlink parents, Nix paths and
+;; ancestor folders outside the run directory without listing host directories.
+(allow file-read-metadata
+  (literal "/")
+  (literal "/Library")
+  (literal "/System")
+  (literal "/System/Volumes")
+  (literal "/System/Volumes/Data")
+  (literal "/System/Volumes/Data/private")
+  (literal "/Users")
+  (literal "/bin")
+  (literal "/dev")
+  (literal "/etc")
+  (literal "/nix")
+  (literal "/nix/var")
+  (literal "/nix/var/nix")
+  (literal "/nix/var/nix/daemon-socket")
+  (literal "/nix/var/nix/daemon-socket/socket")
+  (literal "/nix/var/nix/profiles")
+  (literal "/private")
+  (literal "/private/etc")
+  (literal "/private/var")
+  (literal "/private/var/run")
+  (literal "/sbin")
+  (literal "/tmp")
+  (literal "/usr")
+  (literal "/var"){{range .Ancestors}}
+  (literal "{{.}}"){{end}})
+
+;; Standard system libraries, binaries, timezone data, TLS roots and Nix read
+;; paths. Host homes, /tmp, /private/tmp, keychains and other runs stay denied.
+(allow file-read*
+  (literal "/")
+  (subpath "/bin")
+  (subpath "/sbin")
+  (subpath "/usr")
+  (subpath "/System")
+  (subpath "/Library/Apple")
+  (subpath "/Library/Preferences")
+  (subpath "/nix/store")
+  (subpath "/nix/var/nix/profiles")
+  (subpath "/nix/var/nix/daemon-socket")
+  (subpath "{{.NixDir}}")
+  (literal "/private/etc/hosts")
+  (literal "/private/etc/localtime")
+  (literal "/private/etc/passwd")
+  (literal "/private/etc/protocols")
+  (literal "/private/etc/resolv.conf")
+  (literal "/private/etc/services")
+  (subpath "/private/etc/nix")
+  (subpath "/private/etc/ssl")
+  (subpath "/private/var/db/timezone")
+  (literal "/private/var/db/DarwinDirectory/local/recordStore.data")
+  (literal "/private/var/run/resolv.conf")
+  (literal "/private/var/run/nix-daemon.socket")
+  (subpath "/private/var/select")
+  (literal "/dev/autofs_nowait")
+  (literal "/dev/random")
+  (literal "/dev/urandom")
+  (literal "/dev/null")
+  (literal "/dev/zero")
+  (literal "/dev/stdin")
+  (literal "/dev/stdout")
+  (literal "/dev/stderr")
+  (subpath "/dev/fd"))
+
+(allow file-write-data file-ioctl
+  (literal "/dev/null")
+  (literal "/dev/zero")
+  (literal "/dev/stdout")
+  (literal "/dev/stderr")
+  (subpath "/dev/fd"))
+
+;; Block host service management, keychain, clipboard and GUI launcher tools.
+;; macOS Seatbelt cannot attach a mach-bootstrap message filter for an
+;; unprivileged process (sandbox_apply returns EPERM), so denying execution of
+;; /bin/launchctl blocks launchctl CLI inspection and mutation.
+(deny process-exec file-read*
+  (literal "/bin/launchctl")
+  (literal "/usr/bin/security")
+  (literal "/usr/bin/pbpaste")
+  (literal "/usr/bin/pbcopy")
+  (literal "/usr/bin/osascript")
+  (literal "/usr/bin/open"))
+
+;; Explicitly deny control files in this run directory before granting the
+;; read-only checkout and writable scratch subtrees.
+(deny file-read* file-write*
+  (subpath "{{.RunDir}}"))
+{{if .RunAncestors}}
+;; Restore metadata stat on ancestor folders inside the run directory so cd and
+;; getcwd reach the checkout and scratch folders without exposing control files.
+(allow file-read-metadata{{range .RunAncestors}}
+  (literal "{{.}}"){{end}})
+{{end}}
+;; Read-only PR checkout directory.
+(allow file-read*
+  (subpath "{{.CheckoutDir}}"))
+
+;; Private writable scratch area (home, tmp, build caches and local sockets).
+(allow file-read* file-write*
+  (subpath "{{.ScratchDir}}"))
+
+;; Allow the Nix daemon socket, system DNS resolver, normal outbound IP traffic
+;; for builds/tests/scans, loopback test servers, and Unix sockets inside this
+;; run's private scratch directory only.
+(allow system-socket
+  (socket-domain AF_ROUTE)
+  (require-all
+    (socket-domain AF_SYSTEM)
+    (socket-protocol 2)))
+
+(allow network-outbound
+  (literal "/nix/var/nix/daemon-socket/socket")
+  (literal "/private/var/run/nix-daemon.socket")
+  (literal "/private/var/run/mDNSResponder")
+  (subpath "{{.ScratchDir}}")
+  (remote ip))
+
+(allow network-bind
+  (local ip "localhost:*")
+  (subpath "{{.ScratchDir}}"))
+
+(allow network-inbound
+  (local ip "localhost:*")
+  (subpath "{{.ScratchDir}}"))

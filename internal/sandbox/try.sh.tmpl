@@ -1,0 +1,16 @@
+#!/bin/sh
+set -eu
+if [ "$#" -ne 2 ] || [ "$1" != "--" ] || [ -z "$2" ]; then
+  printf '%s\n' 'usage: try.sh -- <command>' >&2
+  exit 2
+fi
+exec '{{.SandboxExec}}' -f '{{.ProfilePath}}' \
+  /usr/bin/env -i \
+  'HOME={{.HomeDir}}' \
+  'TMPDIR={{.TmpDir}}' \
+  'XDG_CACHE_HOME={{.CacheDir}}' \
+  'GOMODCACHE={{.GoModDir}}' \
+  'GOCACHE={{.GoCacheDir}}' \
+  CI=1 \
+  'PATH={{.Path}}' \
+  /bin/sh -c 'cd -- "$1" && exec /bin/sh -c -- "$2"' _ '{{.CheckoutDir}}' "$2"
