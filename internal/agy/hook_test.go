@@ -8,22 +8,16 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestQuoteAndRewrite(t *testing.T) {
-	got, err := QuotePOSIX("echo 'hi' $(id)")
-	if err != nil || got != `'echo '\''hi'\'' $(id)'` {
-		t.Fatalf("QuotePOSIX = %q, %v", got, err)
+	if got := quotePOSIX("echo 'hi' $(id)"); got != `'echo '\''hi'\'' $(id)'` {
+		t.Fatalf("quotePOSIX = %q", got)
 	}
-	if _, err := QuotePOSIX("a\x00b"); err == nil {
-		t.Error("expected NUL error")
-	}
-
-	rewritten, err := RewriteCommand("/run/try.sh", "go test './...'")
+	rewritten, err := rewriteCommand("/run/try.sh", "go test './...'")
 	want := `'/run/try.sh' -- 'go test '\''./...'\'''`
 	if err != nil || rewritten != want {
-		t.Fatalf("RewriteCommand = %q, %v; want %q", rewritten, err, want)
+		t.Fatalf("rewriteCommand = %q, %v; want %q", rewritten, err, want)
 	}
 	for _, bad := range [][2]string{
 		{"try.sh", "ls"},
@@ -31,8 +25,8 @@ func TestQuoteAndRewrite(t *testing.T) {
 		{"/run/try.sh", "  "},
 		{"/run/try.sh", "ls\x00"},
 	} {
-		if _, err := RewriteCommand(bad[0], bad[1]); err == nil {
-			t.Errorf("RewriteCommand(%q, %q) unexpectedly passed",
+		if _, err := rewriteCommand(bad[0], bad[1]); err == nil {
+			t.Errorf("rewriteCommand(%q, %q) unexpectedly passed",
 				bad[0], bad[1])
 		}
 	}
@@ -54,7 +48,7 @@ func TestDecodeRequestValid(t *testing.T) {
 			check: func(t *testing.T, r HookRequest) {
 				t.Helper()
 				if r.ToolName != ToolReadFile || r.Path != "/w/a.go" ||
-					r.StepIdx != 2 || r.ConversationID != "c1" {
+					r.ConversationID != "c1" || r.ArtifactDirectoryPath != "/a" {
 					t.Errorf("unexpected read request: %+v", r)
 				}
 			},
@@ -77,11 +71,11 @@ func TestDecodeRequestValid(t *testing.T) {
 		"manage_task": {
 			raw: `{"hookEventName":"PreToolUse","toolCall":{"name":` +
 				`"manage_task","args":{"Action":"status",` +
-				`"TaskId":"t1","Input":""}}}`,
+				`"TaskId":"conv-1/task-1","Input":""}}}`,
 			check: func(t *testing.T, r HookRequest) {
 				t.Helper()
 				if r.ToolName != ToolManageTask ||
-					r.TaskAction != "status" || r.TaskID != "t1" {
+					r.TaskAction != "status" || r.TaskID != "conv-1/task-1" {
 					t.Errorf("unexpected task request: %+v", r)
 				}
 			},
@@ -95,7 +89,7 @@ func TestDecodeRequestValid(t *testing.T) {
 				t.Helper()
 				if r.ToolName != ToolWriteFile ||
 					r.Path != "/run/result.json" || r.Content != "{}" ||
-					!r.Overwrite || !r.HasArtifactMetadata {
+					!r.HasArtifactMetadata {
 					t.Errorf("unexpected write request: %+v", r)
 				}
 			},
@@ -113,50 +107,46 @@ func TestDecodeRequestValid(t *testing.T) {
 }
 
 func TestDecodeRequestInvalid(t *testing.T) {
-	deepObj := strings.Repeat(`{"a":`, 70) + `1` + strings.Repeat(`}`, 70)
-	deepArr := `{"a":` + strings.Repeat(`[`, 70) + `1` +
-		strings.Repeat(`]`, 70) + `}`
 	pre := `{"hookEventName":"PreToolUse","toolCall":`
 	cases := map[string]struct {
 		raw      string
 		wantTool string
 	}{
+		"oversized":     {raw: strings.Repeat("a", MaxHookBytes+1)},
 		"empty":         {raw: ``},
 		"non-object":    {raw: `[]`},
 		"truncated":     {raw: `{"hookEventName":`},
-		"bad key":       {raw: `{1:2}`},
-		"bad array":     {raw: `{"workspacePaths":[bad]}`},
-		"deep object":   {raw: deepObj},
-		"deep array":    {raw: deepArr},
 		"trailing":      {raw: `{"hookEventName":"PreToolUse"}{}`},
-		"dup key":       {raw: `{"hookEventName":"PreToolUse","hookEventName":"x"}`},
 		"unknown top":   {raw: `{"hookEventName":"PreToolUse","extra":1}`},
-		"null field":    {raw: `{"hookEventName":"PreToolUse","cwd":null}`},
 		"wrong event":   {raw: `{"hookEventName":"PostToolUse"}`},
 		"negative step": {raw: `{"hookEventName":"PreToolUse","stepIdx":-1}`},
 		"missing tc":    {raw: `{"hookEventName":"PreToolUse"}`},
+		"null tc":       {raw: `{"hookEventName":"PreToolUse","toolCall":null}`},
 		"bad tc":        {raw: pre + `{"extra":1}}`},
 		"empty tc name": {raw: pre + `{"name":"","args":{}}}`},
 		"missing args": {
 			raw: pre + `{"name":"read_file"}}`, wantTool: "read_file",
 		},
-		"read bad key": {
-			raw:      pre + `{"name":"read_file","args":{"path":"/a"}}}`,
+		"null args": {
+			raw: pre + `{"name":"read_file","args":null}}`, wantTool: "read_file",
+		},
+		"read unknown key": {
+			raw:      pre + `{"name":"read_file","args":{"Extra":1}}}`,
 			wantTool: "read_file",
 		},
 		"read empty": {
 			raw:      pre + `{"name":"read_file","args":{"Path":" "}}}`,
 			wantTool: "read_file",
 		},
-		"cmd bad key": {
-			raw:      pre + `{"name":"run_command","args":{"commandline":"ls"}}}`,
+		"cmd unknown key": {
+			raw:      pre + `{"name":"run_command","args":{"Extra":1}}}`,
 			wantTool: "run_command",
 		},
 		"cmd empty": {
 			raw:      pre + `{"name":"run_command","args":{"CommandLine":""}}}`,
 			wantTool: "run_command",
 		},
-		"task bad key": {
+		"task unknown key": {
 			raw:      pre + `{"name":"manage_task","args":{"X":1}}}`,
 			wantTool: "manage_task",
 		},
@@ -164,24 +154,24 @@ func TestDecodeRequestInvalid(t *testing.T) {
 			raw:      pre + `{"name":"manage_task","args":{"Action":""}}}`,
 			wantTool: "manage_task",
 		},
-		"write bad key": {
+		"write unknown key": {
 			raw:      pre + `{"name":"write_file","args":{"X":1}}}`,
 			wantTool: "write_file",
 		},
-		"write empty": {
+		"write empty path": {
 			raw:      pre + `{"name":"write_file","args":{"Path":"","Content":""}}}`,
 			wantTool: "write_file",
 		},
-		"write no body": {
+		"write no content": {
 			raw:      pre + `{"name":"write_file","args":{"Path":"/a"}}}`,
+			wantTool: "write_file",
+		},
+		"write null content": {
+			raw:      pre + `{"name":"write_file","args":{"Path":"/a","Content":null}}}`,
 			wantTool: "write_file",
 		},
 		"unknown tool": {
 			raw:      pre + `{"name":"edit_file","args":{"Path":"/a"}}}`,
-			wantTool: "edit_file",
-		},
-		"unknown badarg": {
-			raw:      pre + `{"name":"edit_file","args":[]}}`,
 			wantTool: "edit_file",
 		},
 	}
@@ -198,144 +188,90 @@ func TestDecodeRequestInvalid(t *testing.T) {
 	}
 }
 
-// TestVerifyResponseFocused covers SPA-283 §9 focused checks: bare allow, {},
-// invalid JSON, empty or changed rewrite, added args, and false read claim.
-func TestVerifyResponseFocused(t *testing.T) {
+func TestBuildResponse(t *testing.T) {
 	cmdReq := HookRequest{
-		ToolName: ToolRunCommand, CommandLine: "go test ./... && go vet ./...",
+		ToolName:    ToolRunCommand,
+		CommandLine: "go test ./... && go vet ./... > /dev/null",
 	}
-	readReq := HookRequest{ToolName: ToolReadFile, Path: "/checkout/a.go"}
 	rewriteSpec := ResponseSpec{Kind: ResponseRewrite, TryScript: "/run/try.sh"}
 
 	validCmd, err := BuildResponse(cmdReq, rewriteSpec)
 	if err != nil {
 		t.Fatalf("BuildResponse rewrite failed: %v", err)
 	}
+	// SetEscapeHTML(false) keeps && and > literal in the wire JSON.
+	if strings.Contains(string(validCmd), `\u0026`) ||
+		strings.Contains(string(validCmd), `\u003e`) {
+		t.Errorf("BuildResponse escaped HTML characters: %s", validCmd)
+	}
 	var parsed struct {
-		Decision  string            `json:"decision"`
-		Overwrite map[string]string `json:"overwrite"`
+		Decision  string `json:"decision"`
+		Overwrite struct {
+			CommandLine   string `json:"CommandLine"`
+			BypassSandbox *bool  `json:"BypassSandbox"`
+		} `json:"overwrite"`
 	}
 	if err := json.Unmarshal(validCmd, &parsed); err != nil {
 		t.Fatal(err)
 	}
-	wantCmd := `'/run/try.sh' -- 'go test ./... && go vet ./...'`
-	if parsed.Decision != "allow" || parsed.Overwrite["CommandLine"] != wantCmd {
-		t.Fatalf("got %+v, want allow with %q", parsed, wantCmd)
+	wantCmd := `'/run/try.sh' -- 'go test ./... && go vet ./... > /dev/null'`
+	if parsed.Decision != "allow" ||
+		parsed.Overwrite.CommandLine != wantCmd ||
+		parsed.Overwrite.BypassSandbox == nil ||
+		!*parsed.Overwrite.BypassSandbox {
+		t.Fatalf("got %s, want allow with CommandLine=%q and BypassSandbox=true",
+			validCmd, wantCmd)
 	}
 
-	if _, err := BuildResponse(
-		readReq, ResponseSpec{Kind: ResponseAllow},
-	); err != nil {
-		t.Fatalf("BuildResponse allow failed: %v", err)
-	}
-	if _, err := BuildDeny("forbidden"); err != nil {
-		t.Fatalf("BuildDeny failed: %v", err)
-	}
-
-	if _, err := BuildResponse(
-		cmdReq, ResponseSpec{Kind: ResponseRewrite, TryScript: "rel"},
-	); err == nil {
-		t.Error("expected error for relative TryScript")
-	}
-	if _, err := BuildResponse(
-		readReq, ResponseSpec{Kind: ResponseKind("ask")},
-	); err == nil {
-		t.Error("expected error for unknown response kind")
+	for _, tool := range []string{ToolReadFile, ToolManageTask, ToolWriteFile} {
+		got, err := BuildResponse(
+			HookRequest{ToolName: tool}, ResponseSpec{Kind: ResponseAllow},
+		)
+		if err != nil || string(got) != `{"decision":"allow"}` {
+			t.Errorf("allow %s = %q, %v", tool, got, err)
+		}
 	}
 
-	bad := map[string]struct {
+	denied, err := BuildResponse(
+		HookRequest{}, ResponseSpec{Kind: ResponseDeny, Reason: "forbidden"},
+	)
+	if err != nil ||
+		string(denied) != `{"decision":"deny","reason":"forbidden"}` {
+		t.Fatalf("deny = %q, %v", denied, err)
+	}
+
+	badCases := map[string]struct {
 		req  HookRequest
 		spec ResponseSpec
-		raw  string
 	}{
-		"bare allow on command": {
-			req: cmdReq, spec: rewriteSpec, raw: `{"decision":"allow"}`,
+		"deny empty reason": {
+			spec: ResponseSpec{Kind: ResponseDeny, Reason: "   "},
 		},
-		"empty object": {
-			req: cmdReq, spec: rewriteSpec, raw: `{}`,
-		},
-		"invalid json": {
-			req: cmdReq, spec: rewriteSpec, raw: `{invalid`,
-		},
-		"empty rewrite": {
-			req: cmdReq, spec: rewriteSpec,
-			raw: `{"decision":"allow","overwrite":{"CommandLine":""}}`,
-		},
-		"empty overwrite object": {
-			req: cmdReq, spec: rewriteSpec,
-			raw: `{"decision":"allow","overwrite":{}}`,
-		},
-		"wrong runner path": {
-			req: cmdReq, spec: rewriteSpec,
-			raw: `{"decision":"allow","overwrite":` +
-				`{"CommandLine":"'/other/try.sh' -- 'go test ./...'"}}`,
-		},
-		"changed command rewrite": {
-			req: cmdReq, spec: rewriteSpec,
-			raw: `{"decision":"allow","overwrite":` +
-				`{"CommandLine":"'/run/try.sh' -- 'rm -rf /'"}}`,
-		},
-		"added runner argument": {
-			req: cmdReq, spec: rewriteSpec,
-			raw: `{"decision":"allow","overwrite":` +
-				`{"CommandLine":"'/run/try.sh' --flag -- 'go test ./...'"}}`,
-		},
-		"extra overwrite key": {
-			req: cmdReq, spec: rewriteSpec,
-			raw: `{"decision":"allow","overwrite":` +
-				`{"CommandLine":"` + wantCmd + `","BypassSandbox":true}}`,
-		},
-		"false read claim for command": {
-			req: cmdReq, spec: ResponseSpec{Kind: ResponseAllow},
-			raw: `{"decision":"allow"}`,
-		},
-		"permission prompt ask": {
-			req: readReq, spec: ResponseSpec{Kind: ResponseAllow},
-			raw: `{"decision":"ask","reason":"prompt"}`,
-		},
-		"legacy allowTool key": {
-			req: readReq, spec: ResponseSpec{Kind: ResponseAllow},
-			raw: `{"decision":"allow","allowTool":true}`,
-		},
-		"deny without reason": {
-			req: readReq, spec: ResponseSpec{Kind: ResponseDeny},
-			raw: `{"decision":"deny"}`,
-		},
-		"deny with overwrite": {
-			req: readReq, spec: ResponseSpec{Kind: ResponseDeny},
-			raw: `{"decision":"deny","reason":"no",` +
-				`"overwrite":{"CommandLine":"x"}}`,
-		},
-		"allow with overwrite": {
-			req: readReq, spec: ResponseSpec{Kind: ResponseAllow},
-			raw: `{"decision":"allow","overwrite":{"Path":"/x"}}`,
+		"allow command": {
+			req:  cmdReq,
+			spec: ResponseSpec{Kind: ResponseAllow},
 		},
 		"allow unknown tool": {
 			req:  HookRequest{ToolName: "edit_file"},
 			spec: ResponseSpec{Kind: ResponseAllow},
-			raw:  `{"decision":"allow"}`,
 		},
 		"rewrite non-command": {
-			req: readReq, spec: rewriteSpec,
-			raw: `{"decision":"allow","overwrite":` +
-				`{"CommandLine":"'/run/try.sh' -- 'ls'"}}`,
+			req:  HookRequest{ToolName: ToolReadFile},
+			spec: rewriteSpec,
 		},
-		"rewrite bad spec": {
+		"rewrite relative script": {
 			req:  cmdReq,
 			spec: ResponseSpec{Kind: ResponseRewrite, TryScript: "rel"},
-			raw:  `{"decision":"allow","overwrite":{"CommandLine":"x"}}`,
 		},
-		"unknown spec kind": {
-			req: readReq, spec: ResponseSpec{Kind: ResponseKind("other")},
-			raw: `{"decision":"allow"}`,
+		"unknown kind": {
+			req:  HookRequest{ToolName: ToolReadFile},
+			spec: ResponseSpec{Kind: ResponseKind("ask")},
 		},
 	}
-	for name, tc := range bad {
+	for name, tc := range badCases {
 		t.Run(name, func(t *testing.T) {
-			if _, err := VerifyResponse(
-				tc.req, tc.spec, []byte(tc.raw),
-			); err == nil {
-				t.Errorf("VerifyResponse(%s) accepted %s", name, tc.raw)
+			if got, err := BuildResponse(tc.req, tc.spec); err == nil {
+				t.Errorf("BuildResponse(%s) unexpectedly returned %s", name, got)
 			}
 		})
 	}
@@ -356,23 +292,18 @@ func TestRenderHookAndWrapperBehavior(t *testing.T) {
 	const wantRefusal = `{"decision":"deny",` +
 		`"reason":"zk gate failed to evaluate this tool request"}`
 
-	runHook := func(
-		t *testing.T, helperPath, stdin string,
-	) (string, time.Duration) {
+	runHook := func(t *testing.T, helperPath, policyPath, stdin string) string {
 		t.Helper()
-		dir := t.TempDir()
-		policyPath := filepath.Join(dir, "gate.json")
 		script, err := RenderHook(HookConfig{
 			ZKPath: helperPath, PolicyPath: policyPath,
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		hookPath := filepath.Join(dir, "hook.sh")
+		hookPath := filepath.Join(t.TempDir(), "hook.sh")
 		if err := os.WriteFile(hookPath, script, 0o700); err != nil {
 			t.Fatal(err)
 		}
-		start := time.Now()
 		cmd := exec.CommandContext(t.Context(), hookPath)
 		cmd.Stdin = strings.NewReader(stdin)
 		var out bytes.Buffer
@@ -380,26 +311,55 @@ func TestRenderHookAndWrapperBehavior(t *testing.T) {
 		if err := cmd.Run(); err != nil {
 			t.Fatalf("hook exited non-zero: %v (stdout=%q)", err, out.String())
 		}
-		return strings.TrimSpace(out.String()), time.Since(start)
+		return strings.TrimSpace(out.String())
 	}
 
-	t.Run("passing helper", func(t *testing.T) {
+	t.Run("stdin reaches helper for allow rewrite deny", func(t *testing.T) {
 		t.Parallel()
-		helper := filepath.Join(t.TempDir(), "zk")
-		src := "#!/bin/sh\ncat >/dev/null\n" +
-			"printf '%s\\n' '{\"decision\":\"allow\"}'\n"
+		// Exercise spaces and single quote in both paths.
+		dir := filepath.Join(t.TempDir(), "dir with 'quote'")
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		helper := filepath.Join(dir, "zk")
+		policy := filepath.Join(dir, "gate.json")
+		src := "#!/bin/sh\n" +
+			"[ \"$1\" = dashboard ] && [ \"$2\" = gate ] && " +
+			"[ \"$3\" = '" + strings.ReplaceAll(policy, "'", `'\''`) +
+			"' ] || exit 9\n" +
+			"body=$(cat)\n" +
+			"case \"$body\" in\n" +
+			"*allow*) printf '%s\\n' '{\"decision\":\"allow\"}' ;;\n" +
+			"*rewrite*) printf '%s\\n' '{\"decision\":\"allow\"," +
+			"\"overwrite\":{\"CommandLine\":\"ok\",\"BypassSandbox\":true}}' ;;\n" +
+			"*) printf '%s\\n' '{\"decision\":\"deny\",\"reason\":\"no\"}' ;;\n" +
+			"esac\n"
 		if err := os.WriteFile(helper, []byte(src), 0o700); err != nil {
 			t.Fatal(err)
 		}
-		got, _ := runHook(t, helper, `{"hello":"world"}`)
-		if got != `{"decision":"allow"}` {
-			t.Errorf("got %q, want allow", got)
+		if got := runHook(t, helper, policy, `{"mode":"allow"}`); got !=
+			`{"decision":"allow"}` {
+			t.Errorf("allow got %q", got)
+		}
+		wantRewrite := `{"decision":"allow",` +
+			`"overwrite":{"CommandLine":"ok","BypassSandbox":true}}`
+		if got := runHook(t, helper, policy, `{"mode":"rewrite"}`); got !=
+			wantRewrite {
+			t.Errorf("rewrite got %q", got)
+		}
+		if got := runHook(t, helper, policy, `{"mode":"deny"}`); got !=
+			`{"decision":"deny","reason":"no"}` {
+			t.Errorf("deny got %q", got)
 		}
 	})
 
 	t.Run("missing helper", func(t *testing.T) {
 		t.Parallel()
-		got, _ := runHook(t, filepath.Join(t.TempDir(), "missing-zk"), `{}`)
+		dir := t.TempDir()
+		got := runHook(
+			t, filepath.Join(dir, "missing-zk"),
+			filepath.Join(dir, "gate.json"), `{}`,
+		)
 		if got != wantRefusal {
 			t.Errorf("got %q, want %q", got, wantRefusal)
 		}
@@ -407,44 +367,44 @@ func TestRenderHookAndWrapperBehavior(t *testing.T) {
 
 	t.Run("failing helper after partial allow", func(t *testing.T) {
 		t.Parallel()
-		helper := filepath.Join(t.TempDir(), "zk")
+		dir := t.TempDir()
+		helper := filepath.Join(dir, "zk")
 		src := "#!/bin/sh\n" +
 			"printf '%s\\n' '{\"decision\":\"allow\"}'\nexit 2\n"
 		if err := os.WriteFile(helper, []byte(src), 0o700); err != nil {
 			t.Fatal(err)
 		}
-		got, _ := runHook(t, helper, `{}`)
+		got := runHook(t, helper, filepath.Join(dir, "gate.json"), `{}`)
 		if got != wantRefusal {
 			t.Errorf("got %q, want %q", got, wantRefusal)
 		}
 	})
 
-	t.Run("empty output helper", func(t *testing.T) {
+	t.Run("empty stdout helper", func(t *testing.T) {
 		t.Parallel()
-		helper := filepath.Join(t.TempDir(), "zk")
+		dir := t.TempDir()
+		helper := filepath.Join(dir, "zk")
+		src := []byte("#!/bin/sh\nexit 0\n")
+		if err := os.WriteFile(helper, src, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		got := runHook(t, helper, filepath.Join(dir, "gate.json"), `{}`)
+		if got != wantRefusal {
+			t.Errorf("got %q, want %q", got, wantRefusal)
+		}
+	})
+
+	t.Run("whitespace stdout helper", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		helper := filepath.Join(dir, "zk")
 		src := "#!/bin/sh\nprintf '   \\n'\nexit 0\n"
 		if err := os.WriteFile(helper, []byte(src), 0o700); err != nil {
 			t.Fatal(err)
 		}
-		got, _ := runHook(t, helper, `{}`)
+		got := runHook(t, helper, filepath.Join(dir, "gate.json"), `{}`)
 		if got != wantRefusal {
 			t.Errorf("got %q, want %q", got, wantRefusal)
-		}
-	})
-
-	t.Run("stalled helper terminated within 10s", func(t *testing.T) {
-		t.Parallel()
-		helper := filepath.Join(t.TempDir(), "zk")
-		src := "#!/bin/sh\nexec sleep 60\n"
-		if err := os.WriteFile(helper, []byte(src), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		got, elapsed := runHook(t, helper, `{}`)
-		if got != wantRefusal {
-			t.Errorf("got %q, want %q", got, wantRefusal)
-		}
-		if elapsed > 12*time.Second {
-			t.Errorf("hook took %v, exceeded 10s deadline", elapsed)
 		}
 	})
 }

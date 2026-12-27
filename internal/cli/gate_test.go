@@ -16,8 +16,7 @@ func TestDashboardGateCommand(t *testing.T) {
 	dir := t.TempDir()
 	checkout := filepath.Join(dir, "checkout")
 	material := filepath.Join(dir, "material")
-	logs := filepath.Join(dir, "logs")
-	for _, d := range []string{checkout, material, logs} {
+	for _, d := range []string{checkout, material} {
 		if err := os.MkdirAll(d, 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -32,7 +31,6 @@ func TestDashboardGateCommand(t *testing.T) {
 		MaterialDir: material,
 		TryScript:   filepath.Join(dir, "try.sh"),
 		ResultFile:  filepath.Join(dir, "result.json"),
-		AuditLog:    filepath.Join(logs, "steps.jsonl"),
 		Form: workflow.FormSpec{
 			Form:     workflow.FormSecurityReview,
 			Version:  workflow.FormVersion,

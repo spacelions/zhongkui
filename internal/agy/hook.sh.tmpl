@@ -1,65 +1,15 @@
 #!/bin/sh
 set -u
-
-zk={{.ZKPath}}
-policy={{.PolicyPath}}
-refusal='{"decision":"deny","reason":"zk gate failed to evaluate this tool request"}'
-
-if [ ! -x "$zk" ]; then
-	printf '%s\n' "$refusal"
+deny='{"decision":"deny","reason":"zk gate failed to evaluate this tool request"}'
+if [ ! -x {{.ZKPath}} ]; then
+	printf '%s\n' "$deny"
 	exit 0
 fi
-
-tmp_base=${TMPDIR:-/tmp}
-tmp=$(mktemp -d "${tmp_base%/}/zk-gate.XXXXXX" 2>/dev/null) || {
-	printf '%s\n' "$refusal"
-	exit 0
-}
-
-pid=
-watcher=
-cleanup() {
-	[ -n "$watcher" ] && kill "$watcher" 2>/dev/null
-	[ -n "$pid" ] && kill "$pid" 2>/dev/null
-	rm -rf "$tmp"
-}
-trap cleanup EXIT HUP INT TERM
-
-out="$tmp/out"
-timedout="$tmp/timedout"
-
-exec 3<&0
-"$zk" dashboard gate "$policy" <&3 >"$out" 2>/dev/null &
-pid=$!
-exec 3<&-
-
-(
-	sleeper=
-	trap '[ -n "$sleeper" ] && kill "$sleeper" 2>/dev/null; exit 0' TERM INT
-	sleep 9 &
-	sleeper=$!
-	wait "$sleeper" 2>/dev/null
-	: >"$timedout"
-	kill -TERM "$pid" 2>/dev/null
-	sleep 1 &
-	sleeper=$!
-	wait "$sleeper" 2>/dev/null
-	kill -KILL "$pid" 2>/dev/null
-) </dev/null >/dev/null 2>/dev/null &
-watcher=$!
-
-wait "$pid" 2>/dev/null
-status=$?
-pid=
-
-kill "$watcher" 2>/dev/null
-wait "$watcher" 2>/dev/null
-watcher=
-
-if [ ! -f "$timedout" ] && [ "$status" -eq 0 ] &&
-	[ -s "$out" ] && grep -q '[^[:space:]]' "$out"; then
-	cat "$out"
+if out=$({{.ZKPath}} dashboard gate {{.PolicyPath}} 2>/dev/null); then
+	case "$out" in
+	*[![:space:]]*) printf '%s\n' "$out" ;;
+	*) printf '%s\n' "$deny" ;;
+	esac
 else
-	printf '%s\n' "$refusal"
+	printf '%s\n' "$deny"
 fi
-exit 0

@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"unicode"
 
 	"github.com/spacelions/zhongkui/internal/agy"
 	"github.com/spacelions/zhongkui/internal/check"
@@ -15,8 +14,8 @@ import (
 func resolveReadTarget(
 	policy GatePolicy, req agy.HookRequest, tool *check.ToolRequest,
 ) {
-	if !filepath.IsAbs(req.Path) {
-		tool.ReadDeniedReason = "read path must be absolute"
+	if !filepath.IsAbs(req.Path) || filepath.Clean(req.Path) != req.Path {
+		tool.ReadDeniedReason = "read path must be a clean absolute path"
 		return
 	}
 	roots := []struct {
@@ -182,26 +181,16 @@ func sameDirPath(got, rawWant, realWant string) bool {
 	return clean == filepath.Clean(rawWant) || clean == filepath.Clean(realWant)
 }
 
-func validSegment(s string) bool {
-	return s != "" && s != "." && s != ".." &&
-		!strings.ContainsFunc(s, func(r rune) bool {
-			return (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') &&
-				(r < '0' || r > '9') && r != '-' && r != '_'
-		})
+func validTaskID(s string) bool {
+	if left, right, ok := strings.Cut(s, "/"); ok {
+		return validSegment(left) && validSegment(right)
+	}
+	return validSegment(s)
 }
 
-func cleanAudit(s string) string {
-	cleaned := strings.Map(func(r rune) rune {
-		if r == '\n' || r == '\r' || r == '\t' {
-			return ' '
-		}
-		if unicode.Is(unicode.Cc, r) || unicode.Is(unicode.Cf, r) {
-			return -1
-		}
-		return r
-	}, s)
-	if len(cleaned) > maxAuditChars {
-		return cleaned[:maxAuditChars]
-	}
-	return cleaned
+func validSegment(s string) bool {
+	return s != "" && !strings.ContainsFunc(s, func(r rune) bool {
+		return (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') &&
+			(r < '0' || r > '9') && r != '-' && r != '_'
+	})
 }

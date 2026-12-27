@@ -12,12 +12,13 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/spacelions/zhongkui/internal/agy"
 	"github.com/spacelions/zhongkui/internal/workflow"
 )
 
 type gateFixture struct {
 	dir, checkout, material, output, convRoot, convDir string
-	resultFile, auditLog, tryScript, policyPath        string
+	resultFile, tryScript, policyPath                  string
 	policy                                             GatePolicy
 }
 
@@ -32,13 +33,12 @@ func newGateFixture(t *testing.T) gateFixture {
 		convRoot:   filepath.Join(dir, "brain"),
 		convDir:    filepath.Join(dir, "brain", "conv-1"),
 		resultFile: filepath.Join(dir, "control", "result.json"),
-		auditLog:   filepath.Join(dir, "logs", "steps.jsonl"),
 		tryScript:  filepath.Join(dir, "control", "try.sh"),
 		policyPath: filepath.Join(dir, "control", "gate.json"),
 	}
 	for _, d := range []string{
 		f.checkout, f.material, f.output, f.convDir,
-		filepath.Dir(f.resultFile), filepath.Dir(f.auditLog),
+		filepath.Dir(f.resultFile),
 	} {
 		if err := os.MkdirAll(d, 0o700); err != nil {
 			t.Fatal(err)
@@ -63,7 +63,6 @@ func newGateFixture(t *testing.T) gateFixture {
 		ConvOutRoot: f.convRoot,
 		TryScript:   f.tryScript,
 		ResultFile:  f.resultFile,
-		AuditLog:    f.auditLog,
 		Form: workflow.FormSpec{
 			Form:     workflow.FormSecurityReview,
 			Version:  workflow.FormVersion,
@@ -170,6 +169,10 @@ func TestGateReadsAndSymlinkEscapes(t *testing.T) {
 	missingConvSub := filepath.Join(f.convRoot, "conv-2")
 	denied := []struct{ name, path, conv, art string }{
 		{"relative path", "main.go", "conv-1", ""},
+		{"unclean dot", f.checkout + "/./main.go", "conv-1", ""},
+		{"unclean dotdot", f.checkout + "/sub/../main.go", "conv-1", ""},
+		{"unclean double slash", f.checkout + "//main.go", "conv-1", ""},
+		{"unclean trailing slash", f.checkout + "/main.go/", "conv-1", ""},
 		{"outside secret", filepath.Join(f.dir, "secret.txt"), "conv-1", ""},
 		{"symlink escape", escapeLink, "conv-1", ""},
 		{"dir symlink escape", dirEscape + "/secret.txt", "conv-1", ""},
@@ -234,7 +237,7 @@ func TestGateReadsAndSymlinkEscapes(t *testing.T) {
 	}
 }
 
-func TestGateCommandsTasksHandInAndAudit(t *testing.T) {
+func TestGateCommandsTasksAndHandIn(t *testing.T) {
 	f := newGateFixture(t)
 
 	cmdInput := `{"hookEventName":"PreToolUse","conversationId":"conv-1",` +
@@ -243,44 +246,69 @@ func TestGateCommandsTasksHandInAndAudit(t *testing.T) {
 	got, err := runGate(t, f.policyPath, cmdInput)
 	wantCmd := `'` + f.tryScript + `' -- 'go test ./...'`
 	if err != nil || !strings.Contains(got, `"decision":"allow"`) ||
-		!strings.Contains(got, wantCmd) {
+		!strings.Contains(got, wantCmd) ||
+		!strings.Contains(got, `"BypassSandbox":true`) {
 		t.Fatalf("command got %q, err=%v", got, err)
 	}
 
-	taskList := `{"hookEventName":"PreToolUse","conversationId":"conv-1",` +
-		`"toolCall":{"name":"manage_task","args":{"Action":"list"}}}`
-	if got, err := runGate(t, f.policyPath, taskList); err != nil ||
-		got != `{"decision":"allow"}` {
-		t.Fatalf("task list = %q, %v", got, err)
+	taskJSON := func(action, taskID, convID string) string {
+		b, err := json.Marshal(map[string]any{
+			"hookEventName":  "PreToolUse",
+			"conversationId": convID,
+			"toolCall": map[string]any{
+				"name": "manage_task",
+				"args": map[string]any{"Action": action, "TaskId": taskID},
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
 	}
-	taskStatus := `{"hookEventName":"PreToolUse","conversationId":"conv-1",` +
-		`"toolCall":{"name":"manage_task",` +
-		`"args":{"Action":"status","TaskId":"task-1"}}}`
-	if got, err := runGate(t, f.policyPath, taskStatus); err != nil ||
-		got != `{"decision":"allow"}` {
-		t.Fatalf("task status = %q, %v", got, err)
+
+	realTaskID := "2920f524-360d-48a3-a75b-2c177428cd4c/task-1669"
+	for name, in := range map[string]string{
+		"list":      taskJSON("list", "", "conv-1"),
+		"plain id":  taskJSON("status", "task-1", "conv-1"),
+		"scoped id": taskJSON("status", realTaskID, "conv-1"),
+	} {
+		if got, err := runGate(t, f.policyPath, in); err != nil ||
+			got != `{"decision":"allow"}` {
+			t.Fatalf("task %s = %q, %v", name, got, err)
+		}
 	}
-	taskNoConv := `{"hookEventName":"PreToolUse",` +
-		`"toolCall":{"name":"manage_task","args":{"Action":"list"}}}`
-	if got, err := runGate(t, f.policyPath, taskNoConv); err != nil ||
-		!strings.Contains(got, `"decision":"deny"`) {
+
+	badTaskIDs := []string{
+		"/a", "a/", "a//b", "a/b/c", ".", "..", "./a", "a/..",
+		"a b", "a/b c", "a\nb", "a\x00b",
+	}
+	for _, id := range badTaskIDs {
+		in := taskJSON("status", id, "conv-1")
+		if got, err := runGate(t, f.policyPath, in); err != nil ||
+			!strings.Contains(got, `"decision":"deny"`) {
+			t.Errorf("bad task ID %q = %q, %v", id, got, err)
+		}
+	}
+
+	if got, err := runGate(
+		t, f.policyPath, taskJSON("list", "", ""),
+	); err != nil || !strings.Contains(got, `"decision":"deny"`) {
 		t.Fatalf("task without conv = %q, %v", got, err)
 	}
 
 	pOwned := f.policy
 	pOwned.Conversation = "conv-1"
-	pOwned.OwnedTasks = []string{"task-1"}
+	pOwned.OwnedTasks = []string{"conv-1/task-1"}
 	ownedPath := filepath.Join(f.dir, "control", "owned.json")
 	writePolicy(t, ownedPath, pOwned)
-	if got, err := runGate(t, ownedPath, taskStatus); err != nil ||
-		got != `{"decision":"allow"}` {
+	if got, err := runGate(
+		t, ownedPath, taskJSON("status", "conv-1/task-1", "conv-1"),
+	); err != nil || got != `{"decision":"allow"}` {
 		t.Fatalf("owned task = %q, %v", got, err)
 	}
-	foreignTask := `{"hookEventName":"PreToolUse","conversationId":"conv-1",` +
-		`"toolCall":{"name":"manage_task",` +
-		`"args":{"Action":"kill","TaskId":"other"}}}`
-	if got, err := runGate(t, ownedPath, foreignTask); err != nil ||
-		!strings.Contains(got, `"decision":"deny"`) {
+	if got, err := runGate(
+		t, ownedPath, taskJSON("kill", "other", "conv-1"),
+	); err != nil || !strings.Contains(got, `"decision":"deny"`) {
 		t.Fatalf("foreign task = %q, %v", got, err)
 	}
 
@@ -384,31 +412,10 @@ func TestGateCommandsTasksHandInAndAudit(t *testing.T) {
 	); err != nil || !strings.Contains(nilOut.String(), `"decision":"deny"`) {
 		t.Fatalf("nil stdin = %q, %v", nilOut.String(), err)
 	}
-	huge := strings.Repeat("a", maxGateBytes+5)
+	huge := strings.Repeat("a", agy.MaxHookBytes+5)
 	if got, err := runGate(t, f.policyPath, huge); err != nil ||
 		!strings.Contains(got, "1 MiB") {
 		t.Fatalf("oversized = %q, %v", got, err)
-	}
-
-	// Verify audit log permissions (0600) and no raw command/secret leaks.
-	fi, err := os.Stat(f.auditLog)
-	if err != nil || fi.Mode().Perm() != 0o600 {
-		t.Fatalf("audit stat = %v, %v", fi, err)
-	}
-	auditBytes, err := os.ReadFile(f.auditLog)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(auditBytes), "go test ./...") ||
-		strings.Contains(string(auditBytes), "top-secret-token") {
-		t.Errorf("audit log leaked command or secret: %s", auditBytes)
-	}
-
-	// Exercise cleanAudit control-char scrubbing and truncation.
-	rawAudit := "a\nb\tc\x00\u200b" + strings.Repeat("x", maxAuditChars)
-	cleaned := cleanAudit(rawAudit)
-	if len(cleaned) != maxAuditChars || strings.ContainsAny(cleaned, "\n\t\x00") {
-		t.Errorf("cleanAudit unexpected: len=%d", len(cleaned))
 	}
 }
 
@@ -437,7 +444,7 @@ func TestGateFailClosedErrors(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Chmod(unreadablePolicy, 0o600) })
 	bigPolicy := filepath.Join(f.dir, "control", "big.json")
-	big := bytes.Repeat([]byte(" "), maxGateBytes+2)
+	big := bytes.Repeat([]byte(" "), agy.MaxHookBytes+2)
 	if err := os.WriteFile(bigPolicy, big, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -494,44 +501,5 @@ func TestGateFailClosedErrors(t *testing.T) {
 		t.Context(), f.policyPath, errReader{}, io.Discard,
 	); err == nil {
 		t.Error("expected stdin read error")
-	}
-
-	validRead := `{"hookEventName":"PreToolUse","toolCall":{"name":"read_file",` +
-		`"args":{"Path":"` + filepath.Join(f.checkout, "main.go") + `"}}}`
-
-	auditCases := map[string]string{
-		"missing dir": filepath.Join(f.dir, "missing-logs", "steps.jsonl"),
-	}
-	symAudit := filepath.Join(f.dir, "logs", "sym.jsonl")
-	if err := os.Symlink(
-		filepath.Join(f.dir, "secret.txt"), symAudit,
-	); err != nil {
-		t.Fatal(err)
-	}
-	auditCases["symlink"] = symAudit
-
-	roAudit := filepath.Join(f.dir, "logs", "ro.jsonl")
-	if err := os.WriteFile(roAudit, nil, 0o400); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chmod(roAudit, 0o600) })
-	auditCases["readonly file"] = roAudit
-
-	noSearchAuditDir := filepath.Join(f.dir, "nosearch-logs")
-	if err := os.Mkdir(noSearchAuditDir, 0o400); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chmod(noSearchAuditDir, 0o700) })
-	auditCases["nosearch dir"] = filepath.Join(noSearchAuditDir, "steps.jsonl")
-
-	for name, auditPath := range auditCases {
-		p := f.policy
-		p.AuditLog = auditPath
-		path := filepath.Join(f.dir, "control", "audit-"+name+".json")
-		writePolicy(t, path, p)
-		out, err := runGate(t, path, validRead)
-		if err == nil || out != "" {
-			t.Errorf("audit failure %s: err=%v, out=%q", name, err, out)
-		}
 	}
 }

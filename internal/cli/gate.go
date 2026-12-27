@@ -10,7 +10,7 @@ import (
 
 // newGate builds the hidden zk dashboard gate command, which evaluates one
 // reviewer tool request from stdin against a fixed run policy file and writes
-// the verified JSON hook response to stdout.
+// the JSON hook response to stdout.
 func newGate(flow daemon.Flow, stdin io.Reader) *cobra.Command {
 	return &cobra.Command{
 		Use:    "gate <policy>",

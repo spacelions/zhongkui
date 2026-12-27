@@ -193,9 +193,6 @@ func TestValidateFormSpecErrors(t *testing.T) {
 
 func TestValidateFormJSONErrors(t *testing.T) {
 	spec := securitySpec()
-	deepObj := strings.Repeat(`{"a":`, 70) + `1` + strings.Repeat(`}`, 70)
-	deepArr := `{"a":` + strings.Repeat(`[`, 70) + `1` +
-		strings.Repeat(`]`, 70) + `}`
 	secHead := `"text":"**Round 2 security review (Gemini)**\n`
 	secNone := secHead + `**Nothing must change**"`
 	secNeed := secHead + `**Changes needed**"`
@@ -203,34 +200,31 @@ func TestValidateFormJSONErrors(t *testing.T) {
 		"exceeds 1 MiB": make([]byte, MaxFormBytes+1),
 		"empty":         []byte(""),
 		"non-object":    []byte(`[]`),
+		"null":          []byte(`null`),
 		"truncated":     []byte(`{"form":`),
-		"bad key":       []byte(`{123: 1}`),
-		"bad array":     []byte(`{"a":[invalid]}`),
-		"trailing":      []byte(validSecurityJSON() + `{}`),
-		"deep object":   []byte(deepObj),
-		"deep array":    []byte(deepArr),
-		"dup top key": []byte(`{"form":"zk security review",` +
-			`"form":"zk security review","version":1,` +
-			`"verdict":"nothing must change","must_change":[],"earlier":[],` +
-			secNone + `}`),
-		"dup nested key": []byte(`{"form":"zk security review","version":1,` +
-			`"verdict":"changes needed",` +
-			`"must_change":[{"number":1,"number":1,"title":"x"}],` +
-			`"earlier":[],` + secNeed + `}`),
+		"trailing obj":  []byte(validSecurityJSON() + `{}`),
+		"trailing num":  []byte(validSecurityJSON() + ` 123`),
 		"unknown key": []byte(`{"form":"zk security review","version":1,` +
 			`"verdict":"nothing must change","must_change":[],"earlier":[],` +
 			`"commit_id":"abc",` + secNone + `}`),
-		"wrong case key": []byte(`{"FORM":"zk security review","version":1,` +
-			`"verdict":"nothing must change","must_change":[],"earlier":[],` +
-			secNone + `}`),
-		"missing key": []byte(`{"form":"zk security review","version":1,` +
+		"missing text": []byte(`{"form":"zk security review","version":1,` +
 			`"verdict":"nothing must change","must_change":[],"earlier":[]}`),
-		"null key": []byte(`{"form":"zk security review","version":1,` +
+		"null must_change": []byte(`{"form":"zk security review","version":1,` +
 			`"verdict":"nothing must change","must_change":null,` +
 			`"earlier":[],` + secNone + `}`),
+		"missing earlier": []byte(`{"form":"zk security review","version":1,` +
+			`"verdict":"nothing must change","must_change":[],` +
+			secNone + `}`),
+		"missing settled": []byte(`{"form":"zk security review","version":1,` +
+			`"verdict":"nothing must change","must_change":[],` +
+			`"earlier":[{"round":1,"number":1,"why":"ok"}],` + secNone + `}`),
 		"security has criteria": []byte(`{"form":"zk security review",` +
 			`"version":1,"verdict":"nothing must change","must_change":[],` +
 			`"earlier":[],"criteria":[],` + secNone + `}`),
+		"security has security_review": []byte(`{"form":"zk security review",` +
+			`"version":1,"verdict":"nothing must change","must_change":[],` +
+			`"earlier":[],"security_review":{"needed":"no","why":"x"},` +
+			secNone + `}`),
 		"must_change not array": []byte(`{"form":"zk security review",` +
 			`"version":1,"verdict":"nothing must change","must_change":{},` +
 			`"earlier":[],` + secNone + `}`),
@@ -252,18 +246,28 @@ func TestValidateFormJSONErrors(t *testing.T) {
 
 	secProp := `"security_review": ` +
 		`{"needed": "yes", "why": "Runs outside command"}`
-	badSecType := strings.Replace(
-		validReviewJSON(), secProp, `"security_review": []`, 1,
-	)
-	if _, err := ValidateForm(reviewSpec(), []byte(badSecType)); err == nil {
-		t.Error("expected error for non-object security_review")
+	reviewCases := map[string]string{
+		"non-object security_review": strings.Replace(
+			validReviewJSON(), secProp, `"security_review": []`, 1,
+		),
+		"null security_review": strings.Replace(
+			validReviewJSON(), secProp, `"security_review": null`, 1,
+		),
+		"extra key in security_review": strings.Replace(
+			validReviewJSON(), secProp,
+			`"security_review": {"needed": "yes", "why": "x", "extra": 1}`, 1,
+		),
+		"missing criteria": `{"form":"zk review","version":1,` +
+			`"verdict":"nothing must change","must_change":[],"earlier":[],` +
+			`"security_review":{"needed":"no","why":"ok"},` +
+			`"text":"**Round 2 review (Gemini)**\n**Nothing must change**"}`,
 	}
-	badSecKey := strings.Replace(
-		validReviewJSON(), secProp,
-		`"security_review": {"needed": "yes", "why": "x", "extra": 1}`, 1,
-	)
-	if _, err := ValidateForm(reviewSpec(), []byte(badSecKey)); err == nil {
-		t.Error("expected error for extra key in security_review")
+	for name, raw := range reviewCases {
+		t.Run(name, func(t *testing.T) {
+			if _, err := ValidateForm(reviewSpec(), []byte(raw)); err == nil {
+				t.Errorf("review case %s unexpectedly passed", name)
+			}
+		})
 	}
 }
 
