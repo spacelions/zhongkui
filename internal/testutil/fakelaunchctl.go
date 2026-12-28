@@ -12,8 +12,9 @@ package testutil
 // StandardErrorPath, which, as launchd does, it makes with mode 0644 when it is
 // not there, whatever Umask the file names. Before /usr/bin in PATH it puts a
 // folder with the fake security alone, so a wrong PATH cannot reach the
-// machine's own. It keeps its own files in $WORK/launchd: the program's process
-// ID in child.
+// machine's own, and when FAKE_GIT_ROOT is set it prepends a folder with the
+// fake git alone ahead of any installed git. It keeps its own files in
+// $WORK/launchd: the program's process ID in child.
 //
 // bootout gui/<uid>/<label> ends what runs, answering 36, "in progress", until
 // it has ended and 3, "No such process", after that.
@@ -76,6 +77,9 @@ supervise() {
 				;;
 			*) path=$dir/guard:$path ;;
 			esac
+			if [ -x "$dir/gitguard/git" ]; then
+				path=$dir/gitguard:$path
+			fi
 			set -- "$@" "PATH=$path"
 			;;
 		env:*) set -- "$@" "${line#env:}" ;;
@@ -124,7 +128,8 @@ case "$1 $#" in
 	chmod +x "$dir/guard/security" || exit 99
 	if [ -n "${FAKE_GIT_ROOT-}" ]; then
 		real_git=$(command -v git) || exit 99
-		cat > "$dir/guard/git" <<EOF
+		mkdir -p "$dir/gitguard" || exit 99
+		cat > "$dir/gitguard/git" <<EOF
 #!/bin/sh
 root="$FAKE_GIT_ROOT"
 real="$real_git"
@@ -147,9 +152,9 @@ for arg in "\$@"; do
 done
 exec "\$real" "\$@"
 EOF
-		chmod +x "$dir/guard/git" || exit 99
+		chmod +x "$dir/gitguard/git" || exit 99
 	else
-		rm -f "$dir/guard/git"
+		rm -rf "$dir/gitguard"
 	fi
 	agent "$3" > "$dir/agent" || exit 5
 	sed -n 's/^label://p' "$dir/agent" > "$dir/label"

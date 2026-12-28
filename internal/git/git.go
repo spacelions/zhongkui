@@ -36,7 +36,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"slices"
 	"strings"
 	"syscall"
@@ -116,6 +115,25 @@ func (r Repo) BaseFile(
 		return nil, fmt.Errorf("no %s on %s", path, base.Name)
 	}
 	return data, nil
+}
+
+// BlobID returns the git blob object ID of path on base's commit, and whether
+// path exists as a blob on that commit.
+func (r Repo) BlobID(
+	ctx context.Context, base Branch, path string,
+) (string, bool, error) {
+	oid, found, err := r.resolve(ctx, base.SHA+":"+path)
+	if err != nil || !found {
+		return "", false, err
+	}
+	kind, _, err := r.git(ctx, "cat-file", "-t", "--end-of-options", oid)
+	if err != nil {
+		return "", false, err
+	}
+	if strings.TrimSpace(string(kind)) != "blob" {
+		return "", false, nil
+	}
+	return oid, true, nil
 }
 
 // ChangedFiles returns the paths that the commit head changed since it
@@ -203,52 +221,6 @@ func (r Repo) resolve(
 		return "", false, err
 	}
 	return strings.TrimSuffix(string(out), "\n"), true, nil
-}
-
-// isolatedConfig overrides settings that could run hooks, credential helpers,
-// external diff drivers, text conversions, filters or submodules on zk's bare
-// copy.
-var isolatedConfig = []string{
-	"-c", "credential.helper=",
-	"-c", "core.hooksPath=" + os.DevNull,
-	"-c", "core.fsmonitor=false",
-	"-c", "core.symlinks=false",
-	"-c", "core.autocrlf=false",
-	"-c", "core.quotePath=true",
-	"-c", "submodule.recurse=false",
-	"-c", "diff.external=",
-	"-c", "diff.renames=false",
-	"-c", "diff.relative=false",
-	"-c", "diff.mnemonicPrefix=false",
-	"-c", "diff.noprefix=false",
-	"-c", "filter.lfs.process=",
-	"-c", "filter.lfs.smudge=",
-	"-c", "filter.lfs.clean=",
-}
-
-// isolatedEnv builds a clean environment for zk's bare copy with no user
-// configuration, prompts, credentials or inherited GIT_* variables. HOME is
-// set to dir so libcurl never falls back to reading ~/.netrc via UID.
-func isolatedEnv(dir string) []string {
-	env := []string{
-		"LC_ALL=C",
-		"HOME=" + dir,
-		"GIT_TERMINAL_PROMPT=0",
-		"GIT_CONFIG_NOSYSTEM=1",
-		"GIT_CONFIG_GLOBAL=" + os.DevNull,
-		"GIT_ASKPASS=",
-		"SSH_ASKPASS=",
-		"GCM_INTERACTIVE=never",
-		"GIT_CEILING_DIRECTORIES=" + filepath.Dir(dir),
-	}
-	for _, name := range []string{
-		"PATH", "TMPDIR", "SSL_CERT_FILE", "SSL_CERT_DIR", "NIX_SSL_CERT_FILE",
-	} {
-		if value, ok := os.LookupEnv(name); ok {
-			env = append(env, name+"="+value)
-		}
-	}
-	return env
 }
 
 // git runs git with args and returns its standard output and exit code.

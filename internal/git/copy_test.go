@@ -561,3 +561,284 @@ func waitForGone(t *testing.T, pid int) {
 		}
 	}
 }
+
+func TestCopyWorktreeBlobIDAndDiffPatch(t *testing.T) {
+	testutil.ClearRepoEnv(t)
+	remote, work := setupRemote(t, "owner", "repo")
+
+	// Create a pull request branch containing a symlink pointing outside the
+	// repository plus a normal file change.
+	runGit(t, work, "checkout", "-q", "-b", "feature-wt")
+	writeFile(t, work, "added.go", "package p\nconst v = 42\n")
+	if err := os.Symlink("/etc/hosts", filepath.Join(work, "escape")); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, work, "add", ".")
+	runGit(t, work, "commit", "-q", "-m", "pull request worktree")
+	headSHA := revParse(t, work, "HEAD")
+
+	runGit(t, work, "checkout", "-q", "main")
+	mainSHA := revParse(t, work, "main")
+	runGit(t, work, "push", "-q", remote.remoteDir, "main", "feature-wt")
+
+	cp, err := OpenCopy(t.Context(), t.TempDir(), "owner/repo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Plant a post-checkout hook in the bare repo to prove hooks are disabled.
+	hookMarker := filepath.Join(t.TempDir(), "hook-ran")
+	hookPath := filepath.Join(cp.Repo().Dir, "hooks", "post-checkout")
+	if err := os.MkdirAll(filepath.Dir(hookPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(
+		hookPath, []byte("#!/bin/sh\necho ran > '"+hookMarker+"'\n"), 0o755,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	branch, err := cp.Fetch(t.Context(), mainSHA, headSHA)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Verify BlobID returns exact blob OID on main and false for missing file.
+	wantBlob := revParse(t, work, mainSHA+":keep.txt")
+	gotBlob, found, err := cp.Repo().BlobID(t.Context(), branch, "keep.txt")
+	if err != nil || !found || gotBlob != wantBlob {
+		t.Fatalf("BlobID(keep.txt) = (%q, %v, %v), want %q",
+			gotBlob, found, err, wantBlob)
+	}
+	if _, found, err := cp.Repo().BlobID(
+		t.Context(), branch, "nope",
+	); err != nil || found {
+		t.Fatalf("BlobID(nope) = (%v, %v)", found, err)
+	}
+	// Tree object (directory) is not a blob -> found=false.
+	if _, found, err := cp.Repo().BlobID(
+		t.Context(), Branch{Name: "feature-wt", SHA: headSHA}, "",
+	); err != nil || found {
+		t.Fatalf("BlobID(root tree) = (%v, %v)", found, err)
+	}
+
+	// Verify DiffPatch returns full unified diff without external drivers.
+	patch, err := cp.DiffPatch(t.Context(), mainSHA, headSHA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(patch), "const v = 42") ||
+		!strings.Contains(string(patch), "diff --git a/added.go b/added.go") {
+		t.Fatalf("unexpected DiffPatch:\n%s", patch)
+	}
+
+	// AddWorktree checks out headSHA detached, disables hooks, and materializes
+	// symlinks safely as regular files (not OS symlinks).
+	wtDir := filepath.Join(t.TempDir(), "checkout")
+	if err := cp.AddWorktree(t.Context(), wtDir, headSHA); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(hookMarker); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("git post-checkout hook executed: %v", err)
+	}
+	info, err := os.Lstat(wtDir)
+	if err != nil || info.Mode().Perm() != 0o700 {
+		t.Errorf("worktree dir mode = %v, %v", info, err)
+	}
+	if got := revParse(t, wtDir, "HEAD"); got != headSHA {
+		t.Errorf("worktree HEAD = %q, want %q", got, headSHA)
+	}
+	linkInfo, err := os.Lstat(filepath.Join(wtDir, "escape"))
+	if err != nil || !linkInfo.Mode().IsRegular() {
+		t.Fatalf("escape link not materialized as regular file: %v %v",
+			linkInfo, err)
+	}
+	linkData, err := os.ReadFile(filepath.Join(wtDir, "escape"))
+	if err != nil || string(linkData) != "/etc/hosts" {
+		t.Errorf("escape content = %q, %v", linkData, err)
+	}
+	// Adding a second worktree at an already-existing dir fails.
+	if err := cp.AddWorktree(t.Context(), wtDir, headSHA); err == nil {
+		t.Error("AddWorktree on existing dir succeeded")
+	}
+
+	// RemoveWorktree removes dir and prunes admin entries cleanly.
+	if err := cp.RemoveWorktree(t.Context(), wtDir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(wtDir); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("worktree still exists: %v", err)
+	}
+	// Idempotent when already absent.
+	if err := cp.RemoveWorktree(t.Context(), wtDir); err != nil {
+		t.Errorf("second RemoveWorktree: %v", err)
+	}
+
+	// Unregistered directory with read-only nested dir falls back to safe
+	// unlock+remove without failing.
+	stray := filepath.Join(t.TempDir(), "stray")
+	nested := filepath.Join(stray, "sub")
+	if err := os.MkdirAll(nested, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(
+		filepath.Join(nested, "f.txt"), []byte("ro"), 0o400,
+	); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(nested, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	if err := cp.RemoveWorktree(t.Context(), stray); err != nil {
+		t.Fatalf("RemoveWorktree stray read-only dir: %v", err)
+	}
+	if _, err := os.Lstat(stray); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("stray dir still exists: %v", err)
+	}
+}
+
+func TestCopyWorktreeAndDiffPatchErrors(t *testing.T) {
+	testutil.ClearRepoEnv(t)
+	remote, work := setupRemote(t, "owner", "repo")
+	mainSHA := revParse(t, work, "main")
+	runGit(t, work, "checkout", "-q", "--orphan", "orphan-wt")
+	runGit(t, work, "commit", "-q", "--allow-empty", "-m", "orphan")
+	orphanSHA := revParse(t, work, "HEAD")
+	runGit(t, work, "checkout", "-q", "main")
+	runGit(t, work, "push", "-q", remote.remoteDir, "main", "orphan-wt")
+
+	// Zero Copy rejected.
+	if _, err := (Copy{}).DiffPatch(t.Context(), mainSHA, mainSHA); err == nil {
+		t.Error("zero Copy.DiffPatch succeeded")
+	}
+	if err := (Copy{}).AddWorktree(
+		t.Context(), filepath.Join(t.TempDir(), "wt"), mainSHA,
+	); err == nil {
+		t.Error("zero Copy.AddWorktree succeeded")
+	}
+	if err := (Copy{}).RemoveWorktree(
+		t.Context(), filepath.Join(t.TempDir(), "wt"),
+	); err == nil {
+		t.Error("zero Copy.RemoveWorktree succeeded")
+	}
+
+	cp, err := OpenCopy(t.Context(), t.TempDir(), "owner/repo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// DiffPatch before fetch fails pinnedMain.
+	if _, err := cp.DiffPatch(t.Context(), mainSHA, mainSHA); err == nil {
+		t.Error("DiffPatch before fetch succeeded")
+	}
+	if _, err := cp.Fetch(t.Context(), mainSHA, orphanSHA); err != nil {
+		t.Fatal(err)
+	}
+	// DiffPatch with orphan fails mergeBase.
+	if _, err := cp.DiffPatch(t.Context(), mainSHA, orphanSHA); err == nil {
+		t.Error("DiffPatch orphan succeeded")
+	}
+
+	// Bad paths and SHAs.
+	for _, badDir := range []string{"", "rel", "/", "/tmp/a\nb", "/a/../b"} {
+		if err := cp.AddWorktree(t.Context(), badDir, mainSHA); err == nil {
+			t.Errorf("AddWorktree(%q) succeeded", badDir)
+		}
+		if err := cp.RemoveWorktree(t.Context(), badDir); err == nil {
+			t.Errorf("RemoveWorktree(%q) succeeded", badDir)
+		}
+	}
+	if err := cp.AddWorktree(
+		t.Context(), filepath.Join(t.TempDir(), "wt"), "short",
+	); err == nil {
+		t.Error("AddWorktree short SHA succeeded")
+	}
+	missingSHA := strings.Repeat("1", 40)
+	if err := cp.AddWorktree(
+		t.Context(), filepath.Join(t.TempDir(), "wt"), missingSHA,
+	); err == nil {
+		t.Error("AddWorktree missing commit succeeded")
+	}
+
+	// Symlink at worktree path is refused by RemoveWorktree.
+	target := t.TempDir()
+	link := filepath.Join(t.TempDir(), "wt-link")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := cp.RemoveWorktree(t.Context(), link); err == nil {
+		t.Error("RemoveWorktree followed symlink")
+	}
+
+	// Non-NotExist Lstat error on blocked parent for AddWorktree & RemoveWorktree.
+	blocked := t.TempDir()
+	if err := os.Chmod(blocked, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(blocked, 0o700) })
+	blockedChild := filepath.Join(blocked, "wt")
+	if err := cp.AddWorktree(t.Context(), blockedChild, mainSHA); err == nil {
+		t.Error("AddWorktree in unreadable parent succeeded")
+	}
+	if err := cp.RemoveWorktree(t.Context(), blockedChild); err == nil {
+		t.Error("RemoveWorktree in unreadable parent succeeded")
+	}
+	if err := removeWorktreeDir(blockedChild); err == nil {
+		t.Error("removeWorktreeDir in unreadable parent succeeded")
+	}
+	if err := removeWorktreeDir(
+		filepath.Join(t.TempDir(), "missing-parent", "wt"),
+	); err != nil {
+		t.Errorf("removeWorktreeDir missing parent = %v", err)
+	}
+
+	// unlockTree error paths: missing entry and closed root.
+	root, err := os.OpenRoot(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := unlockTree(root, "nope"); err == nil {
+		t.Error("unlockTree missing succeeded")
+	}
+	if err := root.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := unlockTree(root, "closed"); err == nil {
+		t.Error("unlockTree closed root succeeded")
+	}
+
+	// AddWorktree with canceled context fails Commit / git worktree add.
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := cp.AddWorktree(
+		canceled, filepath.Join(t.TempDir(), "wt-cancel"), mainSHA,
+	); err == nil {
+		t.Error("canceled AddWorktree succeeded")
+	}
+
+	if err := chmodDir(filepath.Join(t.TempDir(), "missing", "wt")); err == nil {
+		t.Error("chmodDir missing parent succeeded")
+	}
+	// Use a wrapper that fails on "cat-file -t" and "worktree add".
+	bin := t.TempDir()
+	script := `#!/bin/sh
+case " $* " in
+*" worktree add "*|*" cat-file -t "*) echo "injected fail" >&2; exit 2 ;;
+esac
+exec "` + remote.realGit + `" "$@"
+`
+	if err := os.WriteFile(
+		filepath.Join(bin, "git"), []byte(script), 0o755,
+	); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	if _, _, err := cp.Repo().BlobID(
+		t.Context(), Branch{Name: "origin/main", SHA: mainSHA}, "keep.txt",
+	); err == nil {
+		t.Error("BlobID succeeded when cat-file -t failed")
+	}
+	if err := cp.AddWorktree(
+		t.Context(), filepath.Join(t.TempDir(), "wt-fail"), mainSHA,
+	); err == nil {
+		t.Error("AddWorktree succeeded when git worktree add failed")
+	}
+}

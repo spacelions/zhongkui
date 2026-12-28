@@ -146,6 +146,29 @@ func (c Copy) Compare(
 	}, nil
 }
 
+// DiffPatch returns the full forced-text unified diff between the merge base
+// of mainPin and headSHA without external diff drivers, text conversions or
+// rename detection.
+func (c Copy) DiffPatch(
+	ctx context.Context, mainPin, headSHA string,
+) ([]byte, error) {
+	if err := c.checkInputs(mainPin, headSHA); err != nil {
+		return nil, err
+	}
+	branch, err := c.pinnedMain(ctx, mainPin)
+	if err != nil {
+		return nil, err
+	}
+	mergeBase, err := c.mergeBase(ctx, branch.SHA, headSHA)
+	if err != nil {
+		return nil, err
+	}
+	out, _, err := c.repo.git(ctx, "diff-tree", "-r", "-p", "--text",
+		"--no-ext-diff", "--no-textconv", "--no-renames", "--no-color",
+		"--end-of-options", mergeBase+"^{commit}", headSHA+"^{commit}", "--")
+	return out, err
+}
+
 // checkInputs validates that c was opened with OpenCopy and both SHAs are full
 // lowercase hex object IDs.
 func (c Copy) checkInputs(mainPin, headSHA string) error {
