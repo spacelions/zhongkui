@@ -138,12 +138,10 @@ type Check struct {
 	Status      string
 	Conclusion  string
 	State       string
-	StartedAt   time.Time
 	CompletedAt time.Time
 	CreatedAt   time.Time
 	// URL is the check run's page or the status's target.
-	URL        string
-	DatabaseID int64
+	URL string
 }
 
 // CheckOutcome is how a check that main requires stands on a pull request's
@@ -190,11 +188,11 @@ func (m MainBranches) Of(repository string) MainBranch {
 type MainBranch struct {
 	SHA string
 	// Settings and Rules say whether .zhongkui/config.toml and the required
-	// checks were read, and SettingsText and RequiredChecks hold them.
-	Settings       Settings
-	SettingsText   string
-	Rules          Rules
-	RequiredChecks []RequiredCheck
+	// checks were read, and SettingsText holds the settings; how each
+	// required check stands is on each pull request.
+	Settings     Settings
+	SettingsText string
+	Rules        Rules
 }
 
 // Settings is whether main's .zhongkui/config.toml was read.
@@ -217,13 +215,6 @@ const (
 	RulesKnown     Rules = "known"
 	RulesTruncated Rules = "truncated"
 )
-
-// RequiredCheck is a check that main requires; AppID is the app's database ID
-// when it must come from one app, or 0.
-type RequiredCheck struct {
-	Name  string
-	AppID int64
-}
 
 // CheckResult is how a check on a commit ended, as zk writes it to GitHub.
 type CheckResult struct {

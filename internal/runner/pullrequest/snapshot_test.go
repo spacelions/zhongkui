@@ -23,11 +23,10 @@ func TestBuildFactsAllStates(t *testing.T) {
 	followed := []store.Followed{{Repository: "o/r", Project: "p1", Name: "one"}}
 	// Main metadata as the GitHub part hands it over.
 	good := github.MainBranches{"o/r": {
-		SHA:            strings.Repeat("a", 40),
-		Settings:       github.SettingsPresent,
-		SettingsText:   "[roles.acceptance]\nvendor = \"gemini\"\nmodel = \"m\"\n",
-		Rules:          github.RulesKnown,
-		RequiredChecks: []github.RequiredCheck{{Name: "Lint", AppID: 15}},
+		SHA:          strings.Repeat("a", 40),
+		Settings:     github.SettingsPresent,
+		SettingsText: "[roles.acceptance]\nvendor = \"gemini\"\nmodel = \"m\"\n",
+		Rules:        github.RulesKnown,
 	}}
 	baseSnap := func() store.PullRequestSnapshot[
 		linear.Issue, github.PullRequest,

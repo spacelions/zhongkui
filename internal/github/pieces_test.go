@@ -204,8 +204,7 @@ func TestBrokenMainBranches(t *testing.T) {
 // wantMainBranch is the stored main branch of o/r in zk's words.
 var wantMainBranch = MainBranch{
 	SHA: "main", Settings: SettingsPresent, SettingsText: "text",
-	Rules:          RulesKnown,
-	RequiredChecks: []RequiredCheck{{Name: "Tests", AppID: 15}},
+	Rules: RulesKnown,
 }
 
 // wantPullRequest is the stored pull request in zk's words.
@@ -242,9 +241,8 @@ func wantPullRequest() PullRequest {
 			CommittedAt: day(6), AuthorLogin: "ann", AuthorName: "Ann",
 			Checks: []Check{{
 				Kind: CheckRun, Name: "Tests", App: "actions", AppID: 15,
-				Status: "COMPLETED", Conclusion: "SUCCESS", StartedAt: day(7),
+				Status: "COMPLETED", Conclusion: "SUCCESS",
 				CompletedAt: day(8), CreatedAt: day(7), URL: "https://t",
-				DatabaseID: 9,
 			}, {
 				Kind: CheckStatus, Name: "ci/old", State: "PENDING",
 				CreatedAt: day(9), URL: "https://o",

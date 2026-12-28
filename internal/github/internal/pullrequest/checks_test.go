@@ -292,3 +292,38 @@ func TestRequiredOnlyOnTheHead(t *testing.T) {
 		}
 	}
 }
+
+// TestRequiredOnTheLatestCommit checks that only the latest of two commits
+// counts, when it is the head.
+func TestRequiredOnTheLatestCommit(t *testing.T) {
+	commit := func(oid, conclusion string) map[string]any {
+		return map[string]any{"commit": map[string]any{
+			"oid": oid,
+			"statusCheckRollup": map[string]any{"contexts": map[string]any{
+				"nodes": []any{map[string]any{
+					"name": "Lint", "status": "COMPLETED",
+					"conclusion": conclusion,
+				}},
+			}},
+		}}
+	}
+	for want, nodes := range map[Outcome][]any{
+		Passed: {commit("old", "FAILURE"), commit("h", "SUCCESS")},
+		Failed: {commit("old", "SUCCESS"), commit("h", "FAILURE")},
+	} {
+		text, err := json.Marshal(map[string]any{
+			"headRefOid": "h", "commits": map[string]any{"nodes": nodes},
+		})
+		var p client.PullRequest
+		if err == nil {
+			err = json.Unmarshal(text, &p)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := outcomeOf(t, p, client.RequiredCheck{Name: "Lint"})
+		if got.Outcome != want {
+			t.Errorf("want %s: %+v", want, got)
+		}
+	}
+}

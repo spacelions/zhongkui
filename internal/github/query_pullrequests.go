@@ -104,15 +104,10 @@ func withChecks(
 
 // translatedMainBranch returns kept in zk's words.
 func translatedMainBranch(kept client.RepositoryMain) MainBranch {
-	branch := MainBranch{
+	return MainBranch{
 		SHA: kept.SHA, Settings: Settings(kept.SettingsStatus),
 		SettingsText: kept.SettingsText, Rules: Rules(kept.RulesStatus),
 	}
-	for _, rc := range kept.RequiredChecks {
-		branch.RequiredChecks = append(branch.RequiredChecks,
-			RequiredCheck{Name: rc.Name, AppID: rc.AppID})
-	}
-	return branch
 }
 
 // translated returns p in zk's words.
@@ -196,8 +191,7 @@ func translatedCheck(c client.Check) Check {
 	return Check{
 		Kind: CheckRun, Name: c.Name, App: c.CheckSuite.App.Slug,
 		AppID: c.CheckSuite.App.DatabaseID, Status: c.Status,
-		Conclusion: c.Conclusion, StartedAt: c.StartedAt,
-		CompletedAt: c.CompletedAt, CreatedAt: c.CreatedAt,
-		URL: c.Permalink, DatabaseID: c.DatabaseID,
+		Conclusion: c.Conclusion, CompletedAt: c.CompletedAt,
+		CreatedAt: c.CreatedAt, URL: c.Permalink,
 	}
 }
