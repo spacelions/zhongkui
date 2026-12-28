@@ -7,12 +7,11 @@ import (
 	"testing"
 )
 
-// RunWithFakes is the body of a TestMain: it runs m's tests with FakeSecurity,
-// FakeGh, FakeLaunchctl and FakeAgy first on PATH, so that not even a test
-// that forgets to fake one of them can run the real one, and returns the exit
-// code. It unsets WORK, which each test that uses a fake sets to a directory
-// of its own. When a fake cannot be put on PATH, it runs no test.
-func RunWithFakes(m *testing.M) int {
+// WithFakes runs run with FakeSecurity, FakeGh, FakeLaunchctl and FakeAgy
+// first on PATH and WORK unset, so a TestMain can finish its own setup before
+// calling m.Run. When a fake cannot be put on PATH, it does not call run and
+// returns 1.
+func WithFakes(run func() int) int {
 	dir, err := os.MkdirTemp("", "zk-fakes-")
 	if err != nil {
 		return reportSetup(err)
@@ -43,7 +42,16 @@ func RunWithFakes(m *testing.M) int {
 	if err := os.Unsetenv("WORK"); err != nil {
 		return reportSetup(err)
 	}
-	return m.Run()
+	return run()
+}
+
+// RunWithFakes is the body of a TestMain: it runs m's tests with FakeSecurity,
+// FakeGh, FakeLaunchctl and FakeAgy first on PATH, so that not even a test
+// that forgets to fake one of them can run the real one, and returns the exit
+// code. It unsets WORK, which each test that uses a fake sets to a directory
+// of its own. When a fake cannot be put on PATH, it runs no test.
+func RunWithFakes(m *testing.M) int {
+	return WithFakes(m.Run)
 }
 
 // reportSetup writes why the fakes could not be set up, or removed, and

@@ -5,13 +5,17 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -22,10 +26,74 @@ import (
 	"github.com/spacelions/zhongkui/internal/testutil"
 )
 
-// TestMain puts the fake security, gh and launchctl first on PATH before any
-// test runs, so none can read the machine's own keys or login.
+// hostRouter routes simulated test hosts to their registered handlers and
+// delegates every other host (such as httptest.NewServer on loopback) to
+// fallback.
+type hostRouter struct {
+	fallback http.RoundTripper
+	handlers sync.Map // map[string]http.Handler
+}
+
+func (r *hostRouter) RoundTrip(req *http.Request) (*http.Response, error) {
+	v, ok := r.handlers.Load(req.URL.Host)
+	if !ok {
+		return r.fallback.RoundTrip(req)
+	}
+	handler, ok := v.(http.Handler)
+	if !ok {
+		return r.fallback.RoundTrip(req)
+	}
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	// A handler that gave up as the request did answers nothing.
+	if err := req.Context().Err(); err != nil {
+		return nil, err
+	}
+	return rec.Result(), nil
+}
+
+var (
+	router  *hostRouter
+	hostSeq atomic.Uint64
+)
+
+// TestMain puts the fake security, gh and launchctl first on PATH, sets up a
+// shared fake keychain and token, and installs a single thread-safe host
+// router on http.DefaultTransport so tests can run in parallel.
 func TestMain(m *testing.M) {
-	os.Exit(testutil.RunWithFakes(m))
+	os.Exit(testutil.WithFakes(func() int {
+		work, err := os.MkdirTemp("", "zk-daemon-work-")
+		if err != nil {
+			_, _ = fmt.Fprintln(os.Stderr, "setting up daemon tests:", err)
+			return 1
+		}
+		defer func() {
+			if err := os.RemoveAll(work); err != nil {
+				_, _ = fmt.Fprintln(os.Stderr, "cleaning up daemon tests:", err)
+			}
+		}()
+		keychain := filepath.Join(work, "keychain")
+		err = os.Mkdir(keychain, 0o700)
+		if err == nil {
+			err = os.WriteFile(filepath.Join(keychain, "zk:linear"),
+				[]byte("lin_api_fake_unit\n"), 0o600)
+		}
+		if err == nil {
+			err = os.Setenv("WORK", work)
+		}
+		if err == nil {
+			err = os.Setenv("GITHUB_TOKEN", "token-for-tests")
+		}
+		if err != nil {
+			_, _ = fmt.Fprintln(os.Stderr, "setting up daemon tests:", err)
+			return 1
+		}
+		usual := http.DefaultTransport
+		router = &hostRouter{fallback: usual}
+		http.DefaultTransport = router
+		defer func() { http.DefaultTransport = usual }()
+		return m.Run()
+	}))
 }
 
 // following is a stored row that follows project p.
@@ -82,30 +150,11 @@ func apply(t *testing.T, home string, statements ...string) {
 	}
 }
 
-// keyed gives the fake keychain a Linear key, and GitHub a token that is a fake
-// one, so no test runs a login tool.
-func keyed(t *testing.T) {
-	t.Helper()
-	work := t.TempDir()
-	t.Setenv("WORK", work)
-	t.Setenv("GITHUB_TOKEN", "token-for-tests")
-	keychain := filepath.Join(work, "keychain")
-	err := os.Mkdir(keychain, 0o700)
-	if err == nil {
-		err = os.WriteFile(filepath.Join(keychain, "zk:linear"),
-			[]byte("lin_api_fake_unit\n"), 0o600)
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
-}
-
 // served returns a flow on home whose Linear and GitHub are these handlers.
 func served(
 	t *testing.T, home string, onLinear, onGitHub http.Handler,
 ) Flow {
 	t.Helper()
-	keyed(t)
 	lin := httptest.NewServer(onLinear)
 	t.Cleanup(lin.Close)
 	hub := httptest.NewServer(onGitHub)
@@ -155,6 +204,7 @@ func (r *ran) fails(t *testing.T) error {
 // outside service has answered, and that nothing of an answer that cannot be
 // written is.
 func TestDatabaseFails(t *testing.T) {
+	t.Parallel()
 	stored := `insert into issues values ('a', 'SPA-1', 'p', '', '{"id":"a"}')`
 	for name, c := range map[string]struct {
 		before, meanwhile string
@@ -180,6 +230,7 @@ func TestDatabaseFails(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			home := t.TempDir()
 			apply(t, home, following)
 			if c.before != "" {
@@ -207,6 +258,7 @@ func TestDatabaseFails(t *testing.T) {
 // home that is not one, a lock that another holds, and a database that takes
 // no write.
 func TestRunCannotStart(t *testing.T) {
+	t.Parallel()
 	err := New(Options{}).Run(t.Context(), io.Discard)
 	if err == nil || !strings.HasPrefix(err.Error(), "HOME is not set") {
 		t.Error(err)
@@ -236,6 +288,7 @@ func TestRunCannotStart(t *testing.T) {
 // is cut off as it stops writes and logs nothing, and that stopping is not an
 // error.
 func TestRunStopped(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	apply(t, home, following)
 	asked := make(chan struct{}, 1)
@@ -263,39 +316,30 @@ func TestRunStopped(t *testing.T) {
 	}
 }
 
-// web answers the requests of a test whose clock is simulated, without a
+// web holds the handlers for a test whose clock is simulated, without a
 // network, which would hold that clock still.
 type web struct {
 	linear, github http.Handler
 }
 
-func (w web) RoundTrip(req *http.Request) (*http.Response, error) {
-	handler := w.linear
-	if req.URL.Host == "hub.test" {
-		handler = w.github
-	}
-	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, req)
-	// A handler that gave up as the request did answers nothing.
-	if err := req.Context().Err(); err != nil {
-		return nil, err
-	}
-	return rec.Result(), nil
-}
-
 // simulated returns a flow on a new home that follows one project, whose
-// requests go to w.
+// requests go to w through unique hosts on the shared router.
 func simulated(t *testing.T, w web) (Flow, string) {
 	t.Helper()
-	keyed(t)
-	usual := http.DefaultTransport
-	http.DefaultTransport = w
-	t.Cleanup(func() { http.DefaultTransport = usual })
+	id := strconv.FormatUint(hostSeq.Add(1), 10)
+	linHost := "linear-" + id + ".test"
+	hubHost := "hub-" + id + ".test"
+	router.handlers.Store(linHost, w.linear)
+	router.handlers.Store(hubHost, w.github)
+	t.Cleanup(func() {
+		router.handlers.Delete(linHost)
+		router.handlers.Delete(hubHost)
+	})
 	home := t.TempDir()
 	apply(t, home, following)
 	return New(Options{
-		Linear:  linear.New("http://linear.test"),
-		GitHub:  github.New("http://hub.test"),
+		Linear:  linear.New("http://" + linHost),
+		GitHub:  github.New("http://" + hubHost),
 		Version: "v1", Home: home,
 	}), home
 }
@@ -316,18 +360,43 @@ func until(long time.Duration) {
 
 // times notes when each request came, on the clock of the test.
 type times struct {
-	at   []time.Time
-	then http.Handler
+	mu       sync.Mutex
+	at       []time.Time
+	then     http.Handler
+	onRecord func(count int)
 }
 
 func (n *times) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	n.mu.Lock()
 	n.at = append(n.at, time.Now())
+	count := len(n.at)
+	onRecord := n.onRecord
+	n.mu.Unlock()
 	n.then.ServeHTTP(w, r)
+	if onRecord != nil {
+		onRecord(count)
+	}
+}
+
+// count returns how many requests came.
+func (n *times) count() int {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return len(n.at)
+}
+
+// recorded returns a snapshot of the recorded request times.
+func (n *times) recorded() []time.Time {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return slices.Clone(n.at)
 }
 
 // since returns how long after from each request came.
 func (n *times) since(from time.Time) []time.Duration {
-	var after []time.Duration
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	after := make([]time.Duration, 0, len(n.at))
 	for _, at := range n.at {
 		after = append(after, at.Sub(from))
 	}
@@ -337,6 +406,8 @@ func (n *times) since(from time.Time) []time.Duration {
 // apart reports whether count requests came, each an interval after the one
 // before.
 func (n *times) apart(count int, interval time.Duration) bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
 	for i := 1; i < len(n.at); i++ {
 		if n.at[i].Sub(n.at[i-1]) != interval {
 			return false
@@ -348,6 +419,7 @@ func (n *times) apart(count int, interval time.Duration) bool {
 // TestHowOften checks that in an hour Linear is asked every 2 minutes and
 // GitHub every minute.
 func TestHowOften(t *testing.T) {
+	t.Parallel()
 	lin := &times{then: testutil.NewFakeAPI(200, noIssues)}
 	hub := &times{then: testutil.NewFakeAPI(200, noMarks)}
 	f, _ := simulated(t, web{lin, hub})
@@ -357,7 +429,7 @@ func TestHowOften(t *testing.T) {
 		}
 	})
 	if !lin.apart(30, 2*time.Minute) || !hub.apart(60, time.Minute) {
-		t.Error("in an hour:", len(lin.at), "of Linear and", len(hub.at),
+		t.Error("in an hour:", lin.count(), "of Linear and", hub.count(),
 			"of GitHub")
 	}
 }
@@ -365,6 +437,7 @@ func TestHowOften(t *testing.T) {
 // TestOneHangs checks that an outside service that does not answer does not
 // hold up the other.
 func TestOneHangs(t *testing.T) {
+	t.Parallel()
 	hang := http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		<-r.Context().Done()
 	})
@@ -377,6 +450,7 @@ func TestOneHangs(t *testing.T) {
 		"GitHub hangs": {"github", 30, 2 * time.Minute},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			answers := &times{then: testutil.NewFakeAPI(200, noMarks)}
 			w := web{linear: hang, github: answers}
 			if c.hangs == "github" {
@@ -390,7 +464,7 @@ func TestOneHangs(t *testing.T) {
 				}
 			})
 			if !answers.apart(c.count, c.interval) {
-				t.Error("in an hour:", len(answers.at))
+				t.Error("in an hour:", answers.count())
 			}
 		})
 	}
@@ -400,6 +474,7 @@ func TestOneHangs(t *testing.T) {
 // asked before then, even when what zk follows changes, and that the look then
 // names the new list and keeps the failure.
 func TestToldToWait(t *testing.T) {
+	t.Parallel()
 	api := testutil.NewFakeAPI(200, noIssues)
 	api.RespondOnce(429, `{"errors":[{"message":"slow down"}]}`)
 	lin := &times{then: http.HandlerFunc(
@@ -443,6 +518,7 @@ func TestToldToWait(t *testing.T) {
 // is twice the one before, up to half an hour, that an answer brings back the
 // usual one, and that another failure does not change it.
 func TestLongerWaits(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		status int
 		waits  []time.Duration
@@ -452,6 +528,7 @@ func TestLongerWaits(t *testing.T) {
 		"refused":         {403, []time.Duration{1, 1, 1, 1, 1, 1, 1}},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			api := testutil.NewFakeAPI(200, noMarks)
 			for range 5 {
 				api.RespondOnce(c.status, `{"message":"no"}`)
@@ -459,13 +536,25 @@ func TestLongerWaits(t *testing.T) {
 			hub := &times{then: api}
 			f, _ := simulated(t, web{testutil.NewFakeAPI(200, noIssues), hub})
 			synctest.Test(t, func(t *testing.T) {
-				if err := runFor(t, f, 2*time.Hour); err != nil {
+				ctx, cancel := context.WithTimeout(t.Context(), 2*time.Hour)
+				defer cancel()
+				hub.onRecord = func(count int) {
+					if count >= len(c.waits)+1 {
+						cancel()
+					}
+				}
+				if err := f.Run(ctx, io.Discard); err != nil {
 					t.Error(err)
 				}
 			})
+			at := hub.recorded()
+			if len(at) < len(c.waits)+1 {
+				t.Fatalf("got %d requests, want at least %d",
+					len(at), len(c.waits)+1)
+			}
 			var waits []time.Duration
 			for i := 1; i <= len(c.waits); i++ {
-				waits = append(waits, hub.at[i].Sub(hub.at[i-1])/time.Minute)
+				waits = append(waits, at[i].Sub(at[i-1])/time.Minute)
 			}
 			if !slices.Equal(waits, c.waits) {
 				t.Error("waits in minutes:", waits)
@@ -478,6 +567,7 @@ func TestLongerWaits(t *testing.T) {
 // question waits for its answer writes nothing, and that the next one notes the
 // change once.
 func TestStoppedAtHistory(t *testing.T) {
+	t.Parallel()
 	const (
 		titled = `{"data":{"list":{"pageInfo":{},"nodes":[{"id":"a",` +
 			`"title":"new","project":{"id":"p","name":"one"}}]}}}`
@@ -491,7 +581,8 @@ func TestStoppedAtHistory(t *testing.T) {
 		`insert into state values ('linear', `+
 			`'{"followedSince":{"p":"2026-01-01T00:00:00Z"}}')`)
 	asked := make(chan struct{}, 1)
-	hang := true
+	var hang atomic.Bool
+	hang.Store(true)
 	lin := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, err := io.ReadAll(r.Body)
 		switch {
@@ -499,7 +590,7 @@ func TestStoppedAtHistory(t *testing.T) {
 			t.Error(err)
 		case !strings.Contains(string(body), "history("):
 			_, _ = io.WriteString(w, titled)
-		case hang:
+		case hang.Load():
 			asked <- struct{}{}
 			<-r.Context().Done()
 		default:
@@ -515,7 +606,7 @@ func TestStoppedAtHistory(t *testing.T) {
 		`select json_extract(issue, '$.title') from issues`), []string{"old"}) {
 		t.Fatal("written:", got, err)
 	}
-	hang = false
+	hang.Store(false)
 	s := opened(t, home)
 	for range 2 {
 		began := time.Now().Round(0)
