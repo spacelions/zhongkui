@@ -410,7 +410,7 @@ func TestDiffCacheLookupAcquireAndBackoff(t *testing.T) {
 // keptMain is the answer that keeps raw as o/r's main metadata in the GitHub
 // part's table, as it writes it.
 func keptMain(raw string) store.Answer {
-	return store.Does(store.Queries().NewRaw(`insert into github_poll
+	return store.Does(store.Queries().NewRaw(`insert into github_polls
 		values ('main', ?) on conflict (name) do update set value = excluded.value`,
 		`{"o/r":`+raw+`}`))
 }

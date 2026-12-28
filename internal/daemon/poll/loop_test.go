@@ -180,19 +180,19 @@ func TestFailureKeeps(t *testing.T) {
 }
 
 // pollRow is an answer that keeps a row of the GitHub part's table
-// github_poll, as the GitHub part does.
+// github_polls, as the GitHub part does.
 func pollRow(name, value string) store.Answer {
-	return store.Does(store.Queries().NewRaw(`insert into github_poll
+	return store.Does(store.Queries().NewRaw(`insert into github_polls
 		values (?, ?) on conflict (name) do update set value = excluded.value`,
 		name, value))
 }
 
-// pollValue returns the value of a row of github_poll that s keeps.
+// pollValue returns the value of a row of github_polls that s keeps.
 func pollValue(t *testing.T, s store.Store, name string) string {
 	t.Helper()
 	var values []string
 	err := s.Read(t.Context(), func(ctx context.Context, db bun.IDB) error {
-		return db.NewRaw(`select value from github_poll where name = ?`,
+		return db.NewRaw(`select value from github_polls where name = ?`,
 			name).Scan(ctx, &values)
 	})
 	if err != nil || len(values) != 1 {

@@ -168,7 +168,7 @@ func keptSeen(t *testing.T, home string) map[string]string {
 	t.Helper()
 	var seen map[string]string
 	for _, text := range column(t, home,
-		`select value from github_poll where name = 'seen'`) {
+		`select value from github_polls where name = 'seen'`) {
 		if err := json.Unmarshal([]byte(text), &seen); err != nil {
 			t.Fatal(err)
 		}
@@ -184,7 +184,7 @@ func seenRow(t *testing.T, seen map[string]string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return `insert into github_poll values ('seen', '` + string(text) + `')`
+	return `insert into github_polls values ('seen', '` + string(text) + `')`
 }
 
 // TestAskLinear checks what a poll of Linear brings: changes since an hour
@@ -436,7 +436,7 @@ func TestAskDatabaseErrorsAndMain(t *testing.T) {
 	if err == nil && ans.failure == nil {
 		err = s2.KeepPoll(t.Context(), store.GitHub, followed, ans.answers...)
 	}
-	main := column(t, home2, `select value from github_poll where name = 'main'`)
+	main := column(t, home2, `select value from github_polls where name = 'main'`)
 	if err != nil || ans.failure != nil || len(main) != 1 ||
 		!strings.Contains(main[0], sha) {
 		t.Fatalf("askGitHub main = %q, err = %v", main, err)

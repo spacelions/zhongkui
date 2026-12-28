@@ -1,5 +1,5 @@
 // Package storage keeps GitHub's answers, in GitHub's words: the tables
-// pull_requests and github_poll and GitHub's rows of changes, through the
+// pull_requests and github_polls and GitHub's rows of changes, through the
 // store's answers and reads; the store runs the tables' upgrades.
 package storage
 
@@ -17,16 +17,16 @@ import (
 	"github.com/spacelions/zhongkui/internal/store"
 )
 
-// The rows of the table github_poll.
+// The rows of the table github_polls.
 const (
 	seenRow = "seen"
 	mainRow = "main"
 )
 
-// pollRow is a row of the table github_poll: what the GitHub part keeps of
+// pollRow is a row of the table github_polls: what the GitHub part keeps of
 // its last poll, as JSON.
 type pollRow struct {
-	bun.BaseModel `bun:"table:github_poll"`
+	bun.BaseModel `bun:"table:github_polls"`
 
 	Name  string `bun:",pk"`
 	Value string
@@ -93,7 +93,7 @@ func Seen(ctx context.Context, db bun.IDB) (map[string]string, error) {
 	return seen, nil
 }
 
-// decodedRow decodes the row name of github_poll into v, leaving v as it is
+// decodedRow decodes the row name of github_polls into v, leaving v as it is
 // when there is none.
 func decodedRow(ctx context.Context, db bun.IDB, name string, v any) error {
 	var texts []string
