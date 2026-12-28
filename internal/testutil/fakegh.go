@@ -8,8 +8,9 @@ package testutil
 // when the token is empty or not set, it fails as gh does without a login.
 // FAKE_GH_TOKEN may hold several tokens, separated by spaces: each call
 // prints the next one, counted by the lines in gh.log, and the last one
-// stays.
+// stays. Without WORK it fails at once, like the other fakes.
 const FakeGh = `#!/bin/sh
+[ -n "$WORK" ] || exit 99
 printf '%s GH_HOST=%s\n' "$*" "$GH_HOST" >> "$WORK/gh.log"
 case " $FAKE_GH_HOSTS " in
 *" * "* | *" ${GH_HOST:-none} "*) ;;
