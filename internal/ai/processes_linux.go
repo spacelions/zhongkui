@@ -31,7 +31,9 @@ func listProcesses() ([]processInfo, error) {
 	return listProcessesFrom(procRoot)
 }
 
-// sameBoot reports whether startTime carries this Linux boot's boot_id.
+// sameBoot reports whether startTime carries this Linux boot's boot_id. A
+// malformed startTime returns an error so corrupted state never looks like a
+// pre-boot process.
 func sameBoot(startTime string) (bool, error) {
 	return sameBootFrom(procRoot, startTime)
 }
@@ -42,13 +44,22 @@ func sameBootFrom(procDir, startTime string) (bool, error) {
 		return false, err
 	}
 	bootID, err := readBootID(root)
-	same := err == nil && sameBootLinux(startTime, bootID)
+	var same bool
+	if err == nil {
+		same, err = sameBootLinux(startTime, bootID)
+	}
 	return same, errors.Join(err, root.Close())
 }
 
-func sameBootLinux(startTime, bootID string) bool {
+func sameBootLinux(startTime, bootID string) (bool, error) {
 	prefix, ticks, ok := strings.Cut(startTime, ":")
-	return ok && prefix == bootID && ticks != ""
+	if !ok || prefix == "" {
+		return false, fmt.Errorf("malformed process start time %q", startTime)
+	}
+	if _, err := strconv.ParseUint(ticks, 10, 64); err != nil {
+		return false, fmt.Errorf("malformed process start time %q", startTime)
+	}
+	return prefix == bootID, nil
 }
 
 // readProcessFrom reads one process entry from procDir via os.OpenRoot.

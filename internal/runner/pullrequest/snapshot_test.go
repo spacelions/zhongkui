@@ -79,9 +79,32 @@ func TestBuildFactsAllStates(t *testing.T) {
 		}
 	}
 
-	// Happy path: attempts, reviews, linked issue, rules and settings.
+	// Happy path: attempts, reviews, linked issue, rules, settings and runs.
+	validResult := `{"form":"zk review","version":1,"verdict":"changes needed",` +
+		`"must_change":[{"title":"fix","body":"x"}],"earlier":[],` +
+		`"security_review":{"needed":"yes","why":"touches auth"},` +
+		`"text":"body"}`
+	storedRuns := []store.Run{
+		{
+			ID: "r1", Repository: "o/r", Number: 1,
+			Role: assemblepullrequest.StepReview, Vendor: "gemini", Round: 1,
+			HeadSHA: strings.Repeat("b", 40), State: store.RunCompleted,
+			Verdict: "changes needed", ResultJSON: validResult,
+		},
+		{
+			ID: "r2", Repository: "o/r", Number: 1,
+			Role: assemblepullrequest.StepReview, Vendor: "gemini", Round: 2,
+			HeadSHA: strings.Repeat("b", 40), State: store.RunFailed,
+			ResultJSON: "{bad",
+		},
+		{
+			ID: "r3", Repository: "o/r", Number: 1,
+			Role: assemblepullrequest.StepReview, Vendor: "gemini", Round: 3,
+			HeadSHA: strings.Repeat("b", 40), State: store.RunRunning,
+		},
+	}
 	facts, err := buildFacts(
-		baseSnap(), "o/r", 1, assemblepullrequest.DiffFact{},
+		baseSnap(), "o/r", 1, storedRuns, assemblepullrequest.DiffFact{},
 	)
 	if err != nil || !facts.Followed || !facts.GitHubLook.Current ||
 		!facts.LinearLook.Current || facts.Fork.Presence != assemble.Known ||
@@ -89,7 +112,10 @@ func TestBuildFactsAllStates(t *testing.T) {
 		len(facts.Reviews) != 2 || facts.Reviews[0].CommitOID == "" ||
 		facts.Reviews[1].CommitOID != "" ||
 		facts.Issue.Presence != assemble.Known ||
-		facts.Rules != assemble.Known || len(facts.RequiredChecks) != 1 {
+		facts.Rules != assemble.Known || len(facts.RequiredChecks) != 1 ||
+		len(facts.Runs) != 3 || facts.Runs[0].FindingCount != 1 ||
+		facts.Runs[0].SecuritySignal != assemblepullrequest.SignalYes ||
+		facts.Runs[0].SecurityReason != "touches auth" {
 		t.Fatalf("happy facts = %+v, err = %v", facts, err)
 	}
 
@@ -97,7 +123,7 @@ func TestBuildFactsAllStates(t *testing.T) {
 	restarted := baseSnap()
 	restarted.State.Service.Started = t0.Add(time.Minute)
 	facts, err = buildFacts(
-		restarted, "o/r", 1, assemblepullrequest.DiffFact{},
+		restarted, "o/r", 1, nil, assemblepullrequest.DiffFact{},
 	)
 	if err != nil || facts.GitHubLook.Current || facts.LinearLook.Current {
 		t.Fatalf("stale service looks treated as current: %+v, %v", facts, err)
@@ -107,7 +133,7 @@ func TestBuildFactsAllStates(t *testing.T) {
 	miss := baseSnap()
 	miss.Found = false
 	miss.PullRequest = github.PullRequest{}
-	facts, err = buildFacts(miss, "o/r", 2, assemblepullrequest.DiffFact{})
+	facts, err = buildFacts(miss, "o/r", 2, nil, assemblepullrequest.DiffFact{})
 	if err != nil || !facts.Removed || facts.Repository != "o/r" {
 		t.Fatalf("missing pull request = %+v, %v", facts, err)
 	}
@@ -116,7 +142,7 @@ func TestBuildFactsAllStates(t *testing.T) {
 	legacy.PullRequest.IsCrossRepository = nil
 	legacy.PullRequest.Commits.Nodes = nil
 	legacy.State.GitHub.Main = nil
-	facts, err = buildFacts(legacy, "o/r", 1, assemblepullrequest.DiffFact{})
+	facts, err = buildFacts(legacy, "o/r", 1, nil, assemblepullrequest.DiffFact{})
 	if err != nil || !assemblepullrequest.IsLegacy(facts) ||
 		facts.CheckAttempts != nil {
 		t.Fatalf("legacy = %+v, %v", facts, err)
@@ -127,7 +153,7 @@ func TestBuildFactsAllStates(t *testing.T) {
 		"o/r": json.RawMessage(`{}`),
 	}
 	facts, err = buildFacts(
-		emptyMain, "o/r", 1, assemblepullrequest.DiffFact{},
+		emptyMain, "o/r", 1, nil, assemblepullrequest.DiffFact{},
 	)
 	if err != nil || facts.MainSHA != "" {
 		t.Fatalf("empty main = %+v, %v", facts, err)
@@ -138,7 +164,7 @@ func TestBuildFactsAllStates(t *testing.T) {
 		"o/r": json.RawMessage(`"bad"`),
 	}
 	if _, err := buildFacts(
-		corruptMain, "o/r", 1, assemblepullrequest.DiffFact{},
+		corruptMain, "o/r", 1, nil, assemblepullrequest.DiffFact{},
 	); err == nil {
 		t.Error("expected error on corrupt stored main JSON")
 	}
@@ -147,7 +173,7 @@ func TestBuildFactsAllStates(t *testing.T) {
 	nodes := staleCommit.PullRequest.Commits.Nodes
 	nodes[len(nodes)-1].Commit.OID = strings.Repeat("c", 40)
 	facts, err = buildFacts(
-		staleCommit, "o/r", 1, assemblepullrequest.DiffFact{},
+		staleCommit, "o/r", 1, nil, assemblepullrequest.DiffFact{},
 	)
 	if err != nil || facts.CheckAttempts != nil {
 		t.Fatalf("stale commit checks = %+v, %v", facts.CheckAttempts, err)
@@ -201,7 +227,7 @@ func TestBuildFactsSettingsRulesAndIssues(t *testing.T) {
 				Repository: github.Repository{NameWithOwner: "o/r"},
 			},
 		}
-		facts, err := buildFacts(snap, "o/r", 1, assemblepullrequest.DiffFact{})
+		facts, err := buildFacts(snap, "o/r", 1, nil, assemblepullrequest.DiffFact{})
 		if err != nil || facts.Settings.Presence != tc.wantSet ||
 			facts.Rules != tc.wantRule || facts.RulesTruncated != tc.wantCut {
 			t.Errorf("%s: got %+v, %v", tc.name, facts, err)
@@ -234,6 +260,18 @@ func TestBuildFactsSettingsRulesAndIssues(t *testing.T) {
 	}
 	if !slices.Equal(got.TruncatedLists, wantCut) {
 		t.Errorf("truncated = %v, want %v", got.TruncatedLists, wantCut)
+	}
+	// matchSnapIssues matches case-insensitively and ignores [SPA-0].
+	allIssues := []linear.Issue{
+		{ID: "1", Identifier: "SPA-9"},
+		{ID: "2", Identifier: "SPA-10"},
+	}
+	if m := matchSnapIssues("feat[spa-9]: ok", allIssues); len(m) != 1 ||
+		m[0].ID != "1" {
+		t.Errorf("matchSnapIssues(spa-9) = %+v", m)
+	}
+	if m := matchSnapIssues("feat[SPA-0]: none", allIssues); m != nil {
+		t.Errorf("matchSnapIssues([SPA-0]) = %+v", m)
 	}
 }
 

@@ -162,8 +162,8 @@ func Launch(
 // IsAlive reports whether id matches a live OS process.
 func IsAlive(id ProcessIdentity) (bool, error) { return ai.IsAlive(id) }
 
-// StopRun terminates any remaining verified processes of id before a run slot
-// is freed.
+// StopRun terminates any remaining verified processes of id before settling a
+// run.
 func StopRun(ctx context.Context, id ProcessIdentity) (StopResult, error) {
 	return ai.Stop(ctx, id)
 }

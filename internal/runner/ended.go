@@ -1,8 +1,7 @@
-// Pure settlement rules and global concurrency helpers for running AI steps:
-// enforces confirmed gate bypass, cancellation and the one-hour limit,
-// distinguishes a timely exit observed late from a timeout, checks vendor
-// output and gate policy readability, validates the result form, and counts
-// live runs globally across zk's store.
+// Pure settlement rules for running AI steps: enforces confirmed gate bypass,
+// cancellation and the one-hour limit, distinguishes a timely exit observed
+// late from a timeout, checks vendor output and gate policy readability, and
+// validates the result form.
 
 package runner
 
@@ -13,27 +12,10 @@ import (
 	"time"
 
 	"github.com/spacelions/zhongkui/internal/check/form"
-	"github.com/spacelions/zhongkui/internal/store"
 )
 
-const (
-	// RunTimeout is the fixed 1-hour wall-clock limit enforced by the service.
-	RunTimeout = time.Hour
-	// MaxConcurrentRuns is the global limit on live AI runs executing at once.
-	MaxConcurrentRuns = 10
-)
-
-// LiveRunCount returns how many runs across zk's store currently occupy a live
-// AI execution slot (state running).
-func LiveRunCount(runs []store.Run) int {
-	n := 0
-	for _, r := range runs {
-		if r.State == store.RunRunning {
-			n++
-		}
-	}
-	return n
-}
+// RunTimeout is the fixed 1-hour wall-clock limit enforced by the service.
+const RunTimeout = time.Hour
 
 // EndOutcome is the pure lifecycle classification for a running attempt.
 type EndOutcome string
@@ -147,11 +129,11 @@ func classifyExited(in EndedInput) EndedDecision {
 	if reason, failed := vendorFailure(in); failed {
 		return fail(reason, false)
 	}
+	if in.FormError != "" {
+		return fail(in.FormError, false)
+	}
 	if !in.ResultPresent || len(bytes.TrimSpace(in.ResultBytes)) == 0 {
 		return fail("AI program produced no result form", false)
-	}
-	if in.FormError != "" {
-		return fail("run gate policy unreadable: "+in.FormError, false)
 	}
 	res, err := form.Validate(in.FormSpec, in.ResultBytes)
 	if err != nil {

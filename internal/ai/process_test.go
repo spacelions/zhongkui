@@ -356,13 +356,25 @@ func TestStopGracefulStubbornDescendantsAndIsolation(t *testing.T) {
 
 	// Reused-PID simulation: right PID and SID, WRONG StartTime -> ZERO signal
 	// (both via Stop's boot guard and same-boot seedOwned identity check).
+	preBoot := "0.000001"
+	if strings.Contains(visitorID.StartTime, ":") {
+		preBoot = "old-boot:1"
+	}
 	reusedID := ProcessIdentity{
 		PID: visitorID.PID, SessionID: visitorID.SessionID,
-		StartTime: "0.000001",
+		StartTime: preBoot,
 	}
 	res, err := Stop(t.Context(), reusedID)
 	if err != nil || res.Matched || !res.Stopped {
 		t.Fatalf("Stop(reusedID): res=%+v err=%v", res, err)
+	}
+	// Corrupted StartTime fails Stop explicitly instead of reporting Stopped.
+	corruptID := ProcessIdentity{
+		PID: visitorID.PID, SessionID: visitorID.SessionID,
+		StartTime: "corrupt-start-time",
+	}
+	if cRes, cErr := Stop(t.Context(), corruptID); cErr == nil || cRes.Stopped {
+		t.Fatalf("Stop(corruptID): res=%+v err=%v", cRes, cErr)
 	}
 	sameBootReused := ProcessIdentity{
 		PID: visitorID.PID, SessionID: visitorID.SessionID,

@@ -41,30 +41,37 @@ func TestDarwinProcessReaders(t *testing.T) {
 		t.Error("vanished PID returned ok=true")
 	}
 
-	// sameBoot accepts self and rejects pre-boot or malformed timestamps.
+	// sameBoot accepts self, rejects pre-boot, and errors on malformed input.
 	if same, err := sameBoot(self.StartTime); err != nil || !same {
 		t.Fatalf("sameBoot(self): same=%v err=%v", same, err)
 	}
 	if same, err := sameBoot("1.000000"); err != nil || same {
 		t.Fatalf("sameBoot(epoch): same=%v err=%v", same, err)
 	}
+	if same, err := sameBoot("corrupt"); err == nil || same {
+		t.Fatalf("sameBoot(corrupt): same=%v err=%v", same, err)
+	}
 	boot := unix.Timeval{Sec: 1000, Usec: 500}
 	for _, tc := range []struct {
-		raw  string
-		want bool
+		raw     string
+		want    bool
+		wantErr bool
 	}{
-		{"", false},
-		{"1000", false},
-		{"bad.500", false},
-		{"1000.-1", false},
-		{"999.999999", false},
-		{"1000.499", false},
-		{"1000.500", true},
-		{"1000.501", true},
-		{"1001.000000", true},
+		{"", false, true},
+		{"1000", false, true},
+		{"bad.500", false, true},
+		{"-5.0", false, true},
+		{"1000.-1", false, true},
+		{"999.999999", false, false},
+		{"1000.499", false, false},
+		{"1000.500", true, false},
+		{"1000.501", true, false},
+		{"1001.000000", true, false},
 	} {
-		if got := sameBootDarwin(tc.raw, boot); got != tc.want {
-			t.Errorf("sameBootDarwin(%q) = %v, want %v", tc.raw, got, tc.want)
+		got, err := sameBootDarwin(tc.raw, boot)
+		if (err != nil) != tc.wantErr || got != tc.want {
+			t.Errorf("sameBootDarwin(%q) = (%v, %v), want (%v, err=%v)",
+				tc.raw, got, err, tc.want, tc.wantErr)
 		}
 	}
 }

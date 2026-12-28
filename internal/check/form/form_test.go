@@ -509,3 +509,15 @@ func TestValidateFormSemanticErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestExtractVerdict(t *testing.T) {
+	if got, ok := ExtractVerdict([]byte(`{"verdict":"changes needed"}`)); !ok ||
+		got != VerdictChangesNeeded {
+		t.Errorf("ExtractVerdict(valid) = (%q, %v)", got, ok)
+	}
+	for _, raw := range []string{`{}`, `{"verdict":""}`, `{broken`} {
+		if got, ok := ExtractVerdict([]byte(raw)); ok || got != "" {
+			t.Errorf("ExtractVerdict(%q) = (%q, %v), want empty", raw, got, ok)
+		}
+	}
+}

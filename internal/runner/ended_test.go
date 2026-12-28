@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/spacelions/zhongkui/internal/check/form"
-	"github.com/spacelions/zhongkui/internal/store"
 )
 
 func validReviewFormJSON() []byte {
@@ -112,16 +111,6 @@ func TestClassifyEndPriorityAndOutcomes(t *testing.T) {
 		!got.EndedAt.Equal(cancelDone.EndedAt) {
 		t.Fatalf("cancel exited = %+v", got)
 	}
-
-	// LiveRunCount counts only running rows globally.
-	if got := LiveRunCount([]store.Run{
-		{State: store.RunRunning},
-		{State: store.RunPosting},
-		{State: store.RunCompleted},
-		{State: store.RunRunning},
-	}); got != 2 {
-		t.Fatalf("LiveRunCount = %d, want 2", got)
-	}
 }
 
 func TestClassifyEndFailureModes(t *testing.T) {
@@ -210,8 +199,18 @@ func TestClassifyEndFailureModes(t *testing.T) {
 			"no result form", false,
 		},
 		{
+			"form error without result",
+			func(in *EndedInput) {
+				in.ResultPresent = false
+				in.FormError = "reading result.json: permission denied"
+			},
+			"reading result.json: permission denied", false,
+		},
+		{
 			"unreadable gate policy",
-			func(in *EndedInput) { in.FormError = "gate.json missing" },
+			func(in *EndedInput) {
+				in.FormError = "run gate policy unreadable: gate.json missing"
+			},
 			"run gate policy unreadable: gate.json missing", false,
 		},
 		{

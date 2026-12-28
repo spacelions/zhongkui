@@ -2,7 +2,7 @@
 // process liveness, exit record, vendor output envelope, gate policy and
 // handed-in result file through internal/ai and the registered Vendors,
 // settles outcomes through ClassifyEnd, and stops verified sessions before
-// freeing slots while preserving late outputs.
+// settling a run while preserving late outputs.
 
 package runner
 
@@ -60,7 +60,8 @@ func readObservationWith(
 		obs.EndedError = eErr.Error()
 	}
 	structured := readOutputArtifact(v, in.OutputDir, &obs)
-	readRunFiles(in.RunID, in.RunDir, &obs)
+	readRunFiles(in.Vendor, in.RunID, in.RunDir, &obs)
+	checkStructuredConflict(&obs, structured)
 	if !obs.ResultPresent && len(structured) > 0 {
 		obs.ResultPresent, obs.ResultBytes = true, structured
 	}
@@ -86,26 +87,59 @@ func readOutputArtifact(
 	return out.StructuredOutput
 }
 
-func readRunFiles(runID, runDir string, obs *Observation) {
+func readRunFiles(vendor, runID, runDir string, obs *Observation) {
 	if runDir == "" {
-		obs.FormError = "run directory is empty"
+		obs.FormError = "run gate policy unreadable: run directory is empty"
 		return
 	}
 	pol, pErr := loadGatePolicy(filepath.Join(runDir, "gate.json"))
 	switch {
 	case pErr != nil:
-		obs.FormError = pErr.Error()
+		obs.FormError = "run gate policy unreadable: " + pErr.Error()
 	case pol.RunID != runID:
 		obs.FormError = fmt.Sprintf(
-			"gate policy run_id %q does not match %q", pol.RunID, runID,
+			"run gate policy unreadable: run_id %q does not match %q",
+			pol.RunID, runID,
+		)
+	case pol.Vendor != vendor:
+		obs.FormError = fmt.Sprintf(
+			"run gate policy unreadable: vendor %q does not match %q",
+			pol.Vendor, vendor,
 		)
 	default:
 		obs.FormSpec = pol.Form
 	}
-	if raw, hasRes, rErr := readRootFileOptional(
+	raw, hasRes, rErr := readRootFileOptional(
 		runDir, "result.json", maxRunResultBytes,
-	); hasRes && rErr == nil {
+	)
+	if rErr != nil {
+		obs.FormError = cmp.Or(
+			obs.FormError, "reading result.json: "+rErr.Error(),
+		)
+	} else if hasRes {
 		obs.ResultPresent, obs.ResultBytes = true, raw
+	}
+}
+
+func checkStructuredConflict(obs *Observation, structured []byte) {
+	if !obs.ResultPresent || len(structured) == 0 || obs.FormError != "" {
+		return
+	}
+	resFile, err := form.Validate(obs.FormSpec, obs.ResultBytes)
+	if err != nil {
+		return
+	}
+	var otherVerdict string
+	if resOut, err := form.Validate(obs.FormSpec, structured); err == nil {
+		otherVerdict = resOut.Verdict
+	} else if v, ok := form.ExtractVerdict(structured); ok {
+		otherVerdict = v
+	}
+	if otherVerdict != "" && otherVerdict != resFile.Verdict {
+		obs.FormError = fmt.Sprintf(
+			"result.json verdict %q disagrees with structured output %q",
+			resFile.Verdict, otherVerdict,
+		)
 	}
 }
 
@@ -132,7 +166,7 @@ type ObserveInput struct {
 }
 
 // ObserveAndSettle reads a running step's liveness and artifacts, stops any
-// verified processes before freeing the slot, and re-observes on stop so late
+// verified processes before settling the run, and re-observes on stop so late
 // outputs are preserved.
 func ObserveAndSettle(
 	ctx context.Context, vendors Vendors, in ObserveInput,

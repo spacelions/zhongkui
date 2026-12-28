@@ -65,6 +65,9 @@ func TestLinuxRealProcReaders(t *testing.T) {
 	if same, err := sameBoot("old-boot:1"); err != nil || same {
 		t.Fatalf("sameBoot(old): same=%v err=%v", same, err)
 	}
+	if same, err := sameBoot("corrupt"); err == nil || same {
+		t.Fatalf("sameBoot(corrupt): same=%v err=%v", same, err)
+	}
 }
 
 func TestLinuxSyntheticProc(t *testing.T) {
@@ -121,8 +124,12 @@ func TestLinuxSyntheticProc(t *testing.T) {
 	if same, err := sameBootFrom(fake, "other-boot:123"); err != nil || same {
 		t.Errorf("sameBootFrom(mismatch): same=%v err=%v", same, err)
 	}
-	if same, err := sameBootFrom(fake, "boot-uuid-1:"); err != nil || same {
-		t.Errorf("sameBootFrom(empty ticks): same=%v err=%v", same, err)
+	for _, bad := range []string{
+		"", "no-colon", ":123", "boot-uuid-1:", "garbage:xyz", "boot-uuid-1:-1",
+	} {
+		if same, err := sameBootFrom(fake, bad); err == nil || same {
+			t.Errorf("sameBootFrom(%q): same=%v err=%v", bad, same, err)
+		}
 	}
 	emptyBoot := t.TempDir()
 	if _, _, err := readProcessFrom(emptyBoot, 1); err == nil {

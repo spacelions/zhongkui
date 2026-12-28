@@ -401,7 +401,7 @@ func TestShowProjectsReviewLines(t *testing.T) {
 	f, _ := flow(t, home)
 	view, err := f.Show(t.Context())
 	if err != nil || len(view.ReviewLines["o/r#1"]) != 1 ||
-		view.ReviewLines["o/r#1"][0].Reason != "waiting for a place" {
+		view.ReviewLines["o/r#1"][0].Reason != "waiting to start" {
 		t.Fatalf("Show ReviewLines = %+v, err = %v", view.ReviewLines, err)
 	}
 }

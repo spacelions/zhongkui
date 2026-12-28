@@ -279,3 +279,15 @@ func validateText(spec Spec, verdict, text string) error {
 	}
 	return nil
 }
+
+// ExtractVerdict reads a non-empty verdict string from raw JSON without
+// requiring the full review form to pass validation.
+func ExtractVerdict(raw []byte) (string, bool) {
+	var partial struct {
+		Verdict string `json:"verdict"`
+	}
+	if json.Unmarshal(raw, &partial) != nil || partial.Verdict == "" {
+		return "", false
+	}
+	return partial.Verdict, true
+}

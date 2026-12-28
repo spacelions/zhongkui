@@ -89,7 +89,7 @@ func TestProjectReviewLinesStaleHeadAndCriteria(t *testing.T) {
 		[]PullRequest{pullRequest}, []linear.Issue{issueOld},
 	)
 	if len(got["o/r#1"]) != 1 || got["o/r#1"][0].Status != LineWaiting ||
-		got["o/r#1"][0].Reason != "waiting for a place" ||
+		got["o/r#1"][0].Reason != "waiting to start" ||
 		!got["o/r#1"][0].Since.Equal(now) {
 		t.Fatalf("matching = %+v", got)
 	}
@@ -266,7 +266,7 @@ func TestProjectReviewLinesPreStepAndRoles(t *testing.T) {
 	if len(lines) != 2 || lines[0].Status != LineBlocked ||
 		lines[0].Round != 2 || lines[0].Reason != "3 failures" ||
 		lines[1].Role != assemblepullrequest.StepSecurityReview ||
-		lines[1].Round != 3 || lines[1].Reason != "waiting for a place" {
+		lines[1].Round != 3 || lines[1].Reason != "waiting to start" {
 		t.Fatalf("both roles = %+v", lines)
 	}
 }
