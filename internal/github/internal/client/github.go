@@ -1,4 +1,4 @@
-// Package github talks to GitHub over its REST and GraphQL APIs. It sends what
+// Package client talks to GitHub over its REST and GraphQL APIs. It sends what
 // the flows give it, asks what they ask, and reports what GitHub answers; it
 // decides nothing beyond telling an answer that is not whole from one that is.
 // What it asks over GraphQL are queries only: there is no code for a mutation.
@@ -45,7 +45,7 @@
 // from GitHub's JSON reply, if it has one. No redirect is followed, such as
 // the one for a repository that was renamed: the error for one wraps
 // ErrRedirect.
-package github
+package client
 
 import (
 	"bytes"

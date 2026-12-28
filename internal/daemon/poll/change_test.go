@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/spacelions/zhongkui/internal/github"
 	"github.com/spacelions/zhongkui/internal/linear"
 	"github.com/spacelions/zhongkui/internal/store"
 	"github.com/spacelions/zhongkui/internal/testutil"
@@ -51,24 +50,6 @@ func TestFrom(t *testing.T) {
 	}
 }
 
-// TestFirstLines checks that what is kept of a long text is its first two lines
-// with something in them, cut at 200 characters, not bytes.
-func TestFirstLines(t *testing.T) {
-	long := strings.Repeat("中", 199)
-	for text, want := range map[string]string{
-		"":                       "",
-		"\n \r\n":                "",
-		"one":                    "one",
-		"\r\n one \r\n\r\ntwo\n": "one\ntwo",
-		"one\ntwo\nthree":        "one\ntwo",
-		long + "文字":              long + "文",
-	} {
-		if got := firstLines(text); got != want {
-			t.Errorf("%q: %q, want %q", text, got, want)
-		}
-	}
-}
-
 // TestLongText checks that of a long text its first lines are kept in the new
 // value, after what else it has, and that the other values are kept whole.
 func TestLongText(t *testing.T) {
@@ -77,11 +58,17 @@ func TestLongText(t *testing.T) {
 	s := opened(t, home)
 	const text = "\n one\n\ntwo\nthree"
 	whole := strings.Repeat("a", 201) + "\nb\nc"
-	rows := githubRows([]github.Change{
-		{Item: "i", Kind: "review", New: "COMMENTED", Text: text},
-		{Item: "i", Kind: "review", New: "APPROVED", Text: "\n \n"},
-		{Item: "i", Kind: "comment", Text: text},
-	}, time.Time{})
+	rows := []store.Change{
+		{
+			Service: store.GitHub, Item: "i", Kind: "review",
+			New: "COMMENTED", Text: text,
+		},
+		{
+			Service: store.GitHub, Item: "i", Kind: "review",
+			New: "APPROVED", Text: "\n \n",
+		},
+		{Service: store.GitHub, Item: "i", Kind: "comment", Text: text},
+	}
 	rows = append(rows, linearRows([]linear.Change{
 		{Item: "i", Kind: "title", Old: whole, New: whole},
 		{Item: "i", Kind: "comment", Text: text},
@@ -160,13 +147,11 @@ func TestFirstLookAfterUpdate(t *testing.T) {
 	whole := strings.Replace(pull("1", "OPEN"), `{`,
 		`{"createdAt":"2099-01-01T00:00:00Z","comments":{"nodes":[`+
 			`{"id":"c","createdAt":"2099-01-01T00:00:00Z"}]},`, 1)
-	api := &hub{marks: []string{`{"id":"P1"}`}, pulls: []string{whole}}
+	api := &hub{marks: []string{`{"id":"P1"}`}, pullRequests: []string{whole}}
 	_, gh := served(t, api, api)
 	s := opened(t, home)
-	marks, err := gh.PullRequestMarks(t.Context(), "o/r", time.Time{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	marks := polledOnce(t, gh)
+	api.asked = nil
 	last := store.Look{
 		Answered: time.Now(), Seen: map[string]string{"P1": marks["P1"]},
 	}
@@ -197,7 +182,7 @@ func TestBrokenStoredRows(t *testing.T) {
 		`insert into pull_requests values ('o/r', 1, 'merged', 'no JSON')`)
 	linAPI := testutil.NewFakeAPI(200, titled)
 	api := &hub{
-		marks: []string{`{"id":"P1"}`}, pulls: []string{pull("1", "OPEN")},
+		marks: []string{`{"id":"P1"}`}, pullRequests: []string{pull("1", "OPEN")},
 	}
 	lin, gh := served(t, linAPI, api)
 	s := opened(t, home)

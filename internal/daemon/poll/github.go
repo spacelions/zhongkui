@@ -1,29 +1,25 @@
-// This file polls GitHub for open and changed pull requests and main branch
-// metadata across all followed repositories, and converts GitHub's answers
-// and pull request changes into rows for zk's database.
+// This file polls GitHub for the followed repositories through the GitHub
+// part's PollCommand, which asks GitHub, compares and returns what to keep;
+// this file only tells it what is followed and since when.
 
 package poll
 
 import (
 	"cmp"
 	"context"
-	"encoding/json"
-	"errors"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/spacelions/zhongkui/internal/github"
 	"github.com/spacelions/zhongkui/internal/store"
 )
 
-// NewGitHub returns a polling loop that asks GitHub through client.
-func NewGitHub(client github.Client, o Options) *Loop {
-	return newLoop(githubSide(client), o)
+// NewGitHub returns a polling loop that polls GitHub through command.
+func NewGitHub(command github.PollCommand, o Options) *Loop {
+	return newLoop(githubSide(command), o)
 }
 
-// githubSide is GitHub, as a loop asks it.
-func githubSide(client github.Client) side {
+func githubSide(command github.PollCommand) side {
 	return side{
 		name: store.GitHub, title: "GitHub", interval: GitHubInterval,
 		last: func(s store.State) store.Look { return s.GitHub },
@@ -31,12 +27,12 @@ func githubSide(client github.Client) side {
 		ask: func(
 			ctx context.Context, s store.Store, look, last store.Look,
 		) (got, error) {
-			return askGitHub(ctx, client, s, look, last)
+			return askGitHub(ctx, command, s, look, last)
 		},
 	}
 }
 
-// repositoryKeys returns the key of each repository in following.
+// repositoryKeys returns the followed repositories, in lower case.
 func repositoryKeys(following []store.Followed) []string {
 	keys := repositories(following)
 	for i := range keys {
@@ -45,88 +41,25 @@ func repositoryKeys(following []store.Followed) []string {
 	return keys
 }
 
-// askGitHub asks GitHub about the repositories that look follows. Its error is
-// one of the database.
+// askGitHub polls GitHub about the repositories that look follows. Its error
+// is one of reading or writing what is kept; that GitHub gave no answer is a
+// failure.
 func askGitHub(
-	ctx context.Context, client github.Client,
+	ctx context.Context, command github.PollCommand,
 	s store.Store, look, last store.Look,
 ) (got, error) {
-	names := repositories(look.Following)
-	open, err := store.ReadOpenPullRequests[github.PullRequest](ctx, s, names)
+	w := watching(look, last)
+	polled, failure, err := command.Run(ctx, s, github.Poll{
+		Repositories: repositories(look.Following), Watched: w.counted(),
+		ChangedSince: since(last), Asked: w.asked, Last: last,
+	})
 	if err != nil {
 		return got{}, err
 	}
-	w := watching(look, last)
-	var broken error
-	answer, err := client.Query(ctx, github.Look{
-		Repositories: names, Watched: w.counted(), ChangedSince: since(last),
-		Seen: last.Seen, Open: open,
-		Stored: func(
-			these []github.PullRequest,
-		) ([]github.PullRequest, error) {
-			var stored []github.PullRequest
-			stored, broken = store.ReadPullRequests[github.PullRequest](
-				ctx, s, toRows(these),
-			)
-			return stored, broken
-		},
-	})
-	if broken != nil {
-		return got{}, broken
+	if failure != nil {
+		return failed(failure)
 	}
-	if err != nil {
-		return failed(err)
-	}
-	main, err := encodeMain(answer.Main)
-	return got{answers: []store.Answer{
-		store.PullRequestAnswer(toRows(answer.PullRequests)),
-		store.ChangeAnswer(githubRows(answer.Changes, w.asked)),
-	}, seen: answer.Seen, main: main}, err
-}
-
-// encodeMain encodes each repository's main metadata that has a known SHA.
-func encodeMain(
-	main map[string]github.RepositoryMain,
-) (map[string]json.RawMessage, error) {
-	encoded := map[string]json.RawMessage{}
-	var failed error
-	for repo, m := range main {
-		if m.SHA == "" {
-			continue
-		}
-		raw, err := json.Marshal(m)
-		encoded[repo], failed = raw, errors.Join(failed, err)
-	}
-	if len(encoded) == 0 {
-		return nil, failed
-	}
-	return encoded, failed
-}
-
-// toRows returns pull requests as the database takes them.
-func toRows(pullRequests []github.PullRequest) []store.PullRequest {
-	rows := make([]store.PullRequest, 0, len(pullRequests))
-	for _, p := range pullRequests {
-		rows = append(rows, store.PullRequest{
-			Repository: p.Repository.NameWithOwner, Number: p.Number,
-			Closed: p.Closed(), Answer: p,
-		})
-	}
-	return rows
-}
-
-// githubRows returns the changes of pull requests as the database takes them,
-// noticed by the look that began at noticed.
-func githubRows(changes []github.Change, noticed time.Time) []store.Change {
-	rows := make([]store.Change, 0, len(changes))
-	for _, c := range changes {
-		rows = append(rows, store.Change{
-			Service: store.GitHub, Item: c.Item,
-			Kind: c.Kind, New: value(c.New, c.Text),
-			Who: c.Who, Happened: c.Happened, Noticed: noticed, Link: c.Link,
-		})
-	}
-	return rows
+	return got{answers: polled.Answers, seen: polled.Seen, main: polled.Main}, nil
 }
 
 // repositories returns the repositories in following, each once, whatever

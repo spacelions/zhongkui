@@ -15,6 +15,8 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/uptrace/bun/schema"
+
 	assemblepullrequest "github.com/spacelions/zhongkui/internal/assemble/pullrequest"
 	"github.com/spacelions/zhongkui/internal/github"
 	"github.com/spacelions/zhongkui/internal/linear"
@@ -70,50 +72,73 @@ func execSQL(t *testing.T, home string, statements ...string) {
 	}
 }
 
+// keptPull is a pull request as the GitHub part keeps it: GitHub's own
+// answer, in GitHub's words.
+type keptPull map[string]any
+
 func makePullRequest(
 	t *testing.T, number int, title, headSHA string,
 	created time.Time, fork bool,
-) github.PullRequest {
+) keptPull {
 	t.Helper()
-	var p github.PullRequest
-	p.ID = "P" + string(rune('0'+number))
-	p.Number, p.Title, p.State = number, title, "OPEN"
-	p.HeadRefOID, p.CreatedAt = headSHA, created
-	p.IsCrossRepository = new(fork)
-	p.Repository.NameWithOwner = "o/r"
-	commitsJSON := `{"nodes":[{"commit":{"oid":"` + headSHA +
-		`","statusCheckRollup":{"contexts":{"nodes":[` +
-		`{"name":"Lint","status":"COMPLETED","conclusion":"SUCCESS",` +
-		`"completedAt":"` + created.Format(time.RFC3339) + `","databaseId":1,` +
-		`"checkSuite":{"app":{"databaseId":15}}}]}}}}]}`
-	if err := json.Unmarshal([]byte(commitsJSON), &p.Commits); err != nil {
-		t.Fatal(err)
+	check := map[string]any{
+		"name": "Lint", "status": "COMPLETED", "conclusion": "SUCCESS",
+		"completedAt": created.Format(time.RFC3339), "databaseId": 1,
+		"checkSuite": map[string]any{"app": map[string]any{"databaseId": 15}},
 	}
-	return p
+	commit := map[string]any{
+		"oid": headSHA, "statusCheckRollup": map[string]any{
+			"contexts": map[string]any{"nodes": []any{check}},
+		},
+	}
+	return keptPull{
+		"id": "P" + string(rune('0'+number)), "number": number,
+		"title": title, "state": "OPEN", "headRefOid": headSHA,
+		"createdAt": created, "isCrossRepository": fork,
+		"repository": map[string]any{"nameWithOwner": "o/r"},
+		"commits": map[string]any{
+			"nodes": []any{map[string]any{"commit": commit}},
+		},
+	}
+}
+
+// keptPulls is the answer that keeps pull requests in the GitHub part's
+// table, as it writes them.
+func keptPulls(t *testing.T, pullRequests ...keptPull) store.Answer {
+	t.Helper()
+	queries := make([]schema.QueryAppender, 0, len(pullRequests))
+	for _, p := range pullRequests {
+		text, err := json.Marshal(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		row := map[string]any{
+			"repository": "o/r", "number": p["number"], "closed": "",
+			"pull_request": string(text),
+		}
+		queries = append(queries, store.Queries().NewInsert().Model(&row).
+			TableExpr("pull_requests").
+			On("CONFLICT (repository, number) DO UPDATE").
+			Set("closed = excluded.closed").
+			Set("pull_request = excluded.pull_request"))
+	}
+	return store.Does(queries...)
 }
 
 func seedRepo(
-	t *testing.T, s store.Store, mainSHA string, pulls ...github.PullRequest,
+	t *testing.T, s store.Store, mainSHA string, pullRequests ...keptPull,
 ) {
 	t.Helper()
 	ctx := t.Context()
 	now := time.Now().UTC().Round(0)
 	followed := []store.Followed{{Repository: "o/r", Project: "p1", Name: "one"}}
-	rawMain, err := json.Marshal(github.RepositoryMain{
-		SHA:            mainSHA,
-		SettingsStatus: github.SettingsPresent,
-		SettingsText:   testConfig,
-		RulesStatus:    github.RulesKnown,
-		RequiredChecks: []github.RequiredCheck{{Name: "Lint", AppID: 15}},
+	rawMain, err := json.Marshal(map[string]any{
+		"sha": mainSHA, "settingsStatus": "present",
+		"settingsText": testConfig, "rulesStatus": "known",
+		"requiredChecks": []map[string]any{{"name": "Lint", "appId": 15}},
 	})
 	if err != nil {
 		t.Fatal(err)
-	}
-	rows := make([]store.PullRequest, 0, len(pulls))
-	for _, p := range pulls {
-		rows = append(rows, store.PullRequest{
-			Repository: p.Repository.NameWithOwner, Number: p.Number, Answer: p,
-		})
 	}
 	err = errors.Join(
 		s.Started(ctx, store.Service{PID: 1, Version: "v1", Started: now}),
@@ -123,8 +148,8 @@ func seedRepo(
 		}),
 		s.KeepLook(ctx, store.GitHub, store.Look{
 			Service: now, Following: followed, Asked: now, Answered: now,
-			Main: map[string]json.RawMessage{"o/r": rawMain},
-		}, store.PullRequestAnswer(rows)),
+			Main: keptMain(string(rawMain)),
+		}, keptPulls(t, pullRequests...)),
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -146,15 +171,18 @@ func TestWorkerOldestFirstAndStableWaitSince(t *testing.T) {
 	// Insert #2 (newer) and #1 (older) plus a legacy row without fork.
 	older := makePullRequest(t, 1, "feat[SPA-0]: older", head1, t1, false)
 	newer := makePullRequest(t, 2, "feat[SPA-0]: newer", head2, t2, false)
-	legacy := github.PullRequest{
-		ID: "P3", Number: 3, Title: "feat[SPA-0]: legacy", State: "OPEN",
-		Repository: github.Repository{NameWithOwner: "o/r"},
+	legacy := keptPull{
+		"id": "P3", "number": 3, "title": "feat[SPA-0]: legacy",
+		"state": "OPEN", "repository": map[string]any{"nameWithOwner": "o/r"},
 	}
 	seedRepo(t, s, mainSHA, newer, older, legacy)
 	// Record a fetch failure for closed #99 so failure pruning runs.
 	var logBuf bytes.Buffer
 	wake := make(chan struct{}, 1)
-	w := NewWorker(s, home, slog.New(slog.NewTextHandler(&logBuf, nil)), wake)
+	w := NewWorker(
+		s, github.NewPullRequestsQuery(), home,
+		slog.New(slog.NewTextHandler(&logBuf, nil)), wake,
+	)
 	w.diffs.failures["o/r#99"] = diffFailure{mainSHA: mainSHA, headSHA: head1}
 
 	// First sweep visits #1 before #2 and drops legacy #3.
@@ -196,7 +224,8 @@ func TestWorkerOldestFirstAndStableWaitSince(t *testing.T) {
 	// restart) preserves WaitSince verbatim instead of overwriting it with an
 	// interim "need diff" record.
 	restarted := NewWorker(
-		s, home, slog.New(slog.NewTextHandler(&logBuf, nil)), wake,
+		s, github.NewPullRequestsQuery(), home,
+		slog.New(slog.NewTextHandler(&logBuf, nil)), wake,
 	)
 	if _, err := restarted.sweep(t.Context()); err != nil {
 		t.Fatal(err)
@@ -241,9 +270,7 @@ func TestWorkerPreemptAndRereadDuringFetch(t *testing.T) {
 						Following: cur.Following,
 						Answered:  time.Now().UTC().Round(0),
 						Main:      cur.GitHub.Main,
-					}, store.PullRequestAnswer([]store.PullRequest{{
-						Repository: "o/r", Number: 1, Answer: updated,
-					}}))
+					}, keptPulls(t, updated))
 				}
 				updateErr <- err
 				_ = os.WriteFile(release, []byte("go"), 0o600)
@@ -255,7 +282,10 @@ func TestWorkerPreemptAndRereadDuringFetch(t *testing.T) {
 
 	wake := make(chan struct{}, 1)
 	var logBuf bytes.Buffer
-	w := NewWorker(s, home, slog.New(slog.NewTextHandler(&logBuf, nil)), wake)
+	w := NewWorker(
+		s, github.NewPullRequestsQuery(), home,
+		slog.New(slog.NewTextHandler(&logBuf, nil)), wake,
+	)
 	if _, err := w.sweep(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -285,9 +315,7 @@ func TestWorkerPreemptAndRereadDuringFetch(t *testing.T) {
 		Following: curState.Following,
 		Answered:  time.Now().UTC().Round(0),
 		Main:      curState.GitHub.Main,
-	}, store.PullRequestAnswer([]store.PullRequest{{
-		Repository: "o/r", Number: 1, Answer: reverted,
-	}}))
+	}, keptPulls(t, reverted))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -336,7 +364,10 @@ func TestWorkerEarlyBreakOnWakeAfterFetch(t *testing.T) {
 
 	wake := make(chan struct{}, 1)
 	var logBuf bytes.Buffer
-	w := NewWorker(s, home, slog.New(slog.NewTextHandler(&logBuf, nil)), wake)
+	w := NewWorker(
+		s, github.NewPullRequestsQuery(), home,
+		slog.New(slog.NewTextHandler(&logBuf, nil)), wake,
+	)
 	go func() {
 		for {
 			if _, err := os.Stat(ready); err == nil {
@@ -375,7 +406,10 @@ func TestWorkerBackoffRetryWithSynctest(t *testing.T) {
 	// Verify 5-minute backoff for #1 does not block sibling #2.
 	wake := make(chan struct{}, 1)
 	var logBuf bytes.Buffer
-	w := NewWorker(s, home, slog.New(slog.NewTextHandler(&logBuf, nil)), wake)
+	w := NewWorker(
+		s, github.NewPullRequestsQuery(), home,
+		slog.New(slog.NewTextHandler(&logBuf, nil)), wake,
+	)
 	due, err := w.sweep(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -434,7 +468,10 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 	s := openTestStore(t, home)
 	var logBuf bytes.Buffer
 	wake := make(chan struct{}, 1)
-	w := NewWorker(s, home, slog.New(slog.NewTextHandler(&logBuf, nil)), wake)
+	w := NewWorker(
+		s, github.NewPullRequestsQuery(), home,
+		slog.New(slog.NewTextHandler(&logBuf, nil)), wake,
+	)
 
 	// Sweep on empty DB succeeds and skips KeepReviews.
 	if _, err := w.sweep(t.Context()); err != nil {
@@ -469,7 +506,10 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 		t, 1, "feat[SPA-0]: hang", headC, time.Now(), false,
 	)
 	seedRepo(t, sC, mainC, hangingPull)
-	wC := NewWorker(sC, homeC, slog.New(slog.NewTextHandler(&logBuf, nil)), wake)
+	wC := NewWorker(
+		sC, github.NewPullRequestsQuery(), homeC,
+		slog.New(slog.NewTextHandler(&logBuf, nil)), wake,
+	)
 	cctx, ccancel := context.WithCancel(t.Context())
 	go func() {
 		for {
@@ -526,7 +566,7 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := store.ReserveRun[linear.Issue, github.PullRequest](
-		t.Context(), sU,
+		t.Context(), sU, github.NewPullRequestsQuery().Open,
 		func(store.Snapshot[linear.Issue, github.PullRequest]) (
 			store.Run, bool, error,
 		) {
@@ -541,7 +581,10 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 	); err != nil {
 		t.Fatal(err)
 	}
-	wU := NewWorker(sU, homeU, slog.New(slog.NewTextHandler(&logBuf, nil)), wake)
+	wU := NewWorker(
+		sU, github.NewPullRequestsQuery(), homeU,
+		slog.New(slog.NewTextHandler(&logBuf, nil)), wake,
+	)
 	candsU, _, err := wU.refreshDecisions(t.Context())
 	hasStop := len(candsU) == 1 && slices.ContainsFunc(
 		candsU[0].Decision.Actions,
@@ -591,7 +634,10 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 	})
 	execSQL(t, home2,
 		`insert into pull_requests values ('o/r', 1, '', 'not JSON')`)
-	w2 := NewWorker(s2, home2, slog.New(slog.NewTextHandler(&logBuf, nil)), wake)
+	w2 := NewWorker(
+		s2, github.NewPullRequestsQuery(), home2,
+		slog.New(slog.NewTextHandler(&logBuf, nil)), wake,
+	)
 	if _, err := w2.sweep(t.Context()); err == nil {
 		t.Error("expected ReadSnapshot error")
 	}
@@ -600,7 +646,10 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 	home3 := t.TempDir()
 	s3 := openTestStore(t, home3)
 	execSQL(t, home3, `drop table pull_requests`)
-	w3 := NewWorker(s3, home3, slog.New(slog.NewTextHandler(&logBuf, nil)), wake)
+	w3 := NewWorker(
+		s3, github.NewPullRequestsQuery(), home3,
+		slog.New(slog.NewTextHandler(&logBuf, nil)), wake,
+	)
 	if err := w3.acquireDiff(t.Context(), Candidate{
 		Repository: "o/r", Number: 1, Key: "o/r#1",
 	}); err == nil {

@@ -1,4 +1,4 @@
-package github
+package client
 
 import (
 	"cmp"
@@ -43,13 +43,13 @@ type diff struct {
 	changes []Change
 }
 
-// changesOf returns what changed in pulls since they were stored as stored.
+// changesOf returns what changed in pullRequests since they were stored.
 // watched is as in Look. A row without the time of its opening was written by a
 // zk that did not keep what this compares, and counts as none. A pull request
 // that GitHub no longer returns is its stored self with zk's own state, and
 // gives no change.
 func changesOf(
-	stored, pulls []PullRequest, watched map[string]Watch,
+	stored, pullRequests []PullRequest, watched map[string]Watch,
 ) []Change {
 	before := map[string]*PullRequest{}
 	for _, p := range stored {
@@ -58,7 +58,7 @@ func changesOf(
 		}
 	}
 	var changes []Change
-	for _, p := range pulls {
+	for _, p := range pullRequests {
 		watch, ok := watched[strings.ToLower(p.Repository.NameWithOwner)]
 		if !ok {
 			continue

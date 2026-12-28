@@ -1,4 +1,4 @@
-package github
+package client
 
 import (
 	"encoding/json"
@@ -51,10 +51,10 @@ func said(changes []Change) []string {
 	return all
 }
 
-// pulls returns the changes of a pull request of o/r, stored as was or not at
-// all when was is "", that GitHub answers as is. The changes of o/r are written
-// down since from.
-func pulls(t *testing.T, was, is string) []string {
+// changedPullRequests returns the changes of a pull request of o/r, stored
+// as was or not at all when was is "", that GitHub answers as is. The changes
+// of o/r are written down since from.
+func changedPullRequests(t *testing.T, was, is string) []string {
 	t.Helper()
 	whole := func(fields string) PullRequest {
 		return decode[PullRequest](t, `{"number":1,"repository":`+
@@ -187,7 +187,7 @@ func TestPullRequestRules(t *testing.T) {
 		},
 		"gone": {old, `,"createdAt":"BEFORE","state":"GONE"`, nil},
 	} {
-		got := pulls(t, c.was, c.is)
+		got := changedPullRequests(t, c.was, c.is)
 		if !slices.Equal(got, c.want) {
 			t.Errorf("%s: %q, want %q", name, got, c.want)
 		}

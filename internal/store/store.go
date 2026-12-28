@@ -56,6 +56,11 @@ type statement struct {
 	args []any
 }
 
+// Queries builds the statements that an answer carries for a table that
+// another package keeps. It is never connected: Does hands the statement to a
+// write, which runs it in its own transaction.
+func Queries() *bun.DB { return queries }
+
 // does returns the statement that runs query.
 func does(query schema.QueryAppender) statement {
 	return statement{"?", []any{query}}

@@ -58,8 +58,9 @@ var (
 )
 
 // TestMain puts the fake security, gh and launchctl first on PATH, sets up a
-// shared fake keychain and token, and installs a single thread-safe host
-// router on http.DefaultTransport so tests can run in parallel.
+// shared fake keychain and token, logs the fake gh in to every host, and
+// installs a single thread-safe host router on http.DefaultTransport so tests
+// can run in parallel.
 func TestMain(m *testing.M) {
 	os.Exit(testutil.WithFakes(func() int {
 		work, err := os.MkdirTemp("", "zk-daemon-work-")
@@ -83,6 +84,14 @@ func TestMain(m *testing.M) {
 		}
 		if err == nil {
 			err = os.Setenv("GITHUB_TOKEN", "token-for-tests")
+		}
+		// The service's GitHub client never reads GITHUB_TOKEN: it asks gh,
+		// which is logged in to every host of these tests.
+		if err == nil {
+			err = os.Setenv("FAKE_GH_HOSTS", "*")
+		}
+		if err == nil {
+			err = os.Setenv("FAKE_GH_TOKEN", "token-for-tests")
 		}
 		if err != nil {
 			_, _ = fmt.Fprintln(os.Stderr, "setting up daemon tests:", err)
@@ -160,8 +169,9 @@ func served(
 	hub := httptest.NewServer(onGitHub)
 	t.Cleanup(hub.Close)
 	return New(Options{
-		Linear: linear.New(lin.URL), GitHub: github.New(hub.URL),
-		Version: "v1", Home: home,
+		Linear: linear.New(lin.URL), Poll: github.NewPollCommand(hub.URL),
+		PullRequests: github.NewPullRequestsQuery(),
+		Version:      "v1", Home: home,
 	})
 }
 
@@ -338,9 +348,10 @@ func simulated(t *testing.T, w web) (Flow, string) {
 	home := t.TempDir()
 	apply(t, home, following)
 	return New(Options{
-		Linear:  linear.New("http://" + linHost),
-		GitHub:  github.New("http://" + hubHost),
-		Version: "v1", Home: home,
+		Linear:       linear.New("http://" + linHost),
+		Poll:         github.NewPollCommand("http://" + hubHost),
+		PullRequests: github.NewPullRequestsQuery(),
+		Version:      "v1", Home: home,
 	}), home
 }
 

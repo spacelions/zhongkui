@@ -142,27 +142,46 @@ func TestReadBack(t *testing.T) {
 	if err != nil || !slices.Equal(titles(issues), []string{"a", "b"}) {
 		t.Error("ReadIssues:", issues, err)
 	}
-	pulls, err := ReadPullRequests[answer](ctx, s, []PullRequest{
+	pullRequests, err := ReadPullRequests[answer](ctx, s, []PullRequest{
 		{Repository: "O/R", Number: 2},
 		{Repository: "o/s", Number: 1},
 		{Repository: "o/r", Number: 9},
 	})
-	if err != nil || !slices.Equal(titles(pulls), []string{"r2", "s1"}) {
-		t.Error("ReadPullRequests:", pulls, err)
+	if err != nil || !slices.Equal(titles(pullRequests), []string{"r2", "s1"}) {
+		t.Error("ReadPullRequests:", pullRequests, err)
 	}
 	// A closed database fails each read that asks it.
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
 	issues, err = ReadIssues[answer](ctx, s, nil)
-	pulls, pullsErr := ReadPullRequests[answer](ctx, s, nil)
-	if issues != nil || pulls != nil || err != nil || pullsErr != nil {
-		t.Error("with none:", issues, pulls, err, pullsErr)
+	pullRequests, pullRequestsErr := ReadPullRequests[answer](ctx, s, nil)
+	if issues != nil || pullRequests != nil || err != nil ||
+		pullRequestsErr != nil {
+		t.Error("with none:", issues, pullRequests, err, pullRequestsErr)
 	}
 	_, err = ReadIssues[answer](ctx, s, []string{"a"})
-	_, pullsErr = ReadPullRequests[answer](ctx, s,
+	_, pullRequestsErr = ReadPullRequests[answer](ctx, s,
 		[]PullRequest{{Repository: "o/r", Number: 1}})
-	if err == nil || pullsErr == nil {
+	if err == nil || pullRequestsErr == nil {
 		t.Error("read a closed database")
+	}
+}
+
+// TestFirstLines checks that what is kept of a long text is its first two lines
+// with something in them, cut at 200 characters, not bytes.
+func TestFirstLines(t *testing.T) {
+	long := strings.Repeat("中", 199)
+	for text, want := range map[string]string{
+		"":                       "",
+		"\n \r\n":                "",
+		"one":                    "one",
+		"\r\n one \r\n\r\ntwo\n": "one\ntwo",
+		"one\ntwo\nthree":        "one\ntwo",
+		long + "文字":              long + "文",
+	} {
+		if got := firstLines(text); got != want {
+			t.Errorf("%q: %q, want %q", text, got, want)
+		}
 	}
 }

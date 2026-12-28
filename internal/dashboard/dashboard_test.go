@@ -15,6 +15,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/spacelions/zhongkui/internal/github"
 	"github.com/spacelions/zhongkui/internal/linear"
 	"github.com/spacelions/zhongkui/internal/store"
 	"github.com/spacelions/zhongkui/internal/testutil"
@@ -102,6 +103,7 @@ func flow(t *testing.T, home string) (Flow, string) {
 	f := New(Options{
 		Linear: linear.New("http://127.0.0.1:9"), EnvKey: "lin_api_fake_unit",
 		Home: home, Version: testVersion, Program: program,
+		PullRequests: github.NewPullRequestsQuery(),
 	})
 	t.Cleanup(func() {
 		if err := f.Stop(context.Background()); err != nil {

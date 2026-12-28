@@ -119,7 +119,7 @@ func linearRows(changes []linear.Change, noticed time.Time) []store.Change {
 	for _, c := range changes {
 		rows = append(rows, store.Change{
 			Service: store.Linear, Item: c.Item,
-			Kind: c.Kind, Old: c.Old, New: value(c.New, c.Text),
+			Kind: c.Kind, Old: c.Old, New: c.New, Text: c.Text,
 			Who: c.Who, ThroughProgram: c.ThroughProgram,
 			Happened: c.Happened, Noticed: noticed, Link: c.Link,
 		})

@@ -22,12 +22,14 @@ import (
 func TestBuildFactsAllStates(t *testing.T) {
 	t0 := time.Date(2026, 12, 27, 10, 0, 0, 0, time.UTC)
 	followed := []store.Followed{{Repository: "o/r", Project: "p1", Name: "one"}}
-	goodMain, err := json.Marshal(github.RepositoryMain{
-		SHA:            strings.Repeat("a", 40),
-		SettingsStatus: github.SettingsPresent,
-		SettingsText:   "[roles.acceptance]\nvendor = \"gemini\"\nmodel = \"m\"\n",
-		RulesStatus:    github.RulesKnown,
-		RequiredChecks: []github.RequiredCheck{{Name: "Lint", AppID: 15}},
+	q := github.NewPullRequestsQuery()
+	// Main metadata as the GitHub part keeps it in its look record.
+	goodMain, err := json.Marshal(map[string]any{
+		"sha":            strings.Repeat("a", 40),
+		"settingsStatus": "present",
+		"settingsText":   "[roles.acceptance]\nvendor = \"gemini\"\nmodel = \"m\"\n",
+		"rulesStatus":    "known",
+		"requiredChecks": []map[string]any{{"name": "Lint", "appId": 15}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -35,31 +37,30 @@ func TestBuildFactsAllStates(t *testing.T) {
 	baseSnap := func() store.PullRequestSnapshot[
 		linear.Issue, github.PullRequest,
 	] {
-		var pullRequest github.PullRequest
-		pullRequest.Number, pullRequest.State = 1, "OPEN"
-		pullRequest.Title = "feat[SPA-10]: ok"
-		pullRequest.HeadRefOID = strings.Repeat("b", 40)
-		pullRequest.CreatedAt = t0
-		pullRequest.IsCrossRepository = new(false)
-		pullRequest.Repository.NameWithOwner = "o/r"
-		pullRequest.Reviews.Nodes = []github.Review{
-			{
-				ID: "r1", State: "COMMENTED", Body: "ok", URL: "https://x/1",
-				Commit: &github.ReviewCommit{OID: pullRequest.HeadRefOID},
+		head := strings.Repeat("b", 40)
+		pullRequest := github.PullRequest{
+			Number: 1, State: "OPEN", Title: "feat[SPA-10]: ok",
+			Head: head, CreatedAt: t0, Origin: github.OriginSame,
+			Repository: "o/r",
+			Reviews: []github.Review{
+				{
+					ID: "r1", State: "COMMENTED", Body: "ok",
+					URL: "https://x/1", Commit: head,
+				},
+				{ID: "r2", State: "APPROVED", Body: "lgtm", Ours: true},
 			},
-			{ID: "r2", State: "APPROVED", Body: "lgtm", ViewerDidAuthor: true},
-		}
-		// Two commits: buildAttempts must inspect the last (head) commit.
-		commitsJSON := `{"nodes":[` +
-			`{"commit":{"oid":"` + strings.Repeat("0", 40) + `"}},` +
-			`{"commit":{"oid":"` + pullRequest.HeadRefOID +
-			`","statusCheckRollup":{"contexts":{"nodes":[` +
-			`{"name":"Lint","status":"COMPLETED","conclusion":"SUCCESS"},` +
-			`{"context":"legacy","state":"SUCCESS"},{}]}}}}]}`
-		if err := json.Unmarshal(
-			[]byte(commitsJSON), &pullRequest.Commits,
-		); err != nil {
-			t.Fatal(err)
+			// Two commits: buildAttempts must inspect the last (head) commit.
+			Commits: []github.Commit{
+				{SHA: strings.Repeat("0", 40)},
+				{SHA: head, Checks: []github.Check{
+					{
+						Kind: github.CheckRun, Name: "Lint",
+						Status: "COMPLETED", Conclusion: "SUCCESS",
+					},
+					{Kind: github.CheckStatus, Name: "legacy", State: "SUCCESS"},
+					{Kind: github.CheckStatus},
+				}},
+			},
 		}
 		return store.PullRequestSnapshot[linear.Issue, github.PullRequest]{
 			State: store.State{
@@ -67,7 +68,7 @@ func TestBuildFactsAllStates(t *testing.T) {
 				Service:   store.Service{Started: t0},
 				GitHub: store.Look{
 					Service: t0, Following: followed, Answered: t0,
-					Main: map[string]json.RawMessage{"o/r": goodMain},
+					Main: keptMain(string(goodMain)),
 				},
 				Linear: store.Look{Service: t0, Following: followed, Answered: t0},
 			},
@@ -103,7 +104,7 @@ func TestBuildFactsAllStates(t *testing.T) {
 			HeadSHA: strings.Repeat("b", 40), State: store.RunRunning,
 		},
 	}
-	facts, err := buildFacts(
+	facts, err := buildFacts(q,
 		baseSnap(), "o/r", 1, storedRuns, assemblepullrequest.DiffFact{},
 	)
 	if err != nil || !facts.Followed || !facts.GitHubLook.Current ||
@@ -122,7 +123,7 @@ func TestBuildFactsAllStates(t *testing.T) {
 	// Look from an earlier daemon run is NOT current after restart.
 	restarted := baseSnap()
 	restarted.State.Service.Started = t0.Add(time.Minute)
-	facts, err = buildFacts(
+	facts, err = buildFacts(q,
 		restarted, "o/r", 1, nil, assemblepullrequest.DiffFact{},
 	)
 	if err != nil || facts.GitHubLook.Current || facts.LinearLook.Current {
@@ -133,26 +134,26 @@ func TestBuildFactsAllStates(t *testing.T) {
 	miss := baseSnap()
 	miss.Found = false
 	miss.PullRequest = github.PullRequest{}
-	facts, err = buildFacts(miss, "o/r", 2, nil, assemblepullrequest.DiffFact{})
+	facts, err = buildFacts(q, miss, "o/r", 2, nil, assemblepullrequest.DiffFact{})
 	if err != nil || !facts.Removed || facts.Repository != "o/r" {
 		t.Fatalf("missing pull request = %+v, %v", facts, err)
 	}
 
 	legacy := baseSnap()
-	legacy.PullRequest.IsCrossRepository = nil
-	legacy.PullRequest.Commits.Nodes = nil
+	legacy.PullRequest.Origin = github.OriginUnknown
+	legacy.PullRequest.Commits = nil
 	legacy.State.GitHub.Main = nil
-	facts, err = buildFacts(legacy, "o/r", 1, nil, assemblepullrequest.DiffFact{})
+	facts, err = buildFacts(
+		q, legacy, "o/r", 1, nil, assemblepullrequest.DiffFact{},
+	)
 	if err != nil || !assemblepullrequest.IsLegacy(facts) ||
 		facts.CheckAttempts != nil {
 		t.Fatalf("legacy = %+v, %v", facts, err)
 	}
 
 	emptyMain := baseSnap()
-	emptyMain.State.GitHub.Main = map[string]json.RawMessage{
-		"o/r": json.RawMessage(`{}`),
-	}
-	facts, err = buildFacts(
+	emptyMain.State.GitHub.Main = keptMain(`{}`)
+	facts, err = buildFacts(q,
 		emptyMain, "o/r", 1, nil, assemblepullrequest.DiffFact{},
 	)
 	if err != nil || facts.MainSHA != "" {
@@ -160,19 +161,17 @@ func TestBuildFactsAllStates(t *testing.T) {
 	}
 
 	corruptMain := baseSnap()
-	corruptMain.State.GitHub.Main = map[string]json.RawMessage{
-		"o/r": json.RawMessage(`"bad"`),
-	}
-	if _, err := buildFacts(
+	corruptMain.State.GitHub.Main = keptMain(`"bad"`)
+	if _, err := buildFacts(q,
 		corruptMain, "o/r", 1, nil, assemblepullrequest.DiffFact{},
 	); err == nil {
 		t.Error("expected error on corrupt stored main JSON")
 	}
 
 	staleCommit := baseSnap()
-	nodes := staleCommit.PullRequest.Commits.Nodes
-	nodes[len(nodes)-1].Commit.OID = strings.Repeat("c", 40)
-	facts, err = buildFacts(
+	commits := staleCommit.PullRequest.Commits
+	commits[len(commits)-1].SHA = strings.Repeat("c", 40)
+	facts, err = buildFacts(q,
 		staleCommit, "o/r", 1, nil, assemblepullrequest.DiffFact{},
 	)
 	if err != nil || facts.CheckAttempts != nil {
@@ -184,11 +183,12 @@ func TestBuildFactsSettingsRulesAndIssues(t *testing.T) {
 	t0 := time.Date(2026, 12, 27, 10, 0, 0, 0, time.UTC)
 	followed := []store.Followed{{Repository: "o/r", Project: "p1", Name: "one"}}
 	sha := strings.Repeat("a", 40)
+	q := github.NewPullRequestsQuery()
 
 	for _, tc := range []struct {
 		name     string
-		settings github.SettingsStatus
-		rules    github.RulesStatus
+		settings github.Settings
+		rules    github.Rules
 		wantSet  assemble.Presence
 		wantRule assemble.Presence
 		wantCut  bool
@@ -206,8 +206,8 @@ func TestBuildFactsSettingsRulesAndIssues(t *testing.T) {
 			assemble.Unavailable, assemble.Known, false,
 		},
 	} {
-		raw, err := json.Marshal(github.RepositoryMain{
-			SHA: sha, SettingsStatus: tc.settings, RulesStatus: tc.rules,
+		raw, err := json.Marshal(map[string]any{
+			"sha": sha, "settingsStatus": tc.settings, "rulesStatus": tc.rules,
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -218,16 +218,18 @@ func TestBuildFactsSettingsRulesAndIssues(t *testing.T) {
 				Service:   store.Service{Started: t0},
 				GitHub: store.Look{
 					Service: t0, Following: followed, Answered: t0,
-					Main: map[string]json.RawMessage{"o/r": raw},
+					Main: keptMain(string(raw)),
 				},
 			},
 			Found: true,
 			PullRequest: github.PullRequest{
-				Number: 1, State: "OPEN", IsCrossRepository: new(false),
-				Repository: github.Repository{NameWithOwner: "o/r"},
+				Number: 1, State: "OPEN", Origin: github.OriginSame,
+				Repository: "o/r",
 			},
 		}
-		facts, err := buildFacts(snap, "o/r", 1, nil, assemblepullrequest.DiffFact{})
+		facts, err := buildFacts(
+			q, snap, "o/r", 1, nil, assemblepullrequest.DiffFact{},
+		)
 		if err != nil || facts.Settings.Presence != tc.wantSet ||
 			facts.Rules != tc.wantRule || facts.RulesTruncated != tc.wantCut {
 			t.Errorf("%s: got %+v, %v", tc.name, facts, err)
@@ -427,4 +429,10 @@ func TestDiffCacheLookupAcquireAndBackoff(t *testing.T) {
 		!strings.Contains(string(data), "fetch") {
 		t.Errorf("calls = %q, %v", string(data), err)
 	}
+}
+
+// keptMain returns the main metadata of a look record, with raw as that of
+// o/r.
+func keptMain(raw string) map[string]json.RawMessage {
+	return map[string]json.RawMessage{"o/r": json.RawMessage(raw)}
 }

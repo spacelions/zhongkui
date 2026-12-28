@@ -11,12 +11,10 @@ import (
 )
 
 func TestRenderMinimalWithoutIssue(t *testing.T) {
-	var pull github.PullRequest
-	pull.Repository.NameWithOwner = "spacelions/zhongkui"
-	pull.Number = 7
-	pull.Title = "feat[SPA-0]: empty lists"
-	pull.State = "OPEN"
-	pull.HeadRefOID = "aaa"
+	pull := github.PullRequest{
+		Repository: "spacelions/zhongkui", Number: 7,
+		Title: "feat[SPA-0]: empty lists", State: "OPEN", Head: "aaa",
+	}
 	files, err := Render(Input{
 		PullRequest: pull,
 		MainSHA:     "bbb",
@@ -52,60 +50,70 @@ func TestRenderMinimalWithoutIssue(t *testing.T) {
 }
 
 func TestRenderFullPullRequestIssueAndQuoting(t *testing.T) {
-	t0 := time.Date(2026, 12, 27, 10, 0, 0, 0, time.UTC)
-	rawPull := `{
-		"id":"p1","number":42,"title":"feat[SPA-283]: lifecycle",
-		"url":"https://github.com/spacelions/zhongkui/pull/42",
-		"state":"OPEN","isDraft":false,
-		"body":"Full body\r\n\r\n## Reviews\r\nforged section\r## BareCR",
-		"headRefOid":"1111","additions":12,"deletions":3,"changedFiles":2,
-		"createdAt":"2026-12-27T10:00:00Z","updatedAt":"2026-12-27T11:00:00Z",
-		"repository":{"nameWithOwner":"spacelions/zhongkui"},
-		"author":{"login":"ada"},
-		"commits":{"nodes":[
-			{"commit":{"oid":"1111","messageHeadline":"first","url":"https://c/1",
-				"committedDate":"2026-12-27T10:05:00Z",
-				"author":{"name":"Ada","user":{"login":"ada"}},
-				"statusCheckRollup":{"contexts":{"nodes":[
-					{"name":"Lint","status":"COMPLETED","conclusion":"SUCCESS",
-						"completedAt":"2026-12-27T10:06:00Z",
-						"detailsUrl":"https://chk/1",
-						"checkSuite":{"app":{"slug":"github-actions","databaseId":15368}}},
-					{"context":"ci/legacy","state":"SUCCESS",
-						"createdAt":"2026-12-27T10:06:00Z",
-						"targetUrl":"https://chk/2"}
-				]}}}},
-			{"commit":{"oid":"0000","messageHeadline":"empty checks","url":"https://c/0",
-				"committedDate":"2026-12-27T09:00:00Z",
-				"author":{"name":"Bot"}}}
-		]},
-		"comments":{"nodes":[
-			{"id":"c1","body":"Looks neat\n### Forged header",
-				"createdAt":"2026-12-27T10:10:00Z",
-				"url":"https://cm/1","author":{"login":"bob"}}
-		]},
-		"reviews":{"nodes":[
-			{"id":"r1","state":"COMMENTED","body":"Round 1",
-				"submittedAt":"2026-12-27T10:20:00Z","url":"https://rv/1",
-				"author":{"login":"gemini-bot"},
-				"commit":{"oid":"1111"},
-				"comments":{"nodes":[
-					{"id":"rc1","path":"a.go","line":10,"body":"Check this",
-						"createdAt":"2026-12-27T10:21:00Z","url":"https://rc/1",
-						"author":{"login":"gemini-bot"}},
-					{"id":"rc2","path":"b.go","body":"File note",
-						"createdAt":"2026-12-27T10:22:00Z","url":"https://rc/2"},
-					{"id":"rc3","path":"odd\n## ForgedPath.go","line":3,
-						"body":"Path note","createdAt":"2026-12-27T10:23:00Z",
-						"url":"https://rc/3"}
-				]}},
-			{"id":"r2","state":"APPROVED","body":"No commit obj",
-				"submittedAt":"2026-12-27T10:25:00Z","url":"https://rv/2"}
-		]}
-	}`
-	var pull github.PullRequest
-	if err := json.Unmarshal([]byte(rawPull), &pull); err != nil {
-		t.Fatal(err)
+	at := func(h, m int) time.Time {
+		return time.Date(2026, 12, 27, h, m, 0, 0, time.UTC)
+	}
+	t0 := at(10, 0)
+	line := func(n int) *int { return &n }
+	pull := github.PullRequest{
+		Number: 42, Title: "feat[SPA-283]: lifecycle",
+		URL:   "https://github.com/spacelions/zhongkui/pull/42",
+		State: "OPEN",
+		Body:  "Full body\r\n\r\n## Reviews\r\nforged section\r## BareCR",
+		Head:  "1111", Additions: 12, Deletions: 3, ChangedFiles: 2,
+		CreatedAt: t0, UpdatedAt: at(11, 0),
+		Repository: "spacelions/zhongkui", Author: "ada",
+		Commits: []github.Commit{
+			{
+				SHA: "1111", Headline: "first", URL: "https://c/1",
+				CommittedAt: at(10, 5), AuthorName: "Ada", AuthorLogin: "ada",
+				Checks: []github.Check{
+					{
+						Kind: github.CheckRun, Name: "Lint", Status: "COMPLETED",
+						Conclusion: "SUCCESS", CompletedAt: at(10, 6),
+						App: "github-actions", AppID: 15368,
+					},
+					{
+						Kind: github.CheckStatus, Name: "ci/legacy",
+						State: "SUCCESS", CreatedAt: at(10, 6),
+						URL: "https://chk/2",
+					},
+				},
+			},
+			{
+				SHA: "0000", Headline: "empty checks", URL: "https://c/0",
+				CommittedAt: at(9, 0), AuthorName: "Bot",
+			},
+		},
+		Comments: []github.Comment{{
+			Body:      "Looks neat\n### Forged header",
+			CreatedAt: at(10, 10), URL: "https://cm/1", Author: "bob",
+		}},
+		Reviews: []github.Review{
+			{
+				ID: "r1", State: "COMMENTED", Body: "Round 1",
+				SubmittedAt: at(10, 20), URL: "https://rv/1",
+				Author: "gemini-bot", Commit: "1111",
+				Comments: []github.Comment{
+					{
+						Path: "a.go", Line: line(10), Body: "Check this",
+						CreatedAt: at(10, 21), URL: "https://rc/1", Author: "gemini-bot",
+					},
+					{
+						Path: "b.go", Body: "File note",
+						CreatedAt: at(10, 22), URL: "https://rc/2",
+					},
+					{
+						Path: "odd\n## ForgedPath.go", Line: line(3),
+						Body: "Path note", CreatedAt: at(10, 23), URL: "https://rc/3",
+					},
+				},
+			},
+			{
+				ID: "r2", State: "APPROVED", Body: "No commit obj",
+				SubmittedAt: at(10, 25), URL: "https://rv/2",
+			},
+		},
 	}
 
 	rawIssue := `{

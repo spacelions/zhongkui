@@ -26,7 +26,7 @@ func (w *Worker) refreshDecisions(
 	ctx context.Context,
 ) ([]Candidate, time.Time, error) {
 	snap, err := store.ReadSnapshot[linear.Issue, github.PullRequest](
-		ctx, w.store,
+		ctx, w.store, w.pullRequests.Open,
 	)
 	if err != nil {
 		return nil, time.Time{}, err
@@ -66,8 +66,8 @@ func (w *Worker) refreshDecisions(
 func (w *Worker) evaluateSnapshot(
 	snap store.Snapshot[linear.Issue, github.PullRequest], now time.Time,
 ) ([]Candidate, error) {
-	pulls := slices.Clone(snap.PullRequests)
-	slices.SortFunc(pulls, func(a, b github.PullRequest) int {
+	pullRequests := slices.Clone(snap.PullRequests)
+	slices.SortFunc(pullRequests, func(a, b github.PullRequest) int {
 		return cmp.Or(
 			a.CreatedAt.Compare(b.CreatedAt), cmp.Compare(a.Key(), b.Key()),
 		)
@@ -77,8 +77,8 @@ func (w *Worker) evaluateSnapshot(
 		k := pullRequestKey(r.Repository, r.Number)
 		runsByPull[k] = append(runsByPull[k], r)
 	}
-	cands := make([]Candidate, 0, len(pulls))
-	for _, p := range pulls {
+	cands := make([]Candidate, 0, len(pullRequests))
+	for _, p := range pullRequests {
 		key := p.Key()
 		pSnap := store.PullRequestSnapshot[linear.Issue, github.PullRequest]{
 			State: snap.State, PullRequest: p, Found: true,
@@ -86,7 +86,7 @@ func (w *Worker) evaluateSnapshot(
 		}
 		absent := assemblepullrequest.DiffFact{Presence: assemble.Absent}
 		facts, err := buildFacts(
-			pSnap, p.Repository.NameWithOwner, p.Number, runsByPull[key], absent,
+			w.pullRequests, pSnap, p.Repository, p.Number, runsByPull[key], absent,
 		)
 		if err != nil {
 			return nil, err

@@ -5,7 +5,6 @@ import (
 	"time"
 
 	assemblepullrequest "github.com/spacelions/zhongkui/internal/assemble/pullrequest"
-	"github.com/spacelions/zhongkui/internal/github"
 	"github.com/spacelions/zhongkui/internal/linear"
 	"github.com/spacelions/zhongkui/internal/store"
 	"github.com/spacelions/zhongkui/internal/workflow"
@@ -13,8 +12,7 @@ import (
 
 func makePull(number int, title, head string) PullRequest {
 	return PullRequest{
-		Number: number, Title: title, HeadRefOID: head,
-		Repository: github.Repository{NameWithOwner: "o/r"},
+		Number: number, Title: title, Head: head, Repository: "o/r",
 	}
 }
 
@@ -30,7 +28,7 @@ func TestProjectReviewLinesEmptyAndHidden(t *testing.T) {
 	if got := projectReviewLines(now, map[string]store.ReviewDecision{
 		"o/r#1": {},
 	}, nil, nil); got != nil {
-		t.Fatalf("empty pulls = %+v", got)
+		t.Fatalf("empty pull requests = %+v", got)
 	}
 	if got := projectReviewLines(now, map[string]store.ReviewDecision{
 		"o/r#9": {HeadSHA: "h1", WaitReason: "wait"},

@@ -39,14 +39,16 @@ const base = "origin/main"
 // Flow runs zk verdict in one repository.
 type Flow struct {
 	repo       git.Repo
-	client     github.Client
+	checkRun   github.CheckRunCommand
 	repository string
 }
 
-// New returns the flow that judges commits in repo and posts the results
-// through client on repository, owner/name on GitHub.
-func New(repo git.Repo, client github.Client, repository string) Flow {
-	return Flow{repo: repo, client: client, repository: repository}
+// New returns the flow that judges commits in repo and writes the results
+// through checkRun on repository, owner/name on GitHub.
+func New(
+	repo git.Repo, checkRun github.CheckRunCommand, repository string,
+) Flow {
+	return Flow{repo: repo, checkRun: checkRun, repository: repository}
 }
 
 // Run judges the commit that head names and posts the protected-files
@@ -77,12 +79,13 @@ func (f Flow) Run(ctx context.Context, head string) error {
 	}
 	touched := check.Protected(settings.Protected, changed)
 	text := report.ProtectedCheckRun(touched)
-	err = f.client.CreateCheckRun(ctx, f.repository, github.CheckRun{
+	err = f.checkRun.Run(ctx, f.repository, github.CheckResult{
 		Name:       report.ProtectedCheckName,
 		HeadSHA:    sha,
 		Status:     "completed",
 		Conclusion: conclusion(touched),
-		Output:     github.Output{Title: text.Title, Summary: text.Summary},
+		Title:      text.Title,
+		Summary:    text.Summary,
 	})
 	// The client says what is wrong with the repository; only here is it
 	// known where the value came from.

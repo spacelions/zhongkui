@@ -31,7 +31,6 @@ var (
 		"quote":        quote,
 		"safePath":     safePath,
 		"commitAuthor": commitAuthor,
-		"reviewCommit": reviewCommit,
 		"lineNumber":   lineNumber,
 		"editedTag":    editedTag,
 	}
@@ -175,14 +174,7 @@ func quote(s string) string {
 }
 
 func commitAuthor(c github.Commit) string {
-	return cmp.Or(c.Author.User.Login, c.Author.Name, "unknown")
-}
-
-func reviewCommit(r github.Review) string {
-	if r.Commit != nil {
-		return r.Commit.OID
-	}
-	return ""
+	return cmp.Or(c.AuthorLogin, c.AuthorName, "unknown")
 }
 
 func lineNumber(line *int) string {

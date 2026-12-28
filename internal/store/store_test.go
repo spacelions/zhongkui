@@ -37,7 +37,7 @@ type answer struct {
 
 // readView returns the state and the open issues that ReadList gives.
 func readView(ctx context.Context, s Store) (View[answer], error) {
-	view, _, err := ReadList[answer, answer](ctx, s)
+	view, _, err := ReadList[answer, answer](ctx, s, openPulls[answer])
 	return view, err
 }
 
