@@ -3,7 +3,7 @@
 // fetching a login token, never approves, requests changes, or merges, and
 // shares the client's token renewal, error masking, and redirect refusal.
 
-package github
+package client
 
 import (
 	"context"

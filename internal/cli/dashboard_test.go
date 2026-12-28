@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/spacelions/zhongkui/internal/dashboard"
+	"github.com/spacelions/zhongkui/internal/github"
 	"github.com/spacelions/zhongkui/internal/linear"
 )
 
@@ -26,6 +27,7 @@ func TestCleanedError(t *testing.T) {
 		Stderr: io.Discard,
 		Dashboard: dashboard.New(dashboard.Options{
 			Linear: linear.New(""), EnvKey: "lin_api_fake_unit", Home: home,
+			PullRequests: github.NewPullRequestsQuery(),
 		}),
 	})
 	want := "mkdir " + dir + "/home zk: forged[2J: not a directory"

@@ -26,7 +26,7 @@ func (w *Worker) refreshDecisions(
 	ctx context.Context,
 ) ([]Candidate, time.Time, error) {
 	snap, err := store.ReadSnapshot[linear.Issue, github.PullRequest](
-		ctx, w.store,
+		ctx, w.store, w.pulls.Open,
 	)
 	if err != nil {
 		return nil, time.Time{}, err
@@ -86,7 +86,7 @@ func (w *Worker) evaluateSnapshot(
 		}
 		absent := assemblepullrequest.DiffFact{Presence: assemble.Absent}
 		facts, err := buildFacts(
-			pSnap, p.Repository.NameWithOwner, p.Number, runsByPull[key], absent,
+			w.pulls, pSnap, p.Repository, p.Number, runsByPull[key], absent,
 		)
 		if err != nil {
 			return nil, err

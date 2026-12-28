@@ -31,7 +31,8 @@ const (
 // Flow runs the service. Use New; the zero value can do nothing.
 type Flow struct {
 	linear  linear.Client
-	github  github.Client
+	github  github.PollCommand
+	pulls   github.PullRequestsQuery
 	version string
 	home    string
 }
@@ -39,7 +40,9 @@ type Flow struct {
 // Options is what New makes a Flow of.
 type Options struct {
 	Linear linear.Client
-	GitHub github.Client
+	// GitHub polls GitHub, and PullRequests reads what was kept of it.
+	GitHub       github.PollCommand
+	PullRequests github.PullRequestsQuery
 	// Version is that of this zk, and Home the value of HOME.
 	Version string
 	Home    string
@@ -48,7 +51,7 @@ type Options struct {
 // New returns a flow that asks Linear and GitHub as o says.
 func New(o Options) Flow {
 	return Flow{
-		linear: o.Linear, github: o.GitHub,
+		linear: o.Linear, github: o.GitHub, pulls: o.PullRequests,
 		version: o.Version, home: o.Home,
 	}
 }
@@ -89,7 +92,7 @@ func (f Flow) Run(ctx context.Context, stderr io.Writer) (err error) {
 		}
 		lin := poll.NewLinear(f.linear, pollOpts)
 		hub := poll.NewGitHub(f.github, pollOpts)
-		worker := pullrequest.NewWorker(s, f.home, log, wake)
+		worker := pullrequest.NewWorker(s, f.pulls, f.home, log, wake)
 		err = run(ctx, lin.Run, hub.Run, worker.Run)
 	}
 	if err != nil && ctx.Err() == nil {

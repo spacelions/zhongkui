@@ -38,7 +38,7 @@ func TestOddValues(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	view, pullRequests, err := ReadList[answer, answer](ctx, s)
+	view, pullRequests, err := ReadList[answer, answer](ctx, s, openPulls[answer])
 	if err != nil || !slices.Equal(view.Following, following) ||
 		!slices.Equal(view.Issues, []answer{want}) ||
 		!slices.Equal(pullRequests, []answer{want}) {
@@ -113,10 +113,11 @@ func checkNoNUL(t *testing.T, s Store, project, repository string) {
 	_, byNumber := ReadPullRequests[answer](ctx, s,
 		[]PullRequest{{Repository: repository + "\x00", Number: 1}})
 	_, bySnapRepo := ReadPullRequestSnapshot[answer, answer](
-		ctx, s, repository+"\x00", 1, nil,
+		ctx, s, repository+"\x00", 1, onePull[answer], nil,
 	)
 	_, bySnapIdent := ReadPullRequestSnapshot[answer, answer](
-		ctx, s, repository, 1, func(answer) string { return "SPA-1\x00" },
+		ctx, s, repository, 1, onePull[answer],
+		func(answer) string { return "SPA-1\x00" },
 	)
 	for name, err := range map[string]error{
 		"an issue": s.KeepLook(ctx, Linear, Look{},

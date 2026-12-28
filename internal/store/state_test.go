@@ -378,25 +378,27 @@ func TestReadPullRequestSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 	idOf := func(a answer) string { return a.Title }
-	miss, err := ReadPullRequestSnapshot[answer, answer](ctx, s, "o/r", 9, idOf)
+	miss, err := ReadPullRequestSnapshot[answer, answer](
+		ctx, s, "o/r", 9, onePull[answer], idOf,
+	)
 	if err != nil || miss.Found || len(miss.State.Following) != 3 {
 		t.Fatalf("missing snapshot = %+v, %v", miss, err)
 	}
 	snap1, err := ReadPullRequestSnapshot[answer, answer](
-		ctx, s, "O/R", 1, idOf,
+		ctx, s, "O/R", 1, onePull[answer], idOf,
 	)
 	if err != nil || !snap1.Found ||
 		snap1.PullRequest != pull1 || !slices.Equal(snap1.Issues, []answer{i1}) {
 		t.Fatalf("snap1 = %+v, %v", snap1, err)
 	}
 	snap2, err := ReadPullRequestSnapshot[answer, answer](
-		ctx, s, "o/r", 2, idOf,
+		ctx, s, "o/r", 2, onePull[answer], idOf,
 	)
 	if err != nil || !slices.Equal(snap2.Issues, []answer{i2a, i2b}) {
 		t.Fatalf("snap2 = %+v, %v", snap2, err)
 	}
 	snapClosed, err := ReadPullRequestSnapshot[answer, answer](
-		ctx, s, "o/r", 3, idOf,
+		ctx, s, "o/r", 3, onePull[answer], idOf,
 	)
 	if err != nil || !snapClosed.Found ||
 		!slices.Equal(snapClosed.Issues, []answer{iClosed}) {
@@ -404,14 +406,14 @@ func TestReadPullRequestSnapshot(t *testing.T) {
 	}
 	for _, num := range []int{4, 5, 6} {
 		snap, err := ReadPullRequestSnapshot[answer, answer](
-			ctx, s, "o/r", num, idOf,
+			ctx, s, "o/r", num, onePull[answer], idOf,
 		)
 		if err != nil || !snap.Found || len(snap.Issues) != 0 {
 			t.Fatalf("snap %d = %+v, %v", num, snap, err)
 		}
 	}
 	snapNil, err := ReadPullRequestSnapshot[answer, answer](
-		ctx, s, "o/r", 3, nil,
+		ctx, s, "o/r", 3, onePull[answer], nil,
 	)
 	if err != nil || !snapNil.Found || snapNil.PullRequest != pullClosed ||
 		snapNil.Issues != nil {
@@ -430,7 +432,7 @@ func checkSnapshotErrors(t *testing.T, idOf func(answer) string) {
 		t.Fatal(err)
 	}
 	if _, err := ReadPullRequestSnapshot[answer, answer](
-		ctx, s1, "o/r", 1, idOf,
+		ctx, s1, "o/r", 1, onePull[answer], idOf,
 	); err == nil || !strings.Contains(err.Error(), "a stored JSON text") {
 		t.Errorf("corrupt state = %v", err)
 	}
@@ -441,7 +443,7 @@ func checkSnapshotErrors(t *testing.T, idOf func(answer) string) {
 		t.Fatal(err)
 	}
 	if _, err := ReadPullRequestSnapshot[answer, answer](
-		ctx, s2, "o/r", 1, idOf,
+		ctx, s2, "o/r", 1, onePull[answer], idOf,
 	); err == nil || !strings.Contains(err.Error(), "a stored JSON text") {
 		t.Errorf("corrupt pull request = %v", err)
 	}
@@ -464,7 +466,7 @@ func checkSnapshotErrors(t *testing.T, idOf func(answer) string) {
 		t.Fatal(err)
 	}
 	if _, err := ReadPullRequestSnapshot[answer, answer](
-		ctx, s3, "o/r", 1, idOf,
+		ctx, s3, "o/r", 1, onePull[answer], idOf,
 	); err == nil || !strings.Contains(err.Error(), "a stored JSON text") {
 		t.Errorf("corrupt issue = %v", err)
 	}
@@ -474,7 +476,7 @@ func checkSnapshotErrors(t *testing.T, idOf func(answer) string) {
 		t.Fatal(err)
 	}
 	if _, err := ReadPullRequestSnapshot[answer, answer](
-		ctx, s4, "o/r", 1, idOf,
+		ctx, s4, "o/r", 1, onePull[answer], idOf,
 	); err == nil {
 		t.Error("expected error after dropping pull_requests")
 	}

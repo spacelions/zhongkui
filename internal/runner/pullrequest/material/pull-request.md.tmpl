@@ -1,12 +1,12 @@
 {{- /* Renders pull-request.md from stored GitHub facts. All untrusted body
 text is blockquote-prefixed via quote so it cannot forge headings. */ -}}
-# Pull Request {{.PullRequest.Repository.NameWithOwner}}#{{.PullRequest.Number}}
+# Pull Request {{.PullRequest.Repository}}#{{.PullRequest.Number}}
 
 - Title: {{.PullRequest.Title}}
 - URL: {{.PullRequest.URL}}
-- Author: {{or .PullRequest.Author.Login "unknown"}}
-- State: {{.PullRequest.State}} (draft: {{.PullRequest.IsDraft}})
-- Head commit: {{.PullRequest.HeadRefOID}}
+- Author: {{or .PullRequest.Author "unknown"}}
+- State: {{.PullRequest.State}} (draft: {{.PullRequest.Draft}})
+- Head commit: {{.PullRequest.Head}}
 - Pinned main: {{.MainSHA}}
 - Created: {{formatTime .PullRequest.CreatedAt}}
 - Updated: {{formatTime .PullRequest.UpdatedAt}}
@@ -17,39 +17,39 @@ text is blockquote-prefixed via quote so it cannot forge headings. */ -}}
 {{quote .PullRequest.Body}}
 
 ## Head commit and checks
-{{if not .PullRequest.Commits.Nodes}}
+{{if not .PullRequest.Commits}}
 None.
-{{else}}{{range .PullRequest.Commits.Nodes}}
-### Commit {{.Commit.OID}}
+{{else}}{{range .PullRequest.Commits}}
+### Commit {{.SHA}}
 
-- Headline: {{.Commit.MessageHeadline}}
-- Author: {{commitAuthor .Commit}}
-- Date: {{formatTime .Commit.CommittedDate}}
-- URL: {{.Commit.URL}}
-{{if and .Commit.StatusCheckRollup .Commit.StatusCheckRollup.Contexts.Nodes}}
+- Headline: {{.Headline}}
+- Author: {{commitAuthor .}}
+- Date: {{formatTime .CommittedAt}}
+- URL: {{.URL}}
+{{if .Checks}}
 #### Checks
-{{range .Commit.StatusCheckRollup.Contexts.Nodes}}{{if .Name}}
-- CheckRun {{printf "%q" .Name}} (app={{.CheckSuite.App.Slug}} id={{.CheckSuite.App.DatabaseID}}): status={{.Status}} conclusion={{.Conclusion}} completed={{formatTime .CompletedAt}} url={{.Permalink}}{{else}}
-- StatusContext {{printf "%q" .Context}}: state={{.State}} created={{formatTime .CreatedAt}} url={{.TargetURL}}{{end}}{{end}}
+{{range .Checks}}{{if eq .Kind "check_run"}}
+- CheckRun {{printf "%q" .Name}} (app={{.App}} id={{.AppID}}): status={{.Status}} conclusion={{.Conclusion}} completed={{formatTime .CompletedAt}} url={{.URL}}{{else}}
+- StatusContext {{printf "%q" .Name}}: state={{.State}} created={{formatTime .CreatedAt}} url={{.URL}}{{end}}{{end}}
 {{else}}- Checks: none
 {{end}}{{end}}{{end}}
 ## Discussion comments
-{{if not .PullRequest.Comments.Nodes}}
+{{if not .PullRequest.Comments}}
 None.
-{{else}}{{range .PullRequest.Comments.Nodes}}
-### Comment by {{or .Author.Login "unknown"}} at {{formatTime .CreatedAt}} ({{.URL}})
+{{else}}{{range .PullRequest.Comments}}
+### Comment by {{or .Author "unknown"}} at {{formatTime .CreatedAt}} ({{.URL}})
 
 {{quote .Body}}
 {{end}}{{end}}
 ## Reviews
-{{if not .PullRequest.Reviews.Nodes}}
+{{if not .PullRequest.Reviews}}
 None.
-{{else}}{{range .PullRequest.Reviews.Nodes}}
-### Review {{.ID}} by {{or .Author.Login "unknown"}} ({{.State}}, commit {{reviewCommit .}}, at {{formatTime .SubmittedAt}}, {{.URL}})
+{{else}}{{range .PullRequest.Reviews}}
+### Review {{.ID}} by {{or .Author "unknown"}} ({{.State}}, commit {{.Commit}}, at {{formatTime .SubmittedAt}}, {{.URL}})
 
 {{quote .Body}}
-{{range .Comments.Nodes}}
-#### Inline comment on {{safePath .Path}}:{{lineNumber .Line}} by {{or .Author.Login "unknown"}} at {{formatTime .CreatedAt}} ({{.URL}})
+{{range .Comments}}
+#### Inline comment on {{safePath .Path}}:{{lineNumber .Line}} by {{or .Author "unknown"}} at {{formatTime .CreatedAt}} ({{.URL}})
 
 {{quote .Body}}
 {{end}}{{end}}{{end}}

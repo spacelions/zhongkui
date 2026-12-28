@@ -122,42 +122,35 @@ func ReadState(ctx context.Context, s Store) (State, error) {
 	return state, err
 }
 
-// ReadPullRequestSnapshot reads State, the stored pull request (open or not)
-// for repository and number, and any stored issues in followed projects whose
-// identifier matches identifierOf(pullRequest), all in one read transaction.
+// ReadPullRequestSnapshot reads State, the pull request (open or not) for
+// repository and number through read, and any stored issues in followed
+// projects whose identifier matches identifierOf(pullRequest), all in one
+// read transaction.
 func ReadPullRequestSnapshot[I, P any](
 	ctx context.Context, s Store, repository string, number int,
-	identifierOf func(P) string,
+	read OnePullRequest[P], identifierOf func(P) string,
 ) (PullRequestSnapshot[I, P], error) {
 	var snap PullRequestSnapshot[I, P]
 	err := s.reading(ctx, func(ctx context.Context, tx bun.Tx) error {
 		if err := snap.State.read(ctx, tx); err != nil {
 			return err
 		}
-		return readSnapshotPullRequest(
-			ctx, tx, repository, number, identifierOf, &snap,
-		)
+		pull, found, err := read(ctx, tx, repository, number)
+		if err != nil || !found {
+			return err
+		}
+		snap.Found, snap.PullRequest = true, pull
+		return readLinkedIssues(ctx, tx, identifierOf, &snap)
 	})
 	return snap, err
 }
 
-func readSnapshotPullRequest[I, P any](
-	ctx context.Context, tx bun.Tx, repository string, number int,
-	identifierOf func(P) string, snap *PullRequestSnapshot[I, P],
+// readLinkedIssues reads, inside tx, the stored issues of followed projects
+// that snap's pull request names through identifierOf.
+func readLinkedIssues[I, P any](
+	ctx context.Context, tx bun.Tx, identifierOf func(P) string,
+	snap *PullRequestSnapshot[I, P],
 ) error {
-	var texts []string
-	err := tx.NewSelect().Model((*pullRequestRow)(nil)).
-		Column("pull_request").
-		Where("repository = ? and number = ?", repository, number).
-		Scan(ctx, &texts)
-	if err != nil || len(texts) == 0 {
-		return err
-	}
-	pulls, err := decoded[P](texts)
-	if err != nil {
-		return err
-	}
-	snap.Found, snap.PullRequest = true, pulls[0]
 	var id string
 	if identifierOf != nil {
 		id = identifierOf(snap.PullRequest)
@@ -166,7 +159,7 @@ func readSnapshotPullRequest[I, P any](
 		return nil
 	}
 	var issueTexts []string
-	err = tx.NewSelect().Model((*issueRow)(nil)).Column("issue").
+	err := tx.NewSelect().Model((*issueRow)(nil)).Column("issue").
 		Where("identifier = ?", id).
 		Where("project in (?)", followedProjects(tx)).
 		Order("id").

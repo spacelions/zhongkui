@@ -166,3 +166,21 @@ func TestReadBack(t *testing.T) {
 		t.Error("read a closed database")
 	}
 }
+
+// TestFirstLines checks that what is kept of a long text is its first two lines
+// with something in them, cut at 200 characters, not bytes.
+func TestFirstLines(t *testing.T) {
+	long := strings.Repeat("中", 199)
+	for text, want := range map[string]string{
+		"":                       "",
+		"\n \r\n":                "",
+		"one":                    "one",
+		"\r\n one \r\n\r\ntwo\n": "one\ntwo",
+		"one\ntwo\nthree":        "one\ntwo",
+		long + "文字":              long + "文",
+	} {
+		if got := firstLines(text); got != want {
+			t.Errorf("%q: %q, want %q", text, got, want)
+		}
+	}
+}

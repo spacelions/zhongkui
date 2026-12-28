@@ -39,7 +39,7 @@
 23. New code follows the named samples. Their list stays with this line: a new check, a new command, a new call to an outside service, and reading another tool's output.
     - A new check: the protected-files check, `internal/check/protected.go`, `internal/report/protected.go` and `e2e/testdata/protected_*.txtar`.
     - A new command: `zk verify`, `internal/cli/verify.go` and `internal/verify`.
-    - A new call to an outside service: `CreateCheckRun` in `internal/github/checkrun.go`, its unit test and `e2e/testdata/verdict_*.txtar`.
+    - A new call to an outside service: `CheckRunCommand` in `internal/github/command_checkrun.go`, the call behind it in `internal/github/internal/client/checkrun.go`, its unit test and `e2e/testdata/verdict_*.txtar`.
     - Reading another tool's output: golangci-lint's results, `internal/lang/golang/golangcilint.go`, `internal/report/finding.go` and `e2e/testdata/lint_*.txtar`.
 24. No openings in product code just for tests. When a test needs a stand-in, use a fake program or a fake server. Normal tests never call a real AI.
 

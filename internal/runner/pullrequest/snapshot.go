@@ -10,7 +10,6 @@ package pullrequest
 import (
 	"cmp"
 	"encoding/json"
-	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -27,12 +26,13 @@ import (
 // optional cached diff into the pure facts evaluated by
 // internal/assemble/pullrequest.
 func buildFacts(
+	pulls github.PullRequestsQuery,
 	snap store.PullRequestSnapshot[linear.Issue, github.PullRequest],
 	repo string, number int, runs []store.Run,
 	diff assemblepullrequest.DiffFact,
 ) (assemblepullrequest.Facts, error) {
 	p := snap.PullRequest
-	name := cmp.Or(p.Repository.NameWithOwner, repo)
+	name := cmp.Or(p.Repository, repo)
 	started := snap.State.Service.Started
 	facts := assemblepullrequest.Facts{
 		Repository: name, Number: number,
@@ -45,14 +45,14 @@ func buildFacts(
 	}
 	if snap.Found {
 		facts.State, facts.Title = p.State, p.Title
-		facts.HeadSHA, facts.CreatedAt = p.HeadRefOID, p.CreatedAt
-		facts.Fork = forkFact(p.IsCrossRepository)
-		facts.TruncatedLists = p.TruncatedLists()
+		facts.HeadSHA, facts.CreatedAt = p.Head, p.CreatedAt
+		facts.Fork = forkFact(p.Origin)
+		facts.TruncatedLists = p.CutShort
 		facts.CheckAttempts = buildAttempts(p)
 		facts.Reviews = buildReviews(p)
 		facts.Issue = buildLinkedIssue(p.Title, snap.Issues)
 	}
-	mainMeta, ok, err := decodeMain(snap.State.GitHub.Main, name)
+	mainMeta, ok, err := pulls.Main(snap.State.GitHub, name)
 	if err != nil {
 		return assemblepullrequest.Facts{}, err
 	}
@@ -62,22 +62,6 @@ func buildFacts(
 		applyRules(&facts, mainMeta)
 	}
 	return facts, nil
-}
-
-func decodeMain(
-	all map[string]json.RawMessage, repo string,
-) (github.RepositoryMain, bool, error) {
-	raw := all[strings.ToLower(repo)]
-	if len(raw) == 0 {
-		return github.RepositoryMain{}, false, nil
-	}
-	var main github.RepositoryMain
-	if err := json.Unmarshal(raw, &main); err != nil {
-		return github.RepositoryMain{}, false, fmt.Errorf(
-			"decoding stored main metadata for %s: %w", repo, err,
-		)
-	}
-	return main, true, nil
 }
 
 func toAssembleRuns(runs []store.Run) []assemblepullrequest.ReviewRun {
@@ -152,17 +136,19 @@ func lookHealth(
 	}
 }
 
-func forkFact(cross *bool) assemble.Fact[bool] {
-	if cross == nil {
+func forkFact(origin github.Origin) assemble.Fact[bool] {
+	if origin == github.OriginUnknown {
 		return assemble.Fact[bool]{Presence: assemble.Absent}
 	}
-	return assemble.Fact[bool]{Presence: assemble.Known, Value: *cross}
+	return assemble.Fact[bool]{
+		Presence: assemble.Known, Value: origin == github.OriginFork,
+	}
 }
 
 func settingsFact(
-	main github.RepositoryMain,
+	main github.Main,
 ) assemblepullrequest.SettingsFact {
-	switch main.SettingsStatus {
+	switch main.Settings {
 	case github.SettingsPresent:
 		return assemblepullrequest.SettingsFact{
 			Presence: assemble.Known, Content: main.SettingsText,
@@ -182,8 +168,8 @@ func settingsFact(
 	}
 }
 
-func applyRules(facts *assemblepullrequest.Facts, main github.RepositoryMain) {
-	switch main.RulesStatus {
+func applyRules(facts *assemblepullrequest.Facts, main github.Main) {
+	switch main.Rules {
 	case github.RulesKnown:
 		facts.Rules = assemble.Known
 		facts.RequiredChecks = make(
@@ -203,28 +189,29 @@ func applyRules(facts *assemblepullrequest.Facts, main github.RepositoryMain) {
 }
 
 func buildAttempts(p github.PullRequest) []assemblepullrequest.Attempt {
-	if len(p.Commits.Nodes) == 0 {
+	if len(p.Commits) == 0 {
 		return nil
 	}
-	commit := p.Commits.Nodes[len(p.Commits.Nodes)-1].Commit
-	if commit.StatusCheckRollup == nil ||
-		(commit.OID != "" && p.HeadRefOID != "" && commit.OID != p.HeadRefOID) {
+	commit := p.Commits[len(p.Commits)-1]
+	if commit.Checks == nil ||
+		(commit.SHA != "" && p.Head != "" && commit.SHA != p.Head) {
 		return nil
 	}
-	nodes := commit.StatusCheckRollup.Contexts.Nodes
-	out := make([]assemblepullrequest.Attempt, 0, len(nodes))
-	for _, c := range nodes {
-		if c.Name != "" {
+	out := make([]assemblepullrequest.Attempt, 0, len(commit.Checks))
+	for _, c := range commit.Checks {
+		switch {
+		case c.Name == "":
+		case c.Kind == github.CheckRun:
 			out = append(out, assemblepullrequest.Attempt{
 				Kind: assemblepullrequest.CheckRun, Name: c.Name,
-				AppID: c.CheckSuite.App.DatabaseID, Status: c.Status,
+				AppID: c.AppID, Status: c.Status,
 				Conclusion: c.Conclusion, StartedAt: c.StartedAt,
 				CompletedAt: c.CompletedAt, CreatedAt: c.CreatedAt,
 				DatabaseID: c.DatabaseID,
 			})
-		} else if c.Context != "" {
+		default:
 			out = append(out, assemblepullrequest.Attempt{
-				Kind: assemblepullrequest.CheckStatus, Name: c.Context,
+				Kind: assemblepullrequest.CheckStatus, Name: c.Name,
 				State: c.State, CreatedAt: c.CreatedAt,
 			})
 		}
@@ -233,15 +220,11 @@ func buildAttempts(p github.PullRequest) []assemblepullrequest.Attempt {
 }
 
 func buildReviews(p github.PullRequest) []assemblepullrequest.SubmittedReview {
-	out := make([]assemblepullrequest.SubmittedReview, 0, len(p.Reviews.Nodes))
-	for _, r := range p.Reviews.Nodes {
-		oid := ""
-		if r.Commit != nil {
-			oid = r.Commit.OID
-		}
+	out := make([]assemblepullrequest.SubmittedReview, 0, len(p.Reviews))
+	for _, r := range p.Reviews {
 		out = append(out, assemblepullrequest.SubmittedReview{
 			ID: r.ID, State: r.State, Body: r.Body,
-			CommitOID: oid, URL: r.URL, ViewerDidAuthor: r.ViewerDidAuthor,
+			CommitOID: r.Commit, URL: r.URL, ViewerDidAuthor: r.Ours,
 		})
 	}
 	return out

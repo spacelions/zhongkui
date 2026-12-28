@@ -90,8 +90,8 @@ func projectPullRequestLines(
 	if dec.Skipped {
 		return nil
 	}
-	if dec.HeadSHA != "" && pullRequest.HeadRefOID != "" &&
-		dec.HeadSHA != pullRequest.HeadRefOID {
+	if dec.HeadSHA != "" && pullRequest.Head != "" &&
+		dec.HeadSHA != pullRequest.Head {
 		return nil
 	}
 	if dec.HasInput {

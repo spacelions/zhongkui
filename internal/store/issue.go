@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/uptrace/bun"
+	"github.com/uptrace/bun/schema"
 )
 
 // Followed is a repository that zk follows, with one project of its issues.
@@ -110,14 +111,63 @@ func ReadIssues[I any](
 // Answer is what a service answered, to keep.
 type Answer struct{ statements []statement }
 
-// IssueAnswer is an answer on issues.
-func IssueAnswer(issues []Issue) Answer {
-	return Answer{kept(issues)}
+// Does is an answer that runs these queries, built with Queries.
+func Does(queries ...schema.QueryAppender) Answer {
+	statements := make([]statement, 0, len(queries))
+	for _, q := range queries {
+		statements = append(statements, does(q))
+	}
+	return Answer{statements: statements}
 }
 
-// PullRequestAnswer is an answer on pull requests.
-func PullRequestAnswer(pullRequests []PullRequest) Answer {
-	return Answer{keptPullRequests(pullRequests)}
+// IssueAnswer is an answer on issues.
+func IssueAnswer(issues []Issue) Answer {
+	return Answer{statements: kept(issues)}
+}
+
+// OpenPullRequests reads, inside db, the open pull requests of repositories.
+type OpenPullRequests[P any] func(
+	ctx context.Context, db bun.IDB, repositories []string,
+) ([]P, error)
+
+// OnePullRequest reads, inside db, one pull request, and whether it is kept.
+type OnePullRequest[P any] func(
+	ctx context.Context, db bun.IDB, repository string, number int,
+) (P, bool, error)
+
+// ReadList reads the state, the followed projects' open issues and, through
+// read, the followed repositories' open pull requests, in one read.
+func ReadList[I, P any](
+	ctx context.Context, s Store, read OpenPullRequests[P],
+) (View[I], []P, error) {
+	var view View[I]
+	var pullRequests []P
+	err := s.reading(ctx, func(ctx context.Context, tx bun.Tx) error {
+		names, err := followedRepositories(ctx, tx)
+		if err == nil && len(names) > 0 {
+			pullRequests, err = read(ctx, tx, names)
+		}
+		return errors.Join(view.readOpen(ctx, tx), err)
+	})
+	return view, pullRequests, err
+}
+
+// Read runs read in one read transaction.
+func (s Store) Read(
+	ctx context.Context, read func(context.Context, bun.IDB) error,
+) error {
+	return s.reading(ctx, func(ctx context.Context, tx bun.Tx) error {
+		return read(ctx, tx)
+	})
+}
+
+// followedRepositories returns the followed repositories, each once.
+func followedRepositories(ctx context.Context, tx bun.Tx) ([]string, error) {
+	var names []string
+	err := tx.NewSelect().Model((*Followed)(nil)).Distinct().
+		Column("repository").Where("repository is not null").
+		Order("repository").Scan(ctx, &names)
+	return names, err
 }
 
 // Follow makes following all that zk follows of repository.

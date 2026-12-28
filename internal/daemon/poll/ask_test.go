@@ -112,12 +112,14 @@ func column(t *testing.T, home, query string) []string {
 	return all
 }
 
-// keyed gives the fake keychain a Linear key, and GitHub a fake token.
+// keyed gives the fake keychain a Linear key, and the fake gh a login to every
+// host for the service's GitHub client, which never reads GITHUB_TOKEN.
 func keyed(t *testing.T) {
 	t.Helper()
 	work := t.TempDir()
 	t.Setenv("WORK", work)
-	t.Setenv("GITHUB_TOKEN", "token-for-tests")
+	t.Setenv("FAKE_GH_HOSTS", "*")
+	t.Setenv("FAKE_GH_TOKEN", "token-for-tests")
 	keychain := filepath.Join(work, "keychain")
 	err := os.Mkdir(keychain, 0o700)
 	if err == nil {
@@ -129,17 +131,32 @@ func keyed(t *testing.T) {
 	}
 }
 
-// served returns Linear and GitHub clients backed by these handlers.
+// served returns a Linear client and the GitHub part's poll backed by these
+// handlers.
 func served(
 	t *testing.T, onLinear, onGitHub http.Handler,
-) (linear.Client, github.Client) {
+) (linear.Client, github.PollCommand) {
 	t.Helper()
 	keyed(t)
 	lin := httptest.NewServer(onLinear)
 	t.Cleanup(lin.Close)
 	hub := httptest.NewServer(onGitHub)
 	t.Cleanup(hub.Close)
-	return linear.New(lin.URL), github.New(hub.URL)
+	return linear.New(lin.URL), github.NewPollCommand(hub.URL)
+}
+
+// polledOnce polls GitHub through gh once, as the first look, on a database
+// of its own, and returns the marks of what it saw.
+func polledOnce(t *testing.T, gh github.PollCommand) map[string]string {
+	t.Helper()
+	home := t.TempDir()
+	apply(t, home)
+	s := opened(t, home)
+	answer, err := askGitHub(t.Context(), gh, s, followed, store.Look{})
+	if err != nil || answer.failure != nil {
+		t.Fatal(err, answer.failure)
+	}
+	return answer.seen
 }
 
 // TestAskLinear checks what a look at Linear brings: changes since an hour
@@ -283,10 +300,12 @@ func TestAskGitHub(t *testing.T) {
 	}
 	_, gh := served(t, api, api)
 	s := opened(t, home)
-	first, err := gh.PullRequestMarks(t.Context(), "o/r", time.Time{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	// The same marks, kept by a poll that got every pull request in full.
+	full := &hub{marks: api.marks, pulls: []string{
+		pull("1", "OPEN"), pull("2", "OPEN"), pull("3", "OPEN"),
+	}}
+	_, ghFull := served(t, full, full)
+	first := polledOnce(t, ghFull)
 	last := store.Look{Seen: map[string]string{"P1": first["P1"], "P2": "old"}}
 	// Its repository has been looked at before, so what was seen counts.
 	look := followed
