@@ -67,9 +67,11 @@ func TestExpandInstructionMissingAndExpansion(t *testing.T) {
 	}
 
 	// Full primary expansion with nested includes, placeholders, open items,
-	// filtered manual rounds, criteria, unverified notes, and protected docs.
+	// filtered manual rounds, criteria, unverified notes, AGENTS.md, and
+	// protected docs.
 	full := baseInstructionInput()
 	full.Path = assemblepullrequest.ScopeProtectedDocs
+	full.HasAgentsFile = true
 	rendered, missing, err = ExpandInstruction(full)
 	if err != nil || len(missing) != 0 {
 		t.Fatalf("full expand = (%v, %v)", missing, err)
@@ -84,6 +86,7 @@ func TestExpandInstructionMissingAndExpansion(t *testing.T) {
 		"## Service run instructions (form v1)",
 		"Only protected documents changed in this pull request.",
 		"/run/material/issue.md",
+		"/run/material/AGENTS.md",
 		"- Round 1, item 1",
 		"Earlier manual rounds for this role: round 1.",
 		"- `AC1`",
