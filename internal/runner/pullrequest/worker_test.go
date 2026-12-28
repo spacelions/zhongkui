@@ -619,14 +619,14 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 		t.Error("expected error on corrupt review decisions")
 	}
 
-	// A corrupt row of a followed project's issue fails ReadSnapshot in sweep.
+	// A table of the store's own that cannot be read fails ReadSnapshot in
+	// sweep.
 	home2 := t.TempDir()
 	s2 := openTestStore(t, home2)
 	_ = s2.Follow(t.Context(), "o/r", []store.Followed{
 		{Repository: "o/r", Project: "p1", Name: "one"},
 	})
-	execSQL(t, home2,
-		`insert into issues values ('b', 'SPA-2', 'p1', '', 'not JSON')`)
+	execSQL(t, home2, `drop table runs`)
 	w2 := NewWorker(
 		s2, github.NewPullRequestsQuery(), home2,
 		slog.New(slog.NewTextHandler(&logBuf, nil)), wake,
