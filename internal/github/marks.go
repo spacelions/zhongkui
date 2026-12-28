@@ -145,7 +145,8 @@ type markPage struct {
 	Nodes []*mark `json:"nodes"`
 }
 
-// markPages are main's state plus one page each of open and recent PRs.
+// markPages are main's state plus one page each of open and recent pull
+// requests.
 type markPages struct {
 	Main   *mainRef  `json:"main"`
 	Open   *markPage `json:"open"`

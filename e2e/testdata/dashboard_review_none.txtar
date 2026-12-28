@@ -1,0 +1,157 @@
+# SPA-283 AC1: pull requests that do not qualify start nothing: a fork is
+# rejected before git fetch, plain unprotected documentation is skipped, a
+# repository without .zhongkui/config.toml opts out, an invalid role blocks, a
+# named but missing issue blocks, a truncated GitHub or Linear list blocks only
+# the affected pull request while a healthy sibling still qualifies, and a
+# legacy row without main or rules still displays and starts nothing.
+
+env HOME=$WORK/home
+env TZ=UTC
+env LINEAR_API_KEY=lin_api_fake_env
+env FAKE_GH_TOKEN=token-for-tests
+env FAKE_GH_HOSTS=127.0.0.1
+env FAKE_GIT_ROOT=$WORK/remotes
+
+exec sh setup_git.sh
+
+# Follow five repositories covering every non-qualifying case plus a healthy
+# sibling pull request and a legacy repository without main/rules metadata.
+linear answers projects.json projects.json projects.json projects.json projects.json
+exitcode 0 zk dashboard add zhongkui --project zhongkui
+exitcode 0 zk dashboard add forkrepo --project zhongkui
+exitcode 0 zk dashboard add noconfig --project zhongkui
+exitcode 0 zk dashboard add badrole --project zhongkui
+exitcode 0 zk dashboard add legacy --project zhongkui
+
+# Linear has SPA-10 (healthy) and SPA-20 (truncated state history even at 250).
+linear on 'issues(' issues.json
+linear on '"each":250' spa20_250.json
+
+github on '"name":"zhongkui"' marks_zhongkui.json
+github on '"name":"forkrepo"' marks_forkrepo.json
+github on '"name":"noconfig"' marks_noconfig.json
+github on '"name":"badrole"' marks_badrole.json
+github on '"name":"legacy"' marks_legacy.json
+github on 'nodes(' full.json
+
+exitcode 0 zk dashboard
+! stderr .
+# Legacy row without main or rules still displays in zk dashboard!
+stdout '^legacy#1 '
+stdout '^zhongkui#5 '
+
+# Wait for the worker to persist all non-legacy decisions.
+store wait '"spacelions/forkrepo#1":\{.*"waitReason":"pull request is from a fork"'
+store wait '"spacelions/noconfig#1":\{.*"skipped":true,"waitReason":"repository has no \.zhongkui/config\.toml on main"'
+store wait '"spacelions/badrole#1":\{.*"waitReason":"\.zhongkui/config\.toml on [0-9a-f]{40}:\\nroles\.acceptance\.vendor \\"claude\\" is not gemini"'
+store wait '"spacelions/zhongkui#1":\{.*"path":"skip",.*"skipped":true,"waitReason":"unprotected documentation only"'
+store wait '"spacelions/zhongkui#2":\{.*"waitReason":"linked issue SPA-999 was not found in followed projects"'
+store wait '"spacelions/zhongkui#3":\{.*"waitReason":"GitHub truncated reviews"'
+store wait '"spacelions/zhongkui#4":\{.*"waitReason":"Linear truncated state history for SPA-20"'
+store wait '"spacelions/zhongkui#5":\{"headSha":"[0-9a-f]{40}","criteria":"## Acceptance criteria\\n\\n- \*\*AC1:\*\* sibling works\.","hasInput":true,"path":"full",.*"kind":"start","step":"review"'
+
+# Verify zhongkui DID populate Library/Caches/zk/repositories while fork,
+# opt-out, invalid role and legacy NEVER triggered git fetch.
+exists 'home/Library/Caches/zk/repositories/spacelions/zhongkui.git/HEAD'
+! exists 'home/Library/Caches/zk/repositories/spacelions/forkrepo.git'
+! exists 'home/Library/Caches/zk/repositories/spacelions/noconfig.git'
+! exists 'home/Library/Caches/zk/repositories/spacelions/badrole.git'
+! exists 'home/Library/Caches/zk/repositories/spacelions/legacy.git'
+
+# Verify legacy row is stored in pull_requests yet has no entry in reviews, and
+# none of the non-qualifying pull requests received a start action.
+store
+cp stdout store.txt
+stdout '^pull_requests: spacelions/legacy\|1\|\|'
+! grep 'spacelions/legacy#1' store.txt
+exec sh check_none_started.sh store.txt
+
+-- keychain/zk:linear --
+lin_api_fake_kept
+-- projects.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[{"id":"p1","name":"zhongkui"}]}}}
+-- issues.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[
+{"id":"i10","identifier":"SPA-10","title":"Healthy","description":"## Acceptance criteria\n\n- **AC1:** sibling works.\n","project":{"id":"p1","name":"zhongkui"},"state":{"name":"Todo","type":"unstarted"},"stateHistory":{"pageInfo":{"hasPreviousPage":false},"nodes":[{"startedAt":"2026-12-27T09:00:00Z"}]}},
+{"id":"i20","identifier":"SPA-20","title":"Long history","description":"## Acceptance criteria\n\n- **AC1:** history cut.\n","project":{"id":"p1","name":"zhongkui"},"state":{"name":"Todo","type":"unstarted"},"stateHistory":{"pageInfo":{"hasPreviousPage":true},"nodes":[{"startedAt":"2026-12-27T09:00:00Z"}]}}]}}}
+-- spa20_250.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[
+{"id":"i20","identifier":"SPA-20","title":"Long history","description":"## Acceptance criteria\n\n- **AC1:** history cut.\n","project":{"id":"p1","name":"zhongkui"},"state":{"name":"Todo","type":"unstarted"},"stateHistory":{"pageInfo":{"hasPreviousPage":true},"nodes":[{"startedAt":"2026-12-27T09:00:00Z"}]}}]}}}
+-- check_none_started.sh --
+set -eu
+line=$(grep '^state: reviews|' "$1")
+# Only spacelions/zhongkui#5 may have "kind":"start".
+count=$(printf '%s' "$line" | grep -o '"kind":"start"' | wc -l | tr -d ' ')
+if [ "$count" != "1" ]; then
+  echo "expected exactly 1 start action (healthy sibling), got $count" >&2
+  exit 1
+fi
+-- setup_git.sh --
+set -eu
+mkdir -p remotes/spacelions
+for repo in zhongkui forkrepo noconfig badrole legacy; do
+  git init -q -b main "$repo"
+  git -C "$repo" remote add origin "git@github.com:spacelions/$repo.git"
+done
+mkdir -p zhongkui/internal/cli
+printf 'readme\n' > zhongkui/README.md
+printf 'package cli\n' > zhongkui/internal/cli/ok.go
+git -C zhongkui add .
+git -C zhongkui commit -q -m init
+main_sha=$(git -C zhongkui rev-parse HEAD)
+
+git -C zhongkui checkout -q -b docs_only
+printf 'readme updated\n' > zhongkui/README.md
+git -C zhongkui add .
+git -C zhongkui commit -q -m docs_only
+docs_sha=$(git -C zhongkui rev-parse HEAD)
+
+git -C zhongkui checkout -q main
+git -C zhongkui checkout -q -b healthy
+printf 'package cli // ok\n' > zhongkui/internal/cli/ok.go
+git -C zhongkui add .
+git -C zhongkui commit -q -m healthy
+ok_sha=$(git -C zhongkui rev-parse HEAD)
+
+git -C zhongkui checkout -q main
+git clone -q --bare zhongkui remotes/spacelions/zhongkui.git
+
+good_cfg='[protected]\ndocuments = [\"AGENTS.md\"]\n\n[roles.coding]\nvendor = \"claude\"\nmodel = \"sonnet\"\n\n[roles.acceptance]\nvendor = \"gemini\"\nmodel = \"gemini-4-neon-xhigh\"\n'
+bad_cfg='[roles.acceptance]\nvendor = \"claude\"\nmodel = \"sonnet\"\n'
+rules='[{"type":"REQUIRED_STATUS_CHECKS","parameters":{"requiredStatusChecks":[{"context":"Lint","integrationId":15368}]}}]'
+
+mkmarks() {
+  out=$1; settings=$2; nodes=$3
+  printf '{"data":{"repository":{"main":{"target":{"oid":"%s","settings":%s},"rules":{"totalCount":1,"pageInfo":{"hasNextPage":false},"nodes":%s}},"open":{"pageInfo":{"hasNextPage":false},"nodes":[%s]},"recent":{"pageInfo":{},"nodes":[]}}}}\n' \
+    "$main_sha" "$settings" "$rules" "$nodes" > "$out"
+}
+
+good_settings="{\"type\":\"blob\",\"oid\":\"b1\",\"object\":{\"oid\":\"b1\",\"text\":\"$good_cfg\",\"isBinary\":false,\"isTruncated\":false}}"
+bad_settings="{\"type\":\"blob\",\"oid\":\"b2\",\"object\":{\"oid\":\"b2\",\"text\":\"$bad_cfg\",\"isBinary\":false,\"isTruncated\":false}}"
+
+mkmarks marks_zhongkui.json "$good_settings" "{\"id\":\"z1\",\"headRefOid\":\"$docs_sha\"},{\"id\":\"z2\",\"headRefOid\":\"$ok_sha\"},{\"id\":\"z3\",\"headRefOid\":\"$ok_sha\"},{\"id\":\"z4\",\"headRefOid\":\"$ok_sha\"},{\"id\":\"z5\",\"headRefOid\":\"$ok_sha\"}"
+mkmarks marks_forkrepo.json "$good_settings" "{\"id\":\"f1\",\"headRefOid\":\"$ok_sha\"}"
+mkmarks marks_noconfig.json 'null' "{\"id\":\"n1\",\"headRefOid\":\"$ok_sha\"}"
+mkmarks marks_badrole.json "$bad_settings" "{\"id\":\"b1\",\"headRefOid\":\"$ok_sha\"}"
+printf '{"data":{"repository":{"open":{"pageInfo":{"hasNextPage":false},"nodes":[{"id":"l1"}]},"recent":{"pageInfo":{},"nodes":[]}}}}\n' > marks_legacy.json
+
+pass='{"totalCount":1,"nodes":[{"name":"Lint","status":"COMPLETED","conclusion":"SUCCESS","databaseId":1,"completedAt":"2026-12-27T10:00:00Z","checkSuite":{"app":{"databaseId":15368}}}]}'
+
+mkpull() {
+  id=$1; repo=$2; num=$3; title=$4; sha=$5; fork=$6; extra=$7
+  printf '{"id":"%s","number":%s,"title":"%s","state":"OPEN","createdAt":"2026-12-27T09:0%s:00Z","updatedAt":"2026-12-27T10:0%s:00Z","headRefOid":"%s","isCrossRepository":%s,"repository":{"nameWithOwner":"spacelions/%s"},"author":{"login":"ada"},"commits":{"nodes":[{"commit":{"oid":"%s","statusCheckRollup":{"contexts":%s}}}]}%s}' \
+    "$id" "$num" "$title" "$num" "$num" "$sha" "$fork" "$repo" "$sha" "$pass" "$extra"
+}
+
+legacy_pull='{"id":"l1","number":1,"title":"feat[SPA-0]: legacy row","state":"OPEN","updatedAt":"2026-12-27T10:00:00Z","repository":{"nameWithOwner":"spacelions/legacy"},"author":{"login":"ada"}}'
+
+printf '{"data":{"nodes":[%s,%s,%s,%s,%s,%s,%s,%s,%s]}}\n' \
+  "$(mkpull z1 zhongkui 1 'docs[SPA-0]: plain readme' "$docs_sha" false '')" \
+  "$(mkpull z2 zhongkui 2 'feat[SPA-999]: missing issue' "$ok_sha" false '')" \
+  "$(mkpull z3 zhongkui 3 'feat[SPA-0]: truncated reviews' "$ok_sha" false ',"reviews":{"totalCount":101,"pageInfo":{"hasPreviousPage":true},"nodes":[]}')" \
+  "$(mkpull z4 zhongkui 4 'feat[SPA-20]: truncated linear' "$ok_sha" false '')" \
+  "$(mkpull z5 zhongkui 5 'feat[SPA-10]: healthy sibling' "$ok_sha" false '')" \
+  "$(mkpull f1 forkrepo 1 'feat[SPA-0]: from fork' "$ok_sha" true '')" \
+  "$(mkpull n1 noconfig 1 'feat[SPA-0]: missing config' "$ok_sha" false '')" \
+  "$(mkpull b1 badrole 1 'feat[SPA-0]: bad role' "$ok_sha" false '')" \
+  "$legacy_pull" > full.json

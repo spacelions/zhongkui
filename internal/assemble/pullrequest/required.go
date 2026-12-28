@@ -32,7 +32,7 @@ const (
 	CheckStatus AttemptKind = "status_context"
 )
 
-// Attempt is one observed check run or commit status on a PR head.
+// Attempt is one observed check run or commit status on a head commit.
 type Attempt struct {
 	Kind        AttemptKind
 	Name        string

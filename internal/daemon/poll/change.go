@@ -1,4 +1,7 @@
-package daemon
+// This file tracks when zk started watching each followed project or
+// repository and trims long comment or review text stored in the changes table.
+
+package poll
 
 import (
 	"maps"

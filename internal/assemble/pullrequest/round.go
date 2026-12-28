@@ -17,7 +17,7 @@ import (
 
 var reviewRoles = [2]string{StepReview, StepSecurityReview}
 
-// ReviewState is the stored lifecycle state of one PR review attempt.
+// ReviewState is the stored lifecycle state of one review attempt.
 type ReviewState string
 
 // Stored lifecycle states for a pull request review run.

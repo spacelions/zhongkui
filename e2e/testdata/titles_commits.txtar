@@ -26,8 +26,8 @@ exec env -u PR_TITLE sh check.sh HEAD
 exitcode 1 sh check.sh nosuch
 exitcode 1 sh check.sh ''
 
-# A commit that changes no file is checked too, and so is the PR title
-# beside it.
+# A commit that changes no file is checked too, and so is the pull request
+# title beside it.
 exec git checkout -q -b none
 exec git commit -q --allow-empty -m 'wip'
 env PR_TITLE=also-wip
@@ -41,7 +41,7 @@ exitcode 1 sh check.sh HEAD
 ! stderr 'pull request'
 exec git checkout -q main
 
-# From here the PR title is good, so only the commits can fail.
+# From here the pull request title is good, so only the commits can fail.
 # main moves on, and is merged into the branch under git's own title.
 exec git checkout -q -b topic
 exec git commit -q --allow-empty -m 'feat(cli)[SPA-1]: one'

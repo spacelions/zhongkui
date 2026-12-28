@@ -1,8 +1,14 @@
-package daemon
+// This file polls GitHub for open and changed pull requests and main branch
+// metadata across all followed repositories, and converts GitHub's answers
+// and pull request changes into rows for zk's database.
+
+package poll
 
 import (
 	"cmp"
 	"context"
+	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"time"
@@ -11,12 +17,22 @@ import (
 	"github.com/spacelions/zhongkui/internal/store"
 )
 
+// NewGitHub returns a polling loop that asks GitHub through client.
+func NewGitHub(client github.Client, o Options) *Loop {
+	return newLoop(githubSide(client), o)
+}
+
 // githubSide is GitHub, as a loop asks it.
-func (f Flow) githubSide() side {
+func githubSide(client github.Client) side {
 	return side{
 		name: store.GitHub, title: "GitHub", interval: GitHubInterval,
 		last: func(s store.State) store.Look { return s.GitHub },
-		keys: repositoryKeys, ask: f.askGitHub,
+		keys: repositoryKeys,
+		ask: func(
+			ctx context.Context, s store.Store, look, last store.Look,
+		) (got, error) {
+			return askGitHub(ctx, client, s, look, last)
+		},
 	}
 }
 
@@ -31,8 +47,9 @@ func repositoryKeys(following []store.Followed) []string {
 
 // askGitHub asks GitHub about the repositories that look follows. Its error is
 // one of the database.
-func (f Flow) askGitHub(
-	ctx context.Context, s store.Store, look, last store.Look,
+func askGitHub(
+	ctx context.Context, client github.Client,
+	s store.Store, look, last store.Look,
 ) (got, error) {
 	names := repositories(look.Following)
 	open, err := store.ReadOpenPullRequests[github.PullRequest](ctx, s, names)
@@ -41,7 +58,7 @@ func (f Flow) askGitHub(
 	}
 	w := watching(look, last)
 	var broken error
-	answer, err := f.github.Query(ctx, github.Look{
+	answer, err := client.Query(ctx, github.Look{
 		Repositories: names, Watched: w.counted(), ChangedSince: since(last),
 		Seen: last.Seen, Open: open,
 		Stored: func(
@@ -60,10 +77,30 @@ func (f Flow) askGitHub(
 	if err != nil {
 		return failed(err)
 	}
+	main, err := encodeMain(answer.Main)
 	return got{answers: []store.Answer{
 		store.PullRequestAnswer(toRows(answer.PullRequests)),
 		store.ChangeAnswer(githubRows(answer.Changes, w.asked)),
-	}, seen: answer.Seen}, nil
+	}, seen: answer.Seen, main: main}, err
+}
+
+// encodeMain encodes each repository's main metadata that has a known SHA.
+func encodeMain(
+	main map[string]github.RepositoryMain,
+) (map[string]json.RawMessage, error) {
+	encoded := map[string]json.RawMessage{}
+	var failed error
+	for repo, m := range main {
+		if m.SHA == "" {
+			continue
+		}
+		raw, err := json.Marshal(m)
+		encoded[repo], failed = raw, errors.Join(failed, err)
+	}
+	if len(encoded) == 0 {
+		return nil, failed
+	}
+	return encoded, failed
 }
 
 // toRows returns pull requests as the database takes them.

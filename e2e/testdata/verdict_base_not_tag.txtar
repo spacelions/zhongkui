@@ -22,12 +22,12 @@ exec git update-ref refs/remotes/origin/main main
 # settings, and changes it. A tag named origin/main points at it: taken for
 # the base branch, it would give settings that protect nothing, and no
 # changes.
-exec git checkout -q -b pr
+exec git checkout -q -b feature
 cp loose.toml .zhongkui/config.toml
 cp more AGENTS.md
 exec git commit -q -am 'stop protecting AGENTS.md, and change it'
 exec git tag origin/main
-exec git rev-parse pr
+exec git rev-parse feature
 stdout '^5de06b81d4eb769dc67cf0ffdef54627a0745bd5$'
 exitcode 0 zk verdict --head 5de06b81d4eb769dc67cf0ffdef54627a0745bd5
 ! stdout .

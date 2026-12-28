@@ -13,7 +13,7 @@ import (
 	"github.com/spacelions/zhongkui/internal/assemble/issue"
 )
 
-// IssueRefKind classifies a PR title's bracketed issue reference.
+// IssueRefKind classifies a pull request title's bracketed issue reference.
 type IssueRefKind string
 
 // Possible issue reference outcomes from ExtractIssueID.
@@ -23,7 +23,7 @@ const (
 	IssueFound IssueRefKind = "found"
 )
 
-// IssueRef is the first bracketed issue reference extracted from a PR title.
+// IssueRef is the first bracketed issue reference in a pull request title.
 type IssueRef struct {
 	Kind       IssueRefKind
 	Identifier string

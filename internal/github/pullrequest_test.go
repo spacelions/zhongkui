@@ -628,7 +628,8 @@ func TestRepositoryMainAndVersionedMarks(t *testing.T) {
 }
 
 // TestQueryMainPinAndIncompleteRefresh checks that Query updates Answer.Main
-// when cached bodies are reused and refreshes legacy/incomplete open PRs.
+// when cached bodies are reused and refreshes legacy or incomplete open pull
+// requests.
 func TestQueryMainPinAndIncompleteRefresh(t *testing.T) {
 	t.Setenv("GITHUB_TOKEN", testToken)
 	sha1 := strings.Repeat("a", 40)
@@ -645,8 +646,8 @@ func TestQueryMainPinAndIncompleteRefresh(t *testing.T) {
 	}
 	api.Take()
 
-	// Cached PR with IsCrossRepository != nil and matching mark: main moves to
-	// sha2, body is NOT re-fetched, Answer.Main gets sha2.
+	// Cached pull request with IsCrossRepository != nil and matching mark: main
+	// moves to sha2, body is NOT re-fetched, Answer.Main gets sha2.
 	notFork := false
 	cachedComplete := PullRequest{
 		ID: "p1", Number: 1, State: "OPEN", HeadRefOID: "abc",
@@ -671,9 +672,9 @@ func TestQueryMainPinAndIncompleteRefresh(t *testing.T) {
 			ans.Main["o/r"], len(ans.PullRequests))
 	}
 
-	// Legacy cached PR (IsCrossRepository == nil) with matching mark IS
-	// refreshed once main is known.
-	legacyPR := PullRequest{
+	// Legacy cached pull request (IsCrossRepository == nil) with matching mark
+	// IS refreshed once main is known.
+	legacyPullRequest := PullRequest{
 		ID: "p1", Number: 1, State: "OPEN",
 		Repository: Repository{NameWithOwner: "O/R"},
 	}
@@ -685,7 +686,7 @@ func TestQueryMainPinAndIncompleteRefresh(t *testing.T) {
 		Repositories: []string{"O/R"},
 		Watched:      map[string]Watch{"o/r": {}},
 		Seen:         firstMarks,
-		Open:         []PullRequest{legacyPR},
+		Open:         []PullRequest{legacyPullRequest},
 		Stored:       func([]PullRequest) ([]PullRequest, error) { return nil, nil },
 	})
 	if err != nil || len(ans.PullRequests) != 1 ||
@@ -736,7 +737,7 @@ func TestPullRequestOriginReviewsChecksAndTruncation(t *testing.T) {
 	if got := p.TruncatedLists(); !slices.Equal(got, wantCut) {
 		t.Errorf("TruncatedLists = %q, want %q", got, wantCut)
 	}
-	// Clean PR has no truncated lists.
+	// Clean pull request has no truncated lists.
 	clean := PullRequest{
 		Reviews: List[Review]{TotalCount: 1, Nodes: []Review{{}}},
 	}

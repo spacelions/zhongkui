@@ -90,6 +90,8 @@ type View struct {
 	store.View[linear.Issue]
 	// PullRequests are the open ones of the followed repositories.
 	PullRequests []PullRequest
+	// ReviewLines are the current review display lines by pull request key.
+	ReviewLines map[string][]ReviewLine
 }
 
 // Show sees that the service runs, waits for its first looks, and returns what
@@ -208,5 +210,10 @@ func shown(ctx context.Context, s store.Store) (View, error) {
 			cmp.Compare(a.Number, b.Number),
 		)
 	})
-	return View{View: view, PullRequests: pullRequests}, err
+	reviewLines := projectReviewLines(
+		time.Now().UTC().Round(0), view.Reviews, pullRequests, view.Issues,
+	)
+	return View{
+		View: view, PullRequests: pullRequests, ReviewLines: reviewLines,
+	}, err
 }

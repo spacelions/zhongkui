@@ -377,3 +377,31 @@ func TestAddAsksForProjectsOnly(t *testing.T) {
 		t.Error("requests:", requests)
 	}
 }
+
+// TestShowProjectsReviewLines checks that Show populates ReviewLines on View
+// from stored review decisions and hides stale ones on head change.
+func TestShowProjectsReviewLines(t *testing.T) {
+	home := t.TempDir()
+	run(t, home, following, `insert into pull_requests values `+
+		`('o/r', 1, '', '{"id":"P1","number":1,"title":"feat[SPA-0]: ok",`+
+		`"state":"OPEN","headRefOid":"h1","repository":{"nameWithOwner":"o/r"}}')`)
+	s := opened(t, home)
+	err := s.KeepReviews(t.Context(), map[string]store.ReviewDecision{
+		"o/r#1": {
+			HeadSHA: "h1", HasInput: true, Path: "full", Vendor: "gemini",
+			PrimaryRound: 1,
+			Actions: []store.ReviewAction{
+				{Kind: "start", Step: "review"},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, _ := flow(t, home)
+	view, err := f.Show(t.Context())
+	if err != nil || len(view.ReviewLines["o/r#1"]) != 1 ||
+		view.ReviewLines["o/r#1"][0].Reason != "waiting for a place" {
+		t.Fatalf("Show ReviewLines = %+v, err = %v", view.ReviewLines, err)
+	}
+}

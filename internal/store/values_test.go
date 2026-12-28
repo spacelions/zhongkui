@@ -110,9 +110,14 @@ func checkNoNUL(t *testing.T, s Store, project, repository string) {
 	_, lookedUp := ReadOpenIssues[answer](ctx, s, []string{project + "\x00"})
 	_, asked := ReadOpenPullRequests[answer](ctx, s, []string{repository + "\x00"})
 	_, byID := ReadIssues[answer](ctx, s, []string{"b\x00"})
-	_, byIdent := ReadIssuesByIdentifier[answer](ctx, s, "SPA-1\x00")
 	_, byNumber := ReadPullRequests[answer](ctx, s,
 		[]PullRequest{{Repository: repository + "\x00", Number: 1}})
+	_, bySnapRepo := ReadPullRequestSnapshot[answer, answer](
+		ctx, s, repository+"\x00", 1, nil,
+	)
+	_, bySnapIdent := ReadPullRequestSnapshot[answer, answer](
+		ctx, s, repository, 1, func(answer) string { return "SPA-1\x00" },
+	)
 	for name, err := range map[string]error{
 		"an issue": s.KeepLook(ctx, Linear, Look{},
 			IssueAnswer([]Issue{{ID: "c\x00"}})),
@@ -123,8 +128,9 @@ func checkNoNUL(t *testing.T, s Store, project, repository string) {
 		"a project looked up":    lookedUp,
 		"a repository looked up": asked,
 		"an issue's ID":          byID,
-		"an issue's identifier":  byIdent,
 		"a pull request's key":   byNumber,
+		"a snapshot repository":  bySnapRepo,
+		"a snapshot identifier":  bySnapIdent,
 	} {
 		if err == nil {
 			t.Error("a NUL went through:", name)
