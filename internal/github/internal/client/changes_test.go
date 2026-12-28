@@ -52,8 +52,8 @@ func said(changes []Change) []string {
 }
 
 // changedPullRequests returns the changes of a pull request of o/r, stored
-// as was or not at all when was is "", that GitHub answers as is. The changes of o/r are written
-// down since from.
+// as was or not at all when was is "", that GitHub answers as is. The changes
+// of o/r are written down since from.
 func changedPullRequests(t *testing.T, was, is string) []string {
 	t.Helper()
 	whole := func(fields string) PullRequest {
