@@ -496,16 +496,14 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 		t.Error("expected ReadList error")
 	}
 
-	// Snapshot read failure inside evaluatePullRequest (dropped pull_requests).
+	// Snapshot read failure inside refreshDecisions (dropped pull_requests).
 	home3 := t.TempDir()
 	s3 := openTestStore(t, home3)
 	execSQL(t, home3, `drop table pull_requests`)
 	w3 := NewWorker(
 		s3, home3, "", slog.New(slog.NewTextHandler(&logBuf, nil)), wake,
 	)
-	if _, _, _, _, err := w3.evaluatePullRequest(
-		t.Context(), "o/r", 1, store.ReviewDecision{},
-	); err == nil {
+	if _, _, err := w3.refreshDecisions(t.Context()); err == nil {
 		t.Error("expected snapshot error")
 	}
 

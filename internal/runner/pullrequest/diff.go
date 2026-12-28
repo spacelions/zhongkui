@@ -271,14 +271,15 @@ func (w *Worker) discardRunCache(
 func (w *Worker) cleanupRun(
 	ctx context.Context, repo, worktreePath, runDir string,
 ) error {
-	var wtErr error
 	if repo != "" && worktreePath != "" &&
 		runner.IsRunOwnedPath(w.home, worktreePath) {
-		if cp, err := git.OpenCopy(ctx, w.diffs.root, repo); err == nil {
-			wtErr = cp.RemoveWorktree(ctx, worktreePath)
-		} else {
-			wtErr = err
+		cp, err := git.OpenCopy(ctx, w.diffs.root, repo)
+		if err != nil {
+			return err
+		}
+		if err := cp.RemoveWorktree(ctx, worktreePath); err != nil {
+			return err
 		}
 	}
-	return errors.Join(wtErr, runner.CleanRunDir(w.home, runDir))
+	return runner.CleanRunDir(w.home, runDir)
 }

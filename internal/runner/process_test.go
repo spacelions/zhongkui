@@ -56,12 +56,36 @@ func TestLaunchObserveSettleAndStopRun(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	inv := agy.Invocation{
-		Program: prog, Model: "gemini-4", Workspace: runDir,
-		SettingsFile: settings, SchemaFile: schema, Prompt: "check",
-		Home: dir,
+	step := PreparedStep{
+		vendor: vendorGemini,
+		agyInv: agy.Invocation{
+			Program: prog, Model: "gemini-4", Workspace: runDir,
+			SettingsFile: settings, SchemaFile: schema, Prompt: "check",
+			Home: dir,
+		},
 	}
-	pending, err := Launch(t.Context(), inv, "run-proc", outDir)
+	// Launch + Abort path.
+	aborted, err := Launch(
+		t.Context(), step, "run-abort", filepath.Join(dir, "out-abort"),
+	)
+	if err != nil {
+		t.Fatalf("Launch(abort): %v", err)
+	}
+	if err := aborted.Abort(); err != nil {
+		t.Fatalf("Abort: %v", err)
+	}
+
+	// Launch error propagates cleanly.
+	badStep := step
+	badStep.agyInv.Program = "/nonexistent/agy"
+	if _, err := Launch(
+		t.Context(), badStep, "run-bad", filepath.Join(dir, "out-bad"),
+	); err == nil {
+		t.Fatal("Launch with bad program succeeded")
+	}
+
+	// Normal Launch + Release + Observe + Settle + StopRun.
+	pending, err := Launch(t.Context(), step, "run-proc", outDir)
 	if err != nil {
 		t.Fatalf("Launch: %v", err)
 	}
@@ -70,35 +94,41 @@ func TestLaunchObserveSettleAndStopRun(t *testing.T) {
 	}
 	<-pending.Done()
 
-	obs, err := ReadObservation(
-		"run-proc", outDir, runDir, pending.Identity, form.Spec{},
-	)
+	obs, err := ReadObservation("run-proc", outDir, runDir, pending.Identity)
 	if err != nil {
 		t.Fatalf("ReadObservation: %v", err)
 	}
 	if obs.Alive || !obs.EndedPresent || !obs.EndedValid ||
 		!obs.OutputPresent || !obs.OutputValid ||
-		obs.Output.ConversationID != "conv-9" || !obs.ResultPresent ||
-		obs.FormSpec.Reviewer != "Gemini" {
+		obs.ConversationID != "conv-9" || !obs.ResultPresent ||
+		obs.FormSpec.Reviewer != "Gemini" || obs.FormError != "" {
 		t.Fatalf("unexpected observation: %+v", obs)
 	}
 	dec := Settle(
-		obs.Ended.EndedAt.Add(time.Second), obs.Ended.EndedAt.Add(RunTimeout),
+		obs.EndedAt.Add(time.Second), obs.EndedAt.Add(RunTimeout),
 		obs, false, "",
 	)
 	if dec.Outcome != EndPosting || dec.Form == nil {
 		t.Fatalf("Settle = %+v", dec)
 	}
-
-	// StopRun on the already-exited current-boot session succeeds cleanly.
 	if res, err := StopRun(t.Context(), pending.Identity); err != nil ||
 		!res.Stopped {
 		t.Fatalf("StopRun(exited) = %+v, %v", res, err)
 	}
+	// Survivor mapping helper.
+	mapped := fromAgyStopResult(agy.StopResult{
+		Matched: true, Stopped: false,
+		Survivors: []agy.ProcessIdentity{{PID: 77, SessionID: 77, StartTime: "s"}},
+	})
+	if !mapped.Matched || mapped.Stopped || len(mapped.Survivors) != 1 ||
+		mapped.Survivors[0].PID != 77 {
+		t.Fatalf("fromAgyStopResult = %+v", mapped)
+	}
 }
 
-func TestReadObservationEdgeCasesAndStopRunGuards(t *testing.T) {
-	// StructuredOutput fallback when result.json is absent.
+func TestReadObservationEdgeCasesAndMissingGatePolicy(t *testing.T) {
+	// StructuredOutput fallback + missing gate.json sets FormError so exited
+	// run fails visibly instead of reaching posting!
 	outDir := t.TempDir()
 	runDir := t.TempDir()
 	rawOut := `{"conversation_id":"c2","status":"SUCCESS","structured_output":` +
@@ -108,36 +138,53 @@ func TestReadObservationEdgeCasesAndStopRunGuards(t *testing.T) {
 	); err != nil {
 		t.Fatal(err)
 	}
+	endedAt := time.Now().UTC().Round(0)
+	rawEnd, err := json.Marshal(agy.EndedRecord{
+		RunID: "run-nogate", ExitCode: 0, EndedAt: endedAt,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(
+		filepath.Join(outDir, agy.EndedFile), rawEnd, 0o600,
+	); err != nil {
+		t.Fatal(err)
+	}
+	_, dec, err := ObserveAndSettle(t.Context(), ObserveInput{
+		RunID: "run-nogate", OutputDir: outDir, RunDir: runDir,
+		DeadlineAt: endedAt.Add(RunTimeout),
+	})
+	if err != nil || dec.Outcome != EndFailed ||
+		!strings.Contains(dec.Reason, "run gate policy unreadable:") {
+		t.Fatalf("missing gate.json settle = %+v, %v", dec, err)
+	}
+
+	// Empty runDir sets FormError; corrupt ended file sets EndedError.
 	if err := os.WriteFile(
 		filepath.Join(outDir, agy.EndedFile), []byte("{bad"), 0o600,
 	); err != nil {
 		t.Fatal(err)
 	}
-	fallback := form.Spec{
-		Form: form.Review, Version: form.Version, Reviewer: "Gemini", Round: 1,
-	}
-	obs, err := ReadObservation(
-		"run-x", outDir, runDir, agy.ProcessIdentity{}, fallback,
-	)
+	obs, err := ReadObservation("run-x", outDir, "", ProcessIdentity{})
 	if err != nil {
-		t.Fatalf("ReadObservation(structured fallback): %v", err)
+		t.Fatalf("ReadObservation(empty runDir): %v", err)
 	}
 	if !obs.EndedPresent || obs.EndedValid || obs.EndedError == "" ||
 		!obs.OutputPresent || !obs.OutputValid || !obs.ResultPresent ||
-		obs.FormSpec.Reviewer != "Gemini" {
-		t.Fatalf("unexpected fallback obs: %+v", obs)
+		obs.FormError == "" {
+		t.Fatalf("unexpected empty runDir obs: %+v", obs)
 	}
 
 	// readObservationWith propagates IsAlive errors.
 	aliveErr := errors.New("proc scan failed")
 	if _, err := readObservationWith(
-		"run-x", outDir, runDir, agy.ProcessIdentity{}, fallback,
-		func(agy.ProcessIdentity) (bool, error) { return false, aliveErr },
+		"run-x", outDir, runDir, ProcessIdentity{},
+		func(ProcessIdentity) (bool, error) { return false, aliveErr },
 	); !errors.Is(err, aliveErr) {
 		t.Fatalf("readObservationWith IsAlive error = %v", err)
 	}
 
-	// Empty out.json, corrupt out.json, and non-regular out.json.
+	// Empty out.json, corrupt out.json, non-regular out.json, missing dir.
 	emptyOut := t.TempDir()
 	if err := os.WriteFile(
 		filepath.Join(emptyOut, agy.OutFile), []byte("   \n"), 0o600,
@@ -172,60 +219,10 @@ func TestReadObservationEdgeCasesAndStopRunGuards(t *testing.T) {
 		!strings.Contains(o3.OutputError, "regular file") {
 		t.Errorf("symlink out.json: %+v", o3)
 	}
-	// Missing output dir leaves OutputPresent false.
 	var o4 Observation
 	readOutputArtifact(filepath.Join(t.TempDir(), "absent"), &o4)
 	if o4.OutputPresent {
 		t.Errorf("absent outDir marked present: %+v", o4)
-	}
-
-	// StopRun guards: invalid identity, pre-boot never calls stop, boot error
-	// propagates, and same-boot always invokes stop and returns survivors.
-	if res, err := StopRun(t.Context(), agy.ProcessIdentity{}); err != nil ||
-		!res.Stopped {
-		t.Fatalf("empty StopRun = %+v, %v", res, err)
-	}
-	id := agy.ProcessIdentity{PID: 4242, SessionID: 4242, StartTime: "old"}
-	stopCalled := false
-	res, err := stopRunWith(
-		t.Context(), id,
-		func(string) (bool, error) { return false, nil },
-		func(context.Context, agy.ProcessIdentity) (agy.StopResult, error) {
-			stopCalled = true
-			return agy.StopResult{}, nil
-		},
-	)
-	if err != nil || stopCalled || !res.Stopped {
-		t.Fatalf("pre-boot stopRunWith: called=%v res=%+v err=%v",
-			stopCalled, res, err)
-	}
-	bootErr := errors.New("boot unavailable")
-	res, err = stopRunWith(
-		t.Context(), id,
-		func(string) (bool, error) { return false, bootErr },
-		func(context.Context, agy.ProcessIdentity) (agy.StopResult, error) {
-			stopCalled = true
-			return agy.StopResult{}, nil
-		},
-	)
-	if !errors.Is(err, bootErr) || stopCalled || res.Stopped {
-		t.Fatalf("boot error stopRunWith: called=%v res=%+v err=%v",
-			stopCalled, res, err)
-	}
-	res, err = stopRunWith(
-		t.Context(), id,
-		func(string) (bool, error) { return true, nil },
-		func(context.Context, agy.ProcessIdentity) (agy.StopResult, error) {
-			stopCalled = true
-			return agy.StopResult{
-				Matched: true, Stopped: false,
-				Survivors: []agy.ProcessIdentity{{PID: 4243}},
-			}, nil
-		},
-	)
-	if err != nil || !stopCalled || res.Stopped || len(res.Survivors) != 1 {
-		t.Fatalf("same-boot survivor stopRunWith: called=%v res=%+v err=%v",
-			stopCalled, res, err)
 	}
 }
 
@@ -236,9 +233,8 @@ func TestObserveAndSettleAllPaths(t *testing.T) {
 	}
 	in := ObserveInput{
 		RunID: "run-o", OutputDir: t.TempDir(), RunDir: t.TempDir(),
-		DeadlineAt: now.Add(RunTimeout), FallbackForm: spec,
+		DeadlineAt: now.Add(RunTimeout),
 	}
-	// Real ObserveAndSettle on an empty dead run settles to EndFailed.
 	if _, dec, err := ObserveAndSettle(t.Context(), in); err != nil ||
 		dec.Outcome != EndFailed {
 		t.Fatalf("ObserveAndSettle(empty) = %+v, %v", dec, err)
@@ -247,9 +243,7 @@ func TestObserveAndSettleAllPaths(t *testing.T) {
 	readErr := errors.New("read failed")
 	if _, _, err := observeAndSettleWith(
 		t.Context(), in,
-		func(
-			string, string, string, agy.ProcessIdentity, form.Spec,
-		) (Observation, error) {
+		func(string, string, string, ProcessIdentity) (Observation, error) {
 			return Observation{}, readErr
 		},
 		StopRun,
@@ -261,14 +255,12 @@ func TestObserveAndSettleAllPaths(t *testing.T) {
 	stopCalls := 0
 	_, dec, err := observeAndSettleWith(
 		t.Context(), in,
-		func(
-			string, string, string, agy.ProcessIdentity, form.Spec,
-		) (Observation, error) {
+		func(string, string, string, ProcessIdentity) (Observation, error) {
 			return Observation{Alive: true, FormSpec: spec}, nil
 		},
-		func(context.Context, agy.ProcessIdentity) (agy.StopResult, error) {
+		func(context.Context, ProcessIdentity) (StopResult, error) {
 			stopCalls++
-			return agy.StopResult{Stopped: true}, nil
+			return StopResult{Stopped: true}, nil
 		},
 	)
 	if err != nil || dec.Outcome != EndWatch || stopCalls != 0 {
@@ -280,15 +272,13 @@ func TestObserveAndSettleAllPaths(t *testing.T) {
 	expired.DeadlineAt = now.Add(-time.Second)
 	_, _, err = observeAndSettleWith(
 		t.Context(), expired,
-		func(
-			string, string, string, agy.ProcessIdentity, form.Spec,
-		) (Observation, error) {
+		func(string, string, string, ProcessIdentity) (Observation, error) {
 			return Observation{Alive: true, FormSpec: spec}, nil
 		},
-		func(context.Context, agy.ProcessIdentity) (agy.StopResult, error) {
-			return agy.StopResult{
+		func(context.Context, ProcessIdentity) (StopResult, error) {
+			return StopResult{
 				Matched: true, Stopped: false,
-				Survivors: []agy.ProcessIdentity{{PID: 99}},
+				Survivors: []ProcessIdentity{{PID: 99}},
 			}, nil
 		},
 	)
@@ -300,17 +290,15 @@ func TestObserveAndSettleAllPaths(t *testing.T) {
 	calls := 0
 	_, _, err = observeAndSettleWith(
 		t.Context(), expired,
-		func(
-			string, string, string, agy.ProcessIdentity, form.Spec,
-		) (Observation, error) {
+		func(string, string, string, ProcessIdentity) (Observation, error) {
 			calls++
 			if calls == 1 {
 				return Observation{Alive: true, FormSpec: spec}, nil
 			}
 			return Observation{}, readErr
 		},
-		func(context.Context, agy.ProcessIdentity) (agy.StopResult, error) {
-			return agy.StopResult{Stopped: true}, nil
+		func(context.Context, ProcessIdentity) (StopResult, error) {
+			return StopResult{Stopped: true}, nil
 		},
 	)
 	if !errors.Is(err, readErr) {
@@ -321,9 +309,7 @@ func TestObserveAndSettleAllPaths(t *testing.T) {
 	calls = 0
 	obs, dec, err := observeAndSettleWith(
 		t.Context(), expired,
-		func(
-			string, string, string, agy.ProcessIdentity, form.Spec,
-		) (Observation, error) {
+		func(string, string, string, ProcessIdentity) (Observation, error) {
 			calls++
 			if calls == 1 {
 				return Observation{Alive: true, FormSpec: spec}, nil
@@ -331,22 +317,18 @@ func TestObserveAndSettleAllPaths(t *testing.T) {
 			return Observation{
 				Alive: true, FormSpec: spec,
 				EndedPresent: true, EndedValid: true,
-				Ended: agy.EndedRecord{
-					ExitCode: 0, EndedAt: expired.DeadlineAt.Add(-time.Second),
-				},
+				ExitCode: 0, EndedAt: expired.DeadlineAt.Add(-time.Second),
 				OutputPresent: true, OutputValid: true,
-				Output: agy.Output{
-					ConversationID: "conv-late", Status: "SUCCESS",
-				},
+				ConversationID: "conv-late", VendorSuccess: true,
 				ResultPresent: true, ResultBytes: validReviewFormJSON(),
 			}, nil
 		},
-		func(context.Context, agy.ProcessIdentity) (agy.StopResult, error) {
-			return agy.StopResult{Stopped: true}, nil
+		func(context.Context, ProcessIdentity) (StopResult, error) {
+			return StopResult{Stopped: true}, nil
 		},
 	)
 	if err != nil || dec.Outcome != EndPosting ||
-		obs.Output.ConversationID != "conv-late" {
+		obs.ConversationID != "conv-late" {
 		t.Fatalf("EndStop re-observe = obs:%+v dec:%+v err:%v", obs, dec, err)
 	}
 }

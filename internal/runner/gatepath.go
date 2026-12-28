@@ -7,6 +7,7 @@ package runner
 
 import (
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -191,4 +192,39 @@ func validSegment(s string) bool {
 		return (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') &&
 			(r < '0' || r > '9') && r != '-' && r != '_'
 	})
+}
+
+func readRootFileOptional(
+	dir, name string, limit int64,
+) (data []byte, ok bool, err error) {
+	root, err := os.OpenRoot(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	data, ok, err = readOpenedOptional(root, name, limit)
+	return data, ok, errors.Join(err, root.Close())
+}
+
+func readOpenedOptional(
+	root *os.Root, name string, limit int64,
+) ([]byte, bool, error) {
+	fi, err := root.Lstat(name)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	if !fi.Mode().IsRegular() {
+		return nil, true, errors.New("file is not a regular file")
+	}
+	f, err := root.Open(name)
+	if err != nil {
+		return nil, true, err
+	}
+	data, rErr := io.ReadAll(io.LimitReader(f, limit))
+	return data, true, errors.Join(rErr, f.Close())
 }

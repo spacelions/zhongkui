@@ -2,8 +2,7 @@
 // internal/runner/pullrequest, started by internal/daemon alongside the
 // polling loops. On startup, on each wake signal, on process exits and at each
 // retry or run deadline, it reconciles orphan caches, settles active runs,
-// reads machine-local concurrency settings, refreshes decisions and fills free
-// concurrent slots oldest first.
+// refreshes decisions and fills free concurrent slots oldest first.
 
 package pullrequest
 
@@ -14,32 +13,28 @@ import (
 	"sync"
 	"time"
 
-	"github.com/spacelions/zhongkui/internal/agy"
-	"github.com/spacelions/zhongkui/internal/assemble"
-	assemblepullrequest "github.com/spacelions/zhongkui/internal/assemble/pullrequest"
-	"github.com/spacelions/zhongkui/internal/github"
-	"github.com/spacelions/zhongkui/internal/linear"
 	"github.com/spacelions/zhongkui/internal/runner"
 	"github.com/spacelions/zhongkui/internal/store"
 )
 
 const livePollInterval = 5 * time.Second
 
+type pendingCleanup struct{ repo, worktreePath, runDir string }
+
 // Worker evaluates open pull requests, settles active runs and fills free
 // review slots oldest first.
 type Worker struct {
-	store     store.Store
-	home      string
-	program   string
-	log       *slog.Logger
-	wake      chan struct{}
-	diffs     *diffCache
-	prepFails map[prepKey]prepFailure
-	mu        sync.Mutex
-	sessions  map[string]*agy.PendingSession
-	stopWatch chan struct{}
-	stopOnce  sync.Once
-	reconcile bool
+	store           store.Store
+	home            string
+	program         string
+	log             *slog.Logger
+	wake            chan struct{}
+	diffs           *diffCache
+	prepFails       map[prepKey]prepFailure
+	pendingCleanups map[string]pendingCleanup
+	stopWatch       chan struct{}
+	stopOnce        sync.Once
+	reconcile       bool
 }
 
 // NewWorker returns a pull request worker reading and writing s with isolated
@@ -50,9 +45,11 @@ func NewWorker(
 	root := filepath.Join(home, "Library", "Caches", "zk", "repositories")
 	return &Worker{
 		store: s, home: home, program: program, log: log, wake: wake,
-		diffs: newDiffCache(root), prepFails: map[prepKey]prepFailure{},
-		sessions:  map[string]*agy.PendingSession{},
-		stopWatch: make(chan struct{}), reconcile: true,
+		diffs:           newDiffCache(root),
+		prepFails:       map[prepKey]prepFailure{},
+		pendingCleanups: map[string]pendingCleanup{},
+		stopWatch:       make(chan struct{}),
+		reconcile:       true,
 	}
 }
 
@@ -78,16 +75,13 @@ func (w *Worker) notify() {
 	}
 }
 
-func (w *Worker) releaseSession(runID string, pending *agy.PendingSession) {
+func (w *Worker) releaseSession(runID string, pending *runner.PendingSession) {
 	if err := pending.Release(); err != nil {
 		w.log.Warn("review release failed", "run_id", runID, "error", err)
 	}
 }
 
-func (w *Worker) watchSession(runID string, pending *agy.PendingSession) {
-	w.mu.Lock()
-	w.sessions[runID] = pending
-	w.mu.Unlock()
+func (w *Worker) watchSession(pending *runner.PendingSession) {
 	go func() {
 		select {
 		case <-pending.Done():
@@ -95,12 +89,6 @@ func (w *Worker) watchSession(runID string, pending *agy.PendingSession) {
 		case <-w.stopWatch:
 		}
 	}()
-}
-
-func (w *Worker) forgetSession(runID string) {
-	w.mu.Lock()
-	delete(w.sessions, runID)
-	w.mu.Unlock()
 }
 
 func (w *Worker) wait(ctx context.Context, due time.Time) bool {
@@ -138,9 +126,8 @@ func (w *Worker) sweep(ctx context.Context) (time.Time, error) {
 	if err != nil {
 		return time.Time{}, err
 	}
-	maxLiveRuns := w.readMaxConcurrent()
 	projDue, live, liveDue, immediate, err := w.allocateLoop(
-		ctx, maxLiveRuns, live, liveDue,
+		ctx, runner.MaxConcurrentRuns, live, liveDue,
 	)
 	if err != nil {
 		return time.Time{}, err
@@ -155,22 +142,13 @@ func (w *Worker) sweep(ctx context.Context) (time.Time, error) {
 	return due, nil
 }
 
-func (w *Worker) readMaxConcurrent() int {
-	cfg, err := runner.ReadLocalConfig(w.home)
-	if err != nil {
-		w.log.Warn("invalid local config.toml; pausing new reviews",
-			"path", runner.LocalConfigPath(w.home), "error", err)
-		return 0
-	}
-	return cfg.Reviews.MaxConcurrent
-}
-
 func (w *Worker) allocateLoop(
 	ctx context.Context, maxLiveRuns, live int, liveDue time.Time,
 ) (
 	projDue time.Time, outLive int, outDue time.Time,
 	immediate bool, err error,
 ) {
+	var lastRefused Allocation
 	for {
 		cands, due, err := w.refreshDecisions(ctx)
 		if err != nil {
@@ -181,28 +159,41 @@ func (w *Worker) allocateLoop(
 		if alloc.Kind == AllocateNone {
 			return projDue, live, liveDue, false, nil
 		}
-		live, liveDue, immediate, err = w.stepAllocation(
+		var refused bool
+		live, liveDue, refused, immediate, err = w.stepAllocation(
 			ctx, alloc, maxLiveRuns, live, liveDue,
 		)
 		if err != nil || immediate {
 			return time.Time{}, live, liveDue, immediate, err
 		}
+		if refused {
+			if sameAllocation(alloc, lastRefused) {
+				w.log.Warn("review reservation refused twice; backing off",
+					"pull_request", alloc.Key, "role", alloc.Role)
+				return earlierDue(
+					projDue, time.Now().UTC().Round(0).Add(survivorRecheck),
+				), live, liveDue, false, nil
+			}
+			lastRefused = alloc
+			continue
+		}
+		lastRefused = Allocation{}
 	}
 }
 
 func (w *Worker) stepAllocation(
 	ctx context.Context, alloc Allocation,
 	maxLiveRuns, live int, liveDue time.Time,
-) (int, time.Time, bool, error) {
+) (outLive int, outDue time.Time, refused, immediate bool, err error) {
 	if alloc.Kind == AllocateNeed {
 		interrupted, err := w.acquireForCandidate(ctx, alloc, liveDue)
-		return live, liveDue, interrupted || len(w.wake) > 0, err
+		return live, liveDue, false, interrupted || len(w.wake) > 0, err
 	}
-	started, interrupted, err := w.startAllocated(
+	started, refused, interrupted, err := w.startAllocated(
 		ctx, alloc, maxLiveRuns, liveDue,
 	)
 	if err != nil || interrupted {
-		return live, liveDue, interrupted, err
+		return live, liveDue, false, interrupted, err
 	}
 	if started {
 		live++
@@ -210,25 +201,68 @@ func (w *Worker) stepAllocation(
 			liveDue, time.Now().UTC().Round(0).Add(runner.RunTimeout),
 		)
 	}
-	return live, liveDue, false, nil
+	return live, liveDue, refused, false, nil
 }
 
 func (w *Worker) startAllocated(
 	ctx context.Context, alloc Allocation, maxLiveRuns int, liveDue time.Time,
-) (started, interrupted bool, err error) {
+) (started, refused, interrupted bool, err error) {
 	opCtx, cancel := boundByDeadline(ctx, liveDue)
 	defer cancel()
-	started, prepErr, dbErr := w.prepareAndStart(opCtx, alloc, maxLiveRuns)
+	started, refused, prepErr, dbErr := w.prepareAndStart(
+		opCtx, alloc, maxLiveRuns,
+	)
 	if opCtx.Err() != nil && ctx.Err() == nil {
-		return false, true, nil
+		return false, false, true, nil
 	}
 	if dbErr != nil {
-		return false, false, dbErr
+		return false, false, false, dbErr
 	}
 	if prepErr != nil {
 		w.recordPrepFailure(ctx, alloc, prepErr)
 	}
-	return started, false, nil
+	return started, refused, false, nil
+}
+
+func (w *Worker) settleRunning(
+	ctx context.Context,
+) (liveCount int, nearest time.Time, err error) {
+	liveCount, nearest = w.retryPendingCleanups(ctx)
+	unfinished, err := store.ReadUnfinishedRuns(ctx, w.store)
+	if err != nil {
+		return 0, time.Time{}, err
+	}
+	for _, run := range unfinished {
+		if run.State != store.RunRunning {
+			continue
+		}
+		live, dl, err := w.settleOneRun(ctx, run)
+		if err != nil {
+			return 0, time.Time{}, err
+		}
+		if live {
+			liveCount++
+			nearest = earlierDue(nearest, dl)
+		}
+	}
+	return liveCount, nearest, nil
+}
+
+func (w *Worker) retryPendingCleanups(ctx context.Context) (int, time.Time) {
+	for id, pc := range w.pendingCleanups {
+		if err := w.cleanupRun(
+			context.WithoutCancel(ctx), pc.repo, pc.worktreePath, pc.runDir,
+		); err != nil {
+			w.log.Warn("pending review cleanup retry failed",
+				"run_id", id, "error", err)
+			continue
+		}
+		delete(w.pendingCleanups, id)
+	}
+	if len(w.pendingCleanups) == 0 {
+		return 0, time.Time{}
+	}
+	return len(w.pendingCleanups), time.Now().UTC().Round(0).Add(survivorRecheck)
 }
 
 func (w *Worker) reconcileOrphanCache(ctx context.Context) error {
@@ -262,34 +296,4 @@ func (w *Worker) reconcileOrphanCache(ctx context.Context) error {
 		}
 	}
 	return nil
-}
-
-func (w *Worker) runCancelled(
-	ctx context.Context, run store.Run,
-) (bool, string, error) {
-	snap, err := store.ReadPullRequestSnapshot[
-		linear.Issue, github.PullRequest,
-	](ctx, w.store, run.Repository, run.Number, linkedIdentifier)
-	if err != nil {
-		return false, "", err
-	}
-	absent := assemblepullrequest.DiffFact{Presence: assemble.Absent}
-	facts, err := buildFacts(snap, run.Repository, run.Number, nil, absent)
-	if err != nil {
-		return false, "", err
-	}
-	if ended, reason := assemblepullrequest.CheckEnded(facts); ended {
-		return true, reason, nil
-	}
-	if facts.GitHubLook.Current && facts.HeadSHA != "" &&
-		facts.HeadSHA != run.HeadSHA {
-		return true, "head commit changed", nil
-	}
-	_, crit, _ := assemblepullrequest.ResolveCriteria(
-		facts.Title, facts.LinearLook, facts.Issue,
-	)
-	if crit.Presence == assemble.Known && crit.Value.Text != run.Criteria {
-		return true, "acceptance criteria changed", nil
-	}
-	return false, "", nil
 }

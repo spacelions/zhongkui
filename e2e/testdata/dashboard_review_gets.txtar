@@ -48,12 +48,14 @@ grep 'Review pull request 1 round 1 \(Gemini\)\.' captured/prompt.txt
 grep 'Shared included note for pull request 1\.' captured/prompt.txt
 ! grep '\[Include:' captured/prompt.txt
 ! grep '\{PR\}' captured/prompt.txt
-# Material files present and accurate.
+# Material files present and accurate (including pinned main AGENTS.md).
 grep '^# Pull Request spacelions/zhongkui#1$' captured/pull-request.md
 grep '^# Issue SPA-10: Gets check$' captured/issue.md
 grep 'AC1:\*\* exact gets check' captured/issue.md
 grep '^internal/cli/ok\.go$' captured/changed-files.txt
 grep '\+package cli // ok-pull1' captured/diff.patch
+grep '^# Pinned main rules$' captured/AGENTS.md
+grep '/material/AGENTS\.md' captured/prompt.txt
 
 store
 cp stdout part1.txt
@@ -184,6 +186,7 @@ if grep -q 'SPA-10' "$run_dir/material/pull-request.md"; then
   cp "$run_dir/material/issue.md" "$work/captured/issue.md"
   cp "$run_dir/material/changed-files.txt" "$work/captured/changed-files.txt"
   cp "$run_dir/material/diff.patch" "$work/captured/diff.patch"
+  cp "$run_dir/material/AGENTS.md" "$work/captured/AGENTS.md"
 fi
 cat > "$run_dir/result.json" <<'EOF'
 {"form":"zk review","version":1,"verdict":"nothing must change","must_change":[],"earlier":[],"criteria":[{"criterion":"AC1","state":"proved","why":"checked"}],"security_review":{"needed":"no","why":"clean"},"text":"**Round 1 review (Gemini)**\n**Nothing must change**\n\nNone"}
@@ -197,6 +200,7 @@ make_repo() {
   git init -q -b main "$r"
   git -C "$r" remote add origin "git@github.com:spacelions/$r.git"
   mkdir -p "$r/internal/cli" "$r/.zhongkui" "$r/docs/workflow/shared"
+  printf '# Pinned main rules\n' > "$r/AGENTS.md"
   printf 'package cli\n' > "$r/internal/cli/ok.go"
   cat > "$r/.zhongkui/config.toml" <<'EOF'
 [roles.coding]

@@ -71,16 +71,18 @@ func TestWorkspaceSetupControlsAndCleanup(t *testing.T) {
 	spec := form.Spec{
 		Form: form.Review, Version: form.Version, Reviewer: "Gemini", Round: 1,
 	}
-	inv, err := PrepareControls(ControlOptions{
-		Home: home, Program: fakeZK, AgyBin: fakeAgy, RunID: "run-1",
-		Model: "gemini-4-neon-xhigh", Prompt: "Review it",
+	step, err := PrepareControls(ControlOptions{
+		Home: home, Program: fakeZK, Vendor: "gemini", VendorProgram: fakeAgy,
+		RunID: "run-1", Model: "gemini-4-neon-xhigh", Prompt: "Review it",
 		Paths: paths, FormSpec: spec, AgentsMD: []byte("# AGENTS\n"),
 	})
 	if err != nil {
 		t.Fatalf("PrepareControls: %v", err)
 	}
-	if inv.TmpDir != paths.AgyTmpDir || inv.TmpDir == paths.ScratchDir {
-		t.Fatalf("agy TmpDir = %q, want private %q", inv.TmpDir, paths.AgyTmpDir)
+	if step.agyInv.TmpDir != paths.VendorTmpDir ||
+		step.agyInv.TmpDir == paths.ScratchDir {
+		t.Fatalf("vendor TmpDir = %q, want private %q",
+			step.agyInv.TmpDir, paths.VendorTmpDir)
 	}
 	for _, p := range []string{
 		paths.ZKPath, paths.FormPath, paths.GatePath, paths.HookPath,
@@ -182,10 +184,25 @@ func TestWorkspaceErrorPaths(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Unsupported vendor fails FindVendor, PrepareControls, and Launch.
+	if _, err := FindVendor("claude"); err == nil {
+		t.Error("FindVendor(claude) succeeded")
+	}
+	if got, err := FindVendor("gemini"); err != nil || got != fakeAgy {
+		t.Fatalf("FindVendor(gemini) = %q, %v (want %q)", got, err, fakeAgy)
+	}
+	if _, err := PrepareControls(ControlOptions{Vendor: "claude"}); err == nil {
+		t.Error("PrepareControls(claude) succeeded")
+	}
+	if _, err := Launch(
+		t.Context(), PreparedStep{vendor: "claude"}, "r", t.TempDir(),
+	); err == nil {
+		t.Error("Launch(claude) succeeded")
+	}
 	// Missing checkout dir fails sandbox.Prepare.
 	if _, err := PrepareControls(ControlOptions{
-		Home: home, Program: fakeZK, AgyBin: fakeAgy, RunID: "run-err",
-		Model: "gemini-4", Prompt: "p", Paths: paths,
+		Home: home, Program: fakeZK, Vendor: "gemini", VendorProgram: fakeAgy,
+		RunID: "run-err", Model: "gemini-4", Prompt: "p", Paths: paths,
 		FormSpec: form.Spec{
 			Form: form.Review, Version: form.Version, Reviewer: "Gemini", Round: 1,
 		},
@@ -197,8 +214,8 @@ func TestWorkspaceErrorPaths(t *testing.T) {
 	}
 	// Bad program path fails copyExecutable.
 	if _, err := PrepareControls(ControlOptions{
-		Home: home, Program: "rel/zk", AgyBin: fakeAgy, RunID: "run-err",
-		Model: "gemini-4", Prompt: "p", Paths: paths,
+		Home: home, Program: "rel/zk", Vendor: "gemini", VendorProgram: fakeAgy,
+		RunID: "run-err", Model: "gemini-4", Prompt: "p", Paths: paths,
 		FormSpec: form.Spec{
 			Form: form.Review, Version: form.Version, Reviewer: "Gemini", Round: 1,
 		},
@@ -207,8 +224,8 @@ func TestWorkspaceErrorPaths(t *testing.T) {
 	}
 	// Invalid form spec fails form.Schema.
 	if _, err := PrepareControls(ControlOptions{
-		Home: home, Program: fakeZK, AgyBin: fakeAgy, RunID: "run-err",
-		Model: "gemini-4", Prompt: "p", Paths: paths,
+		Home: home, Program: fakeZK, Vendor: "gemini", VendorProgram: fakeAgy,
+		RunID: "run-err", Model: "gemini-4", Prompt: "p", Paths: paths,
 		FormSpec: form.Spec{Form: "unknown", Version: 99},
 	}); err == nil {
 		t.Error("PrepareControls invalid schema succeeded")
@@ -220,8 +237,8 @@ func TestWorkspaceErrorPaths(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := PrepareControls(ControlOptions{
-		Home: home, Program: fakeZK, AgyBin: fakeAgy, RunID: "run-err",
-		Model: "gemini-4", Prompt: "p", Paths: paths,
+		Home: home, Program: fakeZK, Vendor: "gemini", VendorProgram: fakeAgy,
+		RunID: "run-err", Model: "gemini-4", Prompt: "p", Paths: paths,
 		FormSpec: form.Spec{
 			Form: form.Review, Version: form.Version, Reviewer: "Gemini", Round: 1,
 		},

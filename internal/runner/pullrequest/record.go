@@ -24,78 +24,36 @@ import (
 func (w *Worker) refreshDecisions(
 	ctx context.Context,
 ) ([]Candidate, time.Time, error) {
-	view, pulls, err := store.ReadList[linear.Issue, github.PullRequest](
+	snap, err := store.ReadSnapshot[linear.Issue, github.PullRequest](
 		ctx, w.store,
 	)
 	if err != nil {
 		return nil, time.Time{}, err
 	}
-	slices.SortFunc(pulls, func(a, b github.PullRequest) int {
-		return cmp.Or(
-			a.CreatedAt.Compare(b.CreatedAt), cmp.Compare(a.Key(), b.Key()),
-		)
-	})
+	now := time.Now().UTC().Round(0)
+	cands, err := w.evaluateSnapshot(snap, now)
+	if err != nil {
+		return nil, time.Time{}, err
+	}
 	openKeys := map[string]bool{}
 	merged := map[string]store.ReviewDecision{}
-	cands := make([]Candidate, 0, len(pulls))
 	var earliest time.Time
-	for _, p := range pulls {
-		key := p.Key()
-		openKeys[key] = true
-		cand, dec, due, drop, err := w.evaluatePullRequest(
-			ctx, p.Repository.NameWithOwner, p.Number, view.Reviews[key],
+	for _, c := range cands {
+		openKeys[c.Key] = true
+		if c.Decision.Legacy || c.Decision.Ended {
+			continue
+		}
+		merged[c.Key] = toStoredDecision(
+			now, c.Decision, snap.Reviews[c.Key],
 		)
-		if err != nil {
-			return nil, time.Time{}, err
-		}
-		if !drop {
-			merged[key] = dec
-		}
-		cands = append(cands, cand)
-		earliest = earlierDue(earliest, due)
+		earliest = earlierDue(earliest, workerDue(now, c.Decision))
 	}
 	for k := range w.diffs.failures {
 		if !openKeys[k] {
 			delete(w.diffs.failures, k)
 		}
 	}
-	return cands, earliest, w.persist(ctx, view.Reviews, merged)
-}
-
-func (w *Worker) evaluatePullRequest(
-	ctx context.Context, repo string, number int, prev store.ReviewDecision,
-) (Candidate, store.ReviewDecision, time.Time, bool, error) {
-	snap, err := store.ReadPullRequestSnapshot[
-		linear.Issue, github.PullRequest,
-	](ctx, w.store, repo, number, linkedIdentifier)
-	if err != nil {
-		return Candidate{}, store.ReviewDecision{}, time.Time{}, false, err
-	}
-	runs, err := store.ReadRuns(ctx, w.store, repo, number)
-	if err != nil {
-		return Candidate{}, store.ReviewDecision{}, time.Time{}, false, err
-	}
-	now := time.Now().UTC().Round(0)
-	absent := assemblepullrequest.DiffFact{Presence: assemble.Absent}
-	facts, err := buildFacts(snap, repo, number, runs, absent)
-	if err != nil {
-		return Candidate{}, store.ReviewDecision{}, time.Time{}, false, err
-	}
-	key := pullRequestKey(facts.Repository, number)
-	facts.Diff = w.diffs.lookup(now, diffTarget{
-		key, facts.Repository, facts.MainSHA, facts.HeadSHA,
-	})
-	dec := applyPrepBackoff(
-		now, facts, assemblepullrequest.Decide(now, facts), w.prepFails,
-	)
-	cand := Candidate{
-		Repository: facts.Repository, Number: number, Key: key,
-		CreatedAt: facts.CreatedAt, Decision: dec,
-	}
-	if dec.Legacy || dec.Ended {
-		return cand, store.ReviewDecision{}, time.Time{}, true, nil
-	}
-	return cand, toStoredDecision(now, dec, prev), workerDue(now, dec), false, nil
+	return cands, earliest, w.persist(ctx, snap.Reviews, merged)
 }
 
 func (w *Worker) evaluateSnapshot(
@@ -148,6 +106,36 @@ func (w *Worker) persist(
 		return err
 	}
 	return w.store.KeepReviews(ctx, merged)
+}
+
+func (w *Worker) runCancelled(
+	ctx context.Context, run store.Run,
+) (bool, string, error) {
+	snap, err := store.ReadPullRequestSnapshot[
+		linear.Issue, github.PullRequest,
+	](ctx, w.store, run.Repository, run.Number, linkedIdentifier)
+	if err != nil {
+		return false, "", err
+	}
+	absent := assemblepullrequest.DiffFact{Presence: assemble.Absent}
+	facts, err := buildFacts(snap, run.Repository, run.Number, nil, absent)
+	if err != nil {
+		return false, "", err
+	}
+	if ended, reason := assemblepullrequest.CheckEnded(facts); ended {
+		return true, reason, nil
+	}
+	if facts.GitHubLook.Current && facts.HeadSHA != "" &&
+		facts.HeadSHA != run.HeadSHA {
+		return true, "head commit changed", nil
+	}
+	_, crit, _ := assemblepullrequest.ResolveCriteria(
+		facts.Title, facts.LinearLook, facts.Issue,
+	)
+	if crit.Presence == assemble.Known && crit.Value.Text != run.Criteria {
+		return true, "acceptance criteria changed", nil
+	}
+	return false, "", nil
 }
 
 func toStoredDecision(

@@ -1,8 +1,7 @@
-# SPA-283 AC8: machine-local max_concurrent = 2 caps live review programs at
-# two, oldest first across restarts, an older pull request passing CI while a
-# younger one prepares gets the free place, changing the pull request under
-# examination triggers an immediate re-read, and both slots stay busy while
-# work is ready.
+# SPA-283 AC8: at most ten live review programs, oldest first across restarts,
+# an older pull request passing CI while a younger one prepares gets the free
+# place, changing the pull request under examination during fetch triggers an
+# immediate re-read, and all ten slots stay busy while work is ready.
 
 env HOME=$WORK/home
 env TZ=UTC
@@ -20,70 +19,88 @@ linear answers projects.json
 exitcode 0 zk dashboard add zhongkui --project zhongkui
 linear respond 200 '{"data":{"list":{"pageInfo":{},"nodes":[]}}}'
 
-# Phase 1: 3 ready pull requests (#1 09:01, #2 09:02, #3 09:03) with
-# max_concurrent = 2 -> ONLY #1 and #2 start (oldest first!), #3 waits.
+# Phase 1: 11 ready pull requests (#1 09:01 .. #11 09:11) -> ONLY #1..#10 start
+# (at most 10 live, oldest first!), #11 waits. Wait for non-zero recorded PIDs
+# on all 10 before killing the daemon so RecordRunProcess has committed.
 github on 'open: pullRequests' marks1.json
 github on 'nodes(' full1.json
 exitcode 0 zk dashboard
 ! stderr .
 
-store wait '^runs: [^|]+\|spacelions/zhongkui\|1\|review\|1\|.*\|running\|'
-store wait '^runs: [^|]+\|spacelions/zhongkui\|2\|review\|1\|.*\|running\|'
-exec sh check_max_two_live.sh
+store wait '^runs: [^|]+\|spacelions/zhongkui\|1\|review\|1\|.*\|running\|[^|]*\|[^|]*\|[^|]*\|[^|]*\|[1-9][0-9]*\|'
+store wait '^runs: [^|]+\|spacelions/zhongkui\|2\|review\|1\|.*\|running\|[^|]*\|[^|]*\|[^|]*\|[^|]*\|[1-9][0-9]*\|'
+store wait '^runs: [^|]+\|spacelions/zhongkui\|3\|review\|1\|.*\|running\|[^|]*\|[^|]*\|[^|]*\|[^|]*\|[1-9][0-9]*\|'
+store wait '^runs: [^|]+\|spacelions/zhongkui\|4\|review\|1\|.*\|running\|[^|]*\|[^|]*\|[^|]*\|[^|]*\|[1-9][0-9]*\|'
+store wait '^runs: [^|]+\|spacelions/zhongkui\|5\|review\|1\|.*\|running\|[^|]*\|[^|]*\|[^|]*\|[^|]*\|[1-9][0-9]*\|'
+store wait '^runs: [^|]+\|spacelions/zhongkui\|6\|review\|1\|.*\|running\|[^|]*\|[^|]*\|[^|]*\|[^|]*\|[1-9][0-9]*\|'
+store wait '^runs: [^|]+\|spacelions/zhongkui\|7\|review\|1\|.*\|running\|[^|]*\|[^|]*\|[^|]*\|[^|]*\|[1-9][0-9]*\|'
+store wait '^runs: [^|]+\|spacelions/zhongkui\|8\|review\|1\|.*\|running\|[^|]*\|[^|]*\|[^|]*\|[^|]*\|[1-9][0-9]*\|'
+store wait '^runs: [^|]+\|spacelions/zhongkui\|9\|review\|1\|.*\|running\|[^|]*\|[^|]*\|[^|]*\|[^|]*\|[1-9][0-9]*\|'
+store wait '^runs: [^|]+\|spacelions/zhongkui\|10\|review\|1\|.*\|running\|[^|]*\|[^|]*\|[^|]*\|[^|]*\|[1-9][0-9]*\|'
+exec sh check_max_ten_live.sh
 
 # Kill daemon child so FakeLaunchctl restarts it: oldest-first + live slots
-# stay intact across restart without launching #3 early!
+# stay intact across restart without launching #11 early!
 exec sh kill_daemon.sh
-exec sh check_max_two_live.sh
+store
+cp stdout after_restart.txt
+! grep '^runs: [^|]*\|spacelions/zhongkui\|11\|' after_restart.txt
+exec sh check_max_ten_live.sh
 
-# Release #1 -> slot opens -> #3 takes slot 2 immediately (both slots busy!).
+# Release #1 -> slot opens -> #11 takes the 10th slot immediately!
 exec sh touch_file.sh release_pull1
 store wait '^runs: [^|]+\|spacelions/zhongkui\|1\|review\|1\|.*\|posting\|'
-store wait '^runs: [^|]+\|spacelions/zhongkui\|3\|review\|1\|.*\|running\|'
-exec sh check_max_two_live.sh
+store wait '^runs: [^|]+\|spacelions/zhongkui\|11\|review\|1\|.*\|running\|[^|]*\|[^|]*\|[^|]*\|[^|]*\|[1-9][0-9]*\|'
+exec sh check_max_ten_live.sh
 
-# Release #3 so 1 slot is free (#2 remains live in slot 1).
-exec sh touch_file.sh release_pull3
-store wait '^runs: [^|]+\|spacelions/zhongkui\|3\|review\|1\|.*\|posting\|'
+# Release #11 so 1 slot is free (#2..#10 remain live in 9 slots).
+exec sh touch_file.sh release_pull11
+store wait '^runs: [^|]+\|spacelions/zhongkui\|11\|review\|1\|.*\|posting\|'
 
 # Phase 2 (preemption with 1 place free):
-# #4 (08:00, OLDER!) initially fails CI; #5 (09:05, younger) passes CI and
-# pauses during git fetch. While #5 is preparing, #4 passes CI! Release #5's
-# fetch -> OLDER pull request #4 MUST get the free place ahead of #5!
+# #12 (08:00, OLDER!) initially fails CI; #13 (09:13, younger) passes CI and
+# pauses during git fetch. While #13 is preparing, #12 passes CI! Release #13's
+# fetch -> OLDER pull request #12 MUST get the free place ahead of #13!
 github on 'open: pullRequests' marks2.json
 github on 'nodes(' full2.json
 sql poll_now.sql
-exec sh wait_file.sh pause_pull5.hit
+exec sh wait_file.sh pause_pull13.hit
 
-github on 'open: pullRequests' marks2_pull4pass.json
-github on 'nodes(' full2_pull4pass.json
+github on 'open: pullRequests' marks2_pull12pass.json
+github on 'nodes(' full2_pull12pass.json
 sql poll_now.sql
-store wait '"id":"p4".*"conclusion":"SUCCESS"'
-exec sh touch_file.sh pause_pull5.go
+store wait '"id":"p12".*"conclusion":"SUCCESS"'
+exec sh touch_file.sh pause_pull13.go
 
-store wait '^runs: [^|]+\|spacelions/zhongkui\|4\|review\|1\|.*\|running\|'
-# Verify #4 took the 2nd slot (NOT #5!), and max live never exceeded 2!
+store wait '^runs: [^|]+\|spacelions/zhongkui\|12\|review\|1\|.*\|running\|[^|]*\|[^|]*\|[^|]*\|[^|]*\|[1-9][0-9]*\|'
+# Verify #12 took the 10th slot (NOT #13!), and max live never exceeded 10!
 store
 cp stdout phase2.txt
-! grep '^runs: [^|]*\|spacelions/zhongkui\|5\|' phase2.txt
-exec sh check_max_two_live.sh
+! grep '^runs: [^|]*\|spacelions/zhongkui\|13\|' phase2.txt
+exec sh check_max_ten_live.sh
 
-# Phase 3: release #2 and #4, and change pull request #5 under examination
-# during fetch (pull5a -> pull5b) -> immediate re-read starts pull5b without
-# waiting!
-exec sh touch_file.sh release_pull2
-exec sh touch_file.sh release_pull4
-store wait '^runs: [^|]+\|spacelions/zhongkui\|2\|review\|1\|.*\|posting\|'
-store wait '^runs: [^|]+\|spacelions/zhongkui\|4\|review\|1\|.*\|posting\|'
-github on 'open: pullRequests' marks3.json
-github on 'nodes(' full3.json
+# Phase 3: release #2..#10 and #12, then pause a fresh uncached commit pull14a
+# on #14 during git fetch, update GitHub to pull14b while fetch is paused,
+# release the fetch -> immediate re-read starts and settles pull14b without
+# ever launching pull14a!
+exec sh release_phase2.sh
+store wait '^runs: [^|]+\|spacelions/zhongkui\|12\|review\|1\|.*\|posting\|'
+store wait '^runs: [^|]+\|spacelions/zhongkui\|10\|review\|1\|.*\|posting\|'
+
+github on 'open: pullRequests' marks3a.json
+github on 'nodes(' full3a.json
 sql poll_now.sql
-store wait '^runs: [^|]+\|spacelions/zhongkui\|5\|review\|1\|.*\|posting\|'
-exec sh check_pull5b.sh pull5b.sha
+exec sh wait_file.sh pause_pull14a.hit
 
--- home/Library/Application Support/zk/config.toml --
-[reviews]
-max_concurrent = 2
+github on 'open: pullRequests' marks3b.json
+github on 'nodes(' full3b.json
+sql poll_now.sql
+store wait '"title":"feat\[SPA-0\]: pull14b"'
+exec sh touch_file.sh pause_pull14a.go
+
+store wait '^runs: [^|]+\|spacelions/zhongkui\|14\|review\|1\|.*\|posting\|'
+exec sh check_pull14b_only.sh pull14a.sha pull14b.sha
+
 -- keychain/zk:linear --
 lin_api_fake_kept
 -- projects.json --
@@ -93,6 +110,11 @@ update state set value = json_set(value, '$.asked', '2020-01-01T00:00:00Z')
 where name in ('github', 'linear');
 -- touch_file.sh --
 : > "$1"
+-- release_phase2.sh --
+set -eu
+for n in 2 3 4 5 6 7 8 9 10 12; do
+  : > "release_pull$n"
+done
 -- wait_file.sh --
 set -eu
 i=0
@@ -115,30 +137,46 @@ while [ "$i" -lt 200 ]; do
   i=$((i + 1))
 done
 exit 1
--- check_max_two_live.sh --
+-- check_max_ten_live.sh --
 set -eu
 max=$(cat "$WORK/max_live" 2>/dev/null || echo 0)
-if [ "$max" -gt 2 ]; then
-  echo "exceeded 2 live review processes: max=$max" >&2
+if [ "$max" -gt 10 ]; then
+  echo "exceeded 10 live review processes: max=$max" >&2
   exit 1
 fi
--- check_pull5b.sh --
+-- check_pull14b_only.sh --
 set -eu
-want=$(cat "$1")
+old=$(cat "$1")
+want=$(cat "$2")
 grep -q "^$want$" "$WORK/completed_heads.log"
+if grep -q "^$old$" "$WORK/completed_heads.log"; then
+  echo "stale pull14a ($old) should not have run" >&2
+  exit 1
+fi
 -- install_git_pause.sh --
 set -eu
 real_git=$(command -v git)
-pull5a=$(cat pull5a.sha)
+pull13=$(cat pull13.sha)
+pull14a=$(cat pull14a.sha)
 mkdir -p "$WORK/bin"
 cat > "$WORK/bin/git" <<EOF
 #!/bin/sh
 case "\$*" in
-*fetch*"$pull5a"*)
-  if [ ! -f "$WORK/pause_pull5.hit" ]; then
-    : > "$WORK/pause_pull5.hit"
+*fetch*"$pull13"*)
+  if [ ! -f "$WORK/pause_pull13.hit" ]; then
+    : > "$WORK/pause_pull13.hit"
     i=0
-    while [ ! -f "$WORK/pause_pull5.go" ] && [ "\$i" -lt 400 ]; do
+    while [ ! -f "$WORK/pause_pull13.go" ] && [ "\$i" -lt 400 ]; do
+      sleep 0.05
+      i=\$((i + 1))
+    done
+  fi
+  ;;
+*fetch*"$pull14a"*)
+  if [ ! -f "$WORK/pause_pull14a.hit" ]; then
+    : > "$WORK/pause_pull14a.hit"
+    i=0
+    while [ ! -f "$WORK/pause_pull14a.go" ] && [ "\$i" -lt 400 ]; do
       sleep 0.05
       i=\$((i + 1))
     done
@@ -165,6 +203,7 @@ cleanup() { rm -f "$work/live/$tag"; }
 trap cleanup EXIT
 
 pull=$(head -n 3 "$run_dir/material/pull-request.md")
+num=$(printf '%s\n' "$pull" | sed -n 's/^# Pull Request spacelions\/zhongkui#\([0-9][0-9]*\)$/\1/p')
 wait_flag() {
   f=$1
   i=0
@@ -173,11 +212,8 @@ wait_flag() {
     i=$((i + 1))
   done
 }
-case "$pull" in
-*"zhongkui#1"*) wait_flag release_pull1 ;;
-*"zhongkui#2"*) wait_flag release_pull2 ;;
-*"zhongkui#3"*) wait_flag release_pull3 ;;
-*"zhongkui#4"*) wait_flag release_pull4 ;;
+case "$num" in
+1|2|3|4|5|6|7|8|9|10|11|12) wait_flag "release_pull$num" ;;
 esac
 
 head_sha=$(git -C "$run_dir/checkout" rev-parse HEAD)
@@ -217,14 +253,14 @@ mkb() {
   git -C zhongkui rev-parse HEAD
 }
 
-pull1=$(mkb pull1)
-pull2=$(mkb pull2)
-pull3=$(mkb pull3)
-pull4=$(mkb pull4)
-pull5a=$(mkb pull5a)
-pull5b=$(mkb pull5b)
-printf '%s\n' "$pull5a" > pull5a.sha
-printf '%s\n' "$pull5b" > pull5b.sha
+for n in 1 2 3 4 5 6 7 8 9 10 11 12 13; do
+  eval "pull$n=$(mkb "pull$n")"
+done
+pull14a=$(mkb pull14a)
+pull14b=$(mkb pull14b)
+printf '%s\n' "$pull13" > pull13.sha
+printf '%s\n' "$pull14a" > pull14a.sha
+printf '%s\n' "$pull14b" > pull14b.sha
 git -C zhongkui checkout -q main
 git clone -q --bare zhongkui remotes/spacelions/zhongkui.git
 
@@ -238,26 +274,46 @@ mkmarks() {
     "$main_sha" "$blob" "$blob" "$cfg" "$rules" "$2" > "$1"
 }
 mkpull() {
-  printf '{"id":"%s","number":%s,"title":"%s","state":"OPEN","createdAt":"%s","updatedAt":"2026-12-27T10:0%s:00Z","headRefOid":"%s","isCrossRepository":false,"repository":{"nameWithOwner":"spacelions/zhongkui"},"author":{"login":"ada"},"commits":{"nodes":[{"commit":{"oid":"%s","statusCheckRollup":{"contexts":%s}}}]}}' \
-    "$1" "$2" "$3" "$4" "$2" "$5" "$5" "$6"
+  printf '{"id":"%s","number":%s,"title":"%s","state":"OPEN","createdAt":"%s","updatedAt":"2026-12-27T10:%s:00Z","headRefOid":"%s","isCrossRepository":false,"repository":{"nameWithOwner":"spacelions/zhongkui"},"author":{"login":"ada"},"commits":{"nodes":[{"commit":{"oid":"%s","statusCheckRollup":{"contexts":%s}}}]}}' \
+    "$1" "$2" "$3" "$4" "$5" "$6" "$6" "$7"
 }
 
-mkmarks marks1.json "{\"id\":\"p1\",\"headRefOid\":\"$pull1\"},{\"id\":\"p2\",\"headRefOid\":\"$pull2\"},{\"id\":\"p3\",\"headRefOid\":\"$pull3\"}"
-mkmarks marks2.json "{\"id\":\"p2\",\"headRefOid\":\"$pull2\"},{\"id\":\"p4\",\"headRefOid\":\"$pull4\",\"updatedAt\":\"2026-12-27T10:04:00Z\"},{\"id\":\"p5\",\"headRefOid\":\"$pull5a\"}"
-mkmarks marks2_pull4pass.json "{\"id\":\"p2\",\"headRefOid\":\"$pull2\"},{\"id\":\"p4\",\"headRefOid\":\"$pull4\",\"updatedAt\":\"2026-12-27T10:09:00Z\"},{\"id\":\"p5\",\"headRefOid\":\"$pull5a\"}"
-mkmarks marks3.json "{\"id\":\"p5\",\"headRefOid\":\"$pull5b\"}"
+open1=""
+nodes1=""
+for n in 1 2 3 4 5 6 7 8 9 10 11; do
+  eval "sha=\$pull$n"
+  mm=$(printf '%02d' "$n")
+  m="{\"id\":\"p$n\",\"headRefOid\":\"$sha\"}"
+  p=$(mkpull "p$n" "$n" "feat[SPA-0]: pull$n" "2026-12-27T09:$mm:00Z" "$mm" "$sha" "$pass")
+  open1="${open1:+$open1,}$m"
+  nodes1="${nodes1:+$nodes1,}$p"
+done
+mkmarks marks1.json "$open1"
+printf '{"data":{"nodes":[%s]}}\n' "$nodes1" > full1.json
 
+open_keep=""
+nodes_keep=""
+for n in 2 3 4 5 6 7 8 9 10; do
+  eval "sha=\$pull$n"
+  mm=$(printf '%02d' "$n")
+  m="{\"id\":\"p$n\",\"headRefOid\":\"$sha\"}"
+  p=$(mkpull "p$n" "$n" "feat[SPA-0]: pull$n" "2026-12-27T09:$mm:00Z" "$mm" "$sha" "$pass")
+  open_keep="${open_keep:+$open_keep,}$m"
+  nodes_keep="${nodes_keep:+$nodes_keep,}$p"
+done
+
+mkmarks marks2.json "$open_keep,{\"id\":\"p12\",\"headRefOid\":\"$pull12\",\"updatedAt\":\"2026-12-27T10:12:00Z\"},{\"id\":\"p13\",\"headRefOid\":\"$pull13\"}"
+mkmarks marks2_pull12pass.json "$open_keep,{\"id\":\"p12\",\"headRefOid\":\"$pull12\",\"updatedAt\":\"2026-12-27T10:19:00Z\"},{\"id\":\"p13\",\"headRefOid\":\"$pull13\"}"
 printf '{"data":{"nodes":[%s,%s,%s]}}\n' \
-  "$(mkpull p1 1 'feat[SPA-0]: pull1' '2026-12-27T09:01:00Z' "$pull1" "$pass")" \
-  "$(mkpull p2 2 'feat[SPA-0]: pull2' '2026-12-27T09:02:00Z' "$pull2" "$pass")" \
-  "$(mkpull p3 3 'feat[SPA-0]: pull3' '2026-12-27T09:03:00Z' "$pull3" "$pass")" > full1.json
+  "$nodes_keep" \
+  "$(mkpull p12 12 'feat[SPA-0]: pull12 older' '2026-12-27T08:00:00Z' 12 "$pull12" "$fail")" \
+  "$(mkpull p13 13 'feat[SPA-0]: pull13 younger' '2026-12-27T09:13:00Z' 13 "$pull13" "$pass")" > full2.json
 printf '{"data":{"nodes":[%s,%s,%s]}}\n' \
-  "$(mkpull p2 2 'feat[SPA-0]: pull2' '2026-12-27T09:02:00Z' "$pull2" "$pass")" \
-  "$(mkpull p4 4 'feat[SPA-0]: pull4 older' '2026-12-27T08:00:00Z' "$pull4" "$fail")" \
-  "$(mkpull p5 5 'feat[SPA-0]: pull5a younger' '2026-12-27T09:05:00Z' "$pull5a" "$pass")" > full2.json
-printf '{"data":{"nodes":[%s,%s,%s]}}\n' \
-  "$(mkpull p2 2 'feat[SPA-0]: pull2' '2026-12-27T09:02:00Z' "$pull2" "$pass")" \
-  "$(mkpull p4 4 'feat[SPA-0]: pull4 older' '2026-12-27T08:00:00Z' "$pull4" "$pass")" \
-  "$(mkpull p5 5 'feat[SPA-0]: pull5a younger' '2026-12-27T09:05:00Z' "$pull5a" "$pass")" > full2_pull4pass.json
-printf '{"data":{"nodes":[%s]}}\n' \
-  "$(mkpull p5 5 'feat[SPA-0]: pull5b' '2026-12-27T09:05:00Z' "$pull5b" "$pass")" > full3.json
+  "$nodes_keep" \
+  "$(mkpull p12 12 'feat[SPA-0]: pull12 older' '2026-12-27T08:00:00Z' 19 "$pull12" "$pass")" \
+  "$(mkpull p13 13 'feat[SPA-0]: pull13 younger' '2026-12-27T09:13:00Z' 13 "$pull13" "$pass")" > full2_pull12pass.json
+
+mkmarks marks3a.json "{\"id\":\"p14\",\"headRefOid\":\"$pull14a\"}"
+mkmarks marks3b.json "{\"id\":\"p14\",\"headRefOid\":\"$pull14b\"}"
+printf '{"data":{"nodes":[%s]}}\n' "$(mkpull p14 14 'feat[SPA-0]: pull14a' '2026-12-27T09:14:00Z' 14 "$pull14a" "$pass")" > full3a.json
+printf '{"data":{"nodes":[%s]}}\n' "$(mkpull p14 14 'feat[SPA-0]: pull14b' '2026-12-27T09:14:00Z' 15 "$pull14b" "$pass")" > full3b.json

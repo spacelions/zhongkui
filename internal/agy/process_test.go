@@ -661,24 +661,52 @@ func TestStopListErrorNeverReportsStopped(t *testing.T) {
 		t.Fatalf("mid-wait list err: res=%+v err=%v", res, err)
 	}
 
-	// Pre-boot start time skips process scan completely; boot check error
-	// returns Stopped=false and err.
+	// When the exact wrapper identity is alive, stopChecked bypasses checkBoot
+	// (immune to host boot-time clock steps) and proceeds to list/stop.
+	aliveCalls := 0
+	bootCalled := false
+	res, err = stopChecked(t.Context(), id, time.Second, time.Second, stopHooks{
+		isAlive: func(ProcessIdentity) (bool, error) { return true, nil },
+		checkBoot: func(string) (bool, error) {
+			bootCalled = true
+			return false, nil
+		},
+		list: func() ([]processInfo, error) { aliveCalls++; return nil, nil },
+	})
+	if err != nil || bootCalled || aliveCalls != 1 || !res.Stopped {
+		t.Fatalf("alive stopChecked: boot=%v list=%d res=%+v err=%v",
+			bootCalled, aliveCalls, res, err)
+	}
+	aliveErr := errors.New("isAlive failed")
+	res, err = stopChecked(t.Context(), id, time.Second, time.Second, stopHooks{
+		isAlive:   func(ProcessIdentity) (bool, error) { return false, aliveErr },
+		checkBoot: func(string) (bool, error) { bootCalled = true; return true, nil },
+		list:      func() ([]processInfo, error) { return nil, nil },
+	})
+	if !errors.Is(err, aliveErr) || bootCalled || res.Stopped {
+		t.Fatalf("aliveErr stopChecked: boot=%v res=%+v err=%v",
+			bootCalled, res, err)
+	}
+
+	// Pre-boot start time (when wrapper is not live) skips process scan
+	// completely; boot check error returns Stopped=false and err.
 	called := false
-	res, err = stopChecked(
-		t.Context(), id, time.Second, time.Second,
-		func(string) (bool, error) { return false, nil },
-		func() ([]processInfo, error) { called = true; return nil, nil },
-	)
+	notAlive := func(ProcessIdentity) (bool, error) { return false, nil }
+	res, err = stopChecked(t.Context(), id, time.Second, time.Second, stopHooks{
+		isAlive:   notAlive,
+		checkBoot: func(string) (bool, error) { return false, nil },
+		list:      func() ([]processInfo, error) { called = true; return nil, nil },
+	})
 	if err != nil || called || res.Matched || !res.Stopped {
 		t.Fatalf("pre-boot stopChecked: called=%v res=%+v err=%v",
 			called, res, err)
 	}
 	bootErr := errors.New("boot read failed")
-	res, err = stopChecked(
-		t.Context(), id, time.Second, time.Second,
-		func(string) (bool, error) { return false, bootErr },
-		func() ([]processInfo, error) { called = true; return nil, nil },
-	)
+	res, err = stopChecked(t.Context(), id, time.Second, time.Second, stopHooks{
+		isAlive:   notAlive,
+		checkBoot: func(string) (bool, error) { return false, bootErr },
+		list:      func() ([]processInfo, error) { called = true; return nil, nil },
+	})
 	if !errors.Is(err, bootErr) || called || res.Stopped {
 		t.Fatalf("boot error stopChecked: called=%v res=%+v err=%v",
 			called, res, err)

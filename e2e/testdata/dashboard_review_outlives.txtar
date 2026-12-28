@@ -58,7 +58,7 @@ github on 'open: pullRequests' marks2.json
 github on 'nodes(' full2.json
 exitcode 0 zk dashboard
 
-store wait '^runs: run-reboot-noend\|spacelions/zhongkui\|2\|review\|1\|.*\|failed\|review process ended without an exit record\|'
+store wait '^runs: run-reboot-noend\|spacelions/zhongkui\|2\|review\|1\|.*\|failed\|run process ended without an exit record\|'
 store wait '^runs: run-reboot-timely\|spacelions/zhongkui\|3\|review\|1\|.*\|posting\|'
 
 -- keychain/zk:linear --
@@ -109,7 +109,9 @@ form='{"form":"zk review","version":1,"verdict":"nothing must change","must_chan
 for id in run-reboot-noend run-reboot-timely; do
   rdir="$WORK/home/Library/Caches/zk/runs/$id"
   odir="$WORK/home/Library/Logs/zk/runs/$id"
-  mkdir -p "$rdir/checkout" "$rdir/tmp" "$odir"
+  mkdir -p "$rdir/checkout" "$rdir/material" "$rdir/tmp" "$odir"
+  printf '{"run_id":"%s","checkout_dir":"%s/checkout","material_dir":"%s/material","try_script":"%s/try.sh","result_file":"%s/result.json","form":{"form":"zk review","version":1,"reviewer":"Gemini","round":1}}\n' \
+    "$id" "$rdir" "$rdir" "$rdir" "$rdir" > "$rdir/gate.json"
   printf '%s\n' "$form" > "$rdir/result.json"
   printf '{"conversation_id":"conv-%s","status":"SUCCESS","response":"ok"}\n' "$id" > "$odir/out.json"
 done

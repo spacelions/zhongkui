@@ -139,6 +139,7 @@ func setupLifecycleRepo(t *testing.T, cfgText string) lifecycleRepo {
 type lifecycleSeed struct {
 	mainSHA, blobID, cfgText string
 	issues                   []linear.Issue
+	closedIssues             map[string]string
 	pulls                    []github.PullRequest
 }
 
@@ -167,7 +168,8 @@ func seedLifecycleStore(t *testing.T, s store.Store, in lifecycleSeed) {
 	issueRows := make([]store.Issue, 0, len(in.issues))
 	for _, i := range in.issues {
 		issueRows = append(issueRows, store.Issue{
-			ID: i.ID, Identifier: i.Identifier, Project: "p1", Answer: i,
+			ID: i.ID, Identifier: i.Identifier, Project: "p1",
+			Closed: in.closedIssues[i.ID], Answer: i,
 		})
 	}
 	err = errors.Join(
@@ -246,10 +248,24 @@ func writeEndedArtifacts(t *testing.T, a endedArtifacts) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	gateBytes, err := json.Marshal(runner.GatePolicy{
+		RunID: a.runID, CheckoutDir: filepath.Join(a.runDir, "checkout"),
+		MaterialDir: filepath.Join(a.runDir, "material"),
+		TryScript:   filepath.Join(a.runDir, "try.sh"),
+		ResultFile:  filepath.Join(a.runDir, "result.json"),
+		Form: form.Spec{
+			Form: form.Review, Version: form.Version,
+			Reviewer: "Gemini", Round: 1,
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	for dst, body := range map[string]string{
 		filepath.Join(a.outDir, agy.EndedFile): string(rawEnd),
 		filepath.Join(a.outDir, agy.OutFile): `{"conversation_id":"conv-1",` +
 			`"status":"SUCCESS","response":"done"}`,
+		filepath.Join(a.runDir, "gate.json"):   string(gateBytes),
 		filepath.Join(a.runDir, "result.json"): a.resultJSON,
 	} {
 		if err := os.WriteFile(dst, []byte(body), 0o600); err != nil {
@@ -262,9 +278,17 @@ func TestLifecyclePrepareLaunchAndSettle(t *testing.T) {
 	repo := setupLifecycleRepo(t, lifecycleConfig)
 	testutil.FakeProgram(t, "sandbox-exec", testutil.FakeSandboxExec)
 	testutil.FakeProgram(t, "nix", testutil.FakeNix)
+	agentsMarker := filepath.Join(t.TempDir(), "saw-agents")
 	testutil.FakeProgram(t, "agy", "#!/bin/sh\n"+
 		`run_dir=$(cd .. && pwd)`+"\n"+
-		`printf '%s' '`+validResultJSON()+`' > "$run_dir/result.json"`+"\n"+
+		`if [ -f "$run_dir/material/AGENTS.md" ]; then : > "`+agentsMarker+`"; fi`+
+		"\n"+
+		`if grep -q '"AC1"' "$run_dir/gate.json"; then`+"\n"+
+		`  printf '%s' '`+validResultJSON()+`' > "$run_dir/result.json"`+"\n"+
+		`else`+"\n"+
+		`  printf '%s' '`+validResultNoCriteriaJSON()+`' > "$run_dir/result.json"`+
+		"\n"+
+		`fi`+"\n"+
 		`printf '{"conversation_id":"conv-live","status":"SUCCESS",`+
 		`"response":"ok"}\n'`+"\n")
 	fakeZK := filepath.Join(t.TempDir(), "zk")
@@ -272,17 +296,26 @@ func TestLifecyclePrepareLaunchAndSettle(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// Pull request #1 links a CLOSED/DONE Linear issue, and younger #2 has
+	// [SPA-0]: both MUST start and settle to posting without livelock.
 	home := t.TempDir()
 	s := openTestStore(t, home)
 	t1 := time.Date(2026, 12, 27, 9, 0, 0, 0, time.UTC)
-	pull := makePullRequest(t, 1, "feat[SPA-10]: full flow", repo.head1, t1, false)
+	pull1 := makePullRequest(
+		t, 1, "feat[SPA-10]: closed issue", repo.head1, t1, false,
+	)
+	pull2 := makePullRequest(
+		t, 2, "feat[SPA-0]: younger", repo.head2, t1.Add(time.Minute), false,
+	)
 	iss := linear.Issue{
 		ID: "i1", Identifier: "SPA-10", Title: "Full flow",
 		Description: "## Acceptance criteria\n\n- **AC1:** works.\n",
 	}
 	seedLifecycleStore(t, s, lifecycleSeed{
 		mainSHA: repo.mainSHA, blobID: repo.blobID, cfgText: lifecycleConfig,
-		issues: []linear.Issue{iss}, pulls: []github.PullRequest{pull},
+		issues:       []linear.Issue{iss},
+		closedIssues: map[string]string{"i1": "done"},
+		pulls:        []github.PullRequest{pull1, pull2},
 	})
 
 	var logBuf bytes.Buffer
@@ -295,11 +328,14 @@ func TestLifecyclePrepareLaunchAndSettle(t *testing.T) {
 	go func() { done <- w.Run(ctx) }()
 
 	deadline := time.Now().Add(15 * time.Second)
-	var runs []store.Run
+	var runs1, runs2 []store.Run
 	for time.Now().Before(deadline) {
-		var err error
-		runs, err = store.ReadRuns(t.Context(), s, "o/r", 1)
-		if err == nil && len(runs) == 1 && runs[0].State == store.RunPosting {
+		var err1, err2 error
+		runs1, err1 = store.ReadRuns(t.Context(), s, "o/r", 1)
+		runs2, err2 = store.ReadRuns(t.Context(), s, "o/r", 2)
+		if err1 == nil && err2 == nil &&
+			len(runs1) == 1 && runs1[0].State == store.RunPosting &&
+			len(runs2) == 1 && runs2[0].State == store.RunPosting {
 			break
 		}
 		<-time.After(15 * time.Millisecond)
@@ -308,20 +344,24 @@ func TestLifecyclePrepareLaunchAndSettle(t *testing.T) {
 	if err := <-done; err != nil {
 		t.Fatalf("Run: %v\nlog:\n%s", err, logBuf.String())
 	}
-	if len(runs) != 1 || runs[0].State != store.RunPosting ||
-		runs[0].Verdict != "nothing must change" ||
-		runs[0].Conversation != "conv-live" ||
-		!strings.Contains(runs[0].ResultJSON, "AC1") {
+	if len(runs1) != 1 || runs1[0].State != store.RunPosting ||
+		runs1[0].Verdict != "nothing must change" ||
+		runs1[0].Conversation != "conv-live" ||
+		!strings.Contains(runs1[0].ResultJSON, "AC1") ||
+		len(runs2) != 1 || runs2[0].State != store.RunPosting {
 		st, _ := store.ReadState(t.Context(), s)
-		t.Fatalf("settled run = %+v\nreviews = %+v\nlog:\n%s",
-			runs, st.Reviews, logBuf.String())
+		t.Fatalf("settled runs = %+v / %+v\nreviews = %+v\nlog:\n%s",
+			runs1, runs2, st.Reviews, logBuf.String())
+	}
+	if _, err := os.Stat(agentsMarker); err != nil {
+		t.Errorf("pinned main AGENTS.md was not written to material/: %v", err)
 	}
 	// Run cache cleaned; private logs preserved.
-	runDir := filepath.Dir(runs[0].WorktreePath)
+	runDir := filepath.Dir(runs1[0].WorktreePath)
 	if _, err := os.Lstat(runDir); !os.IsNotExist(err) {
 		t.Errorf("run cache not cleaned: %v", err)
 	}
-	outPath := filepath.Join(runs[0].OutputPath, agy.OutFile)
+	outPath := filepath.Join(runs1[0].OutputPath, agy.OutFile)
 	if _, err := os.Stat(outPath); err != nil {
 		t.Errorf("private out.json missing: %v", err)
 	}
@@ -468,13 +508,39 @@ func TestLifecyclePrepareErrorsAndReserveConflicts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	vendorBin, err := runner.FindVendor("gemini")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if _, err := w.buildPreparedEnv(t.Context(), prepEnv{
-		agyBin: prep.inv.Program, runID: "run-badwt", paths: badWTPaths,
+		vendorBin: vendorBin, runID: "run-badwt", paths: badWTPaths,
 		alloc: alloc, cp: cp, pinnedMain: pinnedMain, comp: comp, patch: patch,
 	}); err == nil {
 		t.Error("buildPreparedEnv with file at checkout succeeded")
 	}
 	w.discardRunCache(t.Context(), "o/r", badWTPaths)
+
+	// Git failure when reading AGENTS.md fails buildPreparedEnv strictly
+	// instead of swallowing git errors.
+	badAgentsPaths, err := runner.SetupWorkspace(home, "run-badagents")
+	if err != nil {
+		t.Fatal(err)
+	}
+	origGit, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	testutil.FakeProgram(t, "git", "#!/bin/sh\n"+
+		`case "$*" in *cat-file*AGENTS.md*) exit 2 ;; esac`+"\n"+
+		`exec "`+origGit+`" "$@"`+"\n")
+	if _, err := w.buildPreparedEnv(t.Context(), prepEnv{
+		vendorBin: vendorBin, runID: "run-badagents", paths: badAgentsPaths,
+		alloc: alloc, cp: cp, pinnedMain: pinnedMain, comp: comp, patch: patch,
+	}); err == nil {
+		t.Error("buildPreparedEnv with failing AGENTS.md read succeeded")
+	}
+	testutil.FakeProgram(t, "git", "#!/bin/sh\nexec \""+origGit+"\" \"$@\"\n")
+	w.discardRunCache(t.Context(), "o/r", badAgentsPaths)
 
 	badMatPaths, err := runner.SetupWorkspace(home, "run-badmat")
 	if err != nil {
@@ -484,7 +550,7 @@ func TestLifecyclePrepareErrorsAndReserveConflicts(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := w.buildPreparedEnv(t.Context(), prepEnv{
-		agyBin: prep.inv.Program, runID: "run-badmat", paths: badMatPaths,
+		vendorBin: vendorBin, runID: "run-badmat", paths: badMatPaths,
 		alloc: alloc, cp: cp, pinnedMain: pinnedMain, comp: comp, patch: patch,
 	}); err == nil {
 		t.Error("buildPreparedEnv without material dir succeeded")
@@ -507,11 +573,31 @@ func TestLifecyclePrepareErrorsAndReserveConflicts(t *testing.T) {
 		t.Fatalf("reserveRun uncached diff: ok=%v err=%v", ok, err)
 	}
 	// prepareAndStart discards cache cleanly when reserveRun rejects.
-	if launched, pErr, dErr := w.prepareAndStart(
+	if launched, refused, pErr, dErr := w.prepareAndStart(
 		t.Context(), alloc, 2,
-	); launched || pErr != nil || dErr != nil {
-		t.Fatalf("prepareAndStart rejected reserve: %v %v %v",
-			launched, pErr, dErr)
+	); launched || !refused || pErr != nil || dErr != nil {
+		t.Fatalf("prepareAndStart rejected reserve: %v %v %v %v",
+			launched, refused, pErr, dErr)
+	}
+	// Double-refused reservation guard exits allocateLoop with backoff cleanly:
+	// cache diff for #1 and insert an active running row on #2 so maxLiveRuns=1
+	// refuses #1 inside ReserveRun while allocateLoop starts with live=0.
+	if err := w.diffs.acquire(t.Context(), diffTarget{
+		"o/r#1", "o/r", repo.mainSHA, repo.head1,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	insertRunningRow(t, s, store.Run{
+		ID: "run-occupy-slot", Repository: "o/r", Number: 2,
+		Role: assemblepullrequest.StepReview, Round: 1, Vendor: "gemini",
+		Model: "m", HeadSHA: repo.head2, MainSHA: repo.mainSHA, FormVersion: 1,
+		State: store.RunRunning, Marker: "m-occ", StartedAt: now,
+		DeadlineAt: now.Add(time.Hour),
+	})
+	backoffDue, _, _, inter, err := w.allocateLoop(t.Context(), 1, 0, time.Time{})
+	if err != nil || inter || backoffDue.IsZero() {
+		t.Fatalf("double-refused allocateLoop: due=%v inter=%v err=%v",
+			backoffDue, inter, err)
 	}
 }
 
@@ -537,7 +623,7 @@ func TestLifecycleLaunchErrorsAndExpandFetcher(t *testing.T) {
 	})
 	badPrep := preparedRun{
 		runID: "run-launch-err", alloc: Allocation{Repository: "o/r"},
-		paths: paths, inv: agy.Invocation{Program: "/nonexistent/agy"},
+		paths: paths, step: runner.PreparedStep{},
 	}
 	if launched, err := w.launchReserved(
 		t.Context(), badPrep, now, now.Add(time.Hour),
@@ -550,27 +636,36 @@ func TestLifecycleLaunchErrorsAndExpandFetcher(t *testing.T) {
 	}
 
 	// launchReserved when RecordRunProcess fails (unknown run ID) aborts session.
+	testutil.FakeProgram(t, "sandbox-exec", testutil.FakeSandboxExec)
+	testutil.FakeProgram(t, "nix", testutil.FakeNix)
 	prog := filepath.Join(t.TempDir(), "ok-agy")
 	if err := os.WriteFile(prog, []byte("#!/bin/sh\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	fakeZK := filepath.Join(t.TempDir(), "zk")
+	if err := os.WriteFile(fakeZK, []byte("#!/bin/sh\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	paths2, err := runner.SetupWorkspace(home, "run-rec-err")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, p := range []string{paths2.SettingsPath, paths2.FormPath} {
-		if err := os.WriteFile(p, []byte("{}"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+	if err := os.Mkdir(paths2.CheckoutDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	recStep, err := runner.PrepareControls(runner.ControlOptions{
+		Home: home, Program: fakeZK, Vendor: "gemini", VendorProgram: prog,
+		RunID: "run-not-in-db", Model: "m", Prompt: "hi", Paths: paths2,
+		FormSpec: form.Spec{
+			Form: form.Review, Version: form.Version, Reviewer: "Gemini", Round: 1,
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 	recErrPrep := preparedRun{
 		runID: "run-not-in-db", alloc: Allocation{Repository: "o/r"},
-		paths: paths2,
-		inv: agy.Invocation{
-			Program: prog, Model: "m", Workspace: paths2.WorkspaceDir,
-			SettingsFile: paths2.SettingsPath, SchemaFile: paths2.FormPath,
-			Prompt: "hi", Home: home,
-		},
+		paths: paths2, step: recStep,
 	}
 	if launched, err := w.launchReserved(
 		t.Context(), recErrPrep, now, now.Add(time.Hour),
@@ -601,13 +696,6 @@ func TestLifecycleLaunchErrorsAndExpandFetcher(t *testing.T) {
 	}); err == nil || !strings.Contains(err.Error(), "depth limit") {
 		t.Fatalf("expandWithFetcher depth limit = %v", err)
 	}
-	// fallbackFormSpec for security review.
-	secSpec := fallbackFormSpec(store.Run{
-		Role: assemblepullrequest.StepSecurityReview, Vendor: "gemini", Round: 2,
-	})
-	if secSpec.Form != form.SecurityReview || secSpec.Version != form.Version {
-		t.Fatalf("fallbackFormSpec security = %+v", secSpec)
-	}
 }
 
 func TestLifecycleSettleCancelOrphanAndConfig(t *testing.T) {
@@ -628,28 +716,6 @@ func TestLifecycleSettleCancelOrphanAndConfig(t *testing.T) {
 		s, home, "", slog.New(slog.NewTextHandler(io.Discard, nil)),
 		make(chan struct{}, 1),
 	)
-
-	// Invalid local config.toml pauses new starts (readMaxConcurrent == 0).
-	cfgPath := runner.LocalConfigPath(home)
-	if err := os.MkdirAll(filepath.Dir(cfgPath), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(
-		cfgPath, []byte("[reviews]\nmax_concurrent = 0\n"), 0o600,
-	); err != nil {
-		t.Fatal(err)
-	}
-	if got := w.readMaxConcurrent(); got != 0 {
-		t.Fatalf("invalid config readMaxConcurrent = %d", got)
-	}
-	if err := os.WriteFile(
-		cfgPath, []byte("[reviews]\nmax_concurrent = 2\n"), 0o600,
-	); err != nil {
-		t.Fatal(err)
-	}
-	if got := w.readMaxConcurrent(); got != 2 {
-		t.Fatalf("valid config readMaxConcurrent = %d", got)
-	}
 
 	// Settle: posting run is skipped; timely finished run transitions to
 	// posting; cancelled run (head changed) preserves late raw result bytes.
@@ -711,7 +777,9 @@ func TestLifecycleSettleCancelOrphanAndConfig(t *testing.T) {
 		t.Fatalf("merged runCancelled = %v, %v", c, err)
 	}
 
-	// finalizeRun handles ErrRunState cleanly and cleanup failure retains slot.
+	// finalizeRun handles ErrRunState cleanly. If cleanup fails AFTER
+	// TransitionRun persists posting, the run stays safely in posting while
+	// the slot remains held in pendingCleanups until retry cleanup succeeds!
 	if live, _, err := w.finalizeRun(
 		t.Context(), store.Run{ID: "run-cancel"}, runner.Observation{},
 		runner.EndedDecision{Outcome: runner.EndFailed, EndedAt: t0},
@@ -725,15 +793,43 @@ func TestLifecycleSettleCancelOrphanAndConfig(t *testing.T) {
 	if err := os.Symlink(t.TempDir(), symRun); err != nil {
 		t.Fatal(err)
 	}
+	insertRunningRow(t, s, store.Run{
+		ID: "run-sym-fail", Repository: "o/r", Number: 2,
+		Role: assemblepullrequest.StepReview, Round: 1, Vendor: "gemini",
+		Model: "m", HeadSHA: headSHA, MainSHA: mainSHA, FormVersion: 1,
+		State:        store.RunRunning,
+		WorktreePath: filepath.Join(symRun, "checkout"),
+		Marker:       "m-sym", StartedAt: t0, DeadlineAt: t0.Add(time.Hour),
+	})
 	if live, due, err := w.finalizeRun(
 		t.Context(), store.Run{
-			ID: "run-sym-fail", WorktreePath: filepath.Join(symRun, "checkout"),
-		}, runner.Observation{}, runner.EndedDecision{Outcome: runner.EndFailed},
+			ID:           "run-sym-fail",
+			WorktreePath: filepath.Join(symRun, "checkout"),
+		}, runner.Observation{},
+		runner.EndedDecision{Outcome: runner.EndPosting, EndedAt: t0},
 	); err != nil || !live || due.IsZero() {
 		t.Fatalf("finalizeRun cleanup fail = live:%v due:%v err:%v",
 			live, due, err)
 	}
-	_ = os.Remove(symRun)
+	persisted, found, err := store.ReadRun(t.Context(), s, "run-sym-fail")
+	if err != nil || !found || persisted.State != store.RunPosting {
+		t.Fatalf("run not persisted before cleanup: %+v %v %v",
+			persisted, found, err)
+	}
+	// Next settleRunning retries cleanup, still fails while symlink exists,
+	// and keeps liveCount == 1; after removing obstacle it frees the slot!
+	if live, due, err := w.settleRunning(t.Context()); err != nil ||
+		live != 1 || due.IsZero() {
+		t.Fatalf("held pendingCleanup settleRunning = %d %v %v", live, due, err)
+	}
+	if err := os.Remove(symRun); err != nil {
+		t.Fatal(err)
+	}
+	if live, _, err := w.settleRunning(t.Context()); err != nil || live != 0 ||
+		len(w.pendingCleanups) != 0 {
+		t.Fatalf("cleared pendingCleanup settleRunning = %d %v %+v",
+			live, err, w.pendingCleanups)
+	}
 
 	// reconcileOrphanCache keeps live dirs, removes orphans, logs bad dirs.
 	livePaths, err := runner.SetupWorkspace(home, "run-still-live")
@@ -838,24 +934,57 @@ func TestLifecycleSynctestDeadlinesBackoffAndErrors(t *testing.T) {
 	); err != nil || inter {
 		t.Fatalf("missing pull acquireForCandidate = %v, %v", inter, err)
 	}
-	if started, inter, err := w.startAllocated(
+	if started, refused, inter, err := w.startAllocated(
 		t.Context(), Allocation{
 			Kind: AllocateStart, Repository: "o/r", Number: 1, Key: "o/r#1",
 			Role: assemblepullrequest.StepReview, Round: 1,
 			Input: assemblepullrequest.Input{Head: repo.head1},
 		}, 2, past,
-	); err != nil || started || !inter {
-		t.Fatalf("deadline-interrupted startAllocated = %v %v %v",
-			started, inter, err)
+	); err != nil || started || refused || !inter {
+		t.Fatalf("deadline-interrupted startAllocated = %v %v %v %v",
+			started, refused, inter, err)
 	}
 
-	// cleanupRun errors when git copy cannot open; discardRunCache logs it.
+	// cleanupRun errors when git copy cannot open AND leaves runDir intact;
+	// RemoveWorktree error also leaves runDir intact.
+	keptPaths, err := runner.SetupWorkspace(home, "run-wt-keep")
+	if err != nil {
+		t.Fatal(err)
+	}
 	wBadRoot := NewWorker(
 		s, home, "", slog.New(slog.NewTextHandler(io.Discard, nil)),
 		make(chan struct{}, 1),
 	)
 	wBadRoot.diffs = newDiffCache("/dev/null/bad-root")
-	wBadRoot.discardRunCache(t.Context(), "o/r", runner.MakePaths(home, "r-x"))
+	wBadRoot.discardRunCache(t.Context(), "o/r", keptPaths)
+	if _, err := os.Stat(keptPaths.RunDir); err != nil {
+		t.Errorf("runDir deleted despite OpenCopy failure: %v", err)
+	}
+	// RemoveWorktree failure with valid repo copy leaves runDir intact too.
+	if err := w.diffs.acquire(t.Context(), diffTarget{
+		"o/r#1", "o/r", repo.mainSHA, repo.head1,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(keptPaths.CheckoutDir, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Temporarily make git fail on worktree remove.
+	realGit, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	testutil.FakeProgram(t, "git", "#!/bin/sh\n"+
+		`case "$*" in *worktree\ remove*) exit 1 ;; esac`+"\n"+
+		`exec "`+realGit+`" "$@"`+"\n")
+	if err := w.cleanupRun(
+		t.Context(), "o/r", keptPaths.CheckoutDir, keptPaths.RunDir,
+	); err == nil {
+		t.Error("cleanupRun with failing RemoveWorktree succeeded")
+	}
+	if _, err := os.Stat(keptPaths.RunDir); err != nil {
+		t.Errorf("runDir deleted despite RemoveWorktree failure: %v", err)
+	}
 }
 
 func TestLifecycleLiveWatchAndErrorBranches(t *testing.T) {
@@ -890,20 +1019,30 @@ func TestLifecycleLiveWatchAndErrorBranches(t *testing.T) {
 	if err := os.WriteFile(prog, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
+	fakeZK := filepath.Join(t.TempDir(), "zk")
+	if err := os.WriteFile(fakeZK, []byte("#!/bin/sh\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	paths, err := runner.SetupWorkspace(home, "run-watch")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, p := range []string{paths.SettingsPath, paths.FormPath} {
-		if err := os.WriteFile(p, []byte("{}"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+	if err := os.Mkdir(paths.CheckoutDir, 0o700); err != nil {
+		t.Fatal(err)
 	}
-	pending, err := runner.Launch(t.Context(), agy.Invocation{
-		Program: prog, Model: "m", Workspace: paths.WorkspaceDir,
-		SettingsFile: paths.SettingsPath, SchemaFile: paths.FormPath,
-		Prompt: "p", Home: home,
-	}, "run-watch", paths.OutputDir)
+	watchStep, err := runner.PrepareControls(runner.ControlOptions{
+		Home: home, Program: fakeZK, Vendor: "gemini", VendorProgram: prog,
+		RunID: "run-watch", Model: "m", Prompt: "p", Paths: paths,
+		FormSpec: form.Spec{
+			Form: form.Review, Version: form.Version, Reviewer: "Gemini", Round: 1,
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pending, err := runner.Launch(
+		t.Context(), watchStep, "run-watch", paths.OutputDir,
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -933,16 +1072,6 @@ func TestLifecycleLiveWatchAndErrorBranches(t *testing.T) {
 		StartedAt: now, DeadlineAt: now.Add(time.Hour),
 	}
 	insertRunningRow(t, s, liveRow)
-	// Write max_concurrent = 1 so sweep hits live >= maxLiveRuns AND live > 0.
-	cfgPath := runner.LocalConfigPath(home)
-	if err := os.MkdirAll(filepath.Dir(cfgPath), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(
-		cfgPath, []byte("[reviews]\nmax_concurrent = 1\n"), 0o600,
-	); err != nil {
-		t.Fatal(err)
-	}
 	due, err := w.sweep(t.Context())
 	if err != nil || due.IsZero() {
 		t.Fatalf("live watch sweep: due=%v err=%v", due, err)
@@ -1133,7 +1262,7 @@ func testLifecycleDBDropErrors(
 	if _, _, dbErr := w1.prepareRun(t.Context(), alloc); dbErr == nil {
 		t.Error("prepareRun dropped pull_requests succeeded")
 	}
-	if _, _, err := w1.startAllocated(
+	if _, _, _, err := w1.startAllocated(
 		t.Context(), alloc, 2, time.Time{},
 	); err == nil {
 		t.Error("startAllocated dropped pull_requests succeeded")
@@ -1142,8 +1271,8 @@ func testLifecycleDBDropErrors(
 		t.Error("settleRunning dropped pull_requests succeeded")
 	}
 
-	// 2. Dropped runs hits sweep->reconcileOrphanCache, evaluatePullRequest,
-	// and finalizeRun DB error paths.
+	// 2. Dropped runs hits sweep->reconcileOrphanCache and finalizeRun DB
+	// error path WITHOUT deleting gate.json or result.json on disk!
 	h2 := t.TempDir()
 	s2 := openTestStore(t, h2)
 	pull := makePullRequest(t, 1, "feat[SPA-0]: x", repo.head1, t0, false)
@@ -1159,16 +1288,26 @@ func testLifecycleDBDropErrors(
 	if _, err := w2.sweep(t.Context()); err == nil {
 		t.Error("sweep dropped runs succeeded")
 	}
-	if _, _, _, _, err := w2.evaluatePullRequest(
-		t.Context(), "o/r", 1, store.ReviewDecision{},
-	); err == nil {
-		t.Error("evaluatePullRequest dropped runs succeeded")
-	}
+	preservePaths := runner.MakePaths(h2, "run-preserve")
+	writeEndedArtifacts(t, endedArtifacts{
+		runID: "run-preserve", runDir: preservePaths.RunDir,
+		outDir: preservePaths.OutputDir, endedAt: t0.Add(time.Minute),
+		resultJSON: validResultNoCriteriaJSON(),
+	})
 	if _, _, err := w2.finalizeRun(
-		t.Context(), store.Run{ID: "x"}, runner.Observation{},
-		runner.EndedDecision{Outcome: runner.EndFailed, EndedAt: t0},
+		t.Context(), store.Run{
+			ID: "run-preserve", WorktreePath: preservePaths.CheckoutDir,
+		}, runner.Observation{},
+		runner.EndedDecision{Outcome: runner.EndPosting, EndedAt: t0},
 	); err == nil {
 		t.Error("finalizeRun dropped runs succeeded")
+	}
+	for _, keep := range []string{
+		preservePaths.GatePath, preservePaths.ResultPath,
+	} {
+		if _, err := os.Stat(keep); err != nil {
+			t.Errorf("TransitionRun failure deleted %s: %v", keep, err)
+		}
 	}
 
 	// 3. allocateLoop error on acquireForCandidate (canceled ctx) and

@@ -1,5 +1,6 @@
 // lifecycle.go prepares, reserves, launches and settles automated pull request
-// review runs, and transitions finished runs out of running after cleanup.
+// review runs, persisting transitions before cleaning up run worktrees and
+// caches.
 
 package pullrequest
 
@@ -12,7 +13,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/spacelions/zhongkui/internal/agy"
 	"github.com/spacelions/zhongkui/internal/check/form"
 	"github.com/spacelions/zhongkui/internal/config"
 	"github.com/spacelions/zhongkui/internal/git"
@@ -29,37 +29,37 @@ type preparedRun struct {
 	runID, marker, mainSHA, settingsBlob string
 	alloc                                Allocation
 	paths                                runner.Paths
-	inv                                  agy.Invocation
+	step                                 runner.PreparedStep
 }
 
 type prepEnv struct {
-	agyBin, runID string
-	paths         runner.Paths
-	alloc         Allocation
-	snap          store.PullRequestSnapshot[linear.Issue, github.PullRequest]
-	cfg           config.Config
-	cp            git.Copy
-	pinnedMain    git.Branch
-	comp          git.Comparison
-	patch         []byte
+	vendorBin, runID string
+	paths            runner.Paths
+	alloc            Allocation
+	snap             store.PullRequestSnapshot[linear.Issue, github.PullRequest]
+	cfg              config.Config
+	cp               git.Copy
+	pinnedMain       git.Branch
+	comp             git.Comparison
+	patch            []byte
 }
 
 func (w *Worker) prepareAndStart(
 	ctx context.Context, alloc Allocation, maxLiveRuns int,
-) (launched bool, prepErr, dbErr error) {
+) (launched, refused bool, prepErr, dbErr error) {
 	prep, prepErr, dbErr := w.prepareRun(ctx, alloc)
 	if dbErr != nil || prepErr != nil {
-		return false, prepErr, dbErr
+		return false, false, prepErr, dbErr
 	}
 	startedAt := time.Now().UTC().Round(0)
 	deadlineAt := startedAt.Add(runner.RunTimeout)
 	reserved, dbErr := w.reserveRun(ctx, prep, maxLiveRuns, startedAt, deadlineAt)
 	if dbErr != nil || !reserved {
 		w.discardRunCache(ctx, alloc.Repository, prep.paths)
-		return false, nil, dbErr
+		return false, dbErr == nil, nil, dbErr
 	}
 	launched, dbErr = w.launchReserved(ctx, prep, startedAt, deadlineAt)
-	return launched, nil, dbErr
+	return launched, false, nil, dbErr
 }
 
 func (w *Worker) prepareRun(
@@ -68,7 +68,7 @@ func (w *Worker) prepareRun(
 	if strings.TrimSpace(w.program) == "" {
 		return preparedRun{}, errors.New("zk executable path is empty"), nil
 	}
-	agyBin, err := agy.FindProgram()
+	vendorBin, err := runner.FindVendor(alloc.Vendor)
 	if err != nil {
 		return preparedRun{}, err, nil
 	}
@@ -93,55 +93,65 @@ func (w *Worker) prepareRun(
 	if err != nil {
 		return preparedRun{}, err, nil
 	}
-	inv, err := w.buildPreparedEnv(ctx, prepEnv{
-		agyBin, runID, paths, alloc, snap, cfg, cp, pinnedMain, comp, patch,
+	step, err := w.buildPreparedEnv(ctx, prepEnv{
+		vendorBin, runID, paths, alloc, snap, cfg, cp, pinnedMain, comp, patch,
 	})
 	if err != nil {
 		w.discardRunCache(ctx, alloc.Repository, paths)
 		return preparedRun{}, err, nil
 	}
 	return preparedRun{
-		runID, marker, mainMeta.SHA, mainMeta.SettingsBlobID, alloc, paths, inv,
+		runID, marker, mainMeta.SHA, mainMeta.SettingsBlobID, alloc, paths, step,
 	}, nil, nil
 }
 
 func (w *Worker) buildPreparedEnv(
 	ctx context.Context, in prepEnv,
-) (agy.Invocation, error) {
+) (runner.PreparedStep, error) {
 	if err := in.cp.AddWorktree(
 		ctx, in.paths.CheckoutDir, in.alloc.Input.Head,
 	); err != nil {
-		return agy.Invocation{}, err
+		return runner.PreparedStep{}, err
+	}
+	_, hasAgents, err := in.cp.Repo().BlobID(ctx, in.pinnedMain, "AGENTS.md")
+	var agentsMD []byte
+	if err == nil && hasAgents {
+		agentsMD, err = in.cp.Repo().BaseFile(ctx, in.pinnedMain, "AGENTS.md")
+	}
+	if err != nil {
+		return runner.PreparedStep{}, err
 	}
 	var linked *linear.Issue
 	if in.alloc.Criteria.HasIssue && len(in.snap.Issues) == 1 {
 		linked = &in.snap.Issues[0]
 	}
-	files := material.Render(material.Input{
+	files, err := material.Render(material.Input{
 		PullRequest: in.snap.PullRequest, MainSHA: in.pinnedMain.SHA,
-		Issue: linked, ChangedFiles: in.comp.ChangedFiles, DiffPatch: in.patch,
+		Issue: linked, ChangedFiles: in.comp.ChangedFiles,
+		DiffPatch: in.patch, AgentsMD: agentsMD,
 	})
-	if err := runner.WriteMaterialFiles(in.paths.MaterialDir, files); err != nil {
-		return agy.Invocation{}, err
+	if err == nil {
+		err = runner.WriteMaterialFiles(in.paths.MaterialDir, files)
+	}
+	if err != nil {
+		return runner.PreparedStep{}, err
 	}
 	inst := buildInstructionInput(
 		in.alloc, in.pinnedMain.SHA, in.snap.PullRequest.Title,
-		in.cfg.Questions.SecurityReview != nil, in.paths,
+		in.cfg.Questions.SecurityReview != nil, len(agentsMD) > 0, in.paths,
 	)
 	prompt, err := expandWithFetcher(inst, func(p string) ([]byte, error) {
 		return in.cp.Repo().BaseFile(ctx, in.pinnedMain, p)
 	})
 	if err != nil {
-		return agy.Invocation{}, err
-	}
-	agentsMD, aErr := in.cp.Repo().BaseFile(ctx, in.pinnedMain, "AGENTS.md")
-	if aErr != nil {
-		agentsMD = nil
+		return runner.PreparedStep{}, err
 	}
 	return runner.PrepareControls(runner.ControlOptions{
-		Home: w.home, Program: w.program, AgyBin: in.agyBin, RunID: in.runID,
-		Model: in.alloc.Model, Prompt: prompt, GitDir: in.cp.Repo().Dir,
-		Paths: in.paths, FormSpec: BuildFormSpec(in.alloc), AgentsMD: agentsMD,
+		Home: w.home, Program: w.program,
+		Vendor: in.alloc.Vendor, VendorProgram: in.vendorBin,
+		RunID: in.runID, Model: in.alloc.Model, Prompt: prompt,
+		GitDir: in.cp.Repo().Dir, Paths: in.paths,
+		FormSpec: BuildFormSpec(in.alloc), AgentsMD: agentsMD,
 	})
 }
 
@@ -165,7 +175,7 @@ func (w *Worker) reserveRun(
 			if err != nil {
 				return store.Run{}, false, err
 			}
-			live := LiveCount(toAssembleRuns(snap.Runs))
+			live := runner.LiveRunCount(snap.Runs)
 			if !sameAllocation(Allocate(maxLiveRuns, live, cands), prep.alloc) {
 				return store.Run{}, false, nil
 			}
@@ -186,7 +196,7 @@ func (w *Worker) reserveRun(
 func (w *Worker) launchReserved(
 	ctx context.Context, prep preparedRun, startedAt, deadlineAt time.Time,
 ) (bool, error) {
-	pending, err := runner.Launch(ctx, prep.inv, prep.runID, prep.paths.OutputDir)
+	pending, err := runner.Launch(ctx, prep.step, prep.runID, prep.paths.OutputDir)
 	if err != nil {
 		w.log.Warn("review launch failed", "run_id", prep.runID, "error", err)
 		w.discardRunCache(ctx, prep.alloc.Repository, prep.paths)
@@ -206,31 +216,8 @@ func (w *Worker) launchReserved(
 		return false, errors.Join(err, abortErr)
 	}
 	w.releaseSession(prep.runID, pending)
-	w.watchSession(prep.runID, pending)
+	w.watchSession(pending)
 	return true, nil
-}
-
-func (w *Worker) settleRunning(
-	ctx context.Context,
-) (liveCount int, nearest time.Time, err error) {
-	unfinished, err := store.ReadUnfinishedRuns(ctx, w.store)
-	if err != nil {
-		return 0, time.Time{}, err
-	}
-	for _, run := range unfinished {
-		if run.State != store.RunRunning {
-			continue
-		}
-		live, dl, err := w.settleOneRun(ctx, run)
-		if err != nil {
-			return 0, time.Time{}, err
-		}
-		if live {
-			liveCount++
-			nearest = earlierDue(nearest, dl)
-		}
-	}
-	return liveCount, nearest, nil
 }
 
 func (w *Worker) settleOneRun(
@@ -246,11 +233,11 @@ func (w *Worker) settleOneRun(
 	}
 	obs, dec, procErr := runner.ObserveAndSettle(ctx, runner.ObserveInput{
 		RunID: run.ID, OutputDir: run.OutputPath, RunDir: runDir,
-		Identity: agy.ProcessIdentity{
+		Identity: runner.ProcessIdentity{
 			PID: run.PID, SessionID: run.SessionID, StartTime: run.ProcStart,
 		},
-		DeadlineAt: run.DeadlineAt, FallbackForm: fallbackFormSpec(run),
-		Cancelled: cancelled, CancelReason: cancelReason,
+		DeadlineAt: run.DeadlineAt,
+		Cancelled:  cancelled, CancelReason: cancelReason,
 	})
 	if procErr != nil {
 		w.log.Warn("review process check or stop deferred", "run_id", run.ID,
@@ -267,18 +254,9 @@ func (w *Worker) finalizeRun(
 	ctx context.Context, run store.Run,
 	obs runner.Observation, dec runner.EndedDecision,
 ) (bool, time.Time, error) {
-	if run.WorktreePath != "" && runner.IsRunOwnedPath(w.home, run.WorktreePath) {
-		if err := w.cleanupRun(
-			ctx, run.Repository, run.WorktreePath, filepath.Dir(run.WorktreePath),
-		); err != nil {
-			w.log.Warn("review cleanup failed; retaining slot",
-				"run_id", run.ID, "error", err)
-			return true, time.Now().UTC().Round(0).Add(survivorRecheck), nil
-		}
-	}
 	tr := store.RunTransition{
 		ID: run.ID, FromState: store.RunRunning, ToState: string(dec.Outcome),
-		Reason: dec.Reason, Conversation: obs.Output.ConversationID,
+		Reason: dec.Reason, Conversation: obs.ConversationID,
 		EndedAt: dec.EndedAt,
 	}
 	if dec.Form != nil {
@@ -290,9 +268,21 @@ func (w *Worker) finalizeRun(
 		tr.ResultJSON = string(obs.ResultBytes)
 	}
 	err := w.store.TransitionRun(ctx, tr)
-	if err == nil || errors.Is(err, store.ErrRunState) {
-		w.forgetSession(run.ID)
-		return false, time.Time{}, nil
+	if err != nil && !errors.Is(err, store.ErrRunState) {
+		return false, time.Time{}, err
 	}
-	return false, time.Time{}, err
+	if run.WorktreePath != "" && runner.IsRunOwnedPath(w.home, run.WorktreePath) {
+		runDir := filepath.Dir(run.WorktreePath)
+		if cErr := w.cleanupRun(
+			context.WithoutCancel(ctx), run.Repository, run.WorktreePath, runDir,
+		); cErr != nil {
+			w.pendingCleanups[run.ID] = pendingCleanup{
+				run.Repository, run.WorktreePath, runDir,
+			}
+			w.log.Warn("review cleanup failed after persist; holding slot",
+				"run_id", run.ID, "error", cErr)
+			return true, time.Now().UTC().Round(0).Add(survivorRecheck), nil
+		}
+	}
+	return false, time.Time{}, nil
 }

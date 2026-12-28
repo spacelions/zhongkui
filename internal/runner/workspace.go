@@ -26,7 +26,7 @@ type Paths struct {
 	CheckoutDir  string
 	MaterialDir  string
 	ScratchDir   string
-	AgyTmpDir    string
+	VendorTmpDir string
 	OutputDir    string
 	ZKPath       string
 	GatePath     string
@@ -72,7 +72,7 @@ func MakePaths(home, runID string) Paths {
 		CheckoutDir:  filepath.Join(runDir, "checkout"),
 		MaterialDir:  filepath.Join(runDir, "material"),
 		ScratchDir:   filepath.Join(runDir, "tmp"),
-		AgyTmpDir:    filepath.Join(runDir, "agy-tmp"),
+		VendorTmpDir: filepath.Join(runDir, "vendor-tmp"),
 		OutputDir:    filepath.Join(LogsRoot(home), runID),
 		ZKPath:       filepath.Join(runDir, "zk"),
 		GatePath:     filepath.Join(runDir, "gate.json"),
@@ -101,7 +101,7 @@ func SetupWorkspace(home, runID string) (Paths, error) {
 			".agents"),
 		filepath.Join("Library", "Caches", "zk", "runs", runID, "material"),
 		filepath.Join("Library", "Caches", "zk", "runs", runID, "tmp"),
-		filepath.Join("Library", "Caches", "zk", "runs", runID, "agy-tmp"),
+		filepath.Join("Library", "Caches", "zk", "runs", runID, "vendor-tmp"),
 		filepath.Join("Library", "Logs", "zk", "runs", runID),
 	}
 	for _, rel := range relDirs {

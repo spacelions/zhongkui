@@ -94,7 +94,9 @@ mkrun() {
   id=$1; ended_at=$2
   rdir="$WORK/home/Library/Caches/zk/runs/$id"
   odir="$WORK/home/Library/Logs/zk/runs/$id"
-  mkdir -p "$rdir/checkout" "$rdir/tmp" "$odir"
+  mkdir -p "$rdir/checkout" "$rdir/material" "$rdir/tmp" "$odir"
+  printf '{"run_id":"%s","checkout_dir":"%s/checkout","material_dir":"%s/material","try_script":"%s/try.sh","result_file":"%s/result.json","form":{"form":"zk review","version":1,"reviewer":"Gemini","round":1}}\n' \
+    "$id" "$rdir" "$rdir" "$rdir" "$rdir" > "$rdir/gate.json"
   printf '%s\n' "$form" > "$rdir/result.json"
   printf '{"conversation_id":"conv-%s","status":"SUCCESS","response":"ok"}\n' "$id" > "$odir/out.json"
   if [ -n "$ended_at" ]; then

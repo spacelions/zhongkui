@@ -58,6 +58,7 @@ type InstructionInput struct {
 	Unverified                 []string
 	CheckoutDir, MaterialDir   string
 	ScratchDir, ResultFile     string
+	HasAgentsFile              bool
 	Files                      map[string]string
 }
 

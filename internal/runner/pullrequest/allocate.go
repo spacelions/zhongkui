@@ -19,7 +19,6 @@ import (
 	"github.com/spacelions/zhongkui/internal/check/form"
 	"github.com/spacelions/zhongkui/internal/github"
 	"github.com/spacelions/zhongkui/internal/runner"
-	"github.com/spacelions/zhongkui/internal/store"
 	"github.com/spacelions/zhongkui/internal/workflow"
 )
 
@@ -234,17 +233,6 @@ func sameAllocation(a, b Allocation) bool {
 		a.Model == b.Model && a.Path == b.Path
 }
 
-func fallbackFormSpec(run store.Run) form.Spec {
-	formName := form.Review
-	if run.Role == assemblepullrequest.StepSecurityReview {
-		formName = form.SecurityReview
-	}
-	return form.Spec{
-		Form: formName, Version: cmp.Or(run.FormVersion, form.Version),
-		Reviewer: ReviewerDisplayName(run.Vendor), Round: run.Round,
-	}
-}
-
 func linkedIdentifier(p github.PullRequest) string {
 	ref := assemblepullrequest.ExtractIssueID(p.Title)
 	if ref.Kind != assemblepullrequest.IssueFound {
@@ -259,7 +247,7 @@ func pullRequestKey(repo string, number int) string {
 
 func buildInstructionInput(
 	alloc Allocation, mainSHA, title string,
-	hasSecurityRules bool, paths runner.Paths,
+	hasSecurityRules, hasAgents bool, paths runner.Paths,
 ) InstructionInput {
 	var unverified []string
 	if !alloc.Criteria.HasIssue {
@@ -282,6 +270,7 @@ func buildInstructionInput(
 		Unverified:      unverified,
 		CheckoutDir:     paths.CheckoutDir, MaterialDir: paths.MaterialDir,
 		ScratchDir: paths.ScratchDir, ResultFile: paths.ResultPath,
-		FormVersion: form.Version,
+		HasAgentsFile: hasAgents,
+		FormVersion:   form.Version,
 	}
 }

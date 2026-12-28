@@ -1,18 +1,47 @@
 // Package material formats pull request, linked Linear issue, changed file
-// list and diff evidence into the plain files placed in a review run's private
-// material directory. It performs no filesystem I/O and emits no credentials.
+// list, diff and pinned main AGENTS.md evidence into the plain files placed in
+// a review run's private material directory. It uses embedded .tmpl templates,
+// quotes untrusted body lines so they cannot forge headings, performs no
+// filesystem I/O, and emits no credentials.
 package material
 
 import (
+	"bytes"
 	"cmp"
-	"fmt"
+	_ "embed"
+	"errors"
 	"slices"
 	"strconv"
 	"strings"
+	"text/template"
 	"time"
 
 	"github.com/spacelions/zhongkui/internal/github"
 	"github.com/spacelions/zhongkui/internal/linear"
+)
+
+var (
+	//go:embed pull-request.md.tmpl
+	pullRequestTemplateText string
+	//go:embed issue.md.tmpl
+	issueTemplateText string
+
+	templateFuncs = template.FuncMap{
+		"formatTime":   formatTime,
+		"quote":        quote,
+		"commitAuthor": commitAuthor,
+		"reviewCommit": reviewCommit,
+		"lineNumber":   lineNumber,
+		"editedTag":    editedTag,
+	}
+	pullRequestTmpl = template.Must(
+		template.New("pull-request.md.tmpl").Funcs(templateFuncs).
+			Parse(pullRequestTemplateText),
+	)
+	issueTmpl = template.Must(
+		template.New("issue.md.tmpl").Funcs(templateFuncs).
+			Parse(issueTemplateText),
+	)
 )
 
 // Input holds the complete non-credential evidence rendered into a run's
@@ -23,185 +52,73 @@ type Input struct {
 	Issue        *linear.Issue
 	ChangedFiles []string
 	DiffPatch    []byte
+	AgentsMD     []byte
 }
 
-// Render formats pull-request.md, changed-files.txt, diff.patch, and (only
-// when a Linear issue is linked) issue.md without truncation or credentials.
-func Render(in Input) map[string][]byte {
+type pullRequestView struct {
+	PullRequest github.PullRequest
+	MainSHA     string
+}
+
+type issueThread struct {
+	Root    linear.Comment
+	Replies []linear.Comment
+}
+
+type issueView struct {
+	Issue    linear.Issue
+	History  []linear.StateChange
+	HasLinks bool
+	Threads  []issueThread
+}
+
+// Render formats pull-request.md, changed-files.txt, diff.patch, and (when
+// present) issue.md and pinned AGENTS.md without truncation or credentials.
+func Render(in Input) (map[string][]byte, error) {
+	pullBytes, pullErr := executeTemplate(pullRequestTmpl, pullRequestView{
+		PullRequest: in.PullRequest, MainSHA: in.MainSHA,
+	})
 	files := map[string][]byte{
-		"pull-request.md":   []byte(formatPullRequest(in.PullRequest, in.MainSHA)),
+		"pull-request.md":   pullBytes,
 		"changed-files.txt": []byte(formatChangedFiles(in.ChangedFiles)),
 		"diff.patch":        in.DiffPatch,
 	}
+	var issueErr error
 	if in.Issue != nil {
-		files["issue.md"] = []byte(formatIssue(*in.Issue))
+		var issueBytes []byte
+		issueBytes, issueErr = executeTemplate(
+			issueTmpl, buildIssueView(*in.Issue),
+		)
+		files["issue.md"] = issueBytes
 	}
-	return files
+	if len(in.AgentsMD) > 0 {
+		files["AGENTS.md"] = in.AgentsMD
+	}
+	return files, errors.Join(pullErr, issueErr)
 }
 
-func formatChangedFiles(files []string) string {
-	if len(files) == 0 {
-		return ""
-	}
-	return strings.Join(files, "\n") + "\n"
+func executeTemplate(t *template.Template, data any) ([]byte, error) {
+	var buf bytes.Buffer
+	err := t.Execute(&buf, data)
+	return buf.Bytes(), err
 }
 
-func formatPullRequest(pull github.PullRequest, mainSHA string) string {
-	var b strings.Builder
-	fmt.Fprintf(&b, "# Pull Request %s#%d\n\n",
-		pull.Repository.NameWithOwner, pull.Number)
-	fmt.Fprintf(&b, "- Title: %s\n", pull.Title)
-	fmt.Fprintf(&b, "- URL: %s\n", pull.URL)
-	fmt.Fprintf(&b, "- Author: %s\n", cmp.Or(pull.Author.Login, "unknown"))
-	fmt.Fprintf(&b, "- State: %s (draft: %t)\n", pull.State, pull.IsDraft)
-	fmt.Fprintf(&b, "- Head commit: %s\n", pull.HeadRefOID)
-	fmt.Fprintf(&b, "- Pinned main: %s\n", mainSHA)
-	fmt.Fprintf(&b, "- Created: %s\n- Updated: %s\n",
-		formatTime(pull.CreatedAt), formatTime(pull.UpdatedAt))
-	fmt.Fprintf(&b, "- Changes: +%d -%d across %d files\n",
-		pull.Additions, pull.Deletions, pull.ChangedFiles)
-	b.WriteString("\n## Description\n\n")
-	b.WriteString(pull.Body)
-	b.WriteString("\n")
-	writePullRequestCommits(&b, pull)
-	writePullRequestComments(&b, pull.Comments.Nodes)
-	writePullRequestReviews(&b, pull.Reviews.Nodes)
-	return b.String()
-}
-
-func writePullRequestCommits(b *strings.Builder, pull github.PullRequest) {
-	b.WriteString("\n## Head commit and checks\n\n")
-	if len(pull.Commits.Nodes) == 0 {
-		b.WriteString("None.\n")
-		return
-	}
-	for _, n := range pull.Commits.Nodes {
-		c := n.Commit
-		author := cmp.Or(c.Author.User.Login, c.Author.Name, "unknown")
-		fmt.Fprintf(b, "### Commit %s\n\n", c.OID)
-		fmt.Fprintf(b, "- Headline: %s\n- Author: %s\n- Date: %s\n- URL: %s\n",
-			c.MessageHeadline, author, formatTime(c.CommittedDate), c.URL)
-		writeChecksList(b, c)
-	}
-}
-
-func writeChecksList(b *strings.Builder, c github.Commit) {
-	if c.StatusCheckRollup == nil ||
-		len(c.StatusCheckRollup.Contexts.Nodes) == 0 {
-		b.WriteString("- Checks: none\n")
-		return
-	}
-	b.WriteString("\n#### Checks\n\n")
-	for _, chk := range c.StatusCheckRollup.Contexts.Nodes {
-		if chk.Name != "" {
-			fmt.Fprintf(b, "- CheckRun %q (app=%s id=%d): status=%s "+
-				"conclusion=%s completed=%s url=%s\n",
-				chk.Name, chk.CheckSuite.App.Slug,
-				chk.CheckSuite.App.DatabaseID, chk.Status, chk.Conclusion,
-				formatTime(chk.CompletedAt), chk.Permalink)
-		} else {
-			fmt.Fprintf(b, "- StatusContext %q: state=%s created=%s url=%s\n",
-				chk.Context, chk.State, formatTime(chk.CreatedAt), chk.TargetURL)
-		}
-	}
-}
-
-func writePullRequestComments(b *strings.Builder, comments []github.Comment) {
-	b.WriteString("\n## Discussion comments\n\n")
-	if len(comments) == 0 {
-		b.WriteString("None.\n")
-		return
-	}
-	for _, c := range comments {
-		fmt.Fprintf(b, "### Comment by %s at %s (%s)\n\n%s\n\n",
-			cmp.Or(c.Author.Login, "unknown"), formatTime(c.CreatedAt),
-			c.URL, c.Body)
-	}
-}
-
-func writePullRequestReviews(b *strings.Builder, reviews []github.Review) {
-	b.WriteString("\n## Reviews\n\n")
-	if len(reviews) == 0 {
-		b.WriteString("None.\n")
-		return
-	}
-	for _, r := range reviews {
-		oid := ""
-		if r.Commit != nil {
-			oid = r.Commit.OID
-		}
-		fmt.Fprintf(b, "### Review %s by %s (%s, commit %s, at %s, %s)\n\n%s\n\n",
-			r.ID, cmp.Or(r.Author.Login, "unknown"), r.State, oid,
-			formatTime(r.SubmittedAt), r.URL, r.Body)
-		for _, c := range r.Comments.Nodes {
-			line := "n/a"
-			if c.Line != nil {
-				line = strconv.Itoa(*c.Line)
-			}
-			fmt.Fprintf(b, "#### Inline comment on %s:%s by %s at %s (%s)\n\n%s\n\n",
-				c.Path, line, cmp.Or(c.Author.Login, "unknown"),
-				formatTime(c.CreatedAt), c.URL, c.Body)
-		}
-	}
-}
-
-func formatIssue(issue linear.Issue) string {
-	var b strings.Builder
-	fmt.Fprintf(&b, "# Issue %s: %s\n\n", issue.Identifier, issue.Title)
-	fmt.Fprintf(&b, "- URL: %s\n- State: %s (%s)\n- Priority: %s\n",
-		issue.URL, issue.State.Name, issue.State.Type, issue.PriorityLabel)
-	fmt.Fprintf(&b, "- Project: %s\n- Milestone: %s\n- Creator: %s\n",
-		issue.Project.Name, issue.ProjectMilestone.Name, issue.Creator.Name)
-	fmt.Fprintf(&b, "- Created: %s\n\n## Description\n\n%s\n",
-		formatTime(issue.CreatedAt), issue.Description)
-	writeIssueHistory(&b, issue.StateHistory.Nodes)
-	writeIssueRelations(&b, issue)
-	writeIssueComments(&b, issue.Comments.Nodes)
-	return b.String()
-}
-
-func writeIssueHistory(b *strings.Builder, nodes []linear.StateChange) {
-	b.WriteString("\n## Status history\n\n")
-	if len(nodes) == 0 {
-		b.WriteString("None.\n")
-		return
-	}
-	ordered := slices.Clone(nodes)
-	slices.SortFunc(ordered, func(a, b linear.StateChange) int {
+func buildIssueView(issue linear.Issue) issueView {
+	history := slices.Clone(issue.StateHistory.Nodes)
+	slices.SortFunc(history, func(a, b linear.StateChange) int {
 		return a.StartedAt.Compare(b.StartedAt)
 	})
-	for _, s := range ordered {
-		fmt.Fprintf(b, "- %s: %s (%s) ended=%s\n",
-			formatTime(s.StartedAt), s.State.Name, s.State.Type,
-			formatTime(s.EndedAt))
+	return issueView{
+		Issue:   issue,
+		History: history,
+		HasLinks: len(issue.Relations.Nodes) > 0 ||
+			len(issue.InverseRelations.Nodes) > 0 ||
+			len(issue.Attachments.Nodes) > 0,
+		Threads: buildThreads(issue.Comments.Nodes),
 	}
 }
 
-func writeIssueRelations(b *strings.Builder, issue linear.Issue) {
-	if len(issue.Relations.Nodes) == 0 &&
-		len(issue.InverseRelations.Nodes) == 0 &&
-		len(issue.Attachments.Nodes) == 0 {
-		return
-	}
-	b.WriteString("\n## Links and attachments\n\n")
-	for _, r := range issue.Relations.Nodes {
-		fmt.Fprintf(b, "- Relation %s -> %s\n", r.Type, r.RelatedIssue.Identifier)
-	}
-	for _, r := range issue.InverseRelations.Nodes {
-		fmt.Fprintf(b, "- Inverse relation %s <- %s\n",
-			r.Type, r.Issue.Identifier)
-	}
-	for _, a := range issue.Attachments.Nodes {
-		fmt.Fprintf(b, "- Attachment %s: %s\n", a.ID, a.URL)
-	}
-}
-
-func writeIssueComments(b *strings.Builder, comments []linear.Comment) {
-	b.WriteString("\n## Threaded comments\n\n")
-	if len(comments) == 0 {
-		b.WriteString("None.\n")
-		return
-	}
+func buildThreads(comments []linear.Comment) []issueThread {
 	byID := map[string]bool{}
 	for _, c := range comments {
 		byID[c.ID] = true
@@ -215,22 +132,57 @@ func writeIssueComments(b *strings.Builder, comments []linear.Comment) {
 			roots = append(roots, c)
 		}
 	}
+	threads := make([]issueThread, 0, len(roots))
 	for _, root := range roots {
-		writeCommentEntry(b, "###", root)
-		for _, rep := range replies[root.ID] {
-			writeCommentEntry(b, "#### Reply:", rep)
-		}
+		threads = append(threads, issueThread{
+			Root: root, Replies: replies[root.ID],
+		})
 	}
+	return threads
 }
 
-func writeCommentEntry(b *strings.Builder, prefix string, c linear.Comment) {
-	edited := ""
-	if !c.EditedAt.IsZero() {
-		edited = " edited=" + formatTime(c.EditedAt)
+func formatChangedFiles(files []string) string {
+	if len(files) == 0 {
+		return ""
 	}
-	fmt.Fprintf(b, "%s %s at %s%s (%s)\n\n%s\n\n",
-		prefix, cmp.Or(c.Author(), "unknown"), formatTime(c.CreatedAt),
-		edited, c.URL, c.Body)
+	return strings.Join(files, "\n") + "\n"
+}
+
+func quote(s string) string {
+	lines := strings.Split(strings.ReplaceAll(s, "\r\n", "\n"), "\n")
+	for i, line := range lines {
+		if line == "" {
+			lines[i] = ">"
+		} else {
+			lines[i] = "> " + line
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+func commitAuthor(c github.Commit) string {
+	return cmp.Or(c.Author.User.Login, c.Author.Name, "unknown")
+}
+
+func reviewCommit(r github.Review) string {
+	if r.Commit != nil {
+		return r.Commit.OID
+	}
+	return ""
+}
+
+func lineNumber(line *int) string {
+	if line != nil {
+		return strconv.Itoa(*line)
+	}
+	return "n/a"
+}
+
+func editedTag(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	return " edited=" + formatTime(t)
 }
 
 func formatTime(t time.Time) string {
