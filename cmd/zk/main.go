@@ -85,7 +85,7 @@ func main() {
 		}),
 		Daemon: daemon.New(daemon.Options{
 			Linear:       linearClient,
-			GitHub:       github.NewPollCommand(githubURL),
+			Poll:         github.NewPollCommand(githubURL),
 			PullRequests: github.NewPullRequestsQuery(),
 			Version:      info.Main.Version,
 			Home:         home,

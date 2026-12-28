@@ -169,7 +169,7 @@ func served(
 	hub := httptest.NewServer(onGitHub)
 	t.Cleanup(hub.Close)
 	return New(Options{
-		Linear: linear.New(lin.URL), GitHub: github.NewPollCommand(hub.URL),
+		Linear: linear.New(lin.URL), Poll: github.NewPollCommand(hub.URL),
 		PullRequests: github.NewPullRequestsQuery(),
 		Version:      "v1", Home: home,
 	})
@@ -349,7 +349,7 @@ func simulated(t *testing.T, w web) (Flow, string) {
 	apply(t, home, following)
 	return New(Options{
 		Linear:       linear.New("http://" + linHost),
-		GitHub:       github.NewPollCommand("http://" + hubHost),
+		Poll:         github.NewPollCommand("http://" + hubHost),
 		PullRequests: github.NewPullRequestsQuery(),
 		Version:      "v1", Home: home,
 	}), home
