@@ -25,15 +25,14 @@ import (
 func (w *Worker) refreshDecisions(
 	ctx context.Context,
 ) ([]Candidate, time.Time, error) {
-	branches := mainBranches{}
 	snap, err := store.ReadSnapshot[linear.Issue, github.PullRequest](
-		ctx, w.store, openWithMainBranches(w.pullRequests, branches),
+		ctx, w.store, w.pullRequests.Open,
 	)
 	if err != nil {
 		return nil, time.Time{}, err
 	}
 	now := time.Now().UTC().Round(0)
-	cands := w.evaluateSnapshot(snap, branches, now)
+	cands := w.evaluateSnapshot(snap, now)
 	openKeys := map[string]bool{}
 	merged := map[string]store.ReviewDecision{}
 	var earliest time.Time
@@ -62,8 +61,7 @@ func (w *Worker) refreshDecisions(
 }
 
 func (w *Worker) evaluateSnapshot(
-	snap store.Snapshot[linear.Issue, github.PullRequest], branches mainBranches,
-	now time.Time,
+	snap store.Snapshot[linear.Issue, github.PullRequest], now time.Time,
 ) []Candidate {
 	pullRequests := slices.Clone(snap.PullRequests)
 	slices.SortFunc(pullRequests, func(a, b github.PullRequest) int {
@@ -85,7 +83,7 @@ func (w *Worker) evaluateSnapshot(
 		}
 		absent := assemblepullrequest.DiffFact{Presence: assemble.Absent}
 		facts := buildFacts(
-			branches, pSnap, p.Repository, p.Number, runsByPull[key], absent,
+			pSnap, p.Repository, p.Number, runsByPull[key], absent,
 		)
 		facts.Diff = w.diffs.lookup(now, diffTarget{
 			key, facts.Repository, facts.MainSHA, facts.HeadSHA,

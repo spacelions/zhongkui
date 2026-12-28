@@ -56,6 +56,9 @@ type PullRequest struct {
 	Reviews  []Review
 	// Commits holds the latest commit, with its checks.
 	Commits []Commit
+	// MainBranch is what the last poll kept of its repository's main branch,
+	// zero when it kept nothing.
+	MainBranch MainBranch
 }
 
 // Key returns the name that zk knows the pull request by, owner/name#number in

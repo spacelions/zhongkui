@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -47,9 +48,9 @@ func TestKeepAndRead(t *testing.T) {
 	s := opened(t)
 	read(t, s, func(ctx context.Context, db bun.IDB) error {
 		seen, err := Seen(ctx, db)
-		_, ok, mainErr := Main(ctx, db, "o/r")
-		if err != nil || mainErr != nil || seen != nil || ok {
-			t.Errorf("before a poll: %v, %v, %v, %v", seen, err, ok, mainErr)
+		mains, mainErr := Mains(ctx, db)
+		if err != nil || mainErr != nil || seen != nil || mains != nil {
+			t.Errorf("before a poll: %v, %v, %v, %v", seen, err, mains, mainErr)
 		}
 		return nil
 	})
@@ -71,12 +72,12 @@ func TestKeepAndRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	read(t, s, func(ctx context.Context, db bun.IDB) error {
-		got, ok, err := Main(ctx, db, "O/R")
-		_, okS, errS := Main(ctx, db, "o/s")
+		mains, err := Mains(ctx, db)
 		seen, seenErr := Seen(ctx, db)
-		if err = errors.Join(err, errS, seenErr); err != nil || !ok ||
-			got.SHA != "abc" || okS || seen["P1"] != "m1" {
-			t.Errorf("main %+v %v, o/s %v, seen %v: %v", got, ok, okS, seen, err)
+		_, okS := mains["o/s"]
+		if err = errors.Join(err, seenErr); err != nil ||
+			mains["o/r"].SHA != "abc" || okS || seen["P1"] != "m1" {
+			t.Errorf("mains %+v, seen %v: %v", mains, seen, err)
 		}
 		return nil
 	})
@@ -126,7 +127,7 @@ func TestBrokenPollRows(t *testing.T) {
 	}
 	read(t, s, func(ctx context.Context, db bun.IDB) error {
 		_, seenErr := Seen(ctx, db)
-		_, _, mainErr := Main(ctx, db, "o/r")
+		_, mainErr := Mains(ctx, db)
 		if seenErr == nil || mainErr == nil {
 			t.Error("no error:", seenErr, mainErr)
 		}
@@ -137,7 +138,7 @@ func TestBrokenPollRows(t *testing.T) {
 		store.Does(store.Queries().NewInsert().Model(&rows[1]).
 			On("CONFLICT (name) DO UPDATE").Set("value = excluded.value")))
 	read(t, s, func(ctx context.Context, db bun.IDB) error {
-		if _, _, mainErr := Main(ctx, db, "o/r"); err != nil || mainErr == nil {
+		if _, mainErr := Mains(ctx, db); err != nil || mainErr == nil {
 			t.Error("no error for the whole row:", err, mainErr)
 		}
 		return nil
@@ -189,7 +190,9 @@ func TestOddValues(t *testing.T) {
 		p.Repository.NameWithOwner = name
 		kept = append(kept, p)
 	}
-	answers, err := Keep(kept, nil, time.Now(), nil, nil)
+	seen := map[string]string{odd + "\x00": odd + "\x00"}
+	mains := map[string]client.RepositoryMain{"o/r" + odd: {SHA: odd + "\x00"}}
+	answers, err := Keep(kept, nil, time.Now(), seen, mains)
 	if err == nil {
 		err = s.KeepPoll(ctx, store.GitHub, store.Poll{}, answers...)
 	}
@@ -213,6 +216,14 @@ func TestOddValues(t *testing.T) {
 		_, theseNUL := These(ctx, db, []client.PullRequest{cut})
 		if openNUL == nil || oneNUL == nil || theseNUL == nil {
 			t.Error("a NUL went through:", openNUL, oneNUL, theseNUL)
+		}
+		gotSeen, seenErr := Seen(ctx, db)
+		gotMains, mainsErr := Mains(ctx, db)
+		if seenErr != nil || mainsErr != nil || !maps.Equal(gotSeen, seen) ||
+			!maps.EqualFunc(gotMains, mains, func(a, b client.RepositoryMain) bool {
+				return a.SHA == b.SHA
+			}) {
+			t.Error("seen and main:", gotSeen, gotMains, seenErr, mainsErr)
 		}
 		return nil
 	})

@@ -2,6 +2,8 @@ package github
 
 import (
 	"context"
+	"errors"
+	"strings"
 
 	"github.com/uptrace/bun"
 
@@ -24,11 +26,12 @@ func (PullRequestsQuery) Open(
 	ctx context.Context, db bun.IDB, repositories []string,
 ) ([]PullRequest, error) {
 	kept, err := storage.Open(ctx, db, repositories)
+	mains, mainsErr := storage.Mains(ctx, db)
 	pullRequests := make([]PullRequest, 0, len(kept))
 	for _, p := range kept {
-		pullRequests = append(pullRequests, translated(p))
+		pullRequests = append(pullRequests, translated(p, mains))
 	}
-	return pullRequests, err
+	return pullRequests, errors.Join(err, mainsErr)
 }
 
 // One returns, inside db, the kept pull request of repository and number,
@@ -40,18 +43,15 @@ func (PullRequestsQuery) One(
 	if !ok || err != nil {
 		return PullRequest{}, ok, err
 	}
-	return translated(kept), true, nil
+	mains, err := storage.Mains(ctx, db)
+	if err != nil {
+		return PullRequest{}, false, err
+	}
+	return translated(kept, mains), true, nil
 }
 
-// MainBranch returns, inside db, what the last poll of GitHub kept of
-// repository's main branch, and whether it kept anything.
-func (PullRequestsQuery) MainBranch(
-	ctx context.Context, db bun.IDB, repository string,
-) (MainBranch, bool, error) {
-	kept, ok, err := storage.Main(ctx, db, repository)
-	if !ok || err != nil {
-		return MainBranch{}, ok, err
-	}
+// translatedMain returns main in zk's words.
+func translatedMain(kept client.RepositoryMain) MainBranch {
 	main := MainBranch{
 		SHA: kept.SHA, Settings: Settings(kept.SettingsStatus),
 		SettingsText: kept.SettingsText, Rules: Rules(kept.RulesStatus),
@@ -60,11 +60,14 @@ func (PullRequestsQuery) MainBranch(
 		main.RequiredChecks = append(main.RequiredChecks,
 			RequiredCheck{Name: rc.Name, AppID: rc.AppID})
 	}
-	return main, true, nil
+	return main
 }
 
-// translated returns p in zk's words.
-func translated(p client.PullRequest) PullRequest {
+// translated returns p in zk's words, with what mains keeps of its
+// repository's main branch.
+func translated(
+	p client.PullRequest, mains map[string]client.RepositoryMain,
+) PullRequest {
 	out := PullRequest{
 		Repository: p.Repository.NameWithOwner, Number: p.Number,
 		Title: p.Title, URL: p.URL, Body: p.Body, State: p.State,
@@ -72,6 +75,9 @@ func translated(p client.PullRequest) PullRequest {
 		Additions: p.Additions, Deletions: p.Deletions,
 		ChangedFiles: p.ChangedFiles, CreatedAt: p.CreatedAt,
 		UpdatedAt: p.UpdatedAt, CutShort: p.TruncatedLists(),
+		MainBranch: translatedMain(
+			mains[strings.ToLower(p.Repository.NameWithOwner)],
+		),
 	}
 	switch {
 	case p.IsCrossRepository == nil:

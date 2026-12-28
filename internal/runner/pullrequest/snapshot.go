@@ -26,7 +26,6 @@ import (
 // optional cached diff into the pure facts evaluated by
 // internal/assemble/pullrequest.
 func buildFacts(
-	branches mainBranches,
 	snap store.PullRequestSnapshot[linear.Issue, github.PullRequest],
 	repo string, number int, runs []store.Run,
 	diff assemblepullrequest.DiffFact,
@@ -52,7 +51,7 @@ func buildFacts(
 		facts.Reviews = buildReviews(p)
 		facts.Issue = buildLinkedIssue(p.Title, snap.Issues)
 	}
-	if mainMeta, ok := branches[strings.ToLower(name)]; ok && mainMeta.SHA != "" {
+	if mainMeta := p.MainBranch; mainMeta.SHA != "" {
 		facts.MainSHA = mainMeta.SHA
 		facts.Settings = settingsFact(mainMeta)
 		applyRules(&facts, mainMeta)

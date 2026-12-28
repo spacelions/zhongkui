@@ -2,7 +2,6 @@ package pullrequest
 
 import (
 	"context"
-	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -23,13 +22,13 @@ func TestBuildFactsAllStates(t *testing.T) {
 	t0 := time.Date(2026, 12, 27, 10, 0, 0, 0, time.UTC)
 	followed := []store.Followed{{Repository: "o/r", Project: "p1", Name: "one"}}
 	// Main metadata as the GitHub part hands it over.
-	good := mainBranches{"o/r": {
+	good := github.MainBranch{
 		SHA:            strings.Repeat("a", 40),
 		Settings:       github.SettingsPresent,
 		SettingsText:   "[roles.acceptance]\nvendor = \"gemini\"\nmodel = \"m\"\n",
 		Rules:          github.RulesKnown,
 		RequiredChecks: []github.RequiredCheck{{Name: "Lint", AppID: 15}},
-	}}
+	}
 	baseSnap := func() store.PullRequestSnapshot[
 		linear.Issue, github.PullRequest,
 	] {
@@ -37,7 +36,7 @@ func TestBuildFactsAllStates(t *testing.T) {
 		pullRequest := github.PullRequest{
 			Number: 1, State: "OPEN", Title: "feat[SPA-10]: ok",
 			Head: head, CreatedAt: t0, Origin: github.OriginSame,
-			Repository: "o/r",
+			Repository: "o/r", MainBranch: good,
 			Reviews: []github.Review{
 				{
 					ID: "r1", State: "COMMENTED", Body: "ok",
@@ -99,7 +98,7 @@ func TestBuildFactsAllStates(t *testing.T) {
 			HeadSHA: strings.Repeat("b", 40), State: store.RunRunning,
 		},
 	}
-	facts := buildFacts(good,
+	facts := buildFacts(
 		baseSnap(), "o/r", 1, storedRuns, assemblepullrequest.DiffFact{},
 	)
 	if !facts.Followed || !facts.GitHubPoll.Current ||
@@ -118,7 +117,7 @@ func TestBuildFactsAllStates(t *testing.T) {
 	// Poll from an earlier daemon run is NOT current after restart.
 	restarted := baseSnap()
 	restarted.State.Service.Started = t0.Add(time.Minute)
-	facts = buildFacts(good,
+	facts = buildFacts(
 		restarted, "o/r", 1, nil, assemblepullrequest.DiffFact{},
 	)
 	if facts.GitHubPoll.Current || facts.LinearPoll.Current {
@@ -129,7 +128,7 @@ func TestBuildFactsAllStates(t *testing.T) {
 	miss := baseSnap()
 	miss.Found = false
 	miss.PullRequest = github.PullRequest{}
-	facts = buildFacts(good, miss, "o/r", 2, nil, assemblepullrequest.DiffFact{})
+	facts = buildFacts(miss, "o/r", 2, nil, assemblepullrequest.DiffFact{})
 	if !facts.Removed || facts.Repository != "o/r" {
 		t.Fatalf("missing pull request = %+v", facts)
 	}
@@ -137,15 +136,18 @@ func TestBuildFactsAllStates(t *testing.T) {
 	legacy := baseSnap()
 	legacy.PullRequest.Origin = github.OriginUnknown
 	legacy.PullRequest.Commits = nil
+	legacy.PullRequest.MainBranch = github.MainBranch{}
 	facts = buildFacts(
-		mainBranches{}, legacy, "o/r", 1, nil, assemblepullrequest.DiffFact{},
+		legacy, "o/r", 1, nil, assemblepullrequest.DiffFact{},
 	)
 	if !assemblepullrequest.IsLegacy(facts) || facts.CheckAttempts != nil {
 		t.Fatalf("legacy = %+v", facts)
 	}
 
-	facts = buildFacts(mainBranches{"o/r": {}},
-		baseSnap(), "o/r", 1, nil, assemblepullrequest.DiffFact{},
+	noSHA := baseSnap()
+	noSHA.PullRequest.MainBranch.SHA = ""
+	facts = buildFacts(
+		noSHA, "o/r", 1, nil, assemblepullrequest.DiffFact{},
 	)
 	if facts.MainSHA != "" {
 		t.Fatalf("empty main = %+v", facts)
@@ -154,7 +156,7 @@ func TestBuildFactsAllStates(t *testing.T) {
 	staleCommit := baseSnap()
 	commits := staleCommit.PullRequest.Commits
 	commits[len(commits)-1].SHA = strings.Repeat("c", 40)
-	facts = buildFacts(good,
+	facts = buildFacts(
 		staleCommit, "o/r", 1, nil, assemblepullrequest.DiffFact{},
 	)
 	if facts.CheckAttempts != nil {
@@ -202,11 +204,11 @@ func TestBuildFactsSettingsRulesAndIssues(t *testing.T) {
 				Repository: "o/r",
 			},
 		}
-		branches := mainBranches{"o/r": {
+		snap.PullRequest.MainBranch = github.MainBranch{
 			SHA: sha, Settings: tc.settings, Rules: tc.rules,
-		}}
+		}
 		facts := buildFacts(
-			branches, snap, "o/r", 1, nil, assemblepullrequest.DiffFact{},
+			snap, "o/r", 1, nil, assemblepullrequest.DiffFact{},
 		)
 		if facts.Settings.Presence != tc.wantSet ||
 			facts.Rules != tc.wantRule || facts.RulesTruncated != tc.wantCut {
@@ -415,27 +417,4 @@ func keptMain(raw string) store.Answer {
 	return store.Does(store.Queries().NewRaw(`insert into github_polls
 		values ('main', ?) on conflict (name) do update set value = excluded.value`,
 		`{"o/r":`+raw+`}`))
-}
-
-// TestMainsReadErrors checks that main metadata that does not decode fails
-// the reads of the snapshot and of one pull request.
-func TestMainsReadErrors(t *testing.T) {
-	ctx := t.Context()
-	s := openTestStore(t, t.TempDir())
-	followed := []store.Followed{{Repository: "o/r", Project: "p1", Name: "one"}}
-	err := errors.Join(s.Follow(ctx, "o/r", followed),
-		s.KeepPoll(ctx, store.GitHub, store.Poll{}, keptMain(`"bad"`)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	q := github.NewPullRequestsQuery()
-	_, openErr := store.ReadSnapshot[linear.Issue, github.PullRequest](
-		ctx, s, openWithMainBranches(q, mainBranches{}),
-	)
-	_, oneErr := store.ReadPullRequestSnapshot[linear.Issue, github.PullRequest](
-		ctx, s, "o/r", 1, oneWithMainBranch(q, mainBranches{}), linkedIdentifier,
-	)
-	if openErr == nil || oneErr == nil {
-		t.Error("no error:", openErr, oneErr)
-	}
 }

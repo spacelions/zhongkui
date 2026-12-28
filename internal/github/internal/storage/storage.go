@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/uptrace/bun"
@@ -105,26 +104,14 @@ func decodedRow(ctx context.Context, db bun.IDB, name string, v any) error {
 	return json.Unmarshal([]byte(texts[0]), v)
 }
 
-// Main returns, inside db, the kept main metadata of repo, and whether any
-// is kept.
-func Main(
-	ctx context.Context, db bun.IDB, repo string,
-) (client.RepositoryMain, bool, error) {
-	var all map[string]json.RawMessage
-	if err := decodedRow(ctx, db, mainRow, &all); err != nil {
-		return client.RepositoryMain{}, false, fmt.Errorf(
-			"decoding stored main metadata: %w", err,
-		)
+// Mains returns, inside db, the kept main metadata of each repository, by
+// lower-case owner/name.
+func Mains(
+	ctx context.Context, db bun.IDB,
+) (map[string]client.RepositoryMain, error) {
+	var mains map[string]client.RepositoryMain
+	if err := decodedRow(ctx, db, mainRow, &mains); err != nil {
+		return nil, fmt.Errorf("reading the stored main metadata: %w", err)
 	}
-	raw := all[strings.ToLower(repo)]
-	if len(raw) == 0 {
-		return client.RepositoryMain{}, false, nil
-	}
-	var main client.RepositoryMain
-	if err := json.Unmarshal(raw, &main); err != nil {
-		return client.RepositoryMain{}, false, fmt.Errorf(
-			"decoding stored main metadata for %s: %w", repo, err,
-		)
-	}
-	return main, true, nil
+	return mains, nil
 }

@@ -12,7 +12,6 @@ import (
 	"log/slog"
 	"path/filepath"
 	"slices"
-	"strings"
 	"time"
 
 	assemblepullrequest "github.com/spacelions/zhongkui/internal/assemble/pullrequest"
@@ -110,12 +109,10 @@ func (w *Worker) sweep(ctx context.Context) (time.Time, error) {
 }
 
 func (w *Worker) acquireDiff(ctx context.Context, c Candidate) error {
-	branches := mainBranches{}
 	snap, err := store.ReadPullRequestSnapshot[
 		linear.Issue, github.PullRequest,
-	](ctx, w.store, c.Repository, c.Number,
-		oneWithMainBranch(w.pullRequests, branches), linkedIdentifier)
-	mainMeta := branches[strings.ToLower(c.Repository)]
+	](ctx, w.store, c.Repository, c.Number, w.pullRequests.One, linkedIdentifier)
+	mainMeta := snap.PullRequest.MainBranch
 	if err != nil || !snap.Found || mainMeta.SHA == "" ||
 		snap.PullRequest.Head == "" {
 		return err

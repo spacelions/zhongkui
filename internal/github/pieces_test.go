@@ -140,11 +140,43 @@ func TestPullRequestsQuery(t *testing.T) {
 			!reflect.DeepEqual(one, open[0]) {
 			t.Errorf("got\n%+v\nwant\n%+v", open[0], wantPullRequest())
 		}
-		gotMain, ok, err := query.MainBranch(ctx, db, "o/r")
-		if err != nil || !ok {
-			t.Fatal(ok, err)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestBrokenMainBranches checks that main metadata that does not decode
+// fails the reads of the pull requests.
+func TestBrokenMainBranches(t *testing.T) {
+	ctx := t.Context()
+	var kept client.PullRequest
+	if err := json.Unmarshal([]byte(stored), &kept); err != nil {
+		t.Fatal(err)
+	}
+	answers, err := storage.Keep([]client.PullRequest{kept}, nil, time.Now(),
+		nil, nil)
+	s, openErr := store.Open(ctx, t.TempDir())
+	if err = errors.Join(err, openErr); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	broken := store.Does(store.Queries().NewRaw(
+		`update github_polls set value = 'x' where name = 'main'`,
+	))
+	answers = append(answers, broken)
+	if err := s.KeepPoll(ctx, store.GitHub, store.Poll{},
+		answers...); err != nil {
+		t.Fatal(err)
+	}
+	query := NewPullRequestsQuery()
+	err = s.Read(ctx, func(ctx context.Context, db bun.IDB) error {
+		_, openErr := query.Open(ctx, db, []string{"o/r"})
+		_, _, oneErr := query.One(ctx, db, "o/r", 7)
+		if openErr == nil || oneErr == nil {
+			t.Error("no error:", openErr, oneErr)
 		}
-		filled(t, "MainBranch", reflect.ValueOf(gotMain))
 		return nil
 	})
 	if err != nil {
@@ -175,6 +207,11 @@ func wantPullRequest() PullRequest {
 				URL: "https://i", CreatedAt: day(5),
 			}},
 		}},
+		MainBranch: MainBranch{
+			SHA: "main", Settings: SettingsPresent, SettingsText: "text",
+			Rules:          RulesKnown,
+			RequiredChecks: []RequiredCheck{{Name: "Tests", AppID: 15}},
+		},
 		Commits: []Commit{{
 			SHA: "head", URL: "https://h", Headline: "Headline",
 			CommittedAt: day(6), AuthorLogin: "ann", AuthorName: "Ann",
