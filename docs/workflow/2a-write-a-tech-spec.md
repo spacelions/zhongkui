@@ -22,11 +22,7 @@ The tech spec covers:
 
 The design judgments answer five questions, in one or two lines each, with the reason:
 
-1. Refactor first? Can the change go on top of the code as it is, or does something need tidying first, including a file or function that would pass its length or complexity limit, or a package growing past eight Go files?
-2. Ownership, boundaries, and reuse: who owns each new fact, table, and outside format; which modules does this change make know things they should not know; is each reading or writing capability handed only to callers that need it; what existing functions, types, and test helpers are reused; and where does every piece go (with what it belongs to, not whichever command calls it first)? Name any new dependency and why it cannot be avoided, and any new directory, since lint fails until `.golangci.yml` registers it.
-3. Does existing behavior change, and who is affected, such as a command's options or output, the configuration, or a check's name?
-4. On an error, does it block or let through? A check must block.
-5. Which tests prove each acceptance criterion?
+[Include: the five design judgments](shared/five-design-judgments.md)
 
 For an issue that changes no code, an item that does not apply says "Not applicable" and why. Your doubts go on the page under "Decisions for the maintainer" as open questions, each with a recommendation; the reviewer gives its view on each.
 

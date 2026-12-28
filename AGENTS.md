@@ -2,7 +2,7 @@
 
 ## What it is for
 
-1. For every pull request, its own or someone else's, `zk` answers two questions: does it work, and did it stay on track (nothing unrelated, nothing built twice, nothing in the wrong place)? Never a free-form "take a look at this" opinion.
+1. For every pull request, its own or someone else's, `zk` answers two questions: does it work, and does it stay within what was asked and keep module ownership and boundaries intact? Never a free-form "take a look at this" opinion.
 2. First it is for one person working alone in a company's project, then for that person reviewing other people's pull requests. Other teams come later. Today it checks only itself, a command-line program in Go.
 3. Its background service runs only on the maintainer's own machine: it listens to Linear and GitHub, remembers what it heard and what it did in a local store, and wakes AI only when judgment is needed. It does not deploy, act as a hosted service, or decide what is worth doing, and it never starts work on an issue the maintainer did not ask for. No agent starts, stops or replaces it without the maintainer's yes: to try `zk dashboard`, put the fake `launchctl` of the end-to-end tests first on `PATH`, and set `HOME` to a temporary folder, so that neither the real agent file nor the real database is touched.
 
@@ -46,5 +46,5 @@
 
 ## Reviews, and other repositories
 
-26. Let the small things go, then scan. Only four things stop a change: it breaks, it leaks a secret or loses data, it is not what was asked, or it went off track, with something unrelated, built twice, in the wrong place, or letting a module know or hold capabilities it should not. Code that later work will copy stays strict from the start. Everything else goes on the list, and after each milestone an AI that took no part reads the whole project.
+26. Only four things stop a change: it breaks, it leaks a secret or loses data, it does not match what was asked (including unrelated changes), or it breaks module ownership and boundaries (putting code with its first caller instead of what it belongs to, exposing an outside system's format or tables past its front door, or handing a module a capability it does not need). Code that later work will copy stays strict from the start.
 27. In someone else's repository, what it enforces comes first, then the maintainer's own ideas, then its habits, then `zk`'s defaults.

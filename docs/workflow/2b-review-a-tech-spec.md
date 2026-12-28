@@ -27,14 +27,20 @@ When the tech spec changes, drops or adds an acceptance criterion or a behavior,
 ## What to check
 
 1. The files reach every acceptance criterion, and nothing in the plan fails. A file the plan changes that the page leaves out, in its diagrams and the line below them, is must change, because the maintainer approves the page.
-2. The five design judgments are right: each fact, table, and outside format sits with what it belongs to (not with whichever command calls it first), no module is made to know another system's format or hold a reading or writing capability it does not need, no existing code it should reuse is built twice, no shared layer is added before it is needed, no refactoring it does not need is added, no avoidable dependency is brought in, no behavior change is left out, and no error lets a check pass.
+2. The five design judgments below are right.
 3. The tests it names can prove every acceptance criterion.
 4. The risk call is right, and, for an approach that touches a sensitive area, the design has no security hole within what `AGENTS.md` guards against under "Security". The sensitive areas are listed under "Security" in `AGENTS.md`.
 5. Whether a part of the approach is not needed.
 6. The tech spec stays on the how side of the line: it does not change the what.
 7. No agent changed the acceptance criteria: each change to them since the latest pick must come with a comment from the maintainer, one with no line at the top that says who wrote it, that asks for it or announces it. Any other change is must change. When your tools cannot show the version from the time of the latest pick, say so in the section `Acceptance criteria`, so that the maintainer checks it in Linear.
 
-Only the four things that `AGENTS.md` names under "Reviews, and other repositories" stop a change; everything else goes on the list for the next scan. Put an item under must change only when it is one of those four, with a concrete failure scenario: doing this, in case X, Y goes wrong, with how likely it is, how bad it would be, and what the fix costs. Without one, do not report it. For code in the wrong place or a boundary leak (a module knowing another system's format or tables, holding a capability it does not need, or duplicating a rule owned elsewhere), the boundary violation itself is enough: name what leaked, where it belongs, and what fixing it costs, without needing a runtime crash scenario. For code that later work will copy (a named sample in `AGENTS.md` or the first of a kind), any broken rule of `AGENTS.md` or pattern flaw that later copies would repeat is must change too: name what later code would copy and what fixing it costs. These are must change too: a part of the approach that is not needed (say what simpler way covers it, or why it costs more than it gives); a tech spec that changes the what, or an acceptance criterion that is wrong, cannot be met or is missing (for the maintainer to decide); and a change to the acceptance criteria that does not come from the maintainer. Everything else goes under could consider, one line each. Never report wording, clarity, formatting, links, or how something could be said more precisely, not even as could consider.
+## The five design judgments
+
+[Include: the five design judgments](shared/five-design-judgments.md)
+
+[Include: what stops a change](shared/what-stops-a-change.md)
+
+These are must change too: a part of the approach that is not needed (say what simpler way covers it, or why it costs more than it gives); a tech spec that changes the what, or an acceptance criterion that is wrong, cannot be met or is missing (for the maintainer to decide); and a change to the acceptance criteria that does not come from the maintainer. Everything else goes under could consider, one line each. Never report wording, clarity, formatting, links, or how something could be said more precisely, not even as could consider.
 
 Give your choice, and why, on each open question the page lists under "Decisions for the maintainer"; from round 2 on, only on new, changed or still disputed ones, and on any you have not answered yet.
 
