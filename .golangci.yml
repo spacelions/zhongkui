@@ -619,6 +619,12 @@ linters:
               desc: flow packages never import each other
             - pkg: "github.com/spacelions/zhongkui/internal/daemon"
               desc: flow packages never import each other
+            - pkg: "github.com/spacelions/zhongkui/internal/runner"
+              desc: only daemon, dashboard and the gate command use the runner
+            - pkg: "github.com/spacelions/zhongkui/internal/agy"
+              desc: CI and auth flows never launch AI
+            - pkg: "github.com/spacelions/zhongkui/internal/sandbox"
+              desc: CI and auth flows never launch sandboxed AI
         verdict-alone:
           list-mode: lax
           files: ["${base-path}/internal/verdict/**"]
@@ -631,6 +637,12 @@ linters:
               desc: flow packages never import each other
             - pkg: "github.com/spacelions/zhongkui/internal/daemon"
               desc: flow packages never import each other
+            - pkg: "github.com/spacelions/zhongkui/internal/runner"
+              desc: only daemon, dashboard and the gate command use the runner
+            - pkg: "github.com/spacelions/zhongkui/internal/agy"
+              desc: CI and auth flows never launch AI
+            - pkg: "github.com/spacelions/zhongkui/internal/sandbox"
+              desc: CI and auth flows never launch sandboxed AI
         auth-alone:
           list-mode: lax
           files: ["${base-path}/internal/auth/**"]
@@ -643,6 +655,12 @@ linters:
               desc: flow packages never import each other
             - pkg: "github.com/spacelions/zhongkui/internal/daemon"
               desc: flow packages never import each other
+            - pkg: "github.com/spacelions/zhongkui/internal/runner"
+              desc: only daemon, dashboard and the gate command use the runner
+            - pkg: "github.com/spacelions/zhongkui/internal/agy"
+              desc: CI and auth flows never launch AI
+            - pkg: "github.com/spacelions/zhongkui/internal/sandbox"
+              desc: CI and auth flows never launch sandboxed AI
         dashboard-alone:
           list-mode: lax
           files: ["${base-path}/internal/dashboard/**"]
@@ -655,6 +673,12 @@ linters:
               desc: flow packages never import each other
             - pkg: "github.com/spacelions/zhongkui/internal/daemon"
               desc: flow packages never import each other
+            - pkg: "github.com/spacelions/zhongkui/internal/agy"
+              desc: dashboard stops runs through internal/runner, not agy directly
+            - pkg: "github.com/spacelions/zhongkui/internal/sandbox"
+              desc: dashboard never launches sandboxed processes
+            - pkg: "github.com/spacelions/zhongkui/internal/runner/"
+              desc: dashboard uses only the generic runner root, not runner subpackages
         daemon-alone:
           list-mode: lax
           files: ["${base-path}/internal/daemon/**"]
@@ -667,6 +691,46 @@ linters:
               desc: flow packages never import each other
             - pkg: "github.com/spacelions/zhongkui/internal/dashboard"
               desc: flow packages never import each other
+        daemon-stays-a-shell:
+          list-mode: lax
+          files: ["${base-path}/internal/daemon/**"]
+          deny:
+            - pkg: "github.com/spacelions/zhongkui/internal/agy"
+              desc: daemon stays a thin service shell; work belongs in runner or judging
+            - pkg: "github.com/spacelions/zhongkui/internal/sandbox"
+              desc: daemon stays a thin service shell; work belongs in runner or judging
+            - pkg: "github.com/spacelions/zhongkui/internal/git$"
+              desc: daemon stays a thin service shell; work belongs in runner or judging
+            - pkg: "github.com/spacelions/zhongkui/internal/git/"
+              desc: daemon stays a thin service shell; work belongs in runner or judging
+            - pkg: "github.com/spacelions/zhongkui/internal/assemble"
+              desc: daemon stays a thin service shell; work belongs in runner or judging
+            - pkg: "github.com/spacelions/zhongkui/internal/workflow"
+              desc: daemon stays a thin service shell; work belongs in runner or judging
+            - pkg: "github.com/spacelions/zhongkui/internal/check"
+              desc: daemon stays a thin service shell; work belongs in runner or judging
+            - pkg: "github.com/spacelions/zhongkui/internal/config"
+              desc: daemon stays a thin service shell; work belongs in runner or judging
+            - pkg: "github.com/spacelions/zhongkui/internal/launchd"
+              desc: daemon stays a thin service shell; work belongs in runner or judging
+            - pkg: "github.com/spacelions/zhongkui/internal/nix"
+              desc: daemon stays a thin service shell; work belongs in runner or judging
+            - pkg: "github.com/spacelions/zhongkui/internal/report"
+              desc: daemon stays a thin service shell; work belongs in runner or judging
+            - pkg: "github.com/spacelions/zhongkui/internal/lang"
+              desc: daemon stays a thin service shell; work belongs in runner or judging
+        daemon-root-no-keychain:
+          list-mode: lax
+          files: ["${base-path}/internal/daemon/*.go"]
+          deny:
+            - pkg: "github.com/spacelions/zhongkui/internal/keychain"
+              desc: only daemon/poll reads the Linear keychain key
+        daemon-poll-stays-sync-only:
+          list-mode: lax
+          files: ["${base-path}/internal/daemon/poll/**"]
+          deny:
+            - pkg: "github.com/spacelions/zhongkui/internal/runner"
+              desc: daemon/poll only syncs outside services into store
 
         # Runner: AI step execution shared by flows and the gate command in
         # cli. Sits below flows and above store, judging and the outside world.
@@ -686,6 +750,22 @@ linters:
               desc: runner sits below flows and never imports them
             - pkg: "github.com/spacelions/zhongkui/internal/daemon"
               desc: runner sits below flows and never imports them
+            - pkg: "github.com/spacelions/zhongkui/internal/keychain"
+              desc: runner never reads keychain keys or manages the launchd agent
+            - pkg: "github.com/spacelions/zhongkui/internal/launchd"
+              desc: runner never reads keychain keys or manages the launchd agent
+        runner-root-stays-generic:
+          list-mode: lax
+          files: ["${base-path}/internal/runner/*.go"]
+          deny:
+            - pkg: "github.com/spacelions/zhongkui/internal/github"
+              desc: the generic runner root stays independent of GitHub
+            - pkg: "github.com/spacelions/zhongkui/internal/linear"
+              desc: the generic runner root stays independent of Linear
+            - pkg: "github.com/spacelions/zhongkui/internal/assemble"
+              desc: the generic runner root stays independent of assemble
+            - pkg: "github.com/spacelions/zhongkui/internal/runner/"
+              desc: the generic runner root never imports domain subpackages
 
         # Support.
         testutil-only-in-tests:
@@ -805,6 +885,8 @@ linters:
               desc: cli reaches judging only through flows
             - pkg: "github.com/spacelions/zhongkui/internal/assemble"
               desc: cli reaches judging only through flows
+            - pkg: "github.com/spacelions/zhongkui/internal/runner/"
+              desc: cli uses only the root runner gate, never runner subpackages
         # Every Go package sits in a module directory that this rule lists,
         # or below one; cmd/zk alone has no subdirectories. Code in any other
         # directory may import nothing (this rule), and nothing may import it
@@ -818,14 +900,19 @@ linters:
         # - Entry: cmd/zk builds the clients and the flows, and turns errors
         #   into exit codes. internal/cli holds the commands, the flags and
         #   the output for people, and reaches the store, judging and the
-        #   outside world only through a flow.
+        #   outside world only through a flow, except the hidden gate command
+        #   calling internal/runner (never runner subpackages).
         # - Flow: one package per command, such as internal/verify and
         #   internal/verdict. Flows never import each other: code that two
-        #   commands both need moves down a layer.
+        #   commands both need moves down a layer. verify, verdict and auth
+        #   never import runner, agy or sandbox; dashboard uses only the
+        #   generic runner root; daemon stays a thin service shell whose poll
+        #   subpackage only syncs outside services into store.
         # - Runner: internal/runner, AI step execution shared by flows (daemon,
         #   dashboard) and the gate command in cli. It sits below flows and
         #   above the store, judging and the outside world, and never imports
-        #   flows or cli.
+        #   flows, cli, keychain or launchd. The runner root stays generic,
+        #   independent of GitHub, Linear, assemble and runner subpackages.
         # - Store: internal/store, zk's own database, which the flows share. It
         #   only saves and reads what they hand it, and imports nothing else of
         #   zk, so it knows no service whose answers it keeps.
