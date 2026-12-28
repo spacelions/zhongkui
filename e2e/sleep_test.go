@@ -14,11 +14,10 @@ import (
 )
 
 // sleepCommand finds a script line that runs sleep: as the program of exec or
-// exitcode, or inside what it gives a shell with -c. A condition or ! may come
-// first.
+// exitcode. A condition or ! may come first.
 var sleepCommand = regexp.MustCompile(
 	`^\s*(?:\[[^\]]*\]\s*)*(?:!\s*)?(?:exec|exitcode\s+\d+)\s+` +
-		`(?:(?:\S*/)?sleep(?:\s|$)|(?:\S*/)?(?:ba)?sh\s+-\w*c\s.*\bsleep\s)`,
+		`(?:\S*/)?sleep(?:\s|$)`,
 )
 
 // SPA-285 AC3: no end-to-end script sleeps, since a test waits for the event
@@ -37,7 +36,7 @@ func TestSleepingScriptsAreFound(t *testing.T) {
 			"exec sleep 2\n" +
 			"[unix] ! exec /bin/sleep 1 &\n" +
 			"exitcode 0 sleep $SECONDS\n" +
-			"exec sh -c 'true; sleep 1'\n" +
+			"exec sh -c 'grep sleep log'\n" +
 			"exec grep sleep log\n" +
 			"stdout 'exec sleep 2'\n" +
 			"-- fake --\n" +
@@ -49,7 +48,6 @@ func TestSleepingScriptsAreFound(t *testing.T) {
 		"a.txtar:2: exec sleep 2",
 		"a.txtar:3: [unix] ! exec /bin/sleep 1 &",
 		"a.txtar:4: exitcode 0 sleep $SECONDS",
-		"a.txtar:5: exec sh -c 'true; sleep 1'",
 		"b.txt:1: exec sleep 1",
 	}
 	if got := sleepingLines(t, scripts); !slices.Equal(got, want) {

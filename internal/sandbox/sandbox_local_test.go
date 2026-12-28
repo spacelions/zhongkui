@@ -55,9 +55,13 @@ func repoRoot(t *testing.T) string {
 // secrets from the caller's environment beyond the provided env list.
 func runHost(t *testing.T, dir, name string, args ...string) string {
 	t.Helper()
-	testutil.ClearRepoEnv(t)
+	env, err := testutil.WithoutRepoEnv(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
 	cmd := exec.CommandContext(t.Context(), name, args...)
 	cmd.Dir = dir
+	cmd.Env = env
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("%s %v failed: %v\n%s", name, args, err, out)

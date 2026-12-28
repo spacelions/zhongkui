@@ -117,7 +117,7 @@ func TestMissingPathsAreFound(t *testing.T) {
 		"README.md": file("`docs/a.md` `docs/` `docs/*.md` `docs/**`\n" +
 			"`docs/gone.md` and `e2e/*.txtar`, `.hidden/gone`\n"),
 		"AGENTS.md": file("`os/exec` `gone.md` `bin/zk` `go test ./docs/x`\n" +
-			"docs/unquoted.md `e2e/gone/`\n"),
+			"docs/unquoted.md `e2e/gone/` `./...` `./bin/zk`\n"),
 		"docs/a.md":    file("```sh\ndocs/fenced.md\n```\n`e2e/b.go`\n"),
 		"e2e/b.go":     file(""),
 		".hidden/here": file(""),
@@ -142,7 +142,7 @@ func missingPaths(t *testing.T, repo fs.FS) []string {
 		for _, match := range codeQuote.FindAllStringSubmatch(text, -1) {
 			quoted := match[1]
 			top, _, found := strings.Cut(quoted, "/")
-			if !found {
+			if !found || top == "." {
 				continue
 			}
 			if info, err := fs.Stat(repo, top); err != nil || !info.IsDir() {

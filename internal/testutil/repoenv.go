@@ -31,8 +31,8 @@ func ClearRepoEnv(t *testing.T) {
 }
 
 // WithoutRepoEnv returns the environment without the variables that
-// ClearRepoEnv unsets, for a command run where there is no test, such as in
-// TestMain.
+// ClearRepoEnv unsets, for one command's Env: where there is no test, as in
+// TestMain, or where the test's own environment has to stay as it is.
 func WithoutRepoEnv(ctx context.Context) ([]string, error) {
 	names, err := repoEnvNames(ctx)
 	return slices.DeleteFunc(os.Environ(), func(entry string) bool {
