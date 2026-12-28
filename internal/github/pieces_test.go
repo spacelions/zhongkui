@@ -112,7 +112,7 @@ func TestPullRequestsQuery(t *testing.T) {
 	if err := json.Unmarshal([]byte(stored), &kept); err != nil {
 		t.Fatal(err)
 	}
-	answers, err := storage.Keep([]client.PullRequest{kept}, nil, time.Now(),
+	writes, err := storage.Keep([]client.PullRequest{kept}, nil, time.Now(),
 		nil, map[string]client.RepositoryMain{"o/r": {
 			SHA: "main", SettingsStatus: "present", SettingsText: "text",
 			RulesStatus:    "known",
@@ -124,7 +124,7 @@ func TestPullRequestsQuery(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = s.Close() })
 	if err := s.KeepPoll(ctx, store.GitHub, store.Poll{},
-		answers...); err != nil {
+		writes...); err != nil {
 		t.Fatal(err)
 	}
 	query := NewPullRequestsQuery()
@@ -155,7 +155,7 @@ func TestBrokenMainBranches(t *testing.T) {
 	if err := json.Unmarshal([]byte(stored), &kept); err != nil {
 		t.Fatal(err)
 	}
-	answers, err := storage.Keep([]client.PullRequest{kept}, nil, time.Now(),
+	writes, err := storage.Keep([]client.PullRequest{kept}, nil, time.Now(),
 		nil, nil)
 	s, openErr := store.Open(ctx, t.TempDir())
 	if err = errors.Join(err, openErr); err != nil {
@@ -165,9 +165,9 @@ func TestBrokenMainBranches(t *testing.T) {
 	broken := store.Does(store.Queries().NewRaw(
 		`update github_polls set value = 'x' where name = 'main_branches'`,
 	))
-	answers = append(answers, broken)
+	writes = append(writes, broken)
 	if err := s.KeepPoll(ctx, store.GitHub, store.Poll{},
-		answers...); err != nil {
+		writes...); err != nil {
 		t.Fatal(err)
 	}
 	query := NewPullRequestsQuery()

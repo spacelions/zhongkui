@@ -84,12 +84,12 @@ func These(
 	return scanned(ctx, query)
 }
 
-// keptPullRequests are the answers that keep pull requests, each whole, as
+// keptPullRequests are the writes that keep pull requests, each whole, as
 // GitHub answered. A row that would stay the same is left alone.
 func keptPullRequests(
 	pullRequests []client.PullRequest,
-) ([]store.Answer, error) {
-	answers := make([]store.Answer, 0, len(pullRequests))
+) ([]store.Write, error) {
+	writes := make([]store.Write, 0, len(pullRequests))
 	var failed error
 	for _, p := range pullRequests {
 		text, err := json.Marshal(p)
@@ -98,12 +98,12 @@ func keptPullRequests(
 			Repository: p.Repository.NameWithOwner, Number: p.Number,
 			Closed: p.Closed(), PullRequest: string(text),
 		}
-		answers = append(answers, store.Does(store.Queries().NewInsert().
+		writes = append(writes, store.Does(store.Queries().NewInsert().
 			Model(&row).On("CONFLICT (repository, number) DO UPDATE").
 			Where("pull_request_row.closed <> excluded.closed "+
 				"or pull_request_row.pull_request <> excluded.pull_request")))
 	}
-	return answers, failed
+	return writes, failed
 }
 
 // decoded decodes stored pull requests.

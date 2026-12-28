@@ -181,7 +181,7 @@ func TestFailureKeeps(t *testing.T) {
 
 // pollRow is an answer that keeps a row of the GitHub part's table
 // github_polls, as the GitHub part does.
-func pollRow(name, value string) store.Answer {
+func pollRow(name, value string) store.Write {
 	return store.Does(store.Queries().NewRaw(`insert into github_polls
 		values (?, ?) on conflict (name) do update set value = excluded.value`,
 		name, value))
@@ -208,7 +208,7 @@ func TestLoopNotifiesWorker(t *testing.T) {
 	started := time.Now().Round(0)
 	branches := `{"o/r":{"sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}`
 	l, _, _ := turned(t, started, func() got {
-		return got{answers: []store.Answer{pollRow("main_branches", branches)}}
+		return got{writes: []store.Write{pollRow("main_branches", branches)}}
 	})
 	wake := make(chan struct{}, 1)
 	l.wake = wake

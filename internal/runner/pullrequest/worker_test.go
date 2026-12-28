@@ -104,7 +104,7 @@ func makePullRequest(
 
 // keptPulls is the answer that keeps pull requests in the GitHub part's
 // table, as it writes them.
-func keptPulls(t *testing.T, pullRequests ...keptPull) store.Answer {
+func keptPulls(t *testing.T, pullRequests ...keptPull) store.Write {
 	t.Helper()
 	queries := make([]schema.QueryAppender, 0, len(pullRequests))
 	for _, p := range pullRequests {
@@ -555,7 +555,7 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 		Service:   nowU,
 		Following: []store.Followed{{Repository: "o/r", Project: "p1", Name: "one"}},
 		Asked:     nowU, Answered: nowU,
-	}, store.IssueAnswer([]store.Issue{{
+	}, store.IssueWrite([]store.Issue{{
 		ID: "iss-42", Identifier: "SPA-42", Project: "p1",
 		Closed: "completed", Answer: closedIssue,
 	}})); err != nil {

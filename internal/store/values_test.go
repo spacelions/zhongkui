@@ -23,14 +23,14 @@ func TestOddValues(t *testing.T) {
 	err := s.Follow(ctx, repository, following)
 	if err == nil {
 		err = s.KeepPoll(ctx, Linear, Poll{Following: following, Failure: odd},
-			IssueAnswer([]Issue{
+			IssueWrite([]Issue{
 				{
 					ID: "a" + odd, Identifier: identifier, Project: project,
 					Answer: want,
 				},
 				{ID: "b", Identifier: "SPA-2", Closed: odd, Answer: want},
 			}),
-			PullRequestAnswer([]PullRequest{
+			PullRequestWrite([]PullRequest{
 				{Repository: repository, Number: 1, Answer: want},
 				{Repository: repository, Number: 2, Closed: odd, Answer: want},
 			}))
@@ -84,7 +84,7 @@ func TestOddValues(t *testing.T) {
 func checkOddChange(t *testing.T, s Store) {
 	t.Helper()
 	text := odd + "\x00 after"
-	err := s.KeepPoll(t.Context(), Linear, Poll{}, ChangeAnswer([]Change{{
+	err := s.KeepPoll(t.Context(), Linear, Poll{}, ChangeWrite([]Change{{
 		Service: Linear, Item: "a" + odd, Kind: "title",
 		Old: text, New: text, Who: text, Link: text,
 	}}))
@@ -121,11 +121,11 @@ func checkNoNUL(t *testing.T, s Store, project, repository string) {
 	)
 	for name, err := range map[string]error{
 		"an issue": s.KeepPoll(ctx, Linear, Poll{},
-			IssueAnswer([]Issue{{ID: "c\x00"}})),
+			IssueWrite([]Issue{{ID: "c\x00"}})),
 		"a pull request": s.KeepPoll(ctx, GitHub, Poll{},
-			PullRequestAnswer([]PullRequest{{Repository: "o/r\x00", Number: 3}})),
+			PullRequestWrite([]PullRequest{{Repository: "o/r\x00", Number: 3}})),
 		"a change's item": s.KeepPoll(ctx, Linear, Poll{},
-			ChangeAnswer([]Change{{Service: Linear, Item: "c\x00"}})),
+			ChangeWrite([]Change{{Service: Linear, Item: "c\x00"}})),
 		"a project polled up":    lookedUp,
 		"a repository polled up": asked,
 		"an issue's ID":          byID,

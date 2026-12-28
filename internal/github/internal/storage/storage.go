@@ -1,6 +1,6 @@
-// Package storage keeps GitHub's answers, in GitHub's words: the tables
+// Package storage keeps GitHub's writes, in GitHub's words: the tables
 // pull_requests and github_polls and GitHub's rows of changes, through the
-// store's answers and reads; the store runs the tables' upgrades.
+// store's writes and reads; the store runs the tables' upgrades.
 package storage
 
 import (
@@ -31,7 +31,7 @@ type pollRow struct {
 	Value string
 }
 
-// Keep returns the answers that keep these pull requests, the changes in
+// Keep returns the writes that keep these pull requests, the changes in
 // them that the poll that began at asked noticed, the marks of what was seen
 // and what was kept of each repository's main branch. With an error,
 // nothing of them is to be kept.
@@ -39,10 +39,10 @@ func Keep(
 	pullRequests []client.PullRequest, changes []client.Change,
 	asked time.Time, seen map[string]string,
 	branches map[string]client.RepositoryMain,
-) ([]store.Answer, error) {
-	answers, failed := keptPullRequests(pullRequests)
+) ([]store.Write, error) {
+	writes, failed := keptPullRequests(pullRequests)
 	rows, err := pollRows(seen, branches)
-	return append(answers, store.ChangeAnswer(changeRows(changes, asked)),
+	return append(writes, store.ChangeWrite(changeRows(changes, asked)),
 		store.Does(store.Queries().NewInsert().Model(&rows).
 			On("CONFLICT (name) DO UPDATE").Set("value = excluded.value")),
 	), errors.Join(failed, err)

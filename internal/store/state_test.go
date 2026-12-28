@@ -135,7 +135,7 @@ func TestUnknownStateRowIgnored(t *testing.T) {
 	}
 }
 
-// TestSameRowsStay checks that an answer writes a row only when it changes it.
+// TestSameRowsStay checks that a write writes a row only when it changes it.
 func TestSameRowsStay(t *testing.T) {
 	ctx := t.Context()
 	s := opened(t, t.TempDir())
@@ -146,8 +146,8 @@ func TestSameRowsStay(t *testing.T) {
 	keep := func() int {
 		t.Helper()
 		err := s.KeepPoll(ctx, Linear, Poll{},
-			IssueAnswer([]Issue{issue}),
-			PullRequestAnswer([]PullRequest{pull}))
+			IssueWrite([]Issue{issue}),
+			PullRequestWrite([]PullRequest{pull}))
 		// The count is that of the one connection, since it was opened.
 		var changes int
 		if err == nil {
@@ -333,7 +333,7 @@ func TestKeepPollErrors(t *testing.T) {
 		t.Error("expected corrupt existing poll error")
 	}
 	s2 := opened(t, t.TempDir())
-	err := s2.KeepPoll(ctx, GitHub, Poll{}, IssueAnswer([]Issue{{}}))
+	err := s2.KeepPoll(ctx, GitHub, Poll{}, IssueWrite([]Issue{{}}))
 	if err == nil {
 		t.Error("expected exec error on empty issue ID")
 	}
@@ -377,7 +377,7 @@ func TestReadPullRequestSnapshot(t *testing.T) {
 		s.Follow(ctx, "o/r2", []Followed{
 			{Repository: "o/r2", Project: "p1", Name: "one"},
 		}),
-		s.KeepPoll(ctx, Linear, Poll{}, IssueAnswer([]Issue{
+		s.KeepPoll(ctx, Linear, Poll{}, IssueWrite([]Issue{
 			{ID: "a1", Identifier: "SPA-1", Project: "p1", Answer: i1},
 			{ID: "a2", Identifier: "SPA-2", Project: "p1", Answer: i2a},
 			{ID: "a3", Identifier: "SPA-2", Project: "p2", Answer: i2b},
@@ -387,7 +387,7 @@ func TestReadPullRequestSnapshot(t *testing.T) {
 			},
 			{ID: "a5", Identifier: "SPA-9", Project: "p9", Answer: iUnfollowed},
 		})),
-		s.KeepPoll(ctx, GitHub, Poll{}, PullRequestAnswer([]PullRequest{
+		s.KeepPoll(ctx, GitHub, Poll{}, PullRequestWrite([]PullRequest{
 			{Repository: "o/r", Number: 1, Answer: pull1},
 			{Repository: "o/r", Number: 2, Answer: pull2},
 			{Repository: "o/r", Number: 3, Closed: "merged", Answer: pullClosed},
@@ -475,7 +475,7 @@ func checkSnapshotErrors(t *testing.T, idOf func(answer) string) {
 		s3.Follow(ctx, "o/r", []Followed{
 			{Repository: "o/r", Project: "p1", Name: "one"},
 		}),
-		s3.KeepPoll(ctx, GitHub, Poll{}, PullRequestAnswer([]PullRequest{
+		s3.KeepPoll(ctx, GitHub, Poll{}, PullRequestWrite([]PullRequest{
 			{Repository: "o/r", Number: 1, Answer: answer{Title: "SPA-1"}},
 		})),
 	)

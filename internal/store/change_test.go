@@ -54,15 +54,15 @@ func TestChanges(t *testing.T) {
 		Who: "Ada", ThroughProgram: true, Happened: at, Noticed: at,
 		Link: "https://linear.app/x",
 	}
-	err := s.KeepPoll(ctx, Linear, Poll{}, ChangeAnswer([]Change{
+	err := s.KeepPoll(ctx, Linear, Poll{}, ChangeWrite([]Change{
 		full,
 		change(Linear, "A", "title"),
 		change("gitlab", "group/project!12", "merged"),
 	}))
 	if err == nil {
 		err = s.KeepPoll(ctx, Linear, Poll{},
-			ChangeAnswer([]Change{change(Linear, "a", "comment")}),
-			ChangeAnswer(nil))
+			ChangeWrite([]Change{change(Linear, "a", "comment")}),
+			ChangeWrite(nil))
 	}
 	if err != nil {
 		t.Fatal(err)
@@ -99,8 +99,8 @@ func TestChangesTogether(t *testing.T) {
 	ctx := t.Context()
 	s := opened(t, t.TempDir())
 	err := s.KeepPoll(ctx, Linear, Poll{Failure: "written"},
-		ChangeAnswer([]Change{{Service: Linear, Item: "a", Kind: "title"}}),
-		ChangeAnswer([]Change{{Service: Linear, Kind: "title"}}))
+		ChangeWrite([]Change{{Service: Linear, Item: "a", Kind: "title"}}),
+		ChangeWrite([]Change{{Service: Linear, Kind: "title"}}))
 	state, readErr := ReadState(ctx, s)
 	if err == nil || readErr != nil || state.Linear.Failure != "" ||
 		len(changesOf(t, s, Linear, "a")) != 0 {
@@ -116,12 +116,12 @@ func TestReadBack(t *testing.T) {
 	s := opened(t, t.TempDir())
 	kept := func(title string) answer { return answer{Title: title} }
 	err := s.KeepPoll(ctx, Linear, Poll{},
-		IssueAnswer([]Issue{
+		IssueWrite([]Issue{
 			{ID: "a", Answer: kept("a")},
 			{ID: "b", Closed: "finished", Answer: kept("b")},
 			{ID: "c", Answer: kept("c")},
 		}),
-		PullRequestAnswer([]PullRequest{
+		PullRequestWrite([]PullRequest{
 			{Repository: "o/r", Number: 1, Answer: kept("r1")},
 			{Repository: "o/r", Number: 2, Closed: "merged", Answer: kept("r2")},
 			{Repository: "o/s", Number: 1, Answer: kept("s1")},

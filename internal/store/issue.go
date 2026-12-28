@@ -108,21 +108,22 @@ func ReadIssues[I any](
 	return issues, err
 }
 
-// Answer is what a service answered, to keep.
-type Answer struct{ statements []statement }
+// Write is what KeepPoll writes in the same transaction as the poll record,
+// so that a poll and what it brought are kept together or not at all.
+type Write struct{ statements []statement }
 
-// Does is an answer that runs these queries, built with Queries.
-func Does(queries ...schema.QueryAppender) Answer {
+// Does is a write that runs these queries, built with Queries.
+func Does(queries ...schema.QueryAppender) Write {
 	statements := make([]statement, 0, len(queries))
 	for _, q := range queries {
 		statements = append(statements, does(q))
 	}
-	return Answer{statements: statements}
+	return Write{statements: statements}
 }
 
-// IssueAnswer is an answer on issues.
-func IssueAnswer(issues []Issue) Answer {
-	return Answer{statements: kept(issues)}
+// IssueWrite is the write that keeps these issues.
+func IssueWrite(issues []Issue) Write {
+	return Write{statements: kept(issues)}
 }
 
 // OpenPullRequests reads, inside db, the open pull requests of repositories.
@@ -192,7 +193,7 @@ func unfollow(repository string) statement {
 		Where("repository = ?", repository))
 }
 
-// kept are the statements that keep an answer on issues. A row that would stay
+// kept are the statements that keep issues. A row that would stay
 // the same is left alone, since all open issues come every few minutes.
 func kept(issues []Issue) []statement {
 	statements := make([]statement, 0, len(issues))

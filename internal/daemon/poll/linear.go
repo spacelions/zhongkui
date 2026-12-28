@@ -78,9 +78,9 @@ func askLinear(
 	if err != nil {
 		return failed(err)
 	}
-	return got{answers: []store.Answer{
-		store.IssueAnswer(toKeep(answer.Issues)),
-		store.ChangeAnswer(linearRows(answer.Changes, w.asked)),
+	return got{writes: []store.Write{
+		store.IssueWrite(toKeep(answer.Issues)),
+		store.ChangeWrite(linearRows(answer.Changes, w.asked)),
 	}}, nil
 }
 

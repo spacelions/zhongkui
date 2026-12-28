@@ -58,7 +58,7 @@ func TestKeepAndRead(t *testing.T) {
 	open.Repository.NameWithOwner = "o/r"
 	merged := client.PullRequest{ID: "P2", Number: 2, State: "MERGED"}
 	merged.Repository.NameWithOwner = "o/r"
-	answers, err := Keep(
+	writes, err := Keep(
 		[]client.PullRequest{open, merged},
 		[]client.Change{{Item: "P1", Kind: "comment", Text: "hello"}},
 		time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC),
@@ -66,7 +66,7 @@ func TestKeepAndRead(t *testing.T) {
 		map[string]client.RepositoryMain{"o/r": {SHA: "abc"}, "o/s": {}},
 	)
 	if err == nil {
-		err = s.KeepPoll(ctx, store.GitHub, store.Poll{}, answers...)
+		err = s.KeepPoll(ctx, store.GitHub, store.Poll{}, writes...)
 	}
 	if err != nil {
 		t.Fatal(err)
@@ -192,9 +192,9 @@ func TestOddValues(t *testing.T) {
 	}
 	seen := map[string]string{odd + "\x00": odd + "\x00"}
 	branches := map[string]client.RepositoryMain{"o/r" + odd: {SHA: odd + "\x00"}}
-	answers, err := Keep(kept, nil, time.Now(), seen, branches)
+	writes, err := Keep(kept, nil, time.Now(), seen, branches)
 	if err == nil {
-		err = s.KeepPoll(ctx, store.GitHub, store.Poll{}, answers...)
+		err = s.KeepPoll(ctx, store.GitHub, store.Poll{}, writes...)
 	}
 	if err != nil {
 		t.Fatal(err)
@@ -225,9 +225,9 @@ func TestOddValues(t *testing.T) {
 		}
 		return nil
 	})
-	answers, err = Keep([]client.PullRequest{cut}, nil, time.Now(), nil, nil)
+	writes, err = Keep([]client.PullRequest{cut}, nil, time.Now(), nil, nil)
 	if err != nil ||
-		s.KeepPoll(ctx, store.GitHub, store.Poll{}, answers...) == nil {
+		s.KeepPoll(ctx, store.GitHub, store.Poll{}, writes...) == nil {
 		t.Error("a NUL was kept:", err)
 	}
 }

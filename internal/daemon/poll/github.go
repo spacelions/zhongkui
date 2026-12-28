@@ -49,7 +49,7 @@ func askGitHub(
 	s store.Store, poll, last store.Poll,
 ) (got, error) {
 	w := watching(poll, last)
-	answers, failure, err := command.Run(ctx, s, github.Poll{
+	writes, failure, err := command.Run(ctx, s, github.Poll{
 		Repositories: repositories(poll.Following), Watched: w.counted(),
 		ChangedSince: since(last), Asked: w.asked,
 	})
@@ -59,7 +59,7 @@ func askGitHub(
 	if failure != nil {
 		return failed(failure)
 	}
-	return got{answers: answers}, nil
+	return got{writes: writes}, nil
 }
 
 // repositories returns the repositories in following, each once, whatever

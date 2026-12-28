@@ -233,13 +233,13 @@ func (s Store) KeepReviews(
 // or GitHub, and in the same transaction what it answered. A stored server
 // wait deadline that is still later than the poll is preserved.
 func (s Store) KeepPoll(
-	ctx context.Context, name string, poll Poll, answers ...Answer,
+	ctx context.Context, name string, poll Poll, writes ...Write,
 ) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return s.failed(err)
 	}
-	if err := keepPollInTx(ctx, tx, name, poll, answers); err != nil {
+	if err := keepPollInTx(ctx, tx, name, poll, writes); err != nil {
 		return s.failed(ended(ctx, errors.Join(err, tx.Rollback())))
 	}
 	if err := tx.Commit(); err != nil {
@@ -249,7 +249,7 @@ func (s Store) KeepPoll(
 }
 
 func keepPollInTx(
-	ctx context.Context, tx bun.Tx, name string, poll Poll, answers []Answer,
+	ctx context.Context, tx bun.Tx, name string, poll Poll, writes []Write,
 ) error {
 	var current Poll
 	if err := readRow(ctx, tx, name, &current); err != nil {
@@ -260,7 +260,7 @@ func keepPollInTx(
 		poll.Until = current.Until
 	}
 	var statements []statement
-	for _, a := range answers {
+	for _, a := range writes {
 		statements = append(statements, a.statements...)
 	}
 	for _, c := range append(statements, rowStatement(name, poll)) {

@@ -29,7 +29,7 @@ func NewPollCommand(baseURL string) PollCommand {
 // read or encode what is kept.
 func (l PollCommand) Run(
 	ctx context.Context, s store.Store, poll Poll,
-) (answers []store.Answer, failure, err error) {
+) (writes []store.Write, failure, err error) {
 	var open []client.PullRequest
 	var seen map[string]string
 	err = s.Read(ctx, func(ctx context.Context, db bun.IDB) error {
@@ -64,7 +64,7 @@ func (l PollCommand) Run(
 	if broken != nil || failure != nil {
 		return nil, failure, broken
 	}
-	answers, err = storage.Keep(answer.PullRequests, answer.Changes,
+	writes, err = storage.Keep(answer.PullRequests, answer.Changes,
 		poll.Asked, answer.Seen, answer.Main)
-	return answers, nil, err
+	return writes, nil, err
 }

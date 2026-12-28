@@ -74,7 +74,7 @@ func TestLongText(t *testing.T) {
 		{Item: "i", Kind: "comment", Text: text},
 	}, time.Time{})...)
 	err := s.KeepPoll(t.Context(), store.GitHub, store.Poll{},
-		store.ChangeAnswer(rows))
+		store.ChangeWrite(rows))
 	got := column(t, home, `select old_value || '|' || new_value from changes
 		order by id`)
 	want := []string{
@@ -156,7 +156,7 @@ func TestFirstPollAfterUpdate(t *testing.T) {
 	last := store.Poll{Answered: time.Now()}
 	answer, err := askGitHub(t.Context(), gh, s, followed, last)
 	if err == nil && answer.failure == nil {
-		err = s.KeepPoll(t.Context(), store.GitHub, last, answer.answers...)
+		err = s.KeepPoll(t.Context(), store.GitHub, last, answer.writes...)
 	}
 	if err != nil || answer.failure != nil {
 		t.Fatal(err, answer.failure)
@@ -221,7 +221,7 @@ func TestHistory(t *testing.T) {
 	lin, _ := served(t, api, api)
 	s := opened(t, home)
 	answer, err := askLinear(t.Context(), lin, s, poll, store.Poll{})
-	if err != nil || answer.failure == nil || answer.answers != nil ||
+	if err != nil || answer.failure == nil || answer.writes != nil ||
 		!strings.HasPrefix(answer.failure.Error(),
 			"asking Linear for the history of issues: ") {
 		t.Error(answer, err)
@@ -232,7 +232,7 @@ func TestHistory(t *testing.T) {
 		`"createdAt":"2099-01-01T00:00:00Z"}]}}]}}}`)
 	answer, err = askLinear(t.Context(), lin, s, poll, store.Poll{})
 	if err == nil && answer.failure == nil {
-		err = s.KeepPoll(t.Context(), store.Linear, poll, answer.answers...)
+		err = s.KeepPoll(t.Context(), store.Linear, poll, answer.writes...)
 	}
 	changes := column(t, home, `select kind from changes`)
 	if requests := api.Take(); err != nil || len(requests) != 1 ||

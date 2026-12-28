@@ -61,7 +61,7 @@ type side struct {
 
 // got is what came of asking an outside service.
 type got struct {
-	answers []store.Answer
+	writes []store.Write
 	// failure is why it gave no answer, or nil.
 	failure error
 }
@@ -159,7 +159,7 @@ func (l *Loop) turn(ctx context.Context) error {
 }
 
 // poll asks the outside service, and keeps what came of it. poll is what is
-// written when it answers, but for what the answer holds.
+// written when it writes, but for what the answer holds.
 func (l *Loop) poll(ctx context.Context, last, poll store.Poll) error {
 	answer, err := l.ask(ctx, l.store, poll, last)
 	// A poll that was cut off writes and logs nothing.
@@ -178,7 +178,7 @@ func (l *Loop) poll(ctx context.Context, last, poll store.Poll) error {
 		poll.Redirected = errors.Is(answer.failure, linear.ErrRedirect)
 		poll.Until = l.after(answer.failure)
 	}
-	err = l.store.KeepPoll(ctx, l.name, poll, answer.answers...)
+	err = l.store.KeepPoll(ctx, l.name, poll, answer.writes...)
 	if err != nil {
 		return err
 	}

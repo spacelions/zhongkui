@@ -49,7 +49,7 @@ func TestAnswerComesBack(t *testing.T) {
 	err := s.Follow(ctx, "o/r",
 		[]Followed{{Repository: "o/r", Project: "p", Name: "one"}})
 	if err == nil {
-		err = s.KeepPoll(ctx, Linear, Poll{}, IssueAnswer([]Issue{
+		err = s.KeepPoll(ctx, Linear, Poll{}, IssueWrite([]Issue{
 			{ID: "a", Identifier: "SPA-1", Project: "p", Answer: want},
 		}))
 	}

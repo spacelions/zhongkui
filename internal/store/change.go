@@ -17,7 +17,7 @@ type Change struct {
 	Item string
 	// Kind is what changed, and Old and New from what to what.
 	Kind, Old, New string
-	// Text goes with New, such as a comment's body: ChangeAnswer keeps its
+	// Text goes with New, such as a comment's body: ChangeWrite keeps its
 	// first two lines with something in them, 200 characters at most.
 	Text string
 	// Who made the change, or "" when the service names nobody.
@@ -47,11 +47,11 @@ type changeRow struct {
 	Link           string
 }
 
-// ChangeAnswer is what an answer changed. NUL bytes are left out of the values,
-// the name and the link, which hold text by others: the database refuses them,
-// and every poll would fail. In Item they stay refused: without them it could
-// name something else.
-func ChangeAnswer(changes []Change) Answer {
+// ChangeWrite is the write that keeps these changes. NUL bytes are left out
+// of the values, the name and the link, which hold text by others: the
+// database refuses them, and every poll would fail. In Item they stay
+// refused: without them it could name something else.
+func ChangeWrite(changes []Change) Write {
 	statements := make([]statement, 0, len(changes))
 	for _, c := range changes {
 		row := changeRow{
@@ -67,10 +67,10 @@ func ChangeAnswer(changes []Change) Answer {
 		statements = append(statements,
 			does(queries.NewInsert().Model(&row)))
 	}
-	return Answer{statements: statements}
+	return Write{statements: statements}
 }
 
-// What ChangeAnswer keeps of a change's longer text.
+// What ChangeWrite keeps of a change's longer text.
 const (
 	linesKept = 2
 	runesKept = 200

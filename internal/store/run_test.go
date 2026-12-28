@@ -154,7 +154,7 @@ func TestReserveRunSnapshotAndConcurrentRemoval(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := s.KeepPoll(ctx, Linear, Poll{},
-		IssueAnswer([]Issue{
+		IssueWrite([]Issue{
 			{
 				ID: "i1", Identifier: "SPA-1", Project: "p",
 				Answer: answer{Title: "Spec"},
@@ -164,7 +164,7 @@ func TestReserveRunSnapshotAndConcurrentRemoval(t *testing.T) {
 				Answer: answer{Title: "Closed spec"},
 			},
 		}),
-		PullRequestAnswer([]PullRequest{{
+		PullRequestWrite([]PullRequest{{
 			Repository: "o/r", Number: 7,
 			Answer: answer{Title: "Pull request 7"},
 		}}),

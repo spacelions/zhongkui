@@ -154,7 +154,7 @@ func polledOnce(t *testing.T, gh github.PollCommand) map[string]string {
 	s := opened(t, home)
 	answer, err := askGitHub(t.Context(), gh, s, followed, store.Poll{})
 	if err == nil && answer.failure == nil {
-		err = s.KeepPoll(t.Context(), store.GitHub, followed, answer.answers...)
+		err = s.KeepPoll(t.Context(), store.GitHub, followed, answer.writes...)
 	}
 	if err != nil || answer.failure != nil {
 		t.Fatal(err, answer.failure)
@@ -209,7 +209,7 @@ func TestAskLinear(t *testing.T) {
 	}
 	answer, err := askLinear(t.Context(), lin, s, followed, last)
 	if err == nil && answer.failure == nil {
-		err = s.KeepPoll(t.Context(), store.Linear, last, answer.answers...)
+		err = s.KeepPoll(t.Context(), store.Linear, last, answer.writes...)
 	}
 	if err != nil || answer.failure != nil {
 		t.Fatal(err, answer.failure)
@@ -254,7 +254,7 @@ func TestAskLinearFails(t *testing.T) {
 			api.RespondOnce(200, first)
 		}
 		answer, err := askLinear(t.Context(), lin, s, followed, store.Poll{})
-		if err != nil || answer.failure == nil || answer.answers != nil ||
+		if err != nil || answer.failure == nil || answer.writes != nil ||
 			!strings.Contains(answer.failure.Error(), "500") {
 			t.Error(answer, err)
 		}
@@ -264,7 +264,7 @@ func TestAskLinearFails(t *testing.T) {
 	api.RespondOnce(200, `{"data":{"list":{"pageInfo":{},`+
 		`"nodes":[{"id":"b"},null]}}}`)
 	broken, err := askLinear(t.Context(), lin, s, followed, store.Poll{})
-	if err != nil || broken.failure == nil || broken.answers != nil ||
+	if err != nil || broken.failure == nil || broken.writes != nil ||
 		!strings.Contains(broken.failure.Error(), "without an ID") {
 		t.Error(broken, err)
 	}
@@ -342,7 +342,7 @@ func TestAskGitHub(t *testing.T) {
 	poll.FollowedSince = map[string]time.Time{"o/r": {}}
 	answer, err := askGitHub(t.Context(), gh, s, poll, last)
 	if err == nil && answer.failure == nil {
-		err = s.KeepPoll(t.Context(), store.GitHub, last, answer.answers...)
+		err = s.KeepPoll(t.Context(), store.GitHub, last, answer.writes...)
 	}
 	if err != nil || answer.failure != nil {
 		t.Fatal(err, answer.failure)
@@ -382,7 +382,7 @@ func TestAskGitHubFails(t *testing.T) {
 			api.RespondOnce(200, first)
 		}
 		answer, err := askGitHub(t.Context(), gh, s, followed, store.Poll{})
-		if err != nil || answer.failure == nil || answer.answers != nil ||
+		if err != nil || answer.failure == nil || answer.writes != nil ||
 			!strings.Contains(answer.failure.Error(), "500") {
 			t.Error(answer, err)
 		}
@@ -434,7 +434,7 @@ func TestAskDatabaseErrorsAndMain(t *testing.T) {
 	s2 := opened(t, home2)
 	ans, err := askGitHub(t.Context(), gh2, s2, followed, store.Poll{})
 	if err == nil && ans.failure == nil {
-		err = s2.KeepPoll(t.Context(), store.GitHub, followed, ans.answers...)
+		err = s2.KeepPoll(t.Context(), store.GitHub, followed, ans.writes...)
 	}
 	branches := column(t, home2,
 		`select value from github_polls where name = 'main_branches'`)
