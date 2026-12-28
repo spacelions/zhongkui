@@ -10,6 +10,8 @@ package agy
 import (
 	"errors"
 	"fmt"
+	"strconv"
+	"strings"
 
 	"golang.org/x/sys/unix"
 )
@@ -45,6 +47,26 @@ func listProcesses() ([]processInfo, error) {
 		}
 	}
 	return procs, err
+}
+
+// sameBoot reports whether startTime is at or after this macOS boot.
+func sameBoot(startTime string) (bool, error) {
+	boot, err := unix.SysctlTimeval("kern.boottime")
+	ok := err == nil && sameBootDarwin(startTime, *boot)
+	return ok, err
+}
+
+func sameBootDarwin(startTime string, boot unix.Timeval) bool {
+	secStr, usecStr, ok := strings.Cut(startTime, ".")
+	if !ok || secStr == "" || usecStr == "" {
+		return false
+	}
+	sec, err1 := strconv.ParseInt(secStr, 10, 64)
+	usec, err2 := strconv.ParseInt(usecStr, 10, 64)
+	if err1 != nil || err2 != nil || usec < 0 {
+		return false
+	}
+	return sec > boot.Sec || (sec == boot.Sec && usec >= int64(boot.Usec))
 }
 
 // kinfoToProcess converts a Darwin kinfo_proc into processInfo, skipping

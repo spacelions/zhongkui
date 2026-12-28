@@ -153,7 +153,7 @@ func TestWorkerOldestFirstAndStableWaitSince(t *testing.T) {
 	// Record a fetch failure for closed #99 so failure pruning runs.
 	var logBuf bytes.Buffer
 	wake := make(chan struct{}, 1)
-	w := NewWorker(s, home, slog.New(slog.NewTextHandler(&logBuf, nil)), wake)
+	w := NewWorker(s, home, "", slog.New(slog.NewTextHandler(&logBuf, nil)), wake)
 	w.diffs.failures["o/r#99"] = diffFailure{mainSHA: mainSHA, headSHA: head1}
 
 	// First sweep visits #1 before #2 and drops legacy #3.
@@ -173,7 +173,7 @@ func TestWorkerOldestFirstAndStableWaitSince(t *testing.T) {
 	}
 	if st1.Reviews["o/r#1"].Path != "full" ||
 		len(st1.Reviews["o/r#2"].Actions) != 3 ||
-		len(st1.Reviews["o/r#2"].WaitSince) != 2 {
+		len(st1.Reviews["o/r#2"].WaitSince) != 1 {
 		t.Fatalf("decisions = %+v", st1.Reviews)
 	}
 	step := assemblepullrequest.StepReview
@@ -239,7 +239,7 @@ func TestWorkerPreemptAndRereadDuringFetch(t *testing.T) {
 
 	wake := make(chan struct{}, 1)
 	var logBuf bytes.Buffer
-	w := NewWorker(s, home, slog.New(slog.NewTextHandler(&logBuf, nil)), wake)
+	w := NewWorker(s, home, "", slog.New(slog.NewTextHandler(&logBuf, nil)), wake)
 	if _, err := w.sweep(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -320,7 +320,7 @@ func TestWorkerEarlyBreakOnWakeAfterFetch(t *testing.T) {
 
 	wake := make(chan struct{}, 1)
 	var logBuf bytes.Buffer
-	w := NewWorker(s, home, slog.New(slog.NewTextHandler(&logBuf, nil)), wake)
+	w := NewWorker(s, home, "", slog.New(slog.NewTextHandler(&logBuf, nil)), wake)
 	go func() {
 		for {
 			if _, err := os.Stat(ready); err == nil {
@@ -338,9 +338,9 @@ func TestWorkerEarlyBreakOnWakeAfterFetch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Early break stopped after #1 fetched while wake was pending.
-	if st.Reviews["o/r#1"].HeadSHA != head1 || st.Reviews["o/r#2"].HasInput {
-		t.Fatalf("expected early break after #1, got %+v", st.Reviews)
+	// Early break stopped after #1 fetched while wake was pending (no #2 diff).
+	if st.Reviews["o/r#2"].Path != "" {
+		t.Fatalf("expected early break before #2 diff, got %+v", st.Reviews)
 	}
 }
 
@@ -359,7 +359,7 @@ func TestWorkerBackoffRetryWithSynctest(t *testing.T) {
 	// Verify 5-minute backoff for #1 does not block sibling #2.
 	wake := make(chan struct{}, 1)
 	var logBuf bytes.Buffer
-	w := NewWorker(s, home, slog.New(slog.NewTextHandler(&logBuf, nil)), wake)
+	w := NewWorker(s, home, "", slog.New(slog.NewTextHandler(&logBuf, nil)), wake)
 	due, err := w.sweep(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -418,28 +418,22 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 	s := openTestStore(t, home)
 	var logBuf bytes.Buffer
 	wake := make(chan struct{}, 1)
-	w := NewWorker(s, home, slog.New(slog.NewTextHandler(&logBuf, nil)), wake)
+	w := NewWorker(s, home, "", slog.New(slog.NewTextHandler(&logBuf, nil)), wake)
 
 	// Sweep on empty DB succeeds and skips KeepReviews.
 	if _, err := w.sweep(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 
-	// Canceled fetchDiff returns context error cleanly.
+	// Canceled acquireForCandidate returns context error cleanly.
 	canceled, cancel := context.WithCancel(t.Context())
 	cancel()
-	if err := w.fetchDiff(canceled, diffTarget{
-		pullRequestKey: "o/r#1", repo: "o/r",
-		mainSHA: strings.Repeat("a", 40), headSHA: strings.Repeat("b", 40),
-	}); !errors.Is(err, context.Canceled) {
-		t.Errorf("canceled fetchDiff = %v", err)
-	}
 	// Run exits cleanly when canceled before sweep.
 	if err := w.Run(canceled); err != nil {
 		t.Errorf("Run on canceled ctx = %v", err)
 	}
 
-	// Canceled context during fetchDiff inside examinePullRequest returns ctx err.
+	// Canceled context during acquireForCandidate returns ctx err.
 	readyCancel := filepath.Join(t.TempDir(), "ready_cancel")
 	mainC, headC, _, _, hookC := setupBareRemote(t)
 	cancelHook := `case "$*" in *"+` + headC + `:"*) : > "` + readyCancel +
@@ -453,7 +447,9 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 		t, 1, "feat[SPA-0]: hang", headC, time.Now(), false,
 	)
 	seedRepo(t, sC, mainC, hangingPull)
-	wC := NewWorker(sC, homeC, slog.New(slog.NewTextHandler(&logBuf, nil)), wake)
+	wC := NewWorker(
+		sC, homeC, "", slog.New(slog.NewTextHandler(&logBuf, nil)), wake,
+	)
 	cctx, ccancel := context.WithCancel(t.Context())
 	go func() {
 		for {
@@ -464,10 +460,11 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 			<-time.After(5 * time.Millisecond)
 		}
 	}()
-	if _, err := wC.examinePullRequest(
-		cctx, "o/r", 1, store.ReviewDecision{},
+	if _, err := wC.acquireForCandidate(
+		cctx, Allocation{Repository: "o/r", Number: 1, Key: "o/r#1"},
+		time.Time{},
 	); !errors.Is(err, context.Canceled) {
-		t.Errorf("canceled examinePullRequest = %v", err)
+		t.Errorf("canceled acquireForCandidate = %v", err)
 	}
 
 	// Corrupt main metadata propagates error from Run.
@@ -492,17 +489,21 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 	})
 	execSQL(t, home2,
 		`insert into pull_requests values ('o/r', 1, '', 'not JSON')`)
-	w2 := NewWorker(s2, home2, slog.New(slog.NewTextHandler(&logBuf, nil)), wake)
+	w2 := NewWorker(
+		s2, home2, "", slog.New(slog.NewTextHandler(&logBuf, nil)), wake,
+	)
 	if _, err := w2.sweep(t.Context()); err == nil {
 		t.Error("expected ReadList error")
 	}
 
-	// Snapshot read failure inside examinePullRequest (dropped pull_requests).
+	// Snapshot read failure inside evaluatePullRequest (dropped pull_requests).
 	home3 := t.TempDir()
 	s3 := openTestStore(t, home3)
 	execSQL(t, home3, `drop table pull_requests`)
-	w3 := NewWorker(s3, home3, slog.New(slog.NewTextHandler(&logBuf, nil)), wake)
-	if _, err := w3.examinePullRequest(
+	w3 := NewWorker(
+		s3, home3, "", slog.New(slog.NewTextHandler(&logBuf, nil)), wake,
+	)
+	if _, _, _, _, err := w3.evaluatePullRequest(
 		t.Context(), "o/r", 1, store.ReviewDecision{},
 	); err == nil {
 		t.Error("expected snapshot error")

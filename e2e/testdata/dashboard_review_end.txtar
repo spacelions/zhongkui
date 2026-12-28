@@ -1,0 +1,214 @@
+# SPA-283 AC10: reject a clean form with a vendor error or non-zero exit code,
+# distinguish timely exit observed late from timeout, verify a failed review
+# leaves another pull request running, and leave reused PIDs and unrelated
+# processes alone.
+
+env HOME=$WORK/home
+env TZ=UTC
+env LINEAR_API_KEY=lin_api_fake_env
+env FAKE_GH_TOKEN=token-for-tests
+env FAKE_GH_HOSTS=127.0.0.1
+env FAKE_GIT_ROOT=$WORK/remotes
+
+fakeagy fake_agy.sh
+exec sh setup_git.sh
+
+linear answers projects.json
+exitcode 0 zk dashboard add zhongkui --project zhongkui
+linear respond 200 '{"data":{"list":{"pageInfo":{},"nodes":[]}}}'
+
+# Phase 1: Pull request #1 writes a valid form AND returns a vendor error
+# (status=ERROR) -> rejected (failed!), while pull request #2 continues running
+# uninterrupted! Pull request #3 writes a valid form AND exits code 2 ->
+# rejected (failed!).
+github on 'open: pullRequests' marks1.json
+github on 'nodes(' full1.json
+exitcode 0 zk dashboard
+! stderr .
+
+store wait '^runs: [^|]+\|spacelions/zhongkui\|1\|review\|1\|.*\|failed\|.*vendor failed'
+exec sh wait_file.sh pull2.started
+exec sh check_alive.sh pull2.pid
+store wait '^runs: [^|]+\|spacelions/zhongkui\|3\|review\|1\|.*\|failed\|.*exited with code 2'
+
+# Release pull request #2 so it settles cleanly (unaffected by #1 and #3
+# failures!).
+exec sh touch_file.sh release_pull2
+store wait '^runs: [^|]+\|spacelions/zhongkui\|2\|review\|1\|.*\|posting\|'
+
+# Phase 2: Distinguish timely exit observed late from timeout, AND prove a
+# reused/unrelated PID with mismatched start time is NEVER killed!
+exitcode 0 zk dashboard stop
+exec sh start_unrelated.sh
+# Seed:
+# - run-timely: deadline in past, ended_at BEFORE deadline + valid form -> posting!
+# - run-timeout: deadline in past, ended_at AFTER deadline + valid form -> failed!
+# - run-reused: deadline in past, PID points to unrelated sleeper with WRONG
+#   proc_start -> fails WITHOUT killing the unrelated process!
+exec sh seed_phase2_runs.sh
+sql seed.sql
+github on 'open: pullRequests' marks2.json
+github on 'nodes(' full2.json
+exitcode 0 zk dashboard
+
+store wait '^runs: run-timely\|spacelions/zhongkui\|4\|review\|1\|.*\|posting\|'
+store wait '^runs: run-timeout\|spacelions/zhongkui\|5\|review\|1\|.*\|failed\|.*1-hour limit'
+store wait '^runs: run-reused\|spacelions/zhongkui\|6\|review\|1\|.*\|failed\|'
+# Unrelated process is STILL alive (reused PID left completely alone)!
+exec sh check_alive.sh unrelated.pid
+exec sh stop_unrelated.sh
+
+-- keychain/zk:linear --
+lin_api_fake_kept
+-- projects.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[{"id":"p1","name":"zhongkui"}]}}}
+-- touch_file.sh --
+: > "$1"
+-- wait_file.sh --
+set -eu
+i=0
+while [ ! -f "$1" ] && [ "$i" -lt 400 ]; do
+  sleep 0.05
+  i=$((i + 1))
+done
+[ -f "$1" ]
+-- check_alive.sh --
+set -eu
+kill -0 "$(cat "$1")"
+-- start_unrelated.sh --
+set -eu
+sleep 60 </dev/null >/dev/null 2>&1 &
+printf '%s\n' "$!" > unrelated.pid
+-- stop_unrelated.sh --
+kill -KILL "$(cat unrelated.pid)" 2>/dev/null || true
+-- seed_phase2_runs.sh --
+set -eu
+main_sha=$(cat main.sha)
+pull4=$(cat pull4.sha)
+pull5=$(cat pull5.sha)
+pull6=$(cat pull6.sha)
+upid=$(cat unrelated.pid)
+form='{"form":"zk review","version":1,"verdict":"nothing must change","must_change":[],"earlier":[],"criteria":[],"security_review":{"needed":"no","why":"clean"},"text":"**Round 1 review (Gemini)**\n**Nothing must change**\n\nNone"}'
+
+mkrun() {
+  id=$1; ended_at=$2
+  rdir="$WORK/home/Library/Caches/zk/runs/$id"
+  odir="$WORK/home/Library/Logs/zk/runs/$id"
+  mkdir -p "$rdir/checkout" "$rdir/tmp" "$odir"
+  printf '%s\n' "$form" > "$rdir/result.json"
+  printf '{"conversation_id":"conv-%s","status":"SUCCESS","response":"ok"}\n' "$id" > "$odir/out.json"
+  if [ -n "$ended_at" ]; then
+    printf '{"run_id":"%s","exit_code":0,"ended_at":"%s"}\n' "$id" "$ended_at" > "$odir/ended"
+  fi
+}
+
+mkrun run-timely '2026-01-01T00:55:00Z'
+mkrun run-timeout '2026-01-01T01:05:00Z'
+mkrun run-reused ''
+
+cat > seed.sql <<EOF
+insert into runs (id,repository,number,role,round,vendor,model,head_sha,criteria,main_sha,form_version,state,reason,verdict,worktree_path,output_path,pid,proc_start,session_id,conversation,started_at,deadline_at,ended_at,result_json,marker,post_attempts,post_sent_at,next_post_at,review_url)
+values
+('run-timely','spacelions/zhongkui',4,'review',1,'gemini','gemini-4-neon-xhigh','$pull4','','$main_sha',1,'running','','','$WORK/home/Library/Caches/zk/runs/run-timely/checkout','$WORK/home/Library/Logs/zk/runs/run-timely',0,'',0,'','2026-01-01T00:00:00Z','2026-01-01T01:00:00Z','','','m-timely',0,'','',''),
+('run-timeout','spacelions/zhongkui',5,'review',1,'gemini','gemini-4-neon-xhigh','$pull5','','$main_sha',1,'running','','','$WORK/home/Library/Caches/zk/runs/run-timeout/checkout','$WORK/home/Library/Logs/zk/runs/run-timeout',0,'',0,'','2026-01-01T00:00:00Z','2026-01-01T01:00:00Z','','','m-timeout',0,'','',''),
+('run-reused','spacelions/zhongkui',6,'review',1,'gemini','gemini-4-neon-xhigh','$pull6','','$main_sha',1,'running','','','$WORK/home/Library/Caches/zk/runs/run-reused/checkout','$WORK/home/Library/Logs/zk/runs/run-reused',$upid,'wrong-start-time',$upid,'','2026-01-01T00:00:00Z','2026-01-01T01:00:00Z','','','m-reused',0,'','','');
+EOF
+-- fake_agy.sh --
+#!/bin/sh
+set -eu
+work=$(cd "$(dirname "$0")/.." && pwd)
+run_dir=$(cd .. && pwd)
+pull=$(head -n 3 "$run_dir/material/pull-request.md")
+
+cat > "$run_dir/result.json" <<'EOF'
+{"form":"zk review","version":1,"verdict":"nothing must change","must_change":[],"earlier":[],"criteria":[],"security_review":{"needed":"no","why":"clean"},"text":"**Round 1 review (Gemini)**\n**Nothing must change**\n\nNone"}
+EOF
+
+case "$pull" in
+*"zhongkui#1"*)
+  printf '{"conversation_id":"conv-1","status":"ERROR","error":"vendor failed"}\n'
+  exit 0
+  ;;
+*"zhongkui#2"*)
+  printf '%s\n' "$$" > "$work/pull2.pid"
+  : > "$work/pull2.started"
+  i=0
+  while [ ! -f "$work/release_pull2" ] && [ "$i" -lt 400 ]; do
+    sleep 0.05
+    i=$((i + 1))
+  done
+  printf '{"conversation_id":"conv-2","status":"SUCCESS","response":"ok"}\n'
+  exit 0
+  ;;
+*"zhongkui#3"*)
+  printf '{"conversation_id":"conv-3","status":"SUCCESS","response":"ok"}\n'
+  exit 2
+  ;;
+*)
+  printf '{"conversation_id":"conv-x","status":"SUCCESS","response":"ok"}\n'
+  ;;
+esac
+-- setup_git.sh --
+set -eu
+mkdir -p zhongkui remotes/spacelions
+git init -q -b main zhongkui
+git -C zhongkui remote add origin git@github.com:spacelions/zhongkui.git
+mkdir -p zhongkui/internal/cli zhongkui/.zhongkui zhongkui/docs/workflow
+printf 'package cli\n' > zhongkui/internal/cli/a.go
+cat > zhongkui/.zhongkui/config.toml <<'EOF'
+[roles.coding]
+vendor = "claude"
+model = "sonnet"
+
+[roles.acceptance]
+vendor = "gemini"
+model = "gemini-4-neon-xhigh"
+EOF
+printf 'H\n---\nReview pull request {PR} round {ROUND} ({REVIEWER}).\n' > zhongkui/docs/workflow/5a-review-a-pull-request.md
+git -C zhongkui add .
+git -C zhongkui commit -q -m init
+main_sha=$(git -C zhongkui rev-parse HEAD)
+blob=$(git -C zhongkui rev-parse "$main_sha:.zhongkui/config.toml")
+printf '%s\n' "$main_sha" > main.sha
+
+mkb() {
+  git -C zhongkui checkout -q "$main_sha"
+  git -C zhongkui checkout -q -b "$1"
+  printf 'package cli // %s\n' "$1" > zhongkui/internal/cli/a.go
+  git -C zhongkui add .
+  git -C zhongkui commit -q -m "$1"
+  git -C zhongkui rev-parse HEAD
+}
+
+pull1=$(mkb pull1); pull2=$(mkb pull2); pull3=$(mkb pull3)
+pull4=$(mkb pull4); pull5=$(mkb pull5); pull6=$(mkb pull6)
+printf '%s\n' "$pull4" > pull4.sha
+printf '%s\n' "$pull5" > pull5.sha
+printf '%s\n' "$pull6" > pull6.sha
+git -C zhongkui checkout -q main
+git clone -q --bare zhongkui remotes/spacelions/zhongkui.git
+
+cfg='[roles.coding]\nvendor = \"claude\"\nmodel = \"sonnet\"\n\n[roles.acceptance]\nvendor = \"gemini\"\nmodel = \"gemini-4-neon-xhigh\"\n'
+rules='[{"type":"REQUIRED_STATUS_CHECKS","parameters":{"requiredStatusChecks":[{"context":"Lint","integrationId":15368}]}}]'
+pass='{"totalCount":1,"nodes":[{"name":"Lint","status":"COMPLETED","conclusion":"SUCCESS","databaseId":1,"completedAt":"2026-12-27T10:00:00Z","checkSuite":{"app":{"databaseId":15368}}}]}'
+
+mkmarks() {
+  printf '{"data":{"repository":{"main":{"target":{"oid":"%s","settings":{"type":"blob","oid":"%s","object":{"oid":"%s","text":"%s","isBinary":false,"isTruncated":false}}},"rules":{"totalCount":1,"pageInfo":{"hasNextPage":false},"nodes":%s}},"open":{"pageInfo":{"hasNextPage":false},"nodes":[%s]},"recent":{"pageInfo":{},"nodes":[]}}}}\n' \
+    "$main_sha" "$blob" "$blob" "$cfg" "$rules" "$2" > "$1"
+}
+mkpull() {
+  printf '{"id":"%s","number":%s,"title":"%s","state":"OPEN","createdAt":"2026-12-27T09:0%s:00Z","updatedAt":"2026-12-27T10:0%s:00Z","headRefOid":"%s","isCrossRepository":false,"repository":{"nameWithOwner":"spacelions/zhongkui"},"author":{"login":"ada"},"commits":{"nodes":[{"commit":{"oid":"%s","statusCheckRollup":{"contexts":%s}}}]}}' \
+    "$1" "$2" "$3" "$2" "$2" "$4" "$4" "$pass"
+}
+
+mkmarks marks1.json "{\"id\":\"p1\",\"headRefOid\":\"$pull1\"},{\"id\":\"p2\",\"headRefOid\":\"$pull2\"},{\"id\":\"p3\",\"headRefOid\":\"$pull3\"}"
+mkmarks marks2.json "{\"id\":\"p4\",\"headRefOid\":\"$pull4\"},{\"id\":\"p5\",\"headRefOid\":\"$pull5\"},{\"id\":\"p6\",\"headRefOid\":\"$pull6\"}"
+
+printf '{"data":{"nodes":[%s,%s,%s]}}\n' \
+  "$(mkpull p1 1 'feat[SPA-0]: pull1 vendor err' "$pull1")" \
+  "$(mkpull p2 2 'feat[SPA-0]: pull2 stays running' "$pull2")" \
+  "$(mkpull p3 3 'feat[SPA-0]: pull3 nonzero exit' "$pull3")" > full1.json
+printf '{"data":{"nodes":[%s,%s,%s]}}\n' \
+  "$(mkpull p4 4 'feat[SPA-0]: pull4 timely late' "$pull4")" \
+  "$(mkpull p5 5 'feat[SPA-0]: pull5 timeout' "$pull5")" \
+  "$(mkpull p6 6 'feat[SPA-0]: pull6 reused pid' "$pull6")" > full2.json

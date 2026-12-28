@@ -34,22 +34,25 @@ type Flow struct {
 	github  github.Client
 	version string
 	home    string
+	program string
 }
 
 // Options is what New makes a Flow of.
 type Options struct {
 	Linear linear.Client
 	GitHub github.Client
-	// Version is that of this zk, and Home the value of HOME.
+	// Version is that of this zk, Home the value of HOME, and Program the
+	// absolute path of this zk executable.
 	Version string
 	Home    string
+	Program string
 }
 
 // New returns a flow that asks Linear and GitHub as o says.
 func New(o Options) Flow {
 	return Flow{
 		linear: o.Linear, github: o.GitHub,
-		version: o.Version, home: o.Home,
+		version: o.Version, home: o.Home, program: o.Program,
 	}
 }
 
@@ -89,7 +92,7 @@ func (f Flow) Run(ctx context.Context, stderr io.Writer) (err error) {
 		}
 		lin := poll.NewLinear(f.linear, pollOpts)
 		hub := poll.NewGitHub(f.github, pollOpts)
-		worker := pullrequest.NewWorker(s, f.home, log, wake)
+		worker := pullrequest.NewWorker(s, f.home, f.program, log, wake)
 		err = run(ctx, lin.Run, hub.Run, worker.Run)
 	}
 	if err != nil && ctx.Err() == nil {

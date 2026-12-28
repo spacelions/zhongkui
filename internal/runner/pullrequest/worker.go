@@ -1,61 +1,65 @@
 // worker.go runs the single pull request review worker in
 // internal/runner/pullrequest, started by internal/daemon alongside the
-// polling loops. On startup, on each wake signal and at each retry deadline,
-// it reads short database snapshots, visits open pull requests oldest first,
-// fetches diffs on demand, re-reads any pull request that changes during a
-// fetch, and saves the resulting review decisions without starting AI or
-// posting.
+// polling loops. On startup, on each wake signal, on process exits and at each
+// retry or run deadline, it reconciles orphan caches, settles active runs,
+// reads machine-local concurrency settings, refreshes decisions and fills free
+// concurrent slots oldest first.
 
 package pullrequest
 
 import (
-	"bytes"
-	"cmp"
 	"context"
-	"encoding/json"
-	"errors"
 	"log/slog"
 	"path/filepath"
-	"slices"
-	"strconv"
-	"strings"
+	"sync"
 	"time"
 
+	"github.com/spacelions/zhongkui/internal/agy"
 	"github.com/spacelions/zhongkui/internal/assemble"
 	assemblepullrequest "github.com/spacelions/zhongkui/internal/assemble/pullrequest"
 	"github.com/spacelions/zhongkui/internal/github"
 	"github.com/spacelions/zhongkui/internal/linear"
+	"github.com/spacelions/zhongkui/internal/runner"
 	"github.com/spacelions/zhongkui/internal/store"
-	"github.com/spacelions/zhongkui/internal/workflow"
 )
 
-// Worker evaluates open pull requests and saves their review decisions.
+const livePollInterval = 5 * time.Second
+
+// Worker evaluates open pull requests, settles active runs and fills free
+// review slots oldest first.
 type Worker struct {
-	store store.Store
-	log   *slog.Logger
-	wake  <-chan struct{}
-	diffs *diffCache
+	store     store.Store
+	home      string
+	program   string
+	log       *slog.Logger
+	wake      chan struct{}
+	diffs     *diffCache
+	prepFails map[prepKey]prepFailure
+	mu        sync.Mutex
+	sessions  map[string]*agy.PendingSession
+	stopWatch chan struct{}
+	stopOnce  sync.Once
+	reconcile bool
 }
 
-type examined struct {
-	decision store.ReviewDecision
-	due      time.Time
-	drop     bool
-	fetched  bool
-}
-
-// NewWorker returns a pull request decision worker reading and writing s with
-// isolated bare git copies kept below home.
+// NewWorker returns a pull request worker reading and writing s with isolated
+// bare git copies and private run workspaces kept below home.
 func NewWorker(
-	s store.Store, home string, log *slog.Logger, wake <-chan struct{},
+	s store.Store, home, program string, log *slog.Logger, wake chan struct{},
 ) *Worker {
 	root := filepath.Join(home, "Library", "Caches", "zk", "repositories")
-	return &Worker{store: s, log: log, wake: wake, diffs: newDiffCache(root)}
+	return &Worker{
+		store: s, home: home, program: program, log: log, wake: wake,
+		diffs: newDiffCache(root), prepFails: map[prepKey]prepFailure{},
+		sessions:  map[string]*agy.PendingSession{},
+		stopWatch: make(chan struct{}), reconcile: true,
+	}
 }
 
-// Run evaluates open pull requests on startup and whenever wake fires or a
-// worker-owned retry deadline arrives, stopping cleanly when ctx is done.
+// Run settles active runs and evaluates open pull requests on startup, on
+// wake signals, on process exits and at retry or run deadlines until ctx ends.
 func (w *Worker) Run(ctx context.Context) error {
+	defer w.stopOnce.Do(func() { close(w.stopWatch) })
 	for {
 		due, err := w.sweep(ctx)
 		if err != nil && ctx.Err() == nil {
@@ -65,6 +69,38 @@ func (w *Worker) Run(ctx context.Context) error {
 			return nil
 		}
 	}
+}
+
+func (w *Worker) notify() {
+	select {
+	case w.wake <- struct{}{}:
+	default:
+	}
+}
+
+func (w *Worker) releaseSession(runID string, pending *agy.PendingSession) {
+	if err := pending.Release(); err != nil {
+		w.log.Warn("review release failed", "run_id", runID, "error", err)
+	}
+}
+
+func (w *Worker) watchSession(runID string, pending *agy.PendingSession) {
+	w.mu.Lock()
+	w.sessions[runID] = pending
+	w.mu.Unlock()
+	go func() {
+		select {
+		case <-pending.Done():
+			w.notify()
+		case <-w.stopWatch:
+		}
+	}()
+}
+
+func (w *Worker) forgetSession(runID string) {
+	w.mu.Lock()
+	delete(w.sessions, runID)
+	w.mu.Unlock()
 }
 
 func (w *Worker) wait(ctx context.Context, due time.Time) bool {
@@ -87,173 +123,173 @@ func (w *Worker) wait(ctx context.Context, due time.Time) bool {
 	}
 }
 
-// sweep visits open pull requests oldest first and saves any decision changes.
 func (w *Worker) sweep(ctx context.Context) (time.Time, error) {
 	select {
 	case <-w.wake:
 	default:
 	}
-	view, pulls, err := store.ReadList[linear.Issue, github.PullRequest](
-		ctx, w.store,
+	if w.reconcile {
+		w.reconcile = false
+		if err := w.reconcileOrphanCache(ctx); err != nil {
+			return time.Time{}, err
+		}
+	}
+	live, liveDue, err := w.settleRunning(ctx)
+	if err != nil {
+		return time.Time{}, err
+	}
+	maxLiveRuns := w.readMaxConcurrent()
+	projDue, live, liveDue, immediate, err := w.allocateLoop(
+		ctx, maxLiveRuns, live, liveDue,
 	)
 	if err != nil {
 		return time.Time{}, err
 	}
-	slices.SortFunc(pulls, func(a, b github.PullRequest) int {
-		return cmp.Or(
-			a.CreatedAt.Compare(b.CreatedAt), cmp.Compare(a.Key(), b.Key()),
-		)
-	})
-	merged, openKeys := activeDecisions(view.Reviews, pulls)
-	for k := range w.diffs.failures {
-		if !openKeys[k] {
-			delete(w.diffs.failures, k)
-		}
+	if immediate {
+		return time.Now().UTC().Round(0), nil
 	}
-	var earliest time.Time
-	for _, p := range pulls {
-		key := p.Key()
-		res, err := w.examinePullRequest(
-			ctx, p.Repository.NameWithOwner, p.Number, merged[key],
-		)
-		if err != nil {
-			return time.Time{}, err
-		}
-		if res.drop {
-			delete(merged, key)
-		} else {
-			merged[key] = res.decision
-		}
-		earliest = earlierDue(earliest, res.due)
-		if res.fetched && len(w.wake) > 0 {
-			break
-		}
+	due := earlierDue(liveDue, projDue)
+	if live > 0 {
+		due = earlierDue(due, time.Now().UTC().Round(0).Add(livePollInterval))
 	}
-	return earliest, w.persist(ctx, view.Reviews, merged)
+	return due, nil
 }
 
-func (w *Worker) examinePullRequest(
-	ctx context.Context, repo string, number int, prev store.ReviewDecision,
-) (examined, error) {
-	fetched := false
+func (w *Worker) readMaxConcurrent() int {
+	cfg, err := runner.ReadLocalConfig(w.home)
+	if err != nil {
+		w.log.Warn("invalid local config.toml; pausing new reviews",
+			"path", runner.LocalConfigPath(w.home), "error", err)
+		return 0
+	}
+	return cfg.Reviews.MaxConcurrent
+}
+
+func (w *Worker) allocateLoop(
+	ctx context.Context, maxLiveRuns, live int, liveDue time.Time,
+) (
+	projDue time.Time, outLive int, outDue time.Time,
+	immediate bool, err error,
+) {
 	for {
-		snap, err := store.ReadPullRequestSnapshot[
-			linear.Issue, github.PullRequest,
-		](ctx, w.store, repo, number, linkedIdentifier)
+		cands, due, err := w.refreshDecisions(ctx)
 		if err != nil {
-			return examined{}, err
+			return time.Time{}, live, liveDue, false, err
 		}
-		now := time.Now().UTC().Round(0)
-		absent := assemblepullrequest.DiffFact{Presence: assemble.Absent}
-		facts, err := buildFacts(snap, repo, number, absent)
-		if err != nil {
-			return examined{}, err
+		projDue = due
+		alloc := Allocate(maxLiveRuns, live, cands)
+		if alloc.Kind == AllocateNone {
+			return projDue, live, liveDue, false, nil
 		}
-		target := diffTarget{
-			pullRequestKey(facts.Repository, number), facts.Repository,
-			facts.MainSHA, facts.HeadSHA,
+		live, liveDue, immediate, err = w.stepAllocation(
+			ctx, alloc, maxLiveRuns, live, liveDue,
+		)
+		if err != nil || immediate {
+			return time.Time{}, live, liveDue, immediate, err
 		}
-		facts.Diff = w.diffs.lookup(now, target)
-		dec := assemblepullrequest.Decide(now, facts)
-		if needsDiff(dec) {
-			if err := w.fetchDiff(ctx, target); err != nil {
-				return examined{}, err
-			}
-			fetched = true
+	}
+}
+
+func (w *Worker) stepAllocation(
+	ctx context.Context, alloc Allocation,
+	maxLiveRuns, live int, liveDue time.Time,
+) (int, time.Time, bool, error) {
+	if alloc.Kind == AllocateNeed {
+		interrupted, err := w.acquireForCandidate(ctx, alloc, liveDue)
+		return live, liveDue, interrupted || len(w.wake) > 0, err
+	}
+	started, interrupted, err := w.startAllocated(
+		ctx, alloc, maxLiveRuns, liveDue,
+	)
+	if err != nil || interrupted {
+		return live, liveDue, interrupted, err
+	}
+	if started {
+		live++
+		liveDue = earlierDue(
+			liveDue, time.Now().UTC().Round(0).Add(runner.RunTimeout),
+		)
+	}
+	return live, liveDue, false, nil
+}
+
+func (w *Worker) startAllocated(
+	ctx context.Context, alloc Allocation, maxLiveRuns int, liveDue time.Time,
+) (started, interrupted bool, err error) {
+	opCtx, cancel := boundByDeadline(ctx, liveDue)
+	defer cancel()
+	started, prepErr, dbErr := w.prepareAndStart(opCtx, alloc, maxLiveRuns)
+	if opCtx.Err() != nil && ctx.Err() == nil {
+		return false, true, nil
+	}
+	if dbErr != nil {
+		return false, false, dbErr
+	}
+	if prepErr != nil {
+		w.recordPrepFailure(ctx, alloc, prepErr)
+	}
+	return started, false, nil
+}
+
+func (w *Worker) reconcileOrphanCache(ctx context.Context) error {
+	unfinished, err := store.ReadUnfinishedRuns(ctx, w.store)
+	if err != nil {
+		return err
+	}
+	live := map[string]bool{}
+	for _, r := range unfinished {
+		if r.State == store.RunRunning {
+			live[r.ID] = true
+		}
+	}
+	names, err := runner.ListRunDirs(w.home)
+	if err != nil {
+		w.log.Warn("cannot inspect run cache root", "error", err)
+		return nil
+	}
+	for _, name := range names {
+		if live[name] {
 			continue
 		}
-		if dec.Legacy || dec.Ended {
-			return examined{drop: true, fetched: fetched}, nil
+		repo, wt := "", ""
+		if run, found, rErr := store.ReadRun(ctx, w.store, name); rErr == nil &&
+			found {
+			repo, wt = run.Repository, run.WorktreePath
 		}
-		return examined{
-			decision: toStoredDecision(now, dec, prev),
-			due:      workerDue(now, dec), fetched: fetched,
-		}, nil
-	}
-}
-
-func (w *Worker) fetchDiff(ctx context.Context, target diffTarget) error {
-	err := w.diffs.acquire(ctx, target)
-	if ctx.Err() != nil {
-		return ctx.Err()
-	}
-	if err != nil {
-		w.log.Warn(
-			"git diff fetch failed",
-			"pull_request", target.pullRequestKey, "error", err,
-		)
+		dir := filepath.Join(runner.RunsRoot(w.home), name)
+		if cErr := w.cleanupRun(ctx, repo, wt, dir); cErr != nil {
+			w.log.Warn("orphan run cleanup failed", "run_id", name, "error", cErr)
+		}
 	}
 	return nil
 }
 
-func (w *Worker) persist(
-	ctx context.Context, existing, merged map[string]store.ReviewDecision,
-) error {
-	same, err := sameReviews(existing, merged)
-	if err != nil || same {
-		return err
+func (w *Worker) runCancelled(
+	ctx context.Context, run store.Run,
+) (bool, string, error) {
+	snap, err := store.ReadPullRequestSnapshot[
+		linear.Issue, github.PullRequest,
+	](ctx, w.store, run.Repository, run.Number, linkedIdentifier)
+	if err != nil {
+		return false, "", err
 	}
-	return w.store.KeepReviews(ctx, merged)
-}
-
-func activeDecisions(
-	existing map[string]store.ReviewDecision, pulls []github.PullRequest,
-) (map[string]store.ReviewDecision, map[string]bool) {
-	out := make(map[string]store.ReviewDecision, len(pulls))
-	open := make(map[string]bool, len(pulls))
-	for _, p := range pulls {
-		key := p.Key()
-		open[key] = true
-		if dec, ok := existing[key]; ok {
-			out[key] = dec
-		}
+	absent := assemblepullrequest.DiffFact{Presence: assemble.Absent}
+	facts, err := buildFacts(snap, run.Repository, run.Number, nil, absent)
+	if err != nil {
+		return false, "", err
 	}
-	return out, open
-}
-
-func linkedIdentifier(p github.PullRequest) string {
-	ref := assemblepullrequest.ExtractIssueID(p.Title)
-	if ref.Kind != assemblepullrequest.IssueFound {
-		return ""
+	if ended, reason := assemblepullrequest.CheckEnded(facts); ended {
+		return true, reason, nil
 	}
-	return ref.Identifier
-}
-
-func pullRequestKey(repo string, number int) string {
-	return strings.ToLower(repo) + "#" + strconv.Itoa(number)
-}
-
-func needsDiff(dec assemblepullrequest.Decision) bool {
-	return slices.ContainsFunc(dec.Actions, func(a workflow.Action) bool {
-		return a.Kind == workflow.ActionNeed
-	})
-}
-
-func workerDue(now time.Time, dec assemblepullrequest.Decision) time.Time {
-	if !dec.HasInput {
-		return time.Time{}
+	if facts.GitHubLook.Current && facts.HeadSHA != "" &&
+		facts.HeadSHA != run.HeadSHA {
+		return true, "head commit changed", nil
 	}
-	var earliest time.Time
-	for _, a := range dec.Actions {
-		if a.Due.After(now) {
-			earliest = earlierDue(earliest, a.Due)
-		}
+	_, crit, _ := assemblepullrequest.ResolveCriteria(
+		facts.Title, facts.LinearLook, facts.Issue,
+	)
+	if crit.Presence == assemble.Known && crit.Value.Text != run.Criteria {
+		return true, "acceptance criteria changed", nil
 	}
-	return earliest
-}
-
-func earlierDue(a, b time.Time) time.Time {
-	if a.IsZero() || (!b.IsZero() && b.Before(a)) {
-		return b
-	}
-	return a
-}
-
-func sameReviews(a, b map[string]store.ReviewDecision) (bool, error) {
-	if len(a) == 0 && len(b) == 0 {
-		return true, nil
-	}
-	rawA, errA := json.Marshal(a)
-	rawB, errB := json.Marshal(b)
-	return bytes.Equal(rawA, rawB), errors.Join(errA, errB)
+	return false, "", nil
 }

@@ -186,13 +186,6 @@ func sameDirPath(got, rawWant, realWant string) bool {
 	return clean == filepath.Clean(rawWant) || clean == filepath.Clean(realWant)
 }
 
-func validTaskID(s string) bool {
-	if left, right, ok := strings.Cut(s, "/"); ok {
-		return validSegment(left) && validSegment(right)
-	}
-	return validSegment(s)
-}
-
 func validSegment(s string) bool {
 	return s != "" && !strings.ContainsFunc(s, func(r rune) bool {
 		return (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') &&

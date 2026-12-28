@@ -1,0 +1,1373 @@
+package pullrequest
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/spacelions/zhongkui/internal/agy"
+	assemblepullrequest "github.com/spacelions/zhongkui/internal/assemble/pullrequest"
+	"github.com/spacelions/zhongkui/internal/check/form"
+	"github.com/spacelions/zhongkui/internal/github"
+	"github.com/spacelions/zhongkui/internal/linear"
+	"github.com/spacelions/zhongkui/internal/runner"
+	"github.com/spacelions/zhongkui/internal/store"
+	"github.com/spacelions/zhongkui/internal/testutil"
+	"github.com/spacelions/zhongkui/internal/workflow"
+)
+
+const lifecycleConfig = `[protected]
+documents = ["AGENTS.md"]
+
+[roles.coding]
+vendor = "claude"
+model = "sonnet"
+
+[roles.acceptance]
+vendor = "gemini"
+model = "gemini-4-neon-xhigh"
+`
+
+type lifecycleRepo struct {
+	mainSHA, blobID, head1, head2, hookPath string
+}
+
+func setupLifecycleRepo(t *testing.T, cfgText string) lifecycleRepo {
+	t.Helper()
+	testutil.ClearRepoEnv(t)
+	t.Setenv("GIT_AUTHOR_NAME", "zk test")
+	t.Setenv("GIT_AUTHOR_EMAIL", "zk@example.invalid")
+	t.Setenv("GIT_COMMITTER_NAME", "zk test")
+	t.Setenv("GIT_COMMITTER_EMAIL", "zk@example.invalid")
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+
+	work := t.TempDir()
+	src := filepath.Join(work, "src")
+	remotes := filepath.Join(work, "remotes")
+	bare := filepath.Join(remotes, "o", "r.git")
+	if err := os.MkdirAll(filepath.Dir(bare), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	runGit := func(dir string, args ...string) string {
+		t.Helper()
+		cmd := exec.CommandContext(t.Context(), "git", args...)
+		cmd.Dir = dir
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	runGit(work, "init", "-q", "-b", "main", src)
+	for rel, body := range map[string]string{
+		"a.go":                  "package a\n",
+		"AGENTS.md":             "# Rules\n",
+		".zhongkui/config.toml": cfgText,
+		"docs/workflow/inc.md":  "Included checklist.\n",
+		"docs/workflow/5a-review-a-pull-request.md": "Header\n---\n" +
+			"[Include: list](inc.md)\nReview {PR} r{ROUND} ({REVIEWER}).\n",
+		"docs/workflow/5b-review-the-security.md": "Header\n---\n" +
+			"Security {PR} r{ROUND} ({REVIEWER}).\n",
+	} {
+		dst := filepath.Join(src, rel)
+		if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(dst, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runGit(src, "add", ".")
+	runGit(src, "commit", "-q", "-m", "main")
+	mainSHA := runGit(src, "rev-parse", "HEAD")
+	blobID := runGit(src, "rev-parse", mainSHA+":.zhongkui/config.toml")
+
+	mkBranch := func(name, file, body string) string {
+		t.Helper()
+		runGit(src, "checkout", "-q", "main")
+		runGit(src, "checkout", "-q", "-b", name)
+		if err := os.WriteFile(
+			filepath.Join(src, file), []byte(body), 0o600,
+		); err != nil {
+			t.Fatal(err)
+		}
+		runGit(src, "add", ".")
+		runGit(src, "commit", "-q", "-m", name)
+		return runGit(src, "rev-parse", "HEAD")
+	}
+	head1 := mkBranch("b1", "a.go", "package a // one\n")
+	head2 := mkBranch("b2", "b.go", "package a // two\n")
+	runGit(src, "checkout", "-q", "main")
+	runGit(work, "clone", "-q", "--bare", src, bare)
+
+	realGit, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	hookPath := filepath.Join(work, "git.hook")
+	script := "#!/bin/sh\n" +
+		`root="` + remotes + `"` + "\n" +
+		`real="` + realGit + `"` + "\n" +
+		`hook="` + hookPath + `"` + "\n" +
+		`[ -f "$hook" ] && . "$hook"` + "\n" +
+		`first=1` + "\n" +
+		`for arg in "$@"; do` + "\n" +
+		`  if [ "$first" = 1 ]; then set --; first=0; fi` + "\n" +
+		`  case "$arg" in` + "\n" +
+		`  https://github.com/*) arg="$root/${arg#https://github.com/}" ;;` +
+		"\n" +
+		`  esac` + "\n" +
+		`  set -- "$@" "$arg"` + "\n" +
+		`done` + "\n" +
+		`exec "$real" "$@"` + "\n"
+	testutil.FakeProgram(t, "git", script)
+	return lifecycleRepo{mainSHA, blobID, head1, head2, hookPath}
+}
+
+type lifecycleSeed struct {
+	mainSHA, blobID, cfgText string
+	issues                   []linear.Issue
+	pulls                    []github.PullRequest
+}
+
+func seedLifecycleStore(t *testing.T, s store.Store, in lifecycleSeed) {
+	t.Helper()
+	ctx := t.Context()
+	now := time.Now().UTC().Round(0)
+	followed := []store.Followed{{Repository: "o/r", Project: "p1", Name: "one"}}
+	rawMain, err := json.Marshal(github.RepositoryMain{
+		SHA:            in.mainSHA,
+		SettingsStatus: github.SettingsPresent,
+		SettingsText:   in.cfgText,
+		SettingsBlobID: in.blobID,
+		RulesStatus:    github.RulesKnown,
+		RequiredChecks: []github.RequiredCheck{{Name: "Lint", AppID: 15}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := make([]store.PullRequest, 0, len(in.pulls))
+	for _, p := range in.pulls {
+		rows = append(rows, store.PullRequest{
+			Repository: p.Repository.NameWithOwner, Number: p.Number, Answer: p,
+		})
+	}
+	issueRows := make([]store.Issue, 0, len(in.issues))
+	for _, i := range in.issues {
+		issueRows = append(issueRows, store.Issue{
+			ID: i.ID, Identifier: i.Identifier, Project: "p1", Answer: i,
+		})
+	}
+	err = errors.Join(
+		s.Started(ctx, store.Service{PID: 1, Version: "v1", Started: now}),
+		s.Follow(ctx, "o/r", followed),
+		s.KeepLook(ctx, store.Linear, store.Look{
+			Service: now, Following: followed, Asked: now, Answered: now,
+		}, store.IssueAnswer(issueRows)),
+		s.KeepLook(ctx, store.GitHub, store.Look{
+			Service: now, Following: followed, Asked: now, Answered: now,
+			Main: map[string]json.RawMessage{"o/r": rawMain},
+		}, store.PullRequestAnswer(rows)),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func validResultJSON() string {
+	return `{"form":"zk review","version":1,"verdict":"nothing must change",` +
+		`"must_change":[],"earlier":[],` +
+		`"criteria":[{"criterion":"AC1","state":"proved","why":"tested"}],` +
+		`"security_review":{"needed":"no","why":"clean"},` +
+		`"text":"**Round 1 review (Gemini)**\n**Nothing must change**\n\nNone"}`
+}
+
+func validResultNoCriteriaJSON() string {
+	return `{"form":"zk review","version":1,"verdict":"nothing must change",` +
+		`"must_change":[],"earlier":[],"criteria":[],` +
+		`"security_review":{"needed":"no","why":"clean"},` +
+		`"text":"**Round 1 review (Gemini)**\n**Nothing must change**\n\nNone"}`
+}
+
+func insertRunningRow(t *testing.T, s store.Store, run store.Run) {
+	t.Helper()
+	ok, err := store.ReserveRun[linear.Issue, github.PullRequest](
+		t.Context(), s,
+		func(store.Snapshot[linear.Issue, github.PullRequest]) (
+			store.Run, bool, error,
+		) {
+			return run, true, nil
+		},
+	)
+	if err != nil || !ok {
+		t.Fatalf("insertRunningRow: ok=%v err=%v", ok, err)
+	}
+	if run.PID > 0 {
+		if err := s.RecordRunProcess(t.Context(), run.ID, store.ProcessIdentity{
+			PID: run.PID, SessionID: run.SessionID, ProcStart: run.ProcStart,
+			StartedAt: run.StartedAt, DeadlineAt: run.DeadlineAt,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+type endedArtifacts struct {
+	runID, runDir, outDir, resultJSON string
+	exitCode                          int
+	endedAt                           time.Time
+}
+
+func writeEndedArtifacts(t *testing.T, a endedArtifacts) {
+	t.Helper()
+	for _, d := range []string{
+		a.runDir, filepath.Join(a.runDir, "checkout"),
+		filepath.Join(a.runDir, "tmp"), a.outDir,
+	} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rawEnd, err := json.Marshal(agy.EndedRecord{
+		RunID: a.runID, ExitCode: a.exitCode, EndedAt: a.endedAt,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for dst, body := range map[string]string{
+		filepath.Join(a.outDir, agy.EndedFile): string(rawEnd),
+		filepath.Join(a.outDir, agy.OutFile): `{"conversation_id":"conv-1",` +
+			`"status":"SUCCESS","response":"done"}`,
+		filepath.Join(a.runDir, "result.json"): a.resultJSON,
+	} {
+		if err := os.WriteFile(dst, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestLifecyclePrepareLaunchAndSettle(t *testing.T) {
+	repo := setupLifecycleRepo(t, lifecycleConfig)
+	testutil.FakeProgram(t, "sandbox-exec", testutil.FakeSandboxExec)
+	testutil.FakeProgram(t, "nix", testutil.FakeNix)
+	testutil.FakeProgram(t, "agy", "#!/bin/sh\n"+
+		`run_dir=$(cd .. && pwd)`+"\n"+
+		`printf '%s' '`+validResultJSON()+`' > "$run_dir/result.json"`+"\n"+
+		`printf '{"conversation_id":"conv-live","status":"SUCCESS",`+
+		`"response":"ok"}\n'`+"\n")
+	fakeZK := filepath.Join(t.TempDir(), "zk")
+	if err := os.WriteFile(fakeZK, []byte("#!/bin/sh\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	home := t.TempDir()
+	s := openTestStore(t, home)
+	t1 := time.Date(2026, 12, 27, 9, 0, 0, 0, time.UTC)
+	pull := makePullRequest(t, 1, "feat[SPA-10]: full flow", repo.head1, t1, false)
+	iss := linear.Issue{
+		ID: "i1", Identifier: "SPA-10", Title: "Full flow",
+		Description: "## Acceptance criteria\n\n- **AC1:** works.\n",
+	}
+	seedLifecycleStore(t, s, lifecycleSeed{
+		mainSHA: repo.mainSHA, blobID: repo.blobID, cfgText: lifecycleConfig,
+		issues: []linear.Issue{iss}, pulls: []github.PullRequest{pull},
+	})
+
+	var logBuf bytes.Buffer
+	wake := make(chan struct{}, 1)
+	w := NewWorker(
+		s, home, fakeZK, slog.New(slog.NewTextHandler(&logBuf, nil)), wake,
+	)
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- w.Run(ctx) }()
+
+	deadline := time.Now().Add(15 * time.Second)
+	var runs []store.Run
+	for time.Now().Before(deadline) {
+		var err error
+		runs, err = store.ReadRuns(t.Context(), s, "o/r", 1)
+		if err == nil && len(runs) == 1 && runs[0].State == store.RunPosting {
+			break
+		}
+		<-time.After(15 * time.Millisecond)
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatalf("Run: %v\nlog:\n%s", err, logBuf.String())
+	}
+	if len(runs) != 1 || runs[0].State != store.RunPosting ||
+		runs[0].Verdict != "nothing must change" ||
+		runs[0].Conversation != "conv-live" ||
+		!strings.Contains(runs[0].ResultJSON, "AC1") {
+		st, _ := store.ReadState(t.Context(), s)
+		t.Fatalf("settled run = %+v\nreviews = %+v\nlog:\n%s",
+			runs, st.Reviews, logBuf.String())
+	}
+	// Run cache cleaned; private logs preserved.
+	runDir := filepath.Dir(runs[0].WorktreePath)
+	if _, err := os.Lstat(runDir); !os.IsNotExist(err) {
+		t.Errorf("run cache not cleaned: %v", err)
+	}
+	outPath := filepath.Join(runs[0].OutputPath, agy.OutFile)
+	if _, err := os.Stat(outPath); err != nil {
+		t.Errorf("private out.json missing: %v", err)
+	}
+}
+
+func TestLifecyclePrepareErrorsAndReserveConflicts(t *testing.T) {
+	repo := setupLifecycleRepo(t, lifecycleConfig)
+	testutil.FakeProgram(t, "sandbox-exec", testutil.FakeSandboxExec)
+	testutil.FakeProgram(t, "nix", testutil.FakeNix)
+	fakeZK := filepath.Join(t.TempDir(), "zk")
+	if err := os.WriteFile(fakeZK, []byte("#!/bin/sh\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	home := t.TempDir()
+	s := openTestStore(t, home)
+	t1 := time.Date(2026, 12, 27, 9, 0, 0, 0, time.UTC)
+	pull := makePullRequest(t, 1, "feat[SPA-0]: prep", repo.head1, t1, false)
+	seedLifecycleStore(t, s, lifecycleSeed{
+		mainSHA: repo.mainSHA, blobID: repo.blobID, cfgText: lifecycleConfig,
+		pulls: []github.PullRequest{pull},
+	})
+
+	var logBuf bytes.Buffer
+	log := slog.New(slog.NewTextHandler(&logBuf, nil))
+	alloc := Allocation{
+		Kind: AllocateStart, Repository: "o/r", Number: 1, Key: "o/r#1",
+		Role: assemblepullrequest.StepReview, Round: 1,
+		Input:  assemblepullrequest.Input{Head: repo.head1},
+		Vendor: "gemini", Model: "gemini-4-neon-xhigh",
+		Path: assemblepullrequest.ScopeFull,
+	}
+
+	// Missing agy on PATH fails prepareRun.
+	emptyBin := t.TempDir()
+	origPath := os.Getenv("PATH")
+	t.Setenv("PATH", emptyBin)
+	w := NewWorker(s, home, fakeZK, log, make(chan struct{}, 1))
+	if _, prepErr, dbErr := w.prepareRun(t.Context(), alloc); dbErr != nil ||
+		prepErr == nil {
+		t.Fatalf("missing agy: prepErr=%v dbErr=%v", prepErr, dbErr)
+	}
+	t.Setenv("PATH", origPath)
+	testutil.FakeProgram(t, "agy", "#!/bin/sh\n")
+
+	// verifySnapMain error cases: missing pull request, bad JSON, missing blob.
+	if _, _, err := verifySnapMain(
+		store.PullRequestSnapshot[linear.Issue, github.PullRequest]{}, "o/r",
+	); err == nil {
+		t.Error("verifySnapMain missing pull succeeded")
+	}
+	badJSONSnap := store.PullRequestSnapshot[linear.Issue, github.PullRequest]{
+		Found: true,
+		State: store.State{
+			GitHub: store.Look{Main: map[string]json.RawMessage{
+				"o/r": json.RawMessage(`"bad"`),
+			}},
+		},
+	}
+	if _, _, err := verifySnapMain(badJSONSnap, "o/r"); err == nil {
+		t.Error("verifySnapMain bad JSON succeeded")
+	}
+	noBlobSnap := store.PullRequestSnapshot[linear.Issue, github.PullRequest]{
+		Found: true,
+		State: store.State{
+			GitHub: store.Look{Main: map[string]json.RawMessage{
+				"o/r": json.RawMessage(`{"sha":"abc"}`),
+			}},
+		},
+	}
+	if _, _, err := verifySnapMain(noBlobSnap, "o/r"); err == nil {
+		t.Error("verifySnapMain missing blob succeeded")
+	}
+
+	// fetchPinnedRepo error cases: open error, fetch error, mismatched blob.
+	if _, _, _, _, err := fetchPinnedRepo(
+		t.Context(), "/dev/null/impossible", "o/r",
+		github.RepositoryMain{SHA: repo.mainSHA, SettingsBlobID: repo.blobID},
+		repo.head1,
+	); err == nil {
+		t.Error("fetchPinnedRepo bad root succeeded")
+	}
+	if _, _, _, _, err := fetchPinnedRepo(
+		t.Context(), filepath.Join(home, "Library", "Caches", "zk", "repositories"),
+		"o/r",
+		github.RepositoryMain{SHA: repo.mainSHA, SettingsBlobID: repo.blobID},
+		strings.Repeat("f", 40),
+	); err == nil {
+		t.Error("fetchPinnedRepo bad head succeeded")
+	}
+	if _, _, _, _, err := fetchPinnedRepo(
+		t.Context(), filepath.Join(home, "Library", "Caches", "zk", "repositories"),
+		"o/r",
+		github.RepositoryMain{SHA: repo.mainSHA, SettingsBlobID: "wrong-blob"},
+		repo.head1,
+	); err == nil {
+		t.Error("fetchPinnedRepo mismatched blob succeeded")
+	}
+
+	// PrepareRun error paths: missing pull hits verifySnapMain, relative home
+	// (with valid diffs root) hits SetupWorkspace, bad role hits
+	// buildPreparedEnv (and cleans up).
+	missingAlloc := alloc
+	missingAlloc.Number = 99
+	if _, prepErr, dbErr := w.prepareRun(
+		t.Context(), missingAlloc,
+	); dbErr != nil || prepErr == nil {
+		t.Fatalf("missing pull prepareRun: prepErr=%v dbErr=%v", prepErr, dbErr)
+	}
+	wRel := NewWorker(s, "rel-home", fakeZK, log, make(chan struct{}, 1))
+	wRel.diffs = w.diffs
+	if _, prepErr, dbErr := wRel.prepareRun(t.Context(), alloc); dbErr != nil ||
+		prepErr == nil {
+		t.Fatalf("rel home: prepErr=%v dbErr=%v", prepErr, dbErr)
+	}
+	badRole := alloc
+	badRole.Role = "unknown"
+	if _, prepErr, dbErr := w.prepareRun(t.Context(), badRole); dbErr != nil ||
+		prepErr == nil {
+		t.Fatalf("bad role: prepErr=%v dbErr=%v", prepErr, dbErr)
+	}
+
+	// buildPreparedEnv errors: AddWorktree failure and WriteMaterialFiles failure.
+	prep, prepErr, dbErr := w.prepareRun(t.Context(), alloc)
+	if prepErr != nil || dbErr != nil {
+		t.Fatalf("valid prepareRun: prepErr=%v dbErr=%v", prepErr, dbErr)
+	}
+	w.discardRunCache(t.Context(), "o/r", prep.paths)
+	// Test buildPreparedEnv when checkout already exists (AddWorktree fails)
+	// and when material dir is missing (WriteMaterialFiles fails).
+	cp, pinnedMain, comp, patch, err := fetchPinnedRepo(
+		t.Context(), w.diffs.root, "o/r",
+		github.RepositoryMain{SHA: repo.mainSHA, SettingsBlobID: repo.blobID},
+		repo.head1,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	badWTPaths, err := runner.SetupWorkspace(home, "run-badwt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = os.WriteFile(badWTPaths.CheckoutDir, []byte("x"), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.buildPreparedEnv(t.Context(), prepEnv{
+		agyBin: prep.inv.Program, runID: "run-badwt", paths: badWTPaths,
+		alloc: alloc, cp: cp, pinnedMain: pinnedMain, comp: comp, patch: patch,
+	}); err == nil {
+		t.Error("buildPreparedEnv with file at checkout succeeded")
+	}
+	w.discardRunCache(t.Context(), "o/r", badWTPaths)
+
+	badMatPaths, err := runner.SetupWorkspace(home, "run-badmat")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(badMatPaths.MaterialDir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.buildPreparedEnv(t.Context(), prepEnv{
+		agyBin: prep.inv.Program, runID: "run-badmat", paths: badMatPaths,
+		alloc: alloc, cp: cp, pinnedMain: pinnedMain, comp: comp, patch: patch,
+	}); err == nil {
+		t.Error("buildPreparedEnv without material dir succeeded")
+	}
+	w.discardRunCache(t.Context(), "o/r", badMatPaths)
+
+	// reserveRun rejection on mismatched mainSHA and on allocation mismatch
+	// (no diff cached -> Allocate returns Need instead of Start).
+	now := time.Now().UTC().Round(0)
+	badMainPrep := prep
+	badMainPrep.mainSHA = "other"
+	if ok, err := w.reserveRun(
+		t.Context(), badMainPrep, 2, now, now.Add(time.Hour),
+	); err != nil || ok {
+		t.Fatalf("reserveRun wrong main: ok=%v err=%v", ok, err)
+	}
+	if ok, err := w.reserveRun(
+		t.Context(), prep, 2, now, now.Add(time.Hour),
+	); err != nil || ok {
+		t.Fatalf("reserveRun uncached diff: ok=%v err=%v", ok, err)
+	}
+	// prepareAndStart discards cache cleanly when reserveRun rejects.
+	if launched, pErr, dErr := w.prepareAndStart(
+		t.Context(), alloc, 2,
+	); launched || pErr != nil || dErr != nil {
+		t.Fatalf("prepareAndStart rejected reserve: %v %v %v",
+			launched, pErr, dErr)
+	}
+}
+
+func TestLifecycleLaunchErrorsAndExpandFetcher(t *testing.T) {
+	home := t.TempDir()
+	s := openTestStore(t, home)
+	w := NewWorker(
+		s, home, "/bin/sh", slog.New(slog.NewTextHandler(io.Discard, nil)),
+		make(chan struct{}, 1),
+	)
+	now := time.Now().UTC().Round(0)
+	paths, err := runner.SetupWorkspace(home, "run-launch-err")
+	if err != nil {
+		t.Fatal(err)
+	}
+	insertRunningRow(t, s, store.Run{
+		ID: "run-launch-err", Repository: "o/r", Number: 1,
+		Role: assemblepullrequest.StepReview, Round: 1, Vendor: "gemini",
+		Model: "m", HeadSHA: "h1", MainSHA: "m1", FormVersion: 1,
+		State: store.RunRunning, WorktreePath: paths.CheckoutDir,
+		OutputPath: paths.OutputDir, Marker: "mk1",
+		StartedAt: now, DeadlineAt: now.Add(time.Hour),
+	})
+	badPrep := preparedRun{
+		runID: "run-launch-err", alloc: Allocation{Repository: "o/r"},
+		paths: paths, inv: agy.Invocation{Program: "/nonexistent/agy"},
+	}
+	if launched, err := w.launchReserved(
+		t.Context(), badPrep, now, now.Add(time.Hour),
+	); err != nil || launched {
+		t.Fatalf("launchReserved launch err = %v, %v", launched, err)
+	}
+	got, ok, err := store.ReadRun(t.Context(), s, "run-launch-err")
+	if err != nil || !ok || got.State != store.RunFailed {
+		t.Fatalf("failed launch run = %+v, ok=%v, err=%v", got, ok, err)
+	}
+
+	// launchReserved when RecordRunProcess fails (unknown run ID) aborts session.
+	prog := filepath.Join(t.TempDir(), "ok-agy")
+	if err := os.WriteFile(prog, []byte("#!/bin/sh\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	paths2, err := runner.SetupWorkspace(home, "run-rec-err")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{paths2.SettingsPath, paths2.FormPath} {
+		if err := os.WriteFile(p, []byte("{}"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	recErrPrep := preparedRun{
+		runID: "run-not-in-db", alloc: Allocation{Repository: "o/r"},
+		paths: paths2,
+		inv: agy.Invocation{
+			Program: prog, Model: "m", Workspace: paths2.WorkspaceDir,
+			SettingsFile: paths2.SettingsPath, SchemaFile: paths2.FormPath,
+			Prompt: "hi", Home: home,
+		},
+	}
+	if launched, err := w.launchReserved(
+		t.Context(), recErrPrep, now, now.Add(time.Hour),
+	); err == nil || launched {
+		t.Fatalf("launchReserved RecordRunProcess err = %v, %v", launched, err)
+	}
+
+	// expandWithFetcher fetch error and depth limit.
+	baseInst := InstructionInput{
+		Role: assemblepullrequest.StepReview, Repository: "o/r", Number: 1,
+		Round: 1, Reviewer: "Gemini", HeadSHA: "a", MainSHA: "b",
+		CheckoutDir: "/c", MaterialDir: "/m", ScratchDir: "/s",
+		ResultFile: "/r", FormVersion: form.Version,
+	}
+	fetchErr := errors.New("git show failed")
+	if _, err := expandWithFetcher(baseInst, func(string) ([]byte, error) {
+		return nil, fetchErr
+	}); !errors.Is(err, fetchErr) {
+		t.Fatalf("expandWithFetcher fetchErr = %v", err)
+	}
+	hop := 0
+	if _, err := expandWithFetcher(baseInst, func(p string) ([]byte, error) {
+		hop++
+		if p == SheetReview {
+			return []byte("H\n---\n[Include: n](n1.md)\n"), nil
+		}
+		return fmt.Appendf(nil, "[Include: n](n%d.md)\n", hop+1), nil
+	}); err == nil || !strings.Contains(err.Error(), "depth limit") {
+		t.Fatalf("expandWithFetcher depth limit = %v", err)
+	}
+	// fallbackFormSpec for security review.
+	secSpec := fallbackFormSpec(store.Run{
+		Role: assemblepullrequest.StepSecurityReview, Vendor: "gemini", Round: 2,
+	})
+	if secSpec.Form != form.SecurityReview || secSpec.Version != form.Version {
+		t.Fatalf("fallbackFormSpec security = %+v", secSpec)
+	}
+}
+
+func TestLifecycleSettleCancelOrphanAndConfig(t *testing.T) {
+	home := t.TempDir()
+	s := openTestStore(t, home)
+	t0 := time.Date(2026, 12, 27, 10, 0, 0, 0, time.UTC)
+	mainSHA, headSHA := strings.Repeat("a", 40), strings.Repeat("b", 40)
+	pull := makePullRequest(t, 1, "feat[SPA-10]: settle", headSHA, t0, false)
+	iss := linear.Issue{
+		ID: "i1", Identifier: "SPA-10", Title: "Settle",
+		Description: "## Acceptance criteria\n\n- **AC1:** one.\n",
+	}
+	seedLifecycleStore(t, s, lifecycleSeed{
+		mainSHA: mainSHA, blobID: "b1", cfgText: lifecycleConfig,
+		issues: []linear.Issue{iss}, pulls: []github.PullRequest{pull},
+	})
+	w := NewWorker(
+		s, home, "", slog.New(slog.NewTextHandler(io.Discard, nil)),
+		make(chan struct{}, 1),
+	)
+
+	// Invalid local config.toml pauses new starts (readMaxConcurrent == 0).
+	cfgPath := runner.LocalConfigPath(home)
+	if err := os.MkdirAll(filepath.Dir(cfgPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(
+		cfgPath, []byte("[reviews]\nmax_concurrent = 0\n"), 0o600,
+	); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.readMaxConcurrent(); got != 0 {
+		t.Fatalf("invalid config readMaxConcurrent = %d", got)
+	}
+	if err := os.WriteFile(
+		cfgPath, []byte("[reviews]\nmax_concurrent = 2\n"), 0o600,
+	); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.readMaxConcurrent(); got != 2 {
+		t.Fatalf("valid config readMaxConcurrent = %d", got)
+	}
+
+	// Settle: posting run is skipped; timely finished run transitions to
+	// posting; cancelled run (head changed) preserves late raw result bytes.
+	insertRunningRow(t, s, store.Run{
+		ID: "run-already-posting", Repository: "o/r", Number: 1,
+		Role: assemblepullrequest.StepReview, Round: 1, Vendor: "gemini",
+		Model: "m", HeadSHA: headSHA, MainSHA: mainSHA, FormVersion: 1,
+		State: store.RunRunning, Marker: "m-post", StartedAt: t0,
+	})
+	if err := s.TransitionRun(t.Context(), store.RunTransition{
+		ID: "run-already-posting", FromState: store.RunRunning,
+		ToState: store.RunPosting, EndedAt: t0.Add(time.Minute),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	pathsCancel := runner.MakePaths(home, "run-cancel")
+	writeEndedArtifacts(t, endedArtifacts{
+		runID: "run-cancel", runDir: pathsCancel.RunDir,
+		outDir: pathsCancel.OutputDir, endedAt: t0.Add(time.Minute),
+		resultJSON: validResultNoCriteriaJSON(),
+	})
+	insertRunningRow(t, s, store.Run{
+		ID: "run-cancel", Repository: "o/r", Number: 1,
+		Role: assemblepullrequest.StepReview, Round: 1, Vendor: "gemini",
+		Model: "m", HeadSHA: strings.Repeat("c", 40), MainSHA: mainSHA,
+		FormVersion: 1, State: store.RunRunning,
+		WorktreePath: pathsCancel.CheckoutDir, OutputPath: pathsCancel.OutputDir,
+		Marker: "m-cancel", StartedAt: t0, DeadlineAt: t0.Add(time.Hour),
+	})
+	if live, _, err := w.settleRunning(t.Context()); err != nil || live != 0 {
+		t.Fatalf("settleRunning(cancel): live=%d err=%v", live, err)
+	}
+	cancelled, _, err := store.ReadRun(t.Context(), s, "run-cancel")
+	if err != nil || cancelled.State != store.RunCancelled ||
+		!strings.Contains(cancelled.ResultJSON, "nothing must change") {
+		t.Fatalf("cancelled run = %+v, %v", cancelled, err)
+	}
+
+	// runCancelled covers: unchanged, criteria changed, ended (closed).
+	critRun := store.Run{
+		Repository: "o/r", Number: 1, HeadSHA: headSHA,
+		Criteria: "## Acceptance criteria\n\n- **AC1:** one.",
+	}
+	if c, _, err := w.runCancelled(t.Context(), critRun); err != nil || c {
+		t.Fatalf("unchanged runCancelled = %v, %v", c, err)
+	}
+	critRun.Criteria = "old criteria"
+	if c, reason, err := w.runCancelled(t.Context(), critRun); err != nil ||
+		!c || !strings.Contains(reason, "criteria") {
+		t.Fatalf("criteria changed = %v %q %v", c, reason, err)
+	}
+	closedPull := pull
+	closedPull.State = "MERGED"
+	seedLifecycleStore(t, s, lifecycleSeed{
+		mainSHA: mainSHA, blobID: "b1", cfgText: lifecycleConfig,
+		pulls: []github.PullRequest{closedPull},
+	})
+	if c, _, err := w.runCancelled(t.Context(), critRun); err != nil || !c {
+		t.Fatalf("merged runCancelled = %v, %v", c, err)
+	}
+
+	// finalizeRun handles ErrRunState cleanly and cleanup failure retains slot.
+	if live, _, err := w.finalizeRun(
+		t.Context(), store.Run{ID: "run-cancel"}, runner.Observation{},
+		runner.EndedDecision{Outcome: runner.EndFailed, EndedAt: t0},
+	); err != nil || live {
+		t.Fatalf("finalizeRun ErrRunState = live:%v err:%v", live, err)
+	}
+	symRun := filepath.Join(runner.RunsRoot(home), "run-sym-fail")
+	if err := os.MkdirAll(runner.RunsRoot(home), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(t.TempDir(), symRun); err != nil {
+		t.Fatal(err)
+	}
+	if live, due, err := w.finalizeRun(
+		t.Context(), store.Run{
+			ID: "run-sym-fail", WorktreePath: filepath.Join(symRun, "checkout"),
+		}, runner.Observation{}, runner.EndedDecision{Outcome: runner.EndFailed},
+	); err != nil || !live || due.IsZero() {
+		t.Fatalf("finalizeRun cleanup fail = live:%v due:%v err:%v",
+			live, due, err)
+	}
+	_ = os.Remove(symRun)
+
+	// reconcileOrphanCache keeps live dirs, removes orphans, logs bad dirs.
+	livePaths, err := runner.SetupWorkspace(home, "run-still-live")
+	if err != nil {
+		t.Fatal(err)
+	}
+	orphanPaths, err := runner.SetupWorkspace(home, "run-orphan")
+	if err != nil {
+		t.Fatal(err)
+	}
+	insertRunningRow(t, s, store.Run{
+		ID: "run-still-live", Repository: "o/r", Number: 1,
+		Role: assemblepullrequest.StepReview, Round: 1, Vendor: "gemini",
+		Model: "m", HeadSHA: headSHA, MainSHA: mainSHA, FormVersion: 1,
+		State: store.RunRunning, WorktreePath: livePaths.CheckoutDir,
+		OutputPath: livePaths.OutputDir, Marker: "m-live",
+		StartedAt: t0, DeadlineAt: t0.Add(time.Hour),
+	})
+	if err := w.reconcileOrphanCache(t.Context()); err != nil {
+		t.Fatalf("reconcileOrphanCache: %v", err)
+	}
+	if _, err := os.Stat(livePaths.RunDir); err != nil {
+		t.Errorf("live run dir removed: %v", err)
+	}
+	if _, err := os.Lstat(orphanPaths.RunDir); !os.IsNotExist(err) {
+		t.Errorf("orphan run dir still exists: %v", err)
+	}
+}
+
+func TestLifecycleSynctestDeadlinesBackoffAndErrors(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		now := time.Now().UTC().Round(0)
+		// boundByDeadline: zero returns parent; past deadline cancels child only.
+		c0, cancel0 := boundByDeadline(t.Context(), time.Time{})
+		defer cancel0()
+		if c0 != t.Context() {
+			t.Fatal("zero deadline created child ctx")
+		}
+		c1, cancel1 := boundByDeadline(t.Context(), now.Add(time.Second))
+		defer cancel1()
+		<-time.After(time.Second)
+		synctest.Wait()
+		if c1.Err() == nil || t.Context().Err() != nil {
+			t.Fatalf("deadline ctx=%v parent=%v", c1.Err(), t.Context().Err())
+		}
+
+		// applyPrepBackoff blocks during 5m window, expires cleanly at due.
+		pk := prepKey{"o/r", "m1", "h1", assemblepullrequest.StepReview}
+		fails := map[prepKey]prepFailure{
+			pk: {reason: "prep broke", due: now.Add(diffRetryDelay)},
+		}
+		facts := assemblepullrequest.Facts{
+			Repository: "o/r", MainSHA: "m1", HeadSHA: "h1",
+		}
+		baseDec := assemblepullrequest.Decision{
+			HasInput: true,
+			Actions: []workflow.Action{
+				{Kind: workflow.ActionStart, Step: assemblepullrequest.StepReview},
+				{Kind: workflow.ActionWait, Step: assemblepullrequest.StepSecurityReview},
+			},
+		}
+		blocked := applyPrepBackoff(now, facts, baseDec, fails)
+		if blocked.Actions[0].Kind != workflow.ActionWait ||
+			blocked.Actions[0].Reason != "prep broke" {
+			t.Fatalf("active backoff = %+v", blocked.Actions)
+		}
+		unblocked := applyPrepBackoff(
+			now.Add(diffRetryDelay), facts, baseDec, fails,
+		)
+		if unblocked.Actions[0].Kind != workflow.ActionStart || len(fails) != 0 {
+			t.Fatalf("expired backoff = %+v fails=%+v", unblocked.Actions, fails)
+		}
+	})
+
+	// Error paths: acquireForCandidate/startAllocated deadline interruption,
+	// missing pull request, bad store / unreadable cache root, live watch.
+	repo := setupLifecycleRepo(t, lifecycleConfig)
+	home := t.TempDir()
+	s := openTestStore(t, home)
+	t1 := time.Date(2026, 12, 27, 9, 0, 0, 0, time.UTC)
+	pull := makePullRequest(t, 1, "feat[SPA-0]: dead", repo.head1, t1, false)
+	seedLifecycleStore(t, s, lifecycleSeed{
+		mainSHA: repo.mainSHA, blobID: repo.blobID, cfgText: lifecycleConfig,
+		pulls: []github.PullRequest{pull},
+	})
+	w := NewWorker(
+		s, home, "/bin/sh", slog.New(slog.NewTextHandler(io.Discard, nil)),
+		make(chan struct{}, 1),
+	)
+	past := time.Now().UTC().Add(-time.Second)
+	if inter, err := w.acquireForCandidate(
+		t.Context(), Allocation{Repository: "o/r", Number: 1, Key: "o/r#1"}, past,
+	); err != nil || !inter {
+		t.Fatalf("deadline-interrupted acquireForCandidate = %v, %v", inter, err)
+	}
+	if _, ok := w.diffs.failures["o/r#1"]; ok {
+		t.Error("deadline-interrupted fetch recorded 5m backoff")
+	}
+	if inter, err := w.acquireForCandidate(
+		t.Context(), Allocation{Repository: "o/r", Number: 99, Key: "o/r#99"},
+		time.Time{},
+	); err != nil || inter {
+		t.Fatalf("missing pull acquireForCandidate = %v, %v", inter, err)
+	}
+	if started, inter, err := w.startAllocated(
+		t.Context(), Allocation{
+			Kind: AllocateStart, Repository: "o/r", Number: 1, Key: "o/r#1",
+			Role: assemblepullrequest.StepReview, Round: 1,
+			Input: assemblepullrequest.Input{Head: repo.head1},
+		}, 2, past,
+	); err != nil || started || !inter {
+		t.Fatalf("deadline-interrupted startAllocated = %v %v %v",
+			started, inter, err)
+	}
+
+	// cleanupRun errors when git copy cannot open; discardRunCache logs it.
+	wBadRoot := NewWorker(
+		s, home, "", slog.New(slog.NewTextHandler(io.Discard, nil)),
+		make(chan struct{}, 1),
+	)
+	wBadRoot.diffs = newDiffCache("/dev/null/bad-root")
+	wBadRoot.discardRunCache(t.Context(), "o/r", runner.MakePaths(home, "r-x"))
+}
+
+func TestLifecycleLiveWatchAndErrorBranches(t *testing.T) {
+	repo := setupLifecycleRepo(t, lifecycleConfig)
+	testutil.FakeProgram(t, "sandbox-exec", testutil.FakeSandboxExec)
+	testutil.FakeProgram(t, "nix", testutil.FakeNix)
+
+	// 1. Live running session watched within 1h deadline, then procErr on
+	// cancelled StopRun past deadline, and releaseSession error on double call.
+	home := t.TempDir()
+	s := openTestStore(t, home)
+	t0 := time.Date(2026, 12, 27, 10, 0, 0, 0, time.UTC)
+	pull1 := makePullRequest(t, 1, "feat[SPA-0]: one", repo.head1, t0, false)
+	pull2 := makePullRequest(
+		t, 2, "feat[SPA-0]: two", repo.head2, t0.Add(time.Minute), false,
+	)
+	seedLifecycleStore(t, s, lifecycleSeed{
+		mainSHA: repo.mainSHA, blobID: repo.blobID, cfgText: lifecycleConfig,
+		pulls: []github.PullRequest{pull2, pull1},
+	})
+	w := NewWorker(
+		s, home, "/bin/sh", slog.New(slog.NewTextHandler(io.Discard, nil)),
+		make(chan struct{}, 1),
+	)
+
+	// Start a TERM-ignoring fake agy process and record it as a live running row.
+	gateFile := filepath.Join(t.TempDir(), "release-live")
+	readyFile := filepath.Join(t.TempDir(), "ready-live")
+	prog := filepath.Join(t.TempDir(), "sleep-agy")
+	script := "#!/bin/sh\ntrap '' TERM\n: > '" + readyFile + "'\n" +
+		"while [ ! -f '" + gateFile + "' ]; do :; done\n"
+	if err := os.WriteFile(prog, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	paths, err := runner.SetupWorkspace(home, "run-watch")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{paths.SettingsPath, paths.FormPath} {
+		if err := os.WriteFile(p, []byte("{}"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pending, err := runner.Launch(t.Context(), agy.Invocation{
+		Program: prog, Model: "m", Workspace: paths.WorkspaceDir,
+		SettingsFile: paths.SettingsPath, SchemaFile: paths.FormPath,
+		Prompt: "p", Home: home,
+	}, "run-watch", paths.OutputDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = os.WriteFile(gateFile, []byte("go"), 0o600)
+		_, _ = runner.StopRun(context.Background(), pending.Identity)
+		<-pending.Done()
+	})
+	w.releaseSession("run-watch", pending)
+	// Second release logs warning cleanly.
+	w.releaseSession("run-watch", pending)
+	for range 200 {
+		if _, err := os.Stat(readyFile); err == nil {
+			break
+		}
+		<-time.After(5 * time.Millisecond)
+	}
+	now := time.Now().UTC().Round(0)
+	liveRow := store.Run{
+		ID: "run-watch", Repository: "o/r", Number: 1,
+		Role: assemblepullrequest.StepReview, Round: 1, Vendor: "gemini",
+		Model: "m", HeadSHA: repo.head1, MainSHA: repo.mainSHA, FormVersion: 1,
+		State: store.RunRunning, WorktreePath: paths.CheckoutDir,
+		OutputPath: paths.OutputDir, PID: pending.Identity.PID,
+		SessionID: pending.Identity.SessionID,
+		ProcStart: pending.Identity.StartTime, Marker: "m-watch",
+		StartedAt: now, DeadlineAt: now.Add(time.Hour),
+	}
+	insertRunningRow(t, s, liveRow)
+	// Write max_concurrent = 1 so sweep hits live >= maxLiveRuns AND live > 0.
+	cfgPath := runner.LocalConfigPath(home)
+	if err := os.MkdirAll(filepath.Dir(cfgPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(
+		cfgPath, []byte("[reviews]\nmax_concurrent = 1\n"), 0o600,
+	); err != nil {
+		t.Fatal(err)
+	}
+	due, err := w.sweep(t.Context())
+	if err != nil || due.IsZero() {
+		t.Fatalf("live watch sweep: due=%v err=%v", due, err)
+	}
+	// Expired deadline with short timeout fails StopRun -> procErr path.
+	expiredRow := liveRow
+	expiredRow.DeadlineAt = now.Add(-time.Second)
+	shortCtx, shortCancel := context.WithTimeout(t.Context(), 120*time.Millisecond)
+	defer shortCancel()
+	if live, recheck, err := w.settleOneRun(shortCtx, expiredRow); err != nil ||
+		!live || recheck.IsZero() {
+		t.Fatalf("procErr settleOneRun: live=%v recheck=%v err=%v",
+			live, recheck, err)
+	}
+
+	// 2. evaluateSnapshot with 2 pull requests, existing run, and corrupt main.
+	st, err := store.ReadState(t.Context(), s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap := store.Snapshot[linear.Issue, github.PullRequest]{
+		State:        st,
+		PullRequests: []github.PullRequest{pull2, pull1},
+		Runs:         []store.Run{liveRow},
+	}
+	if cands, err := w.evaluateSnapshot(snap, now); err != nil || len(cands) != 2 {
+		t.Fatalf("evaluateSnapshot(2 pulls): len=%d err=%v", len(cands), err)
+	}
+	// ReserveRun error when a second followed repo has corrupt main JSON.
+	if err := s.Follow(t.Context(), "o/bad", []store.Followed{
+		{Repository: "o/bad", Project: "p1", Name: "bad"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	badOther := makePullRequest(t, 1, "feat[SPA-0]: x", repo.head1, t0, false)
+	badOther.Repository.NameWithOwner = "o/bad"
+	rawBadOther, err := json.Marshal(badOther)
+	if err != nil {
+		t.Fatal(err)
+	}
+	execSQL(t, home,
+		`insert into pull_requests values ('o/bad', 1, '', '`+
+			strings.ReplaceAll(string(rawBadOther), "'", "''")+`')`,
+		`update state set value = json_set(value, '$.main."o/bad"', 'bad') `+
+			`where name = 'github'`)
+	if _, err := w.reserveRun(t.Context(), preparedRun{
+		mainSHA: repo.mainSHA, settingsBlob: repo.blobID,
+		alloc: Allocation{Repository: "o/r"},
+	}, 2, now, now.Add(time.Hour)); err == nil {
+		t.Error("reserveRun corrupt second repo succeeded")
+	}
+}
+
+func TestLifecycleRemainingErrorPaths(t *testing.T) {
+	// Repo without AGENTS.md covers BaseFile("AGENTS.md") error path.
+	testutil.ClearRepoEnv(t)
+	testutil.FakeProgram(t, "sandbox-exec", testutil.FakeSandboxExec)
+	testutil.FakeProgram(t, "nix", testutil.FakeNix)
+	testutil.FakeProgram(t, "agy", "#!/bin/sh\n")
+	fakeZK := filepath.Join(t.TempDir(), "zk")
+	if err := os.WriteFile(fakeZK, []byte("#!/bin/sh\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	repo := setupLifecycleRepo(t, lifecycleConfig)
+	// Commit a main without AGENTS.md by creating a second bare repo.
+	noAgentsHome := t.TempDir()
+	sNo := openTestStore(t, noAgentsHome)
+	t0 := time.Date(2026, 12, 27, 10, 0, 0, 0, time.UTC)
+	pull := makePullRequest(t, 1, "feat[SPA-0]: no-agents", repo.head1, t0, false)
+	seedLifecycleStore(t, sNo, lifecycleSeed{
+		mainSHA: repo.mainSHA, blobID: "wrong-blob", cfgText: lifecycleConfig,
+		pulls: []github.PullRequest{pull},
+	})
+	wNo := NewWorker(
+		sNo, noAgentsHome, fakeZK,
+		slog.New(slog.NewTextHandler(io.Discard, nil)), make(chan struct{}, 1),
+	)
+	alloc := Allocation{
+		Kind: AllocateStart, Repository: "o/r", Number: 1, Key: "o/r#1",
+		Role: assemblepullrequest.StepReview, Round: 1,
+		Input:  assemblepullrequest.Input{Head: repo.head1},
+		Vendor: "gemini", Model: "gemini-4-neon-xhigh",
+		Path: assemblepullrequest.ScopeFull,
+	}
+	// Wrong blob fails fetchPinnedRepo inside prepareRun.
+	if _, pErr, dErr := wNo.prepareRun(t.Context(), alloc); dErr != nil ||
+		pErr == nil {
+		t.Fatalf("wrong blob prepareRun: pErr=%v dErr=%v", pErr, dErr)
+	}
+	// allocateLoop interrupted on startAllocated when liveDue already elapsed.
+	if err := wNo.diffs.acquire(t.Context(), diffTarget{
+		"o/r#1", "o/r", repo.mainSHA, repo.head1,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, inter, err := wNo.allocateLoop(
+		t.Context(), 2, 0, time.Now().UTC().Add(-time.Second),
+	); err != nil || !inter {
+		t.Fatalf("allocateLoop startAllocated interrupted = %v, %v", inter, err)
+	}
+
+	// acquireForCandidate with empty main SHA returns false, nil.
+	execSQL(t, noAgentsHome,
+		`update state set value = json_set(value, '$.main', json('{}')) `+
+			`where name = 'github'`)
+	if inter, err := wNo.acquireForCandidate(
+		t.Context(), alloc, time.Time{},
+	); err != nil || inter {
+		t.Fatalf("empty main acquireForCandidate = %v, %v", inter, err)
+	}
+	// Corrupt main triggers runCancelled buildFacts error.
+	execSQL(t, noAgentsHome,
+		`update state set value = `+
+			`json_set(value, '$.main', json('{"o/r":"bad"}')) `+
+			`where name = 'github'`)
+	if _, _, err := wNo.runCancelled(
+		t.Context(), store.Run{Repository: "o/r", Number: 1},
+	); err == nil {
+		t.Error("corrupt main runCancelled succeeded")
+	}
+
+	// reconcileOrphanCache with stored failed orphan + bad repo cleanup error,
+	// and unreadable RunsRoot error.
+	orpHome := t.TempDir()
+	sOrp := openTestStore(t, orpHome)
+	orpPaths, err := runner.SetupWorkspace(orpHome, "run-stored-orphan")
+	if err != nil {
+		t.Fatal(err)
+	}
+	insertRunningRow(t, sOrp, store.Run{
+		ID: "run-stored-orphan", Repository: "o/r", Number: 1,
+		Role: assemblepullrequest.StepReview, Round: 1, Vendor: "gemini",
+		Model: "m", HeadSHA: repo.head1, MainSHA: repo.mainSHA, FormVersion: 1,
+		State: store.RunRunning, WorktreePath: orpPaths.CheckoutDir,
+		OutputPath: orpPaths.OutputDir, Marker: "m-orp",
+		StartedAt: t0, DeadlineAt: t0.Add(time.Hour),
+	})
+	if err := sOrp.TransitionRun(t.Context(), store.RunTransition{
+		ID: "run-stored-orphan", FromState: store.RunRunning,
+		ToState: store.RunFailed, EndedAt: t0.Add(time.Minute),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	wOrp := NewWorker(
+		sOrp, orpHome, fakeZK, slog.New(slog.NewTextHandler(io.Discard, nil)),
+		make(chan struct{}, 1),
+	)
+	wOrp.diffs = newDiffCache("/dev/null/bad-root")
+	if err := wOrp.reconcileOrphanCache(t.Context()); err != nil {
+		t.Fatalf("reconcileOrphanCache stored orphan: %v", err)
+	}
+	// Unreadable RunsRoot logs warning cleanly.
+	if err := os.Chmod(runner.RunsRoot(orpHome), 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(runner.RunsRoot(orpHome), 0o700) })
+	if err := wOrp.reconcileOrphanCache(t.Context()); err != nil {
+		t.Fatalf("reconcileOrphanCache unreadable root: %v", err)
+	}
+
+	// DB table drop error paths: dropped pull_requests and dropped runs.
+	testLifecycleDBDropErrors(t, repo, fakeZK, alloc)
+}
+
+func testLifecycleDBDropErrors(
+	t *testing.T, repo lifecycleRepo, fakeZK string, alloc Allocation,
+) {
+	t.Helper()
+	t0 := time.Date(2026, 12, 27, 10, 0, 0, 0, time.UTC)
+
+	// 1. Dropped pull_requests hits prepareRun, settleRunning/settleOneRun,
+	// runCancelled, and startAllocated/allocateLoop DB error paths.
+	h1 := t.TempDir()
+	s1 := openTestStore(t, h1)
+	insertRunningRow(t, s1, store.Run{
+		ID: "run-db-err", Repository: "o/r", Number: 1,
+		Role: assemblepullrequest.StepReview, Round: 1, Vendor: "gemini",
+		Model: "m", HeadSHA: repo.head1, MainSHA: repo.mainSHA, FormVersion: 1,
+		State: store.RunRunning, Marker: "m-db", StartedAt: t0,
+		DeadlineAt: t0.Add(time.Hour),
+	})
+	execSQL(t, h1, `drop table pull_requests`)
+	w1 := NewWorker(
+		s1, h1, fakeZK, slog.New(slog.NewTextHandler(io.Discard, nil)),
+		make(chan struct{}, 1),
+	)
+	if _, _, dbErr := w1.prepareRun(t.Context(), alloc); dbErr == nil {
+		t.Error("prepareRun dropped pull_requests succeeded")
+	}
+	if _, _, err := w1.startAllocated(
+		t.Context(), alloc, 2, time.Time{},
+	); err == nil {
+		t.Error("startAllocated dropped pull_requests succeeded")
+	}
+	if _, _, err := w1.settleRunning(t.Context()); err == nil {
+		t.Error("settleRunning dropped pull_requests succeeded")
+	}
+
+	// 2. Dropped runs hits sweep->reconcileOrphanCache, evaluatePullRequest,
+	// and finalizeRun DB error paths.
+	h2 := t.TempDir()
+	s2 := openTestStore(t, h2)
+	pull := makePullRequest(t, 1, "feat[SPA-0]: x", repo.head1, t0, false)
+	seedLifecycleStore(t, s2, lifecycleSeed{
+		mainSHA: repo.mainSHA, blobID: repo.blobID, cfgText: lifecycleConfig,
+		pulls: []github.PullRequest{pull},
+	})
+	execSQL(t, h2, `drop table runs`)
+	w2 := NewWorker(
+		s2, h2, fakeZK, slog.New(slog.NewTextHandler(io.Discard, nil)),
+		make(chan struct{}, 1),
+	)
+	if _, err := w2.sweep(t.Context()); err == nil {
+		t.Error("sweep dropped runs succeeded")
+	}
+	if _, _, _, _, err := w2.evaluatePullRequest(
+		t.Context(), "o/r", 1, store.ReviewDecision{},
+	); err == nil {
+		t.Error("evaluatePullRequest dropped runs succeeded")
+	}
+	if _, _, err := w2.finalizeRun(
+		t.Context(), store.Run{ID: "x"}, runner.Observation{},
+		runner.EndedDecision{Outcome: runner.EndFailed, EndedAt: t0},
+	); err == nil {
+		t.Error("finalizeRun dropped runs succeeded")
+	}
+
+	// 3. allocateLoop error on acquireForCandidate (canceled ctx) and
+	// startAllocated (corrupt second repo in reserveRun), plus repo with no
+	// AGENTS.md.
+	testAllocateLoopErrorsAndNoAgents(t, fakeZK)
+}
+
+func testAllocateLoopErrorsAndNoAgents(t *testing.T, fakeZK string) {
+	t.Helper()
+	t0 := time.Date(2026, 12, 27, 10, 0, 0, 0, time.UTC)
+
+	// Build bare repo WITHOUT AGENTS.md to hit BaseFile("AGENTS.md") error.
+	work := t.TempDir()
+	src := filepath.Join(work, "src")
+	remotes := filepath.Join(work, "remotes")
+	bare := filepath.Join(remotes, "o", "noagents.git")
+	if err := os.MkdirAll(filepath.Dir(bare), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	runGit := func(dir string, args ...string) string {
+		t.Helper()
+		cmd := exec.CommandContext(t.Context(), "git", args...)
+		cmd.Dir = dir
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	runGit(work, "init", "-q", "-b", "main", src)
+	for rel, body := range map[string]string{
+		"a.go":                  "package a\n",
+		".zhongkui/config.toml": lifecycleConfig,
+		"docs/workflow/5a-review-a-pull-request.md": "H\n---\n" +
+			"Review {PR} r{ROUND} ({REVIEWER}).\n",
+	} {
+		dst := filepath.Join(src, rel)
+		if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(dst, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runGit(src, "add", ".")
+	runGit(src, "commit", "-q", "-m", "main")
+	mainSHA := runGit(src, "rev-parse", "HEAD")
+	blobID := runGit(src, "rev-parse", mainSHA+":.zhongkui/config.toml")
+	runGit(src, "checkout", "-q", "-b", "b1")
+	if err := os.WriteFile(
+		filepath.Join(src, "a.go"), []byte("package a // 1\n"), 0o600,
+	); err != nil {
+		t.Fatal(err)
+	}
+	runGit(src, "add", ".")
+	runGit(src, "commit", "-q", "-m", "b1")
+	headSHA := runGit(src, "rev-parse", "HEAD")
+	runGit(src, "checkout", "-q", "main")
+	runGit(work, "clone", "-q", "--bare", src, bare)
+
+	realGit, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	testutil.FakeProgram(t, "git", "#!/bin/sh\n"+
+		`root="`+remotes+`"`+"\n"+
+		`real="`+realGit+`"`+"\n"+
+		`first=1`+"\n"+
+		`for arg in "$@"; do`+"\n"+
+		`  if [ "$first" = 1 ]; then set --; first=0; fi`+"\n"+
+		`  case "$arg" in`+"\n"+
+		`  https://github.com/*) arg="$root/${arg#https://github.com/}" ;;`+
+		"\n"+
+		`  esac`+"\n"+
+		`  set -- "$@" "$arg"`+"\n"+
+		`done`+"\n"+
+		`exec "$real" "$@"`+"\n")
+
+	home := t.TempDir()
+	s := openTestStore(t, home)
+	followed := []store.Followed{
+		{Repository: "o/noagents", Project: "p1", Name: "one"},
+	}
+	rawMain, err := json.Marshal(github.RepositoryMain{
+		SHA: mainSHA, SettingsStatus: github.SettingsPresent,
+		SettingsText: lifecycleConfig, SettingsBlobID: blobID,
+		RulesStatus:    github.RulesKnown,
+		RequiredChecks: []github.RequiredCheck{{Name: "Lint", AppID: 15}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := makePullRequest(t, 1, "feat[SPA-0]: no-agents", headSHA, t0, false)
+	p.Repository.NameWithOwner = "o/noagents"
+	now := time.Now().UTC().Round(0)
+	if err := errors.Join(
+		s.Started(t.Context(), store.Service{PID: 1, Version: "v1", Started: now}),
+		s.Follow(t.Context(), "o/noagents", followed),
+		s.KeepLook(t.Context(), store.Linear, store.Look{
+			Service: now, Following: followed, Asked: now, Answered: now,
+		}),
+		s.KeepLook(t.Context(), store.GitHub, store.Look{
+			Service: now, Following: followed, Asked: now, Answered: now,
+			Main: map[string]json.RawMessage{"o/noagents": rawMain},
+		}, store.PullRequestAnswer([]store.PullRequest{{
+			Repository: "o/noagents", Number: 1, Answer: p,
+		}})),
+	); err != nil {
+		t.Fatal(err)
+	}
+	w := NewWorker(
+		s, home, fakeZK, slog.New(slog.NewTextHandler(io.Discard, nil)),
+		make(chan struct{}, 1),
+	)
+	prep, pErr, dErr := w.prepareRun(t.Context(), Allocation{
+		Kind: AllocateStart, Repository: "o/noagents", Number: 1,
+		Key: "o/noagents#1", Role: assemblepullrequest.StepReview, Round: 1,
+		Input:  assemblepullrequest.Input{Head: headSHA},
+		Vendor: "gemini", Model: "gemini-4-neon-xhigh",
+		Path: assemblepullrequest.ScopeFull,
+	})
+	if pErr != nil || dErr != nil {
+		t.Fatalf("no-agents prepareRun: pErr=%v dErr=%v", pErr, dErr)
+	}
+	w.discardRunCache(t.Context(), "o/noagents", prep.paths)
+
+	// Trigger allocateLoop acquireForCandidate error by canceling ctx during
+	// fetch.
+	fetchFlag := filepath.Join(t.TempDir(), "in-fetch")
+	realGitFetch, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	testutil.FakeProgram(t, "git", "#!/bin/sh\n"+
+		`case "$*" in *fetch*) : > "`+fetchFlag+`"; while :; do :; done ;; esac`+"\n"+
+		`exec "`+realGitFetch+`" "$@"`+"\n")
+	cctx, ccancel := context.WithCancel(t.Context())
+	fetchDone := make(chan struct{})
+	go func() {
+		defer close(fetchDone)
+		for {
+			if _, err := os.Stat(fetchFlag); err == nil {
+				ccancel()
+				return
+			}
+			<-time.After(2 * time.Millisecond)
+		}
+	}()
+	if _, _, _, _, err := w.allocateLoop(cctx, 2, 0, time.Time{}); err == nil {
+		t.Error("canceled allocateLoop(need) succeeded")
+	}
+	<-fetchDone
+	// Restore normal rewriting fake git for the worktree drop test below.
+	testutil.FakeProgram(t, "git", "#!/bin/sh\n"+
+		`root="`+remotes+`"`+"\n"+
+		`real="`+realGit+`"`+"\n"+
+		`first=1`+"\n"+
+		`for arg in "$@"; do`+"\n"+
+		`  if [ "$first" = 1 ]; then set --; first=0; fi`+"\n"+
+		`  case "$arg" in`+"\n"+
+		`  https://github.com/*) arg="$root/${arg#https://github.com/}" ;;`+"\n"+
+		`  esac`+"\n"+
+		`  set -- "$@" "$arg"`+"\n"+
+		`done`+"\n"+
+		`exec "$real" "$@"`+"\n")
+	// Pre-populate diff and trigger startAllocated DB error via dropped
+	// runs inside ReserveRun? Drop runs only when prepareRun succeeds ->
+	// use a second pull request with corrupt main JSON so evaluateSnapshot
+	// fails inside ReserveRun!
+	if err := w.diffs.acquire(t.Context(), diffTarget{
+		"o/noagents#1", "o/noagents", mainSHA, headSHA,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// Run allocateLoop with a hook that drops runs while prepareRun executes.
+	dropDone := make(chan struct{})
+	realGit2, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dropFlag := filepath.Join(t.TempDir(), "hit-worktree")
+	testutil.FakeProgram(t, "git", "#!/bin/sh\n"+
+		`case "$*" in *worktree\ add*) : > "`+dropFlag+`" ;; esac`+"\n"+
+		`exec "`+realGit2+`" "$@"`+"\n")
+	go func() {
+		defer close(dropDone)
+		for {
+			if _, err := os.Stat(dropFlag); err == nil {
+				execSQL(t, home, `drop table runs`)
+				return
+			}
+			<-time.After(2 * time.Millisecond)
+		}
+	}()
+	if _, _, _, _, err := w.allocateLoop(
+		t.Context(), 2, 0, time.Time{},
+	); err == nil {
+		t.Error("allocateLoop startAllocated DB error succeeded")
+	}
+	<-dropDone
+}

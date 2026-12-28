@@ -78,7 +78,7 @@ func main() {
 		}),
 		Daemon: daemon.New(daemon.Options{
 			Linear: linearClient, GitHub: github.NewForService(githubURL),
-			Version: info.Main.Version, Home: home,
+			Version: info.Main.Version, Home: home, Program: program,
 		}),
 	})
 	stop()

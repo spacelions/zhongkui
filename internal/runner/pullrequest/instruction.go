@@ -264,3 +264,27 @@ func singleLineNonEmpty(s string) bool {
 			return r == '\n' || r == '\r' || unicode.Is(unicode.Cc, r)
 		})
 }
+
+const maxIncludeHops = 32
+
+func expandWithFetcher(
+	in InstructionInput, fetch func(string) ([]byte, error),
+) (string, error) {
+	if in.Files == nil {
+		in.Files = map[string]string{}
+	}
+	for range maxIncludeHops {
+		text, missing, err := ExpandInstruction(in)
+		if err != nil || len(missing) == 0 {
+			return text, err
+		}
+		for _, p := range missing {
+			data, err := fetch(p)
+			if err != nil {
+				return "", err
+			}
+			in.Files[p] = string(data)
+		}
+	}
+	return "", errors.New("workflow include expansion exceeded depth limit")
+}

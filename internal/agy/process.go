@@ -52,10 +52,36 @@ func IsAlive(id ProcessIdentity) (bool, error) {
 		p.SID == id.SessionID, err
 }
 
+// SameBoot reports whether startTime belongs to the machine's current boot.
+func SameBoot(startTime string) (bool, error) {
+	return sameBoot(startTime)
+}
+
 // Stop terminates only the verified review session, process group, and
-// identifiable descendants matching id (10s SIGTERM, then 10s SIGKILL).
+// identifiable descendants matching id (10s SIGTERM, then 10s SIGKILL). Runs
+// whose start time predates the current boot are never signalled.
 func Stop(ctx context.Context, id ProcessIdentity) (StopResult, error) {
-	return stopWithBudgets(ctx, id, graceTimeout, killTimeout, listProcesses)
+	return stopChecked(
+		ctx, id, graceTimeout, killTimeout, sameBoot, listProcesses,
+	)
+}
+
+func stopChecked(
+	ctx context.Context, id ProcessIdentity, grace, killWait time.Duration,
+	checkBoot func(string) (bool, error),
+	list func() ([]processInfo, error),
+) (StopResult, error) {
+	if id.PID <= 1 || id.SessionID <= 1 || id.StartTime == "" {
+		return StopResult{Stopped: true}, nil
+	}
+	same, err := checkBoot(id.StartTime)
+	if err != nil {
+		return StopResult{}, err
+	}
+	if !same {
+		return StopResult{Stopped: true}, nil
+	}
+	return stopWithBudgets(ctx, id, grace, killWait, list)
 }
 
 func stopWithBudgets(

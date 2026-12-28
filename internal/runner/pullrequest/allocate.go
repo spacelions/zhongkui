@@ -8,6 +8,7 @@ package pullrequest
 import (
 	"cmp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -16,6 +17,9 @@ import (
 	"github.com/spacelions/zhongkui/internal/assemble/issue"
 	assemblepullrequest "github.com/spacelions/zhongkui/internal/assemble/pullrequest"
 	"github.com/spacelions/zhongkui/internal/check/form"
+	"github.com/spacelions/zhongkui/internal/github"
+	"github.com/spacelions/zhongkui/internal/runner"
+	"github.com/spacelions/zhongkui/internal/store"
 	"github.com/spacelions/zhongkui/internal/workflow"
 )
 
@@ -222,4 +226,62 @@ func filterManualRounds(rounds []int, currentRound int) []int {
 		}
 	}
 	return out
+}
+
+func sameAllocation(a, b Allocation) bool {
+	return a.Kind == AllocateStart && a.Key == b.Key && a.Role == b.Role &&
+		a.Round == b.Round && a.Input == b.Input && a.Vendor == b.Vendor &&
+		a.Model == b.Model && a.Path == b.Path
+}
+
+func fallbackFormSpec(run store.Run) form.Spec {
+	formName := form.Review
+	if run.Role == assemblepullrequest.StepSecurityReview {
+		formName = form.SecurityReview
+	}
+	return form.Spec{
+		Form: formName, Version: cmp.Or(run.FormVersion, form.Version),
+		Reviewer: ReviewerDisplayName(run.Vendor), Round: run.Round,
+	}
+}
+
+func linkedIdentifier(p github.PullRequest) string {
+	ref := assemblepullrequest.ExtractIssueID(p.Title)
+	if ref.Kind != assemblepullrequest.IssueFound {
+		return ""
+	}
+	return ref.Identifier
+}
+
+func pullRequestKey(repo string, number int) string {
+	return strings.ToLower(repo) + "#" + strconv.Itoa(number)
+}
+
+func buildInstructionInput(
+	alloc Allocation, mainSHA, title string,
+	hasSecurityRules bool, paths runner.Paths,
+) InstructionInput {
+	var unverified []string
+	if !alloc.Criteria.HasIssue {
+		unverified = append(unverified,
+			"no linked Linear issue; behavior acceptance criteria not verified")
+	}
+	if !hasSecurityRules {
+		unverified = append(unverified,
+			"mechanical security scan rules are not configured on main yet")
+	}
+	return InstructionInput{
+		Role: alloc.Role, Path: alloc.Path, Repository: alloc.Repository,
+		Number: alloc.Number, Round: alloc.Round,
+		Reviewer: ReviewerDisplayName(alloc.Vendor),
+		HeadSHA:  alloc.Input.Head, MainSHA: mainSHA,
+		IssueIdentifier: assemblepullrequest.ExtractIssueID(title).Identifier,
+		Criteria:        alloc.Criteria,
+		OpenFindings:    alloc.Rounds.OpenFindings[alloc.Role],
+		ManualRounds:    alloc.Rounds.ManualRounds[alloc.Role],
+		Unverified:      unverified,
+		CheckoutDir:     paths.CheckoutDir, MaterialDir: paths.MaterialDir,
+		ScratchDir: paths.ScratchDir, ResultFile: paths.ResultPath,
+		FormVersion: form.Version,
+	}
 }

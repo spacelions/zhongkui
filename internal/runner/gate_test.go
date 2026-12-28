@@ -266,11 +266,12 @@ func TestGateCommandsTasksAndHandIn(t *testing.T) {
 		return string(b)
 	}
 
-	realTaskID := "2920f524-360d-48a3-a75b-2c177428cd4c/task-1669"
+	realConvID := "2920f524-360d-48a3-a75b-2c177428cd4c"
+	realTaskID := realConvID + "/task-1669"
 	for name, in := range map[string]string{
 		"list":      taskJSON("list", "", "conv-1"),
 		"plain id":  taskJSON("status", "task-1", "conv-1"),
-		"scoped id": taskJSON("status", realTaskID, "conv-1"),
+		"scoped id": taskJSON("status", realTaskID, realConvID),
 	} {
 		if got, err := runGate(t, f.policyPath, in); err != nil ||
 			got != `{"decision":"allow"}` {
@@ -280,7 +281,7 @@ func TestGateCommandsTasksAndHandIn(t *testing.T) {
 
 	badTaskIDs := []string{
 		"/a", "a/", "a//b", "a/b/c", ".", "..", "./a", "a/..",
-		"a b", "a/b c", "a\nb", "a\x00b",
+		"a b", "a/b c", "a\nb", "a\x00b", realTaskID,
 	}
 	for _, id := range badTaskIDs {
 		in := taskJSON("status", id, "conv-1")

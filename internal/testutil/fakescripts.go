@@ -75,3 +75,14 @@ if [ -n "$LINT_STDERR" ]; then
 fi
 exit "$LINT_CODE"
 `
+
+// FakeSandboxExec stands in for macOS's sandbox-exec in normal unit and e2e
+// tests so both macOS and Linux CI exercise try.sh without invoking Seatbelt.
+const FakeSandboxExec = `#!/bin/sh
+if [ "$#" -lt 3 ] || [ "$1" != "-f" ]; then
+	echo "fake sandbox-exec: unexpected arguments: $*" >&2
+	exit 99
+fi
+shift 2
+exec "$@"
+`
