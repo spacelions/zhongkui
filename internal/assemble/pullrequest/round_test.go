@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/spacelions/zhongkui/internal/github"
+
 	"github.com/spacelions/zhongkui/internal/check/form"
 )
 
@@ -95,45 +97,45 @@ func TestReconcileRoundsManualReceiptsAndSharedNumbers(t *testing.T) {
 			Marker: "m4-s",
 		},
 	}
-	reviews := []SubmittedReview{
+	reviews := []github.Review{
 		{
-			ID: "gh1", ViewerDidAuthor: true, State: "COMMENTED",
-			CommitOID: "c1", URL: "https://gh/r4p",
+			ID: "gh1", Ours: true, State: "COMMENTED",
+			Commit: "c1", URL: "https://gh/r4p",
 			Body: "**Round 4 review (Gemini)**\n" +
 				form.ReceiptMarkerPrefix + "m4-p -->",
 		},
 		{
-			ID: "gh2", ViewerDidAuthor: true, State: "COMMENTED",
-			CommitOID: "c1", URL: "https://gh/r4s",
+			ID: "gh2", Ours: true, State: "COMMENTED",
+			Commit: "c1", URL: "https://gh/r4s",
 			Body: "**Round 4 security review (Gemini)**\n" +
 				form.ReceiptMarkerPrefix + "m4-s -->",
 		},
 		{
-			ID: "gh-m2", ViewerDidAuthor: true, State: "COMMENTED",
-			CommitOID: "c0", URL: "https://gh/m2",
+			ID: "gh-m2", Ours: true, State: "COMMENTED",
+			Commit: "c0", URL: "https://gh/m2",
 			Body: "**Round 2 review (Gemini)**\nManual round",
 		},
 		{
-			ID: "gh-m2s", ViewerDidAuthor: true, State: "APPROVED",
-			CommitOID: "c0", URL: "https://gh/m2s",
+			ID: "gh-m2s", Ours: true, State: "APPROVED",
+			Commit: "c0", URL: "https://gh/m2s",
 			Body: "**Round 2 security review (Gemini)**\nManual sec",
 		},
 		{
-			ID: "gh-m1", ViewerDidAuthor: true, State: "COMMENTED",
-			CommitOID: "c0", URL: "https://gh/m1",
+			ID: "gh-m1", Ours: true, State: "COMMENTED",
+			Commit: "c0", URL: "https://gh/m1",
 			Body: "**Round 1 review (Gemini)**\nEarlier manual",
 		},
 		{
-			ID: "gh-other", ViewerDidAuthor: false, State: "COMMENTED",
-			CommitOID: "c0", Body: "**Round 9 review (Other)**\nIgnored",
+			ID: "gh-other", Ours: false, State: "COMMENTED",
+			Commit: "c0", Body: "**Round 9 review (Other)**\nIgnored",
 		},
 		{
-			ID: "gh-draft", ViewerDidAuthor: true, State: "PENDING",
-			CommitOID: "c0", Body: "**Round 8 review (Gemini)**\nDraft",
+			ID: "gh-draft", Ours: false, State: "PENDING",
+			Commit: "c0", Body: "**Round 8 review (Gemini)**\nDraft",
 		},
 		{
-			ID: "gh-plain", ViewerDidAuthor: true, State: "COMMENTED",
-			CommitOID: "c0", Body: "Plain comment without heading",
+			ID: "gh-plain", Ours: true, State: "COMMENTED",
+			Commit: "c0", Body: "Plain comment without heading",
 		},
 	}
 
@@ -196,8 +198,8 @@ func TestReconcileRoundsProvisionalRetryFailureAndCancellation(t *testing.T) {
 		t.Fatalf("retry provisional = %+v, want round 2", plan)
 	}
 
-	manualTook2 := []SubmittedReview{{
-		ID: "m2", ViewerDidAuthor: true, State: "COMMENTED",
+	manualTook2 := []github.Review{{
+		ID: "m2", Ours: true, State: "COMMENTED",
 		Body: "**Round 2 review (Gemini)**\nHand re-check",
 	}}
 	plan = ReconcileRounds(c2, retrying, manualTook2)
@@ -224,9 +226,9 @@ func TestReconcileRoundsProvisionalRetryFailureAndCancellation(t *testing.T) {
 		ID: "post-1", Role: StepReview, Round: 2, Input: c2,
 		State: ReviewPosting, Marker: "mk-wrong",
 	}}
-	wrongCommitRev := []SubmittedReview{{
-		ID: "gh-wrong", ViewerDidAuthor: true, State: "COMMENTED",
-		CommitOID: "c1", URL: "https://gh/wrong",
+	wrongCommitRev := []github.Review{{
+		ID: "gh-wrong", Ours: true, State: "COMMENTED",
+		Commit: "c1", URL: "https://gh/wrong",
 		Body: "**Round 2 review (Gemini)**\n" +
 			form.ReceiptMarkerPrefix + "mk-wrong -->",
 	}}
@@ -271,8 +273,8 @@ func TestReconcileRoundsOpenFindingsChronologicalAndManualBoundary(
 			},
 		},
 	}
-	manualReviews := []SubmittedReview{{
-		ID: "m3", ViewerDidAuthor: true, State: "COMMENTED",
+	manualReviews := []github.Review{{
+		ID: "m3", Ours: true, State: "COMMENTED",
 		Body: "**Round 3 security review (Gemini)**\n**Nothing must change**",
 	}}
 

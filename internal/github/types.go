@@ -56,6 +56,10 @@ type PullRequest struct {
 	Reviews  []Review
 	// Commits holds the latest commit, with its checks.
 	Commits []Commit
+	// RequiredChecks says how each check that its repository's main branch
+	// requires stands on its latest commit; only the reads with main branches
+	// fill it.
+	RequiredChecks []RequiredCheckOutcome
 }
 
 // Key returns the name that zk knows the pull request by, owner/name#number in
@@ -95,7 +99,7 @@ type Review struct {
 	SubmittedAt time.Time
 	// Commit is the SHA that it reviewed, or "".
 	Commit string
-	// Ours is whether zk's account wrote it.
+	// Ours is whether zk's account submitted it: wrote it, and not as a draft.
 	Ours     bool
 	Comments []Comment
 }
@@ -140,6 +144,36 @@ type Check struct {
 	// URL is the check run's page or the status's target.
 	URL        string
 	DatabaseID int64
+}
+
+// CheckOutcome is how a check that main requires stands on a pull request's
+// latest commit, as GitHub reports it.
+type CheckOutcome string
+
+// The outcomes of a required check.
+const (
+	// CheckMissing: no run or status of it; CheckRunning: one is queued or
+	// running.
+	CheckMissing CheckOutcome = "missing"
+	CheckRunning CheckOutcome = "running"
+	// CheckPassed: the latest one passed; CheckFailed: it ended in FAILURE;
+	// CheckFinished: it ended otherwise, as Text says.
+	CheckPassed   CheckOutcome = "passed"
+	CheckFailed   CheckOutcome = "failed"
+	CheckFinished CheckOutcome = "finished"
+	// CheckUnclear: no one of them is clearly the latest.
+	CheckUnclear CheckOutcome = "unclear"
+)
+
+// RequiredCheckOutcome is how one check that main requires stands.
+type RequiredCheckOutcome struct {
+	Name    string
+	Outcome CheckOutcome
+	// Text is GitHub's outcome of the latest one, for CheckFinished.
+	Text string
+	// AllPassed and AllPassedOrFailed say, for CheckUnclear, whether every
+	// one passed, or every one passed or ended in FAILURE.
+	AllPassed, AllPassedOrFailed bool
 }
 
 // MainBranches is what zk knows of each followed repository's main branch,

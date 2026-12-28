@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/spacelions/zhongkui/internal/github"
+
 	"github.com/spacelions/zhongkui/internal/assemble"
 	"github.com/spacelions/zhongkui/internal/assemble/issue"
 	assemblepullrequest "github.com/spacelions/zhongkui/internal/assemble/pullrequest"
@@ -308,10 +310,10 @@ func TestBuildFormSpecForcePushForwardAndBack(t *testing.T) {
 		},
 	}
 	// A manual security review with heading Round 1 also exists on GitHub.
-	reviews := []assemblepullrequest.SubmittedReview{{
-		ID: "manual-1", State: "COMMENTED", ViewerDidAuthor: true,
-		CommitOID: c1.Head,
-		Body:      "**Round 1 security review (Gemini)**\n**Nothing must change**",
+	reviews := []github.Review{{
+		ID: "manual-1", State: "COMMENTED", Ours: true,
+		Commit: c1.Head,
+		Body:   "**Round 1 security review (Gemini)**\n**Nothing must change**",
 	}}
 
 	// Force-push back to c1: NextRound[security] reuses round 1 while open

@@ -7,9 +7,10 @@ package pullrequest
 
 import (
 	"cmp"
-	"slices"
 	"strings"
 	"time"
+
+	"github.com/spacelions/zhongkui/internal/github"
 
 	assemblepullrequest "github.com/spacelions/zhongkui/internal/assemble/pullrequest"
 	"github.com/spacelions/zhongkui/internal/check/form"
@@ -19,10 +20,6 @@ import (
 const PostRetryDelay = 5 * time.Minute
 
 const receiptTagSuffix = "-->"
-
-var submittedReviewStates = []string{
-	"APPROVED", "CHANGES_REQUESTED", "COMMENTED", "DISMISSED",
-}
 
 // PostAction is the pure publication decision for one posting run.
 type PostAction string
@@ -58,7 +55,7 @@ type PostInput struct {
 	CriteriaKnown   bool
 	CurrentCriteria string
 	ReviewsComplete bool
-	Reviews         []assemblepullrequest.SubmittedReview
+	Reviews         []github.Review
 }
 
 // PostDecision is the pure publication outcome returned by DecidePost.
@@ -180,16 +177,10 @@ func postStaleReason(in PostInput) (string, bool) {
 }
 
 func findReceiptLink(
-	reviews []assemblepullrequest.SubmittedReview, marker, headSHA string,
+	reviews []github.Review, marker, headSHA string,
 ) (string, bool) {
 	for _, rev := range reviews {
-		if !rev.ViewerDidAuthor ||
-			!slices.Contains(
-				submittedReviewStates, strings.ToUpper(rev.State),
-			) {
-			continue
-		}
-		if headSHA != "" && rev.CommitOID != headSHA {
+		if !rev.Ours || (headSHA != "" && rev.Commit != headSHA) {
 			continue
 		}
 		if got := assemblepullrequest.ExtractReceiptMarker(rev.Body); got == marker {

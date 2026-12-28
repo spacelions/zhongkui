@@ -48,8 +48,7 @@ func buildFacts(
 		facts.HeadSHA, facts.CreatedAt = p.Head, p.CreatedAt
 		facts.Fork = forkFact(p.Origin)
 		facts.TruncatedLists = p.CutShort
-		facts.CheckAttempts = buildAttempts(p)
-		facts.Reviews = buildReviews(p)
+		facts.Reviews, facts.RequiredChecks = p.Reviews, p.RequiredChecks
 		facts.Issue = buildLinkedIssue(p.Title, snap.Issues)
 	}
 	if branch := branches.Of(name); branch.SHA != "" {
@@ -168,62 +167,12 @@ func applyRules(facts *assemblepullrequest.Facts, branch github.MainBranch) {
 	switch branch.Rules {
 	case github.RulesKnown:
 		facts.Rules = assemble.Known
-		facts.RequiredChecks = make(
-			[]assemblepullrequest.RequiredCheck, len(branch.RequiredChecks),
-		)
-		for i, rc := range branch.RequiredChecks {
-			facts.RequiredChecks[i] = assemblepullrequest.RequiredCheck{
-				Name: rc.Name, AppID: rc.AppID,
-			}
-		}
 	case github.RulesTruncated:
 		facts.Rules, facts.RulesTruncated = assemble.Unavailable, true
 	default:
 		facts.Rules = assemble.Unavailable
 		facts.RulesReason = "required checks on main could not be read"
 	}
-}
-
-func buildAttempts(p github.PullRequest) []assemblepullrequest.Attempt {
-	if len(p.Commits) == 0 {
-		return nil
-	}
-	commit := p.Commits[len(p.Commits)-1]
-	if commit.Checks == nil ||
-		(commit.SHA != "" && p.Head != "" && commit.SHA != p.Head) {
-		return nil
-	}
-	out := make([]assemblepullrequest.Attempt, 0, len(commit.Checks))
-	for _, c := range commit.Checks {
-		switch {
-		case c.Name == "":
-		case c.Kind == github.CheckRun:
-			out = append(out, assemblepullrequest.Attempt{
-				Kind: assemblepullrequest.CheckRun, Name: c.Name,
-				AppID: c.AppID, Status: c.Status,
-				Conclusion: c.Conclusion, StartedAt: c.StartedAt,
-				CompletedAt: c.CompletedAt, CreatedAt: c.CreatedAt,
-				DatabaseID: c.DatabaseID,
-			})
-		default:
-			out = append(out, assemblepullrequest.Attempt{
-				Kind: assemblepullrequest.CheckStatus, Name: c.Name,
-				State: c.State, CreatedAt: c.CreatedAt,
-			})
-		}
-	}
-	return out
-}
-
-func buildReviews(p github.PullRequest) []assemblepullrequest.SubmittedReview {
-	out := make([]assemblepullrequest.SubmittedReview, 0, len(p.Reviews))
-	for _, r := range p.Reviews {
-		out = append(out, assemblepullrequest.SubmittedReview{
-			ID: r.ID, State: r.State, Body: r.Body,
-			CommitOID: r.Commit, URL: r.URL, ViewerDidAuthor: r.Ours,
-		})
-	}
-	return out
 }
 
 func buildLinkedIssue(

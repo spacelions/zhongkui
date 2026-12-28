@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/spacelions/zhongkui/internal/github"
+
 	"github.com/spacelions/zhongkui/internal/assemble"
 	"github.com/spacelions/zhongkui/internal/workflow"
 )
@@ -61,9 +63,9 @@ func baseFacts() Facts {
 			Presence: assemble.Known, Content: validSettingsTOML,
 		},
 		Rules: assemble.Known,
-		RequiredChecks: []RequiredCheck{
-			{Name: "Lint", AppID: 15368},
-			{Name: "Protected files", AppID: 6324361},
+		RequiredChecks: []github.RequiredCheckOutcome{
+			{Name: "Lint", Outcome: github.CheckMissing},
+			{Name: "Protected files", Outcome: github.CheckMissing},
 		},
 		Issue: LinkedIssueFact{
 			Presence:    assemble.Known,

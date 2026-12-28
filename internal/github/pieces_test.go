@@ -79,14 +79,16 @@ const stored = `{
   "comments": {"totalCount": 2, "nodes": [{
     "createdAt": "2026-01-03T00:00:00Z", "path": "a.go", "line": 4,
     "body": "Comment", "author": {"login": "bob"}, "url": "https://c"}]},
-  "reviews": {"totalCount": 1, "nodes": [{
+  "reviews": {"totalCount": 2, "nodes": [{
     "submittedAt": "2026-01-04T00:00:00Z", "state": "COMMENTED",
     "body": "Review", "author": {"login": "cy"}, "id": "R1",
     "url": "https://r", "commit": {"oid": "reviewed"},
     "viewerDidAuthor": true,
     "comments": {"totalCount": 1, "nodes": [{
       "createdAt": "2026-01-05T00:00:00Z", "path": "b.go", "line": 5,
-      "body": "Inline", "author": {"login": "cy"}, "url": "https://i"}]}}]},
+      "body": "Inline", "author": {"login": "cy"}, "url": "https://i"}]}}, {
+    "state": "PENDING", "body": "Draft", "author": {"login": "zk"},
+    "id": "R2", "viewerDidAuthor": true}]},
   "commits": {"nodes": [{"commit": {
     "oid": "head", "url": "https://h", "messageHeadline": "Headline",
     "committedDate": "2026-01-06T00:00:00Z",
@@ -228,7 +230,13 @@ func wantPullRequest() PullRequest {
 				Author: "cy", Body: "Inline", Path: "b.go", Line: &five,
 				URL: "https://i", CreatedAt: day(5),
 			}},
+		}, {
+			// A draft that zk's account wrote is not one it submitted.
+			ID: "R2", Author: "zk", State: "PENDING", Body: "Draft",
 		}},
+		RequiredChecks: []RequiredCheckOutcome{
+			{Name: "Tests", Outcome: CheckPassed},
+		},
 		Commits: []Commit{{
 			SHA: "head", URL: "https://h", Headline: "Headline",
 			CommittedAt: day(6), AuthorLogin: "ann", AuthorName: "Ann",
@@ -245,11 +253,18 @@ func wantPullRequest() PullRequest {
 	}
 }
 
+// checkedWhole are the fields that the tests compare whole, as some of
+// their fields are zero by meaning: a check that passed has no Text.
+var checkedWhole = map[string]bool{"PullRequest.RequiredChecks": true}
+
 // filled fails for each field of vs that is zero in all of them, looking
 // into every element of each list, so that a field that zk's words gain is
 // read too.
 func filled(t *testing.T, path string, vs ...reflect.Value) {
 	t.Helper()
+	if checkedWhole[path] {
+		return
+	}
 	var flat []reflect.Value
 	for _, v := range vs {
 		switch v.Kind() {

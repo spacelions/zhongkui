@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/spacelions/zhongkui/internal/github"
+
 	"github.com/spacelions/zhongkui/internal/assemble"
 	"github.com/spacelions/zhongkui/internal/check/form"
 	"github.com/spacelions/zhongkui/internal/config"
@@ -126,15 +128,9 @@ func TestDecideWorkflowEndToEnd(t *testing.T) {
 	now := time.Date(2026, 12, 27, 14, 0, 0, 0, time.UTC)
 	f := baseFacts()
 	f.Settings.Content = validSettingsWithScanTOML
-	f.CheckAttempts = []Attempt{
-		{
-			Kind: CheckRun, Name: "Lint", AppID: 15368,
-			Status: "COMPLETED", Conclusion: "SUCCESS", CompletedAt: now,
-		},
-		{
-			Kind: CheckRun, Name: "Protected files", AppID: 6324361,
-			Status: "COMPLETED", Conclusion: "FAILURE", CompletedAt: now,
-		},
+	f.RequiredChecks = []github.RequiredCheckOutcome{
+		{Name: "Lint", Outcome: github.CheckPassed},
+		{Name: "Protected files", Outcome: github.CheckFailed},
 	}
 
 	dec := Decide(now, f)
@@ -165,8 +161,8 @@ func TestDecideWorkflowEndToEnd(t *testing.T) {
 	}
 
 	ciFail := f
-	ciFail.CheckAttempts = slices.Clone(f.CheckAttempts)
-	ciFail.CheckAttempts[0].Conclusion = "FAILURE"
+	ciFail.RequiredChecks = slices.Clone(f.RequiredChecks)
+	ciFail.RequiredChecks[0].Outcome = github.CheckFailed
 	ciFail.Diff = DiffFact{Presence: assemble.Absent}
 	if d := Decide(now, ciFail); d.Actions[0].Kind != workflow.ActionWait ||
 		d.StepsReady || !strings.Contains(d.WaitReason, "Lint") {
@@ -224,9 +220,9 @@ func TestDecideWorkflowEndToEnd(t *testing.T) {
 		State: ReviewPosting, Marker: "mk1",
 		SecuritySignal: SignalYes, SecurityReason: "sensitive",
 	}}
-	reconcilePull.Reviews = []SubmittedReview{{
-		ID: "gh1", ViewerDidAuthor: true, State: "COMMENTED",
-		CommitOID: f.HeadSHA, URL: "https://gh/1",
+	reconcilePull.Reviews = []github.Review{{
+		ID: "gh1", Ours: true, State: "COMMENTED",
+		Commit: f.HeadSHA, URL: "https://gh/1",
 		Body: "**Round 1 review (Gemini)**\n" +
 			form.ReceiptMarkerPrefix + "mk1 -->",
 	}}
@@ -236,9 +232,9 @@ func TestDecideWorkflowEndToEnd(t *testing.T) {
 	}
 
 	forgedReceipt := reconcilePull
-	forgedReceipt.Reviews = []SubmittedReview{{
-		ID: "gh-other", ViewerDidAuthor: false, State: "COMMENTED",
-		CommitOID: f.HeadSHA, URL: "https://gh/other",
+	forgedReceipt.Reviews = []github.Review{{
+		ID: "gh-other", Ours: false, State: "COMMENTED",
+		Commit: f.HeadSHA, URL: "https://gh/other",
 		Body: "**Round 1 review (Gemini)**\n" +
 			form.ReceiptMarkerPrefix + "mk1 -->",
 	}}
@@ -250,9 +246,9 @@ func TestDecideWorkflowEndToEnd(t *testing.T) {
 	}
 
 	pendingReceipt := reconcilePull
-	pendingReceipt.Reviews = []SubmittedReview{{
-		ID: "gh-pending", ViewerDidAuthor: true, State: "PENDING",
-		CommitOID: f.HeadSHA, URL: "https://gh/pending",
+	pendingReceipt.Reviews = []github.Review{{
+		ID: "gh-pending", Ours: false, State: "PENDING",
+		Commit: f.HeadSHA, URL: "https://gh/pending",
 		Body: "**Round 1 review (Gemini)**\n" +
 			form.ReceiptMarkerPrefix + "mk1 -->",
 	}}
@@ -264,9 +260,9 @@ func TestDecideWorkflowEndToEnd(t *testing.T) {
 	}
 	pendingManual := f
 	pendingManual.Diff.ChangedFiles = []string{"internal/plain/a.go"}
-	pendingManual.Reviews = []SubmittedReview{{
-		ID: "gh-pending-manual", ViewerDidAuthor: true, State: "PENDING",
-		CommitOID: f.HeadSHA, URL: "https://gh/pm",
+	pendingManual.Reviews = []github.Review{{
+		ID: "gh-pending-manual", Ours: false, State: "PENDING",
+		Commit: f.HeadSHA, URL: "https://gh/pm",
 		Body: "**Round 3 review (Gemini)**\nDraft manual review",
 	}}
 	if d := Decide(now, pendingManual); d.Rounds.HighestCounted != 0 ||
@@ -370,15 +366,9 @@ func TestDecideEarlyExitsAndAsk(t *testing.T) {
 func TestDecideForcePushBackToEarlierInputFormAndSettlement(t *testing.T) {
 	t0 := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
 	f := baseFacts()
-	f.CheckAttempts = []Attempt{
-		{
-			Kind: CheckRun, Name: "Lint", AppID: 15368,
-			Status: "COMPLETED", Conclusion: "SUCCESS", CompletedAt: t0,
-		},
-		{
-			Kind: CheckRun, Name: "Protected files", AppID: 6324361,
-			Status: "COMPLETED", Conclusion: "SUCCESS", CompletedAt: t0,
-		},
+	f.RequiredChecks = []github.RequiredCheckOutcome{
+		{Name: "Lint", Outcome: github.CheckPassed},
+		{Name: "Protected files", Outcome: github.CheckPassed},
 	}
 	f.Diff = DiffFact{
 		Presence: assemble.Known, MainSHA: f.MainSHA, HeadSHA: f.HeadSHA,

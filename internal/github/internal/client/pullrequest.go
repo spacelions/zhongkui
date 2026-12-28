@@ -9,12 +9,19 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 
 	"github.com/spacelions/zhongkui/internal/httpapi"
 )
 
+// SubmittedStates are the states of a review that has been submitted; zk
+// asks GitHub for reviews in these states only.
+var SubmittedStates = []string{
+	"APPROVED", "CHANGES_REQUESTED", "COMMENTED", "DISMISSED",
+}
+
 // pullRequestFields is all that zk asks about a pull request.
-const pullRequestFields = `
+var pullRequestFields = `
 fragment pullRequest on PullRequest {
   id number title url body state isDraft updatedAt headRefOid
   isCrossRepository additions deletions changedFiles
@@ -32,7 +39,7 @@ fragment pullRequest on PullRequest {
     nodes { createdAt body author { login } id url }
   }
   reviews(last: 100,
-    states: [APPROVED, CHANGES_REQUESTED, COMMENTED, DISMISSED]) {
+    states: [` + strings.Join(SubmittedStates, ", ") + `]) {
     totalCount pageInfo { hasPreviousPage }
     nodes {
       submittedAt state body author { login } id url
@@ -72,7 +79,7 @@ fragment checks on StatusCheckRollup {
   }
 }`
 
-const byIDQuery = `query($ids: [ID!]!) {
+var byIDQuery = `query($ids: [ID!]!) {
   nodes(ids: $ids) { ...pullRequest }
 }` + pullRequestFields
 

@@ -4,6 +4,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/spacelions/zhongkui/internal/github"
+
 	assemblepullrequest "github.com/spacelions/zhongkui/internal/assemble/pullrequest"
 )
 
@@ -57,26 +59,26 @@ func TestDecidePostReconciliationAndPending(t *testing.T) {
 	// ignoring non-viewer, pending state, wrong head, or wrong marker.
 	in := basePostInput(t0)
 	in.PostSentAt = t0.Add(-time.Minute)
-	in.Reviews = []assemblepullrequest.SubmittedReview{
+	in.Reviews = []github.Review{
 		{
-			State: "COMMENTED", ViewerDidAuthor: false, CommitOID: "head-1",
+			State: "COMMENTED", Ours: false, Commit: "head-1",
 			Body: FormatReceiptBody("text", "marker-1"), URL: "https://wrong/1",
 		},
 		{
-			State: "PENDING", ViewerDidAuthor: true, CommitOID: "head-1",
+			State: "PENDING", Ours: false, Commit: "head-1",
 			Body: FormatReceiptBody("text", "marker-1"), URL: "https://wrong/2",
 		},
 		{
-			State: "COMMENTED", ViewerDidAuthor: true, CommitOID: "head-other",
+			State: "COMMENTED", Ours: true, Commit: "head-other",
 			Body: FormatReceiptBody("text", "marker-1"), URL: "https://wrong/3",
 		},
 		{
-			State: "COMMENTED", ViewerDidAuthor: true, CommitOID: "head-1",
+			State: "COMMENTED", Ours: true, Commit: "head-1",
 			Body: FormatReceiptBody("text", "marker-other"),
 			URL:  "https://wrong/4",
 		},
 		{
-			State: "COMMENTED", ViewerDidAuthor: true, CommitOID: "head-1",
+			State: "COMMENTED", Ours: true, Commit: "head-1",
 			Body: FormatReceiptBody("text", "marker-1"), URL: "https://ok/5",
 		},
 	}

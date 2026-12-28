@@ -15,6 +15,7 @@ import (
 	"github.com/spacelions/zhongkui/internal/assemble"
 	"github.com/spacelions/zhongkui/internal/assemble/issue"
 	"github.com/spacelions/zhongkui/internal/config"
+	"github.com/spacelions/zhongkui/internal/github"
 	"github.com/spacelions/zhongkui/internal/workflow"
 )
 
@@ -71,13 +72,15 @@ type Facts struct {
 	Fork                                                    assemble.Fact[bool]
 	Settings                                                SettingsFact
 	Rules                                                   assemble.Presence
-	RequiredChecks                                          []RequiredCheck
 	TruncatedLists                                          []string
-	CheckAttempts                                           []Attempt
 	Issue                                                   LinkedIssueFact
 	Diff                                                    DiffFact
-	Reviews                                                 []SubmittedReview
 	Runs                                                    []ReviewRun
+
+	// RequiredChecks says how each check that main requires stands, and
+	// Reviews are the pull request's, as the GitHub part hands them over.
+	RequiredChecks []github.RequiredCheckOutcome
+	Reviews        []github.Review
 }
 
 // FactsOutcome classifies pull request eligibility before expensive git
