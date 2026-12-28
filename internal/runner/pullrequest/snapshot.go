@@ -1,7 +1,10 @@
-// Package pullrequest watches the pull requests that zk stores and decides
-// what reviews each one needs. It turns stored GitHub, Linear and git facts
-// into review decisions and writes them back to zk's database; it never
-// starts an AI review or posts to GitHub on its own.
+// Package pullrequest is the pull request runner under internal/runner: it
+// watches the pull requests that zk stores, turns stored GitHub, Linear and
+// git facts into review decisions, and writes them back to zk's database.
+// It never starts an AI review or posts to GitHub on its own.
+//
+// snapshot.go translates stored pull request snapshots into the pure facts
+// evaluated by internal/assemble/pullrequest.
 package pullrequest
 
 import (

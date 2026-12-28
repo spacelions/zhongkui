@@ -1,10 +1,14 @@
+// Package runner holds domain-agnostic AI step execution mechanics, starting
+// with the per-step tool gate, shared by flows and cli's hidden gate command.
+// Domain-specific execution lives in subpackages such as
+// internal/runner/pullrequest.
+//
 // gate.go implements the hidden "zk dashboard gate" helper that agy's hook
 // calls on every reviewer tool request. It loads the run's fixed policy file
 // from outside the checkout, reads one bounded request from standard input,
 // checks any file paths on disk, asks the check rules for a decision, and
 // writes agy's JSON reply to standard output without opening the database.
-
-package daemon
+package runner
 
 import (
 	"bytes"
@@ -42,7 +46,7 @@ type GatePolicy struct {
 // Gate evaluates one bounded agy PreToolUse request from stdin against the
 // fixed run policy at policyPath and writes the JSON response to stdout. It
 // uses no database connection and fails closed if policy loading fails.
-func (Flow) Gate(
+func Gate(
 	ctx context.Context, policyPath string, stdin io.Reader, stdout io.Writer,
 ) error {
 	if err := ctx.Err(); err != nil {
