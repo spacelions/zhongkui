@@ -26,11 +26,11 @@ import (
 // optional cached diff into the pure facts evaluated by
 // internal/assemble/pullrequest.
 func buildFacts(
-	pullRequests github.PullRequestsQuery,
+	branches github.MainBranches,
 	snap store.PullRequestSnapshot[linear.Issue, github.PullRequest],
 	repo string, number int, runs []store.Run,
 	diff assemblepullrequest.DiffFact,
-) (assemblepullrequest.Facts, error) {
+) assemblepullrequest.Facts {
 	p := snap.PullRequest
 	name := cmp.Or(p.Repository, repo)
 	started := snap.State.Service.Started
@@ -38,8 +38,8 @@ func buildFacts(
 		Repository: name, Number: number,
 		Followed:   followsRepository(snap.State.Following, name),
 		Removed:    !snap.Found || p.State == "GONE",
-		GitHubLook: lookHealth(snap.State.GitHub, snap.State.Following, started),
-		LinearLook: lookHealth(snap.State.Linear, snap.State.Following, started),
+		GitHubPoll: pollHealth(snap.State.GitHub, snap.State.Following, started),
+		LinearPoll: pollHealth(snap.State.Linear, snap.State.Following, started),
 		Diff:       diff,
 		Runs:       toAssembleRuns(runs),
 	}
@@ -52,16 +52,12 @@ func buildFacts(
 		facts.Reviews = buildReviews(p)
 		facts.Issue = buildLinkedIssue(p.Title, snap.Issues)
 	}
-	mainMeta, ok, err := pullRequests.Main(snap.State.GitHub, name)
-	if err != nil {
-		return assemblepullrequest.Facts{}, err
+	if branch := branches.Of(name); branch.SHA != "" {
+		facts.MainSHA = branch.SHA
+		facts.Settings = settingsFact(branch)
+		applyRules(&facts, branch)
 	}
-	if ok && mainMeta.SHA != "" {
-		facts.MainSHA = mainMeta.SHA
-		facts.Settings = settingsFact(mainMeta)
-		applyRules(&facts, mainMeta)
-	}
-	return facts, nil
+	return facts
 }
 
 func toAssembleRuns(runs []store.Run) []assemblepullrequest.ReviewRun {
@@ -125,14 +121,14 @@ func followsRepository(following []store.Followed, repository string) bool {
 	})
 }
 
-func lookHealth(
-	look store.Look, following []store.Followed, started time.Time,
-) assemblepullrequest.LookHealth {
-	current := !started.IsZero() && look.Service.Equal(started) &&
-		look.Failure == "" && !look.Answered.IsZero() &&
-		slices.Equal(look.Following, following)
-	return assemblepullrequest.LookHealth{
-		Current: current, Failure: look.Failure, Until: look.Until,
+func pollHealth(
+	poll store.Poll, following []store.Followed, started time.Time,
+) assemblepullrequest.PollHealth {
+	current := !started.IsZero() && poll.Service.Equal(started) &&
+		poll.Failure == "" && !poll.Answered.IsZero() &&
+		slices.Equal(poll.Following, following)
+	return assemblepullrequest.PollHealth{
+		Current: current, Failure: poll.Failure, Until: poll.Until,
 	}
 }
 
@@ -146,12 +142,12 @@ func forkFact(origin github.Origin) assemble.Fact[bool] {
 }
 
 func settingsFact(
-	main github.Main,
+	branch github.MainBranch,
 ) assemblepullrequest.SettingsFact {
-	switch main.Settings {
+	switch branch.Settings {
 	case github.SettingsPresent:
 		return assemblepullrequest.SettingsFact{
-			Presence: assemble.Known, Content: main.SettingsText,
+			Presence: assemble.Known, Content: branch.SettingsText,
 		}
 	case github.SettingsMissing:
 		return assemblepullrequest.SettingsFact{Presence: assemble.Absent}
@@ -168,14 +164,14 @@ func settingsFact(
 	}
 }
 
-func applyRules(facts *assemblepullrequest.Facts, main github.Main) {
-	switch main.Rules {
+func applyRules(facts *assemblepullrequest.Facts, branch github.MainBranch) {
+	switch branch.Rules {
 	case github.RulesKnown:
 		facts.Rules = assemble.Known
 		facts.RequiredChecks = make(
-			[]assemblepullrequest.RequiredCheck, len(main.RequiredChecks),
+			[]assemblepullrequest.RequiredCheck, len(branch.RequiredChecks),
 		)
-		for i, rc := range main.RequiredChecks {
+		for i, rc := range branch.RequiredChecks {
 			facts.RequiredChecks[i] = assemblepullrequest.RequiredCheck{
 				Name: rc.Name, AppID: rc.AppID,
 			}

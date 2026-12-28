@@ -24,19 +24,22 @@ func NewPollCommand(baseURL string) PollCommand {
 }
 
 // Run asks GitHub about poll's repositories and compares the answer with
-// what s keeps. It returns what to keep, or failure, why GitHub gave no
-// answer. err is a failure to read or encode what is kept.
+// what s keeps. It returns what to keep, with the marks of what was seen and
+// main metadata, or failure, why GitHub gave no answer. err is a failure to
+// read or encode what is kept.
 func (l PollCommand) Run(
 	ctx context.Context, s store.Store, poll Poll,
-) (polled Polled, failure, err error) {
+) (writes []store.Write, failure, err error) {
 	var open []client.PullRequest
+	var seen map[string]string
 	err = s.Read(ctx, func(ctx context.Context, db bun.IDB) error {
-		var rErr error
-		open, rErr = storage.Open(ctx, db, poll.Repositories)
-		return rErr
+		var openErr, seenErr error
+		open, openErr = storage.Open(ctx, db, poll.Repositories)
+		seen, seenErr = storage.Seen(ctx, db)
+		return errors.Join(openErr, seenErr)
 	})
 	if err != nil {
-		return Polled{}, nil, err
+		return nil, nil, err
 	}
 	watched := make(map[string]client.Watch, len(poll.Watched))
 	for key, w := range poll.Watched {
@@ -45,7 +48,7 @@ func (l PollCommand) Run(
 	var broken error
 	answer, failure := l.client.Query(ctx, client.Look{
 		Repositories: poll.Repositories, Watched: watched,
-		ChangedSince: poll.ChangedSince, Seen: poll.Last.Seen, Open: open,
+		ChangedSince: poll.ChangedSince, Seen: seen, Open: open,
 		Stored: func(
 			these []client.PullRequest,
 		) ([]client.PullRequest, error) {
@@ -59,10 +62,9 @@ func (l PollCommand) Run(
 		},
 	})
 	if broken != nil || failure != nil {
-		return Polled{}, failure, broken
+		return nil, failure, broken
 	}
-	answers, err := storage.Keep(answer.PullRequests, answer.Changes, poll.Asked)
-	main, mainErr := storage.EncodeMain(answer.Main)
-	return Polled{Answers: answers, Seen: answer.Seen, Main: main}, nil,
-		errors.Join(err, mainErr)
+	writes, err = storage.Keep(answer.PullRequests, answer.Changes,
+		poll.Asked, answer.Seen, answer.Main)
+	return writes, nil, err
 }

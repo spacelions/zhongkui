@@ -22,15 +22,15 @@ func TestOddValues(t *testing.T) {
 	}
 	err := s.Follow(ctx, repository, following)
 	if err == nil {
-		err = s.KeepLook(ctx, Linear, Look{Following: following, Failure: odd},
-			IssueAnswer([]Issue{
+		err = s.KeepPoll(ctx, Linear, Poll{Following: following, Failure: odd},
+			IssueWrite([]Issue{
 				{
 					ID: "a" + odd, Identifier: identifier, Project: project,
 					Answer: want,
 				},
 				{ID: "b", Identifier: "SPA-2", Closed: odd, Answer: want},
 			}),
-			PullRequestAnswer([]PullRequest{
+			PullRequestWrite([]PullRequest{
 				{Repository: repository, Number: 1, Answer: want},
 				{Repository: repository, Number: 2, Closed: odd, Answer: want},
 			}))
@@ -84,7 +84,7 @@ func TestOddValues(t *testing.T) {
 func checkOddChange(t *testing.T, s Store) {
 	t.Helper()
 	text := odd + "\x00 after"
-	err := s.KeepLook(t.Context(), Linear, Look{}, ChangeAnswer([]Change{{
+	err := s.KeepPoll(t.Context(), Linear, Poll{}, ChangeWrite([]Change{{
 		Service: Linear, Item: "a" + odd, Kind: "title",
 		Old: text, New: text, Who: text, Link: text,
 	}}))
@@ -97,7 +97,7 @@ func checkOddChange(t *testing.T, s Store) {
 	}
 }
 
-// checkNoNUL checks that a NUL byte in a value that the database looks a row up
+// checkNoNUL checks that a NUL byte in a value that the database polls a row up
 // by is refused, not cut off: nothing is written, and a lookup does not find
 // the row whose value ends where the NUL is.
 func checkNoNUL(t *testing.T, s Store, project, repository string) {
@@ -120,14 +120,14 @@ func checkNoNUL(t *testing.T, s Store, project, repository string) {
 		func(answer) string { return "SPA-1\x00" },
 	)
 	for name, err := range map[string]error{
-		"an issue": s.KeepLook(ctx, Linear, Look{},
-			IssueAnswer([]Issue{{ID: "c\x00"}})),
-		"a pull request": s.KeepLook(ctx, GitHub, Look{},
-			PullRequestAnswer([]PullRequest{{Repository: "o/r\x00", Number: 3}})),
-		"a change's item": s.KeepLook(ctx, Linear, Look{},
-			ChangeAnswer([]Change{{Service: Linear, Item: "c\x00"}})),
-		"a project looked up":    lookedUp,
-		"a repository looked up": asked,
+		"an issue": s.KeepPoll(ctx, Linear, Poll{},
+			IssueWrite([]Issue{{ID: "c\x00"}})),
+		"a pull request": s.KeepPoll(ctx, GitHub, Poll{},
+			PullRequestWrite([]PullRequest{{Repository: "o/r\x00", Number: 3}})),
+		"a change's item": s.KeepPoll(ctx, Linear, Poll{},
+			ChangeWrite([]Change{{Service: Linear, Item: "c\x00"}})),
+		"a project polled up":    lookedUp,
+		"a repository polled up": asked,
 		"an issue's ID":          byID,
 		"a pull request's key":   byNumber,
 		"a snapshot repository":  bySnapRepo,

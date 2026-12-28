@@ -13,7 +13,7 @@ import (
 // The names of the rows of the table state.
 const (
 	serviceRow = "service"
-	// Linear names the last look at Linear, GitHub the one at GitHub, and
+	// Linear names the last poll of Linear, GitHub the one at GitHub, and
 	// Reviews the persisted pull request review decisions.
 	Linear  = "linear"
 	GitHub  = "github"
@@ -43,13 +43,13 @@ type Service struct {
 	Started time.Time `json:"started"`
 }
 
-// Look is the last look at one outside service.
-type Look struct {
-	// Service is when the service that looked started.
+// Poll is the last poll of one outside service.
+type Poll struct {
+	// Service is when the service that polled started.
 	Service time.Time `json:"service"`
 	// Following is what zk followed then.
 	Following []Followed `json:"following"`
-	// Asked is when the look began, or zero when one is due, and Answered
+	// Asked is when the poll began, or zero when one is due, and Answered
 	// when the outside service last answered.
 	Asked    time.Time `json:"asked"`
 	Answered time.Time `json:"answered"`
@@ -59,14 +59,9 @@ type Look struct {
 	Redirected bool   `json:"redirected,omitempty"`
 	// Until is when it may be asked again, when it said how long to wait.
 	Until time.Time `json:"until"`
-	// Seen is the caller's mark of each thing that it has seen, by its ID.
-	Seen map[string]string `json:"seen,omitempty"`
 	// FollowedSince is the caller's time from which it writes down the changes
 	// of each thing that it follows, by the thing's key.
 	FollowedSince map[string]time.Time `json:"followedSince,omitempty"`
-	// Main holds each followed repository's main metadata as JSON, keyed by
-	// lower-case owner/name.
-	Main map[string]json.RawMessage `json:"main,omitempty"`
 }
 
 // ReviewAction is one persisted review step action for a pull request.
@@ -98,10 +93,10 @@ type State struct {
 	// Following is all that zk follows, in the order of the repositories.
 	Following []Followed
 	Service   Service
-	// Linear is the last look at Linear, about issues, and GitHub the one at
+	// Linear is the last poll of Linear, about issues, and GitHub the one at
 	// GitHub, about pull requests.
-	Linear Look
-	GitHub Look
+	Linear Poll
+	GitHub Poll
 	// Reviews holds persisted review decisions by lower-case owner/name#number.
 	Reviews map[string]ReviewDecision
 }
@@ -234,17 +229,17 @@ func (s Store) KeepReviews(
 	return s.write(ctx, rowStatement(Reviews, reviews))
 }
 
-// KeepLook writes the last look at the outside service that name names, Linear
+// KeepPoll writes the last poll of the outside service that name names, Linear
 // or GitHub, and in the same transaction what it answered. A stored server
-// wait deadline that is still later than the look is preserved.
-func (s Store) KeepLook(
-	ctx context.Context, name string, look Look, answers ...Answer,
+// wait deadline that is still later than the poll is preserved.
+func (s Store) KeepPoll(
+	ctx context.Context, name string, poll Poll, writes ...Write,
 ) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return s.failed(err)
 	}
-	if err := keepLookInTx(ctx, tx, name, look, answers); err != nil {
+	if err := keepPollInTx(ctx, tx, name, poll, writes); err != nil {
 		return s.failed(ended(ctx, errors.Join(err, tx.Rollback())))
 	}
 	if err := tx.Commit(); err != nil {
@@ -253,22 +248,22 @@ func (s Store) KeepLook(
 	return nil
 }
 
-func keepLookInTx(
-	ctx context.Context, tx bun.Tx, name string, look Look, answers []Answer,
+func keepPollInTx(
+	ctx context.Context, tx bun.Tx, name string, poll Poll, writes []Write,
 ) error {
-	var current Look
+	var current Poll
 	if err := readRow(ctx, tx, name, &current); err != nil {
 		return err
 	}
-	if current.Until.After(look.Until) &&
-		(look.Asked.IsZero() || current.Until.After(look.Asked)) {
-		look.Until = current.Until
+	if current.Until.After(poll.Until) &&
+		(poll.Asked.IsZero() || current.Until.After(poll.Asked)) {
+		poll.Until = current.Until
 	}
 	var statements []statement
-	for _, a := range answers {
+	for _, a := range writes {
 		statements = append(statements, a.statements...)
 	}
-	for _, c := range append(statements, rowStatement(name, look)) {
+	for _, c := range append(statements, rowStatement(name, poll)) {
 		if _, err := tx.ExecContext(ctx, c.text, c.args...); err != nil {
 			return err
 		}

@@ -178,7 +178,7 @@ func TestShowStartsOnce(t *testing.T) {
 }
 
 // TestShowWaitsForBoth checks that Show gives up after 2 minutes when no
-// service looks at what zk follows.
+// service polls what zk follows.
 func TestShowWaitsForBoth(t *testing.T) {
 	home := t.TempDir()
 	run(t, home, following)
@@ -197,20 +197,20 @@ func TestShowWaitsForBoth(t *testing.T) {
 	})
 }
 
-// TestShowHalfLooked checks that a service that has looked at one outside
+// TestShowHalfPolled checks that a service that has polled one outside
 // service alone, or at another list of what zk follows, is waited for until
 // the person stops waiting.
-func TestShowHalfLooked(t *testing.T) {
-	for _, looks := range []string{store.Linear, store.GitHub} {
+func TestShowHalfPolled(t *testing.T) {
+	for _, polls := range []string{store.Linear, store.GitHub} {
 		home := t.TempDir()
 		run(t, home, following)
-		write(t, home, looksFile, looks)
+		write(t, home, looksFile, polls)
 		f, work := flow(t, home)
 		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 		defer cancel()
 		_, err := f.Show(ctx)
 		if !errors.Is(err, context.DeadlineExceeded) {
-			t.Error(looks, err)
+			t.Error(polls, err)
 		}
 		if n := starts(t, work); n != 1 {
 			t.Error("started", n, "times")
@@ -221,18 +221,18 @@ func TestShowHalfLooked(t *testing.T) {
 	}
 }
 
-// TestShowEarlierLooks checks that the looks of an earlier service are not
+// TestShowEarlierPolls checks that the polls of an earlier service are not
 // counted: Show waits for those of the service that runs.
-func TestShowEarlierLooks(t *testing.T) {
+func TestShowEarlierPolls(t *testing.T) {
 	home := t.TempDir()
 	run(t, home, following)
-	// The stand-in writes no look of its own.
+	// The stand-in writes no poll of its own.
 	write(t, home, looksFile, "")
 	s := opened(t, home)
 	state, err := store.ReadState(t.Context(), s)
 	for _, name := range []string{store.Linear, store.GitHub} {
 		if err == nil {
-			err = s.KeepLook(t.Context(), name, store.Look{
+			err = s.KeepPoll(t.Context(), name, store.Poll{
 				Service:   time.Now().Add(-time.Hour).Round(0),
 				Following: state.Following,
 			})
@@ -290,7 +290,7 @@ func TestShowErrors(t *testing.T) {
 func TestShowStoreBreaks(t *testing.T) {
 	home := t.TempDir()
 	run(t, home, following)
-	// The stand-in writes no look, so Show goes on waiting.
+	// The stand-in writes no poll, so Show goes on waiting.
 	write(t, home, looksFile, "")
 	f, work := flow(t, home)
 	shown := make(chan error, 1)

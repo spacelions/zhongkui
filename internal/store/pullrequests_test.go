@@ -30,8 +30,8 @@ type PullRequest struct {
 	Answer     any
 }
 
-// PullRequestAnswer is an answer that keeps these pull requests, through Does.
-func PullRequestAnswer(pullRequests []PullRequest) Answer {
+// PullRequestWrite is the write that keeps these pull requests, through Does.
+func PullRequestWrite(pullRequests []PullRequest) Write {
 	queries := make([]*bun.InsertQuery, 0, len(pullRequests))
 	for _, p := range pullRequests {
 		row := pullRequestRow{
@@ -43,12 +43,11 @@ func PullRequestAnswer(pullRequests []PullRequest) Answer {
 			Where("pull_request_row.closed <> excluded.closed "+
 				"or pull_request_row.pull_request <> excluded.pull_request"))
 	}
-	var answer Answer
+	var write Write
 	for _, q := range queries {
-		answer.statements = append(answer.statements,
-			Does(q).statements...)
+		write.statements = append(write.statements, Does(q).statements...)
 	}
-	return answer
+	return write
 }
 
 // openPulls reads the open pull requests of repositories, as an

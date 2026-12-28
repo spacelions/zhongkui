@@ -121,7 +121,7 @@ func TestLogStays(t *testing.T) {
 	}
 }
 
-// TestLogUnusable checks the errors of a log that cannot be looked at or put
+// TestLogUnusable checks the errors of a log that cannot be read or put
 // aside, and that they end the service.
 func TestLogUnusable(t *testing.T) {
 	file, other := logged(t, 0)

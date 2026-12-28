@@ -1,10 +1,10 @@
 // Package store is zk's own database, which the flows share: what zk follows,
 // the issues and pull requests that it has seen and each change of them, which
 // background service runs
-// and how its last look at each outside service went. Beside the database lies
+// and how its last poll of each outside service went. Beside the database lies
 // the lock that the service holds as long as it runs. All of zk's SQL is here.
 // It asks no service and does not choose what to ask one: a flow
-// does that, and hands the answers to this package, which imports nothing else
+// does that, and hands what to keep to this package, which imports nothing else
 // of zk.
 //
 // The database is one SQLite file, Library/Application Support/zk/zk.db below
@@ -56,7 +56,7 @@ type statement struct {
 	args []any
 }
 
-// Queries builds the statements that an answer carries for a table that
+// Queries builds the statements that a write carries for a table that
 // another package keeps. It is never connected: Does hands the statement to a
 // write, which runs it in its own transaction.
 func Queries() *bun.DB { return queries }

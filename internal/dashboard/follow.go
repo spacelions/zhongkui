@@ -43,7 +43,7 @@ func (e *ProjectError) Error() string {
 // Add makes zk follow the repository of folder together with the projects
 // that names names, whatever their case, or else the one that most of the
 // issues are in that link its pull requests. They replace the repository's
-// projects. It asks Linear for the projects only; the service then looks at
+// projects. It asks Linear for the projects only; the service then polls
 // what is followed.
 func (f Flow) Add(
 	ctx context.Context, folder string, names []string,

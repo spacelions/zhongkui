@@ -294,7 +294,7 @@ func TestRunCannotStart(t *testing.T) {
 	}
 }
 
-// TestRunStopped checks that the service writes that it runs, that a look that
+// TestRunStopped checks that the service writes that it runs, that a poll that
 // is cut off as it stops writes and logs nothing, and that stopping is not an
 // error.
 func TestRunStopped(t *testing.T) {
@@ -482,7 +482,7 @@ func TestOneHangs(t *testing.T) {
 }
 
 // TestToldToWait checks that a server that says to wait half an hour is not
-// asked before then, even when what zk follows changes, and that the look then
+// asked before then, even when what zk follows changes, and that the poll then
 // names the new list and keeps the failure.
 func TestToldToWait(t *testing.T) {
 	t.Parallel()
@@ -502,11 +502,11 @@ func TestToldToWait(t *testing.T) {
 		apply(t, home, `insert into following values ('o/s', 'q', 'two')`)
 		until(10 * time.Second)
 		state, err := store.ReadState(t.Context(), opened(t, home))
-		look := state.Linear
-		if err != nil || len(look.Following) != 2 || !look.Asked.IsZero() ||
-			!strings.Contains(look.Failure, "slow down") ||
-			!look.Until.Equal(from.Add(30*time.Minute)) {
-			t.Error(look, err)
+		poll := state.Linear
+		if err != nil || len(poll.Following) != 2 || !poll.Asked.IsZero() ||
+			!strings.Contains(poll.Failure, "slow down") ||
+			!poll.Until.Equal(from.Add(30*time.Minute)) {
+			t.Error(poll, err)
 		}
 		until(20 * time.Minute)
 		want := []time.Duration{0, 30 * time.Minute}
@@ -622,11 +622,11 @@ func TestStoppedAtHistory(t *testing.T) {
 	for range 2 {
 		began := time.Now().Round(0)
 		r = start(t, f)
-		// Until this service has written a look of its own.
+		// Until this service has written a poll of its own.
 		for deadline := began.Add(20 * time.Second); ; {
 			state, err := store.ReadState(t.Context(), s)
 			if err != nil || time.Now().After(deadline) {
-				t.Fatal("no look:", err)
+				t.Fatal("no poll:", err)
 			}
 			if state.Linear.Service.After(began) {
 				break

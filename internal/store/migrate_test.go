@@ -219,6 +219,38 @@ func TestMigrateRuns(t *testing.T) {
 	}
 }
 
+// TestMigrateGitHubPolls checks that a database of main at 8f9245f, whose
+// GitHub poll row holds seen and main, gets the empty table github_polls,
+// with a copy taken first, and keeps its poll row.
+func TestMigrateGitHubPolls(t *testing.T) {
+	home := t.TempDir()
+	path := databaseFile(t, home)
+	s := opened(t, home)
+	const made = `select name from sqlite_schema where name like 'github_polls%'`
+	db := raw(t, path, `drop table github_polls`,
+		`delete from bun_migrations where name = '20261228000001'`,
+		`insert into state values ('github', '{"failure":"kept",`+
+			`"seen":{"P1":"m"},"main":{"o/r":{"sha":"abc"}}}')`)
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s = opened(t, home)
+	copied := "before-20261228000001_github_polls"
+	if got := copies(t, path); !slices.Equal(got, []string{copied}) {
+		t.Fatal("copies:", got)
+	}
+	if got := column(t, raw(t, path+"."+copied), made); len(got) != 0 {
+		t.Error("the copy got", got)
+	}
+	state, err := ReadState(t.Context(), s)
+	rows := column(t, db, `select name from github_polls`)
+	if got := column(t, db, made); err != nil ||
+		!slices.Equal(got, []string{"github_polls"}) || len(rows) != 0 ||
+		state.GitHub.Failure != "kept" {
+		t.Error("after the migration:", got, rows, state.GitHub, err)
+	}
+}
+
 // TestNewerRefused checks that a database that records a migration that zk
 // does not know is refused with a message to update zk, and that nothing is
 // written: only the mode of a file that others could read is set.

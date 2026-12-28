@@ -172,7 +172,7 @@ func Decide(now time.Time, facts Facts) Decision {
 func confirmedStaleStops(
 	steps []workflow.Step, facts Facts, ev FactsEvaluation,
 ) []workflow.Action {
-	headOK := facts.GitHubLook.Current && facts.HeadSHA != ""
+	headOK := facts.GitHubPoll.Current && facts.HeadSHA != ""
 	critOK := ev.Criteria.Presence == assemble.Known
 	var stops []workflow.Action
 	for _, r := range facts.Runs {

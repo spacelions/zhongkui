@@ -3,12 +3,13 @@ package poll
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"log/slog"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/uptrace/bun"
 
 	"github.com/spacelions/zhongkui/internal/linear"
 	"github.com/spacelions/zhongkui/internal/store"
@@ -25,7 +26,7 @@ func turned(
 	asked := new(int)
 	s := linearSide(linear.Client{})
 	s.ask = func(
-		context.Context, store.Store, store.Look, store.Look,
+		context.Context, store.Store, store.Poll, store.Poll,
 	) (got, error) {
 		*asked++
 		return answer(), nil
@@ -37,8 +38,8 @@ func turned(
 	}), asked, &log
 }
 
-// TestWhenToLook checks which last looks make a loop look again.
-func TestWhenToLook(t *testing.T) {
+// TestWhenToPoll checks which last polls make a loop poll again.
+func TestWhenToPoll(t *testing.T) {
 	started := time.Now().Round(0)
 	one := []store.Followed{{Repository: "o/r", Project: "p", Name: "one"}}
 	other := func(change func(*store.Followed)) []store.Followed {
@@ -48,46 +49,46 @@ func TestWhenToLook(t *testing.T) {
 	}
 	now := time.Now()
 	for name, c := range map[string]struct {
-		last  store.Look
-		looks int
+		last  store.Poll
+		polls int
 	}{
-		"just looked": {
-			store.Look{Service: started, Following: one, Asked: now}, 0,
+		"just polled": {
+			store.Poll{Service: started, Following: one, Asked: now}, 0,
 		},
 		"an earlier service": {
-			store.Look{
+			store.Poll{
 				Service: started.Add(-time.Hour), Following: one,
 				Asked: now,
 			}, 1,
 		},
-		"another repository": {store.Look{
+		"another repository": {store.Poll{
 			Service: started, Asked: now,
 			Following: other(func(f *store.Followed) { f.Repository = "o/s" }),
 		}, 1},
-		"another project": {store.Look{
+		"another project": {store.Poll{
 			Service: started, Asked: now,
 			Following: other(func(f *store.Followed) { f.Project = "q" }),
 		}, 1},
-		"two minutes ago": {store.Look{
+		"two minutes ago": {store.Poll{
 			Service: started, Following: one, Asked: now.Add(-2 * time.Minute),
 		}, 1},
-		"in the future": {store.Look{
+		"in the future": {store.Poll{
 			Service: started, Following: one, Asked: now.Add(time.Hour),
 		}, 1},
 	} {
 		l, asked, _ := turned(t, started, func() got { return got{} })
-		err := l.store.KeepLook(t.Context(), store.Linear, c.last)
+		err := l.store.KeepPoll(t.Context(), store.Linear, c.last)
 		if err == nil {
 			err = l.turn(t.Context())
 		}
-		if err != nil || *asked != c.looks {
+		if err != nil || *asked != c.polls {
 			t.Error(name, *asked, err)
 		}
 	}
 }
 
 // TestNothingFollowed checks that with nothing to follow a loop asks nothing,
-// and, once no wait lasts, writes a look without a failure that keeps when the
+// and, once no wait lasts, writes a poll without a failure that keeps when the
 // last answer was.
 func TestNothingFollowed(t *testing.T) {
 	answered := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
@@ -97,7 +98,7 @@ func TestNothingFollowed(t *testing.T) {
 	ctx := t.Context()
 	err := l.store.Unfollow(ctx, "o/r")
 	if err == nil {
-		err = l.store.KeepLook(ctx, store.Linear, store.Look{
+		err = l.store.KeepPoll(ctx, store.Linear, store.Poll{
 			Failure: "no", Answered: answered, Until: until,
 		})
 	}
@@ -105,19 +106,19 @@ func TestNothingFollowed(t *testing.T) {
 		err = l.turn(ctx)
 	}
 	state, readErr := store.ReadState(ctx, l.store)
-	look := state.Linear
+	poll := state.Linear
 	if err != nil || readErr != nil || *asked != 0 || log.Len() != 0 ||
-		!look.Service.Equal(started) || look.Failure != "" ||
-		look.Asked.IsZero() || !look.Answered.Equal(answered) ||
-		!look.Until.Equal(until) {
-		t.Error(*asked, look, err, readErr, log.String())
+		!poll.Service.Equal(started) || poll.Failure != "" ||
+		poll.Asked.IsZero() || !poll.Answered.Equal(answered) ||
+		!poll.Until.Equal(until) {
+		t.Error(*asked, poll, err, readErr, log.String())
 	}
 	// Just written, and nothing new: nothing is written.
 	if err := l.turn(ctx); err != nil {
 		t.Fatal(err)
 	}
 	again, err := store.ReadState(ctx, l.store)
-	if err != nil || !again.Linear.Asked.Equal(look.Asked) {
+	if err != nil || !again.Linear.Asked.Equal(poll.Asked) {
 		t.Error(again.Linear, err)
 	}
 }
@@ -130,8 +131,8 @@ func TestWaitOutlastsTheList(t *testing.T) {
 	started := time.Now().Round(0)
 	l, asked, _ := turned(t, started, func() got { return got{} })
 	ctx := t.Context()
-	err := l.store.KeepLook(ctx, store.Linear,
-		store.Look{Failure: "slow down", Redirected: true, Until: until})
+	err := l.store.KeepPoll(ctx, store.Linear,
+		store.Poll{Failure: "slow down", Redirected: true, Until: until})
 	if err == nil {
 		err = l.store.Unfollow(ctx, "o/r")
 	}
@@ -145,64 +146,82 @@ func TestWaitOutlastsTheList(t *testing.T) {
 			err = l.turn(ctx)
 		}
 		state, readErr := store.ReadState(ctx, l.store)
-		look := state.Linear
+		poll := state.Linear
 		if err != nil || readErr != nil || *asked != 0 ||
-			look.Failure != "slow down" || !look.Redirected ||
-			!look.Until.Equal(until) {
-			t.Error(another, *asked, look, err, readErr)
+			poll.Failure != "slow down" || !poll.Redirected ||
+			!poll.Until.Equal(until) {
+			t.Error(another, *asked, poll, err, readErr)
 		}
 	}
 }
 
-// TestFailureKeeps checks that a look without an answer says why, and keeps
+// TestFailureKeeps checks that a poll without an answer says why, and keeps
 // when the last answer came and what had been seen.
 func TestFailureKeeps(t *testing.T) {
 	answered := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
-	seen := map[string]string{"a": "b"}
 	l, _, log := turned(t, time.Now(), func() got {
 		return got{failure: errors.New("no luck")}
 	})
 	ctx := t.Context()
-	err := l.store.KeepLook(ctx, store.Linear,
-		store.Look{Answered: answered, Seen: seen})
+	err := l.store.KeepPoll(ctx, store.Linear, store.Poll{Answered: answered},
+		pollRow("seen", `{"a":"b"}`))
 	if err == nil {
 		err = l.turn(ctx)
 	}
 	state, readErr := store.ReadState(ctx, l.store)
-	look := state.Linear
-	if err != nil || readErr != nil || look.Failure != "no luck" ||
-		!look.Answered.Equal(answered) || look.Seen["a"] != "b" ||
-		!look.Until.IsZero() ||
+	poll := state.Linear
+	if err != nil || readErr != nil || poll.Failure != "no luck" ||
+		!poll.Answered.Equal(answered) ||
+		pollValue(t, l.store, "seen") != `{"a":"b"}` ||
+		!poll.Until.IsZero() ||
 		!strings.Contains(log.String(), `error="no luck"`) {
-		t.Error(look, err, readErr, log.String())
+		t.Error(poll, err, readErr, log.String())
 	}
 }
 
-// TestLoopNotifiesWorker checks that every committed look, including empty
+// pollRow is an answer that keeps a row of the GitHub part's table
+// github_polls, as the GitHub part does.
+func pollRow(name, value string) store.Write {
+	return store.Does(store.Queries().NewRaw(`insert into github_polls
+		values (?, ?) on conflict (name) do update set value = excluded.value`,
+		name, value))
+}
+
+// pollValue returns the value of a row of github_polls that s keeps.
+func pollValue(t *testing.T, s store.Store, name string) string {
+	t.Helper()
+	var values []string
+	err := s.Read(t.Context(), func(ctx context.Context, db bun.IDB) error {
+		return db.NewRaw(`select value from github_polls where name = ?`,
+			name).Scan(ctx, &values)
+	})
+	if err != nil || len(values) != 1 {
+		t.Fatal(values, err)
+	}
+	return values[0]
+}
+
+// TestLoopNotifiesWorker checks that every committed poll, including empty
 // following and server-wait no-request branches, sends a non-blocking wake
 // signal and preserves main metadata on wait or failure.
 func TestLoopNotifiesWorker(t *testing.T) {
 	started := time.Now().Round(0)
-	mainMap := map[string]json.RawMessage{
-		"o/r": json.RawMessage(
-			`{"sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}`,
-		),
-	}
+	branches := `{"o/r":{"sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}`
 	l, _, _ := turned(t, started, func() got {
-		return got{main: mainMap}
+		return got{writes: []store.Write{pollRow("main_branches", branches)}}
 	})
 	wake := make(chan struct{}, 1)
 	l.wake = wake
 	ctx := t.Context()
 
-	// Normal request look notifies worker and writes main.
+	// Normal request poll notifies worker and writes main.
 	if err := l.turn(ctx); err != nil {
 		t.Fatal(err)
 	}
 	select {
 	case <-wake:
 	default:
-		t.Fatal("expected wake after normal look")
+		t.Fatal("expected wake after normal poll")
 	}
 
 	// Pre-fill wake to verify notify is non-blocking (coalescing).
@@ -215,8 +234,8 @@ func TestLoopNotifiesWorker(t *testing.T) {
 
 	// Server-wait branch on follow-list change keeps main and notifies worker.
 	until := time.Now().Add(time.Hour).Round(0)
-	err := l.store.KeepLook(ctx, store.Linear, store.Look{
-		Service: started, Failure: "slow down", Until: until, Main: mainMap,
+	err := l.store.KeepPoll(ctx, store.Linear, store.Poll{
+		Service: started, Failure: "slow down", Until: until,
 	})
 	if err == nil {
 		err = l.store.Follow(ctx, "o/s", []store.Followed{
@@ -234,9 +253,8 @@ func TestLoopNotifiesWorker(t *testing.T) {
 	default:
 		t.Fatal("expected wake on server-wait follow change")
 	}
-	state, err := store.ReadState(ctx, l.store)
-	if err != nil || len(state.Linear.Main["o/r"]) == 0 {
-		t.Fatalf("server wait dropped main: %+v, %v", state.Linear, err)
+	if got := pollValue(t, l.store, "main_branches"); got != branches {
+		t.Fatalf("server wait dropped main: %s", got)
 	}
 
 	// Empty-following branch notifies worker.
@@ -257,9 +275,9 @@ func TestLoopNotifiesWorker(t *testing.T) {
 	}
 }
 
-// TestLoopNoRequestKeepLookError checks that a database error on a no-request
+// TestLoopNoRequestKeepPollError checks that a database error on a no-request
 // branch is returned and does not wake the worker.
-func TestLoopNoRequestKeepLookError(t *testing.T) {
+func TestLoopNoRequestKeepPollError(t *testing.T) {
 	home := t.TempDir()
 	apply(t, home,
 		`create trigger refuse_state before insert on state `+
@@ -273,9 +291,9 @@ func TestLoopNoRequestKeepLookError(t *testing.T) {
 		Wake:    wake,
 	})
 	if err := l.turn(t.Context()); err == nil {
-		t.Fatal("expected KeepLook error on no-request branch")
+		t.Fatal("expected KeepPoll error on no-request branch")
 	}
 	if len(wake) != 0 {
-		t.Fatal("worker was woken despite failed KeepLook")
+		t.Fatal("worker was woken despite failed KeepPoll")
 	}
 }

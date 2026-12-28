@@ -109,19 +109,18 @@ func (w *Worker) sweep(ctx context.Context) (time.Time, error) {
 }
 
 func (w *Worker) acquireDiff(ctx context.Context, c Candidate) error {
+	branches := github.MainBranches{}
 	snap, err := store.ReadPullRequestSnapshot[
 		linear.Issue, github.PullRequest,
-	](ctx, w.store, c.Repository, c.Number, w.pullRequests.One, linkedIdentifier)
-	if err != nil || !snap.Found {
-		return err
-	}
-	mainMeta, ok, err := w.pullRequests.Main(snap.State.GitHub, c.Repository)
-	if err != nil || !ok || mainMeta.SHA == "" ||
+	](ctx, w.store, c.Repository, c.Number,
+		w.pullRequests.OneWithMainBranch(branches), linkedIdentifier)
+	branch := branches.Of(c.Repository)
+	if err != nil || !snap.Found || branch.SHA == "" ||
 		snap.PullRequest.Head == "" {
 		return err
 	}
 	return w.fetchDiff(ctx, diffTarget{
-		c.Key, c.Repository, mainMeta.SHA, snap.PullRequest.Head,
+		c.Key, c.Repository, branch.SHA, snap.PullRequest.Head,
 	})
 }
 

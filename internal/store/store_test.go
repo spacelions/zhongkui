@@ -49,7 +49,7 @@ func TestAnswerComesBack(t *testing.T) {
 	err := s.Follow(ctx, "o/r",
 		[]Followed{{Repository: "o/r", Project: "p", Name: "one"}})
 	if err == nil {
-		err = s.KeepLook(ctx, Linear, Look{}, IssueAnswer([]Issue{
+		err = s.KeepPoll(ctx, Linear, Poll{}, IssueWrite([]Issue{
 			{ID: "a", Identifier: "SPA-1", Project: "p", Answer: want},
 		}))
 	}
@@ -94,7 +94,7 @@ func TestWriteAllOrNothing(t *testing.T) {
 		"an empty ID":     kept([]Issue{{}})[0],
 		"a missing value": {`insert into state values ('x', null)`, nil},
 	} {
-		all := append(kept([]Issue{good}), rowStatement(Linear, Look{}), last)
+		all := append(kept([]Issue{good}), rowStatement(Linear, Poll{}), last)
 		if err := s.write(ctx, all...); err == nil {
 			t.Error(name, "went through")
 		}
@@ -107,7 +107,7 @@ func TestWriteAllOrNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	all := append(kept([]Issue{good}), rowStatement(Linear, Look{}),
+	all := append(kept([]Issue{good}), rowStatement(Linear, Poll{}),
 		statement{text: `insert into c values (1)`})
 	err = s.write(ctx, all...)
 	if err == nil || !strings.Contains(err.Error(), s.path) {

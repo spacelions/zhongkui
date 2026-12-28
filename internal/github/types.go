@@ -6,12 +6,9 @@
 package github
 
 import (
-	"encoding/json"
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/spacelions/zhongkui/internal/store"
 )
 
 // Watch says since when a followed repository's changes count: Followed is
@@ -27,18 +24,9 @@ type Poll struct {
 	Repositories []string
 	Watched      map[string]Watch
 	// ChangedSince is from when to ask for changed pull requests, or zero;
-	// Asked when the poll began; Last the record of the last look.
+	// Asked when the poll began.
 	ChangedSince time.Time
 	Asked        time.Time
-	Last         store.Look
-}
-
-// Polled is what a poll brings: the answers to keep with the look, and the
-// marks of what was seen and main metadata, as the look record keeps them.
-type Polled struct {
-	Answers []store.Answer
-	Seen    map[string]string
-	Main    map[string]json.RawMessage
 }
 
 // PullRequest is a pull request as GitHub last answered for it, in zk's words.
@@ -154,8 +142,18 @@ type Check struct {
 	DatabaseID int64
 }
 
-// Main is what zk knows of a followed repository's main branch.
-type Main struct {
+// MainBranches is what zk knows of each followed repository's main branch,
+// by lower-case owner/name.
+type MainBranches map[string]MainBranch
+
+// Of returns what m knows of repository's main branch, whatever its case,
+// zero when nothing.
+func (m MainBranches) Of(repository string) MainBranch {
+	return m[strings.ToLower(repository)]
+}
+
+// MainBranch is what zk knows of a followed repository's main branch.
+type MainBranch struct {
 	SHA string
 	// Settings and Rules say whether .zhongkui/config.toml and the required
 	// checks were read, and SettingsText and RequiredChecks hold them.

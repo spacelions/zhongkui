@@ -32,8 +32,8 @@ const following = `insert into following values ('o/r', 'p', 'one')`
 
 const noIssues = `{"data":{"list":{"pageInfo":{},"nodes":[]}}}`
 
-// followed is the look that these tests make, the first one.
-var followed = store.Look{Following: []store.Followed{
+// followed is the poll that these tests make, the first one.
+var followed = store.Poll{Following: []store.Followed{
 	{Repository: "o/r", Project: "p", Name: "one"},
 }}
 
@@ -145,21 +145,49 @@ func served(
 	return linear.New(lin.URL), github.NewPollCommand(hub.URL)
 }
 
-// polledOnce polls GitHub through gh once, as the first look, on a database
+// polledOnce polls GitHub through gh once, as the first poll, on a database
 // of its own, and returns the marks of what it saw.
 func polledOnce(t *testing.T, gh github.PollCommand) map[string]string {
 	t.Helper()
 	home := t.TempDir()
 	apply(t, home)
 	s := opened(t, home)
-	answer, err := askGitHub(t.Context(), gh, s, followed, store.Look{})
+	answer, err := askGitHub(t.Context(), gh, s, followed, store.Poll{})
+	if err == nil && answer.failure == nil {
+		err = s.KeepPoll(t.Context(), store.GitHub, followed, answer.writes...)
+	}
 	if err != nil || answer.failure != nil {
 		t.Fatal(err, answer.failure)
 	}
-	return answer.seen
+	return keptSeen(t, home)
 }
 
-// TestAskLinear checks what a look at Linear brings: changes since an hour
+// keptSeen returns the marks of what was seen that the GitHub part keeps in
+// home.
+func keptSeen(t *testing.T, home string) map[string]string {
+	t.Helper()
+	var seen map[string]string
+	for _, text := range column(t, home,
+		`select value from github_polls where name = 'seen'`) {
+		if err := json.Unmarshal([]byte(text), &seen); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return seen
+}
+
+// seenRow is the statement that keeps these marks of what was seen, as the
+// GitHub part does.
+func seenRow(t *testing.T, seen map[string]string) string {
+	t.Helper()
+	text, err := json.Marshal(seen)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return `insert into github_polls values ('seen', '` + string(text) + `')`
+}
+
+// TestAskLinear checks what a poll of Linear brings: changes since an hour
 // before the last answer, and by ID the stored open issues that are no longer
 // listed, one that Linear does not return counting as deleted.
 func TestAskLinear(t *testing.T) {
@@ -176,12 +204,12 @@ func TestAskLinear(t *testing.T) {
 		`"state":{"type":"completed"}}]}}}`)
 	lin, _ := served(t, api, api)
 	s := opened(t, home)
-	last := store.Look{
+	last := store.Poll{
 		Answered: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC),
 	}
 	answer, err := askLinear(t.Context(), lin, s, followed, last)
 	if err == nil && answer.failure == nil {
-		err = s.KeepLook(t.Context(), store.Linear, last, answer.answers...)
+		err = s.KeepPoll(t.Context(), store.Linear, last, answer.writes...)
 	}
 	if err != nil || answer.failure != nil {
 		t.Fatal(err, answer.failure)
@@ -213,7 +241,7 @@ func closedIssues(t *testing.T, home string) []string {
 }
 
 // TestAskLinearFails checks that without a key, or an answer to either
-// question, a look has its reason and nothing to keep.
+// question, a poll has its reason and nothing to keep.
 func TestAskLinearFails(t *testing.T) {
 	home := t.TempDir()
 	apply(t, home,
@@ -225,8 +253,8 @@ func TestAskLinearFails(t *testing.T) {
 		if first != "" {
 			api.RespondOnce(200, first)
 		}
-		answer, err := askLinear(t.Context(), lin, s, followed, store.Look{})
-		if err != nil || answer.failure == nil || answer.answers != nil ||
+		answer, err := askLinear(t.Context(), lin, s, followed, store.Poll{})
+		if err != nil || answer.failure == nil || answer.writes != nil ||
 			!strings.Contains(answer.failure.Error(), "500") {
 			t.Error(answer, err)
 		}
@@ -235,13 +263,13 @@ func TestAskLinearFails(t *testing.T) {
 	// issue, and is no failure of the database.
 	api.RespondOnce(200, `{"data":{"list":{"pageInfo":{},`+
 		`"nodes":[{"id":"b"},null]}}}`)
-	broken, err := askLinear(t.Context(), lin, s, followed, store.Look{})
-	if err != nil || broken.failure == nil || broken.answers != nil ||
+	broken, err := askLinear(t.Context(), lin, s, followed, store.Poll{})
+	if err != nil || broken.failure == nil || broken.writes != nil ||
 		!strings.Contains(broken.failure.Error(), "without an ID") {
 		t.Error(broken, err)
 	}
 	t.Setenv("WORK", t.TempDir())
-	answer, err := askLinear(t.Context(), lin, s, followed, store.Look{})
+	answer, err := askLinear(t.Context(), lin, s, followed, store.Poll{})
 	if err != nil || answer.failure == nil ||
 		!strings.HasPrefix(answer.failure.Error(), "no Linear key") {
 		t.Error(answer, err)
@@ -288,31 +316,33 @@ func (h *hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // that it does not return is asked for again.
 func TestAskGitHub(t *testing.T) {
 	home := t.TempDir()
-	var stored []string
-	for _, number := range []string{"1", "5", "6"} {
-		stored = append(stored, `insert into pull_requests values ('o/r', `+
-			number+`, '', '`+pull(number, "OPEN")+`')`)
-	}
-	apply(t, home, stored...)
 	api := &hub{
 		marks:        []string{`{"id":"P1"}`, `{"id":"P2"}`, `{"id":"P3"}`},
 		pullRequests: []string{pull("2", "OPEN"), pull("5", "MERGED")},
 	}
 	_, gh := served(t, api, api)
-	s := opened(t, home)
 	// The same marks, kept by a poll that got every pull request in full.
 	full := &hub{marks: api.marks, pullRequests: []string{
 		pull("1", "OPEN"), pull("2", "OPEN"), pull("3", "OPEN"),
 	}}
 	_, ghFull := served(t, full, full)
 	first := polledOnce(t, ghFull)
-	last := store.Look{Seen: map[string]string{"P1": first["P1"], "P2": "old"}}
-	// Its repository has been looked at before, so what was seen counts.
-	look := followed
-	look.FollowedSince = map[string]time.Time{"o/r": {}}
-	answer, err := askGitHub(t.Context(), gh, s, look, last)
+	stored := []string{
+		seenRow(t, map[string]string{"P1": first["P1"], "P2": "old"}),
+	}
+	for _, number := range []string{"1", "5", "6"} {
+		stored = append(stored, `insert into pull_requests values ('o/r', `+
+			number+`, '', '`+pull(number, "OPEN")+`')`)
+	}
+	apply(t, home, stored...)
+	s := opened(t, home)
+	last := store.Poll{}
+	// Its repository has been polled before, so what was seen counts.
+	poll := followed
+	poll.FollowedSince = map[string]time.Time{"o/r": {}}
+	answer, err := askGitHub(t.Context(), gh, s, poll, last)
 	if err == nil && answer.failure == nil {
-		err = s.KeepLook(t.Context(), store.GitHub, last, answer.answers...)
+		err = s.KeepPoll(t.Context(), store.GitHub, last, answer.writes...)
 	}
 	if err != nil || answer.failure != nil {
 		t.Fatal(err, answer.failure)
@@ -321,7 +351,7 @@ func TestAskGitHub(t *testing.T) {
 	if !slices.EqualFunc(api.asked, want, slices.Equal) {
 		t.Error("asked in full for", api.asked)
 	}
-	if got := slices.Sorted(maps.Keys(answer.seen)); !slices.Equal(
+	if got := slices.Sorted(maps.Keys(keptSeen(t, home))); !slices.Equal(
 		got, []string{"P1", "P2"},
 	) {
 		t.Error("seen:", got)
@@ -337,7 +367,7 @@ func TestAskGitHub(t *testing.T) {
 	}
 }
 
-// TestAskGitHubFails checks that without an answer to either question, a look
+// TestAskGitHubFails checks that without an answer to either question, a poll
 // has its reason and nothing to keep.
 func TestAskGitHubFails(t *testing.T) {
 	home := t.TempDir()
@@ -351,8 +381,8 @@ func TestAskGitHubFails(t *testing.T) {
 		if first != "" {
 			api.RespondOnce(200, first)
 		}
-		answer, err := askGitHub(t.Context(), gh, s, followed, store.Look{})
-		if err != nil || answer.failure == nil || answer.answers != nil ||
+		answer, err := askGitHub(t.Context(), gh, s, followed, store.Poll{})
+		if err != nil || answer.failure == nil || answer.writes != nil ||
 			!strings.Contains(answer.failure.Error(), "500") {
 			t.Error(answer, err)
 		}
@@ -384,11 +414,11 @@ func TestAskDatabaseErrorsAndMain(t *testing.T) {
 	api := testutil.NewFakeAPI(200, noIssues)
 	lin, gh := served(t, api, api)
 	s := opened(t, home)
-	if _, err := askLinear(t.Context(), lin, s, followed, store.Look{}); err ==
+	if _, err := askLinear(t.Context(), lin, s, followed, store.Poll{}); err ==
 		nil {
 		t.Error("expected askLinear database error on corrupt issue")
 	}
-	if _, err := askGitHub(t.Context(), gh, s, followed, store.Look{}); err ==
+	if _, err := askGitHub(t.Context(), gh, s, followed, store.Poll{}); err ==
 		nil {
 		t.Error("expected askGitHub database error on corrupt pull request")
 	}
@@ -402,9 +432,14 @@ func TestAskDatabaseErrorsAndMain(t *testing.T) {
 		`"recent":{"pageInfo":{},"nodes":[]}}}}`)
 	_, gh2 := served(t, api, mainAPI)
 	s2 := opened(t, home2)
-	ans, err := askGitHub(t.Context(), gh2, s2, followed, store.Look{})
-	if err != nil || ans.failure != nil || len(ans.main["o/r"]) == 0 ||
-		!strings.Contains(string(ans.main["o/r"]), sha) {
-		t.Fatalf("askGitHub main = %+v, err = %v", ans.main, err)
+	ans, err := askGitHub(t.Context(), gh2, s2, followed, store.Poll{})
+	if err == nil && ans.failure == nil {
+		err = s2.KeepPoll(t.Context(), store.GitHub, followed, ans.writes...)
+	}
+	branches := column(t, home2,
+		`select value from github_polls where name = 'main_branches'`)
+	if err != nil || ans.failure != nil || len(branches) != 1 ||
+		!strings.Contains(branches[0], sha) {
+		t.Fatalf("askGitHub main branches = %q, err = %v", branches, err)
 	}
 }

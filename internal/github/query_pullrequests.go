@@ -2,6 +2,8 @@ package github
 
 import (
 	"context"
+	"errors"
+	"strings"
 
 	"github.com/uptrace/bun"
 
@@ -32,36 +34,58 @@ func (PullRequestsQuery) Open(
 	return pullRequests, err
 }
 
-// One returns, inside db, the kept pull request of repository and number,
-// open or not, and whether one is kept.
-func (PullRequestsQuery) One(
-	ctx context.Context, db bun.IDB, repository string, number int,
-) (PullRequest, bool, error) {
-	kept, ok, err := storage.One(ctx, db, repository, number)
-	if !ok || err != nil {
-		return PullRequest{}, ok, err
+// OpenWithMainBranches returns the read of the kept open pull requests of
+// the repositories that the store hands it, which also puts what was kept of
+// each repository's main branch into branches, in the same read.
+func (q PullRequestsQuery) OpenWithMainBranches(
+	branches MainBranches,
+) store.OpenPullRequests[PullRequest] {
+	return func(
+		ctx context.Context, db bun.IDB, repositories []string,
+	) ([]PullRequest, error) {
+		pullRequests, err := q.Open(ctx, db, repositories)
+		return pullRequests, errors.Join(err, branches.read(ctx, db))
 	}
-	return translated(kept), true, nil
 }
 
-// Main returns what the record of the last look at GitHub keeps of
-// repository's main branch, and whether it keeps anything.
-func (PullRequestsQuery) Main(
-	look store.Look, repository string,
-) (Main, bool, error) {
-	kept, ok, err := storage.Main(look, repository)
-	if !ok || err != nil {
-		return Main{}, ok, err
+// OneWithMainBranch returns the read of the kept pull request of a
+// repository and number, open or not, which also puts what was kept of its
+// repository's main branch into branches, in the same read.
+func (PullRequestsQuery) OneWithMainBranch(
+	branches MainBranches,
+) store.OnePullRequest[PullRequest] {
+	return func(
+		ctx context.Context, db bun.IDB, repository string, number int,
+	) (PullRequest, bool, error) {
+		kept, ok, err := storage.One(ctx, db, repository, number)
+		if !ok || err != nil {
+			return PullRequest{}, ok, err
+		}
+		return translated(kept), true, branches.read(ctx, db)
 	}
-	main := Main{
+}
+
+// read puts, inside db, what was kept of each repository's main branch into
+// m.
+func (m MainBranches) read(ctx context.Context, db bun.IDB) error {
+	kept, err := storage.MainBranches(ctx, db)
+	for repository, branch := range kept {
+		m[strings.ToLower(repository)] = translatedMainBranch(branch)
+	}
+	return err
+}
+
+// translatedMainBranch returns kept in zk's words.
+func translatedMainBranch(kept client.RepositoryMain) MainBranch {
+	branch := MainBranch{
 		SHA: kept.SHA, Settings: Settings(kept.SettingsStatus),
 		SettingsText: kept.SettingsText, Rules: Rules(kept.RulesStatus),
 	}
 	for _, rc := range kept.RequiredChecks {
-		main.RequiredChecks = append(main.RequiredChecks,
+		branch.RequiredChecks = append(branch.RequiredChecks,
 			RequiredCheck{Name: rc.Name, AppID: rc.AppID})
 	}
-	return main, true, nil
+	return branch
 }
 
 // translated returns p in zk's words.

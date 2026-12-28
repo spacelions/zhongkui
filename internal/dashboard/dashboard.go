@@ -11,7 +11,7 @@
 // Show first sees that a service of this version of zk runs, and has
 // internal/launchd start one when none does: the one that runs is the one that
 // the service's lock and its row in the database both name. It then waits until
-// that service has looked at both Linear and GitHub for all that zk follows
+// that service has polled both Linear and GitHub for all that zk follows
 // now, whether they answered or not. When one gave no answer, Show hands back
 // what is stored and why. A redirect is different: the clients follow none, and
 // Show returns it as an error. With nothing to follow it starts nothing.
@@ -35,7 +35,7 @@ import (
 )
 
 const (
-	// firstAnswers is how long Show waits for the service's first looks.
+	// firstAnswers is how long Show waits for the service's first polls.
 	firstAnswers = 2 * time.Minute
 	// readInterval is how often it reads the database meanwhile.
 	readInterval = 50 * time.Millisecond
@@ -97,9 +97,9 @@ type View struct {
 	ReviewLines map[string][]ReviewLine
 }
 
-// Show sees that the service runs, waits for its first looks, and returns what
+// Show sees that the service runs, waits for its first polls, and returns what
 // the database then holds. When zk follows nothing, it returns
-// ErrNothingAdded, and when the last look at Linear or GitHub met a redirect,
+// ErrNothingAdded, and when the last poll of Linear or GitHub met a redirect,
 // that is an error too.
 func (f Flow) Show(ctx context.Context) (view View, err error) {
 	s, err := store.Open(ctx, f.home)
@@ -123,9 +123,9 @@ func (f Flow) Show(ctx context.Context) (view View, err error) {
 
 // redirected returns the failure that is a redirect, which stops zk, or nil.
 func redirected(state store.State) error {
-	for _, look := range []store.Look{state.Linear, state.GitHub} {
-		if look.Redirected {
-			return errors.New(look.Failure)
+	for _, poll := range []store.Poll{state.Linear, state.GitHub} {
+		if poll.Redirected {
+			return errors.New(poll.Failure)
 		}
 	}
 	return nil
@@ -137,7 +137,7 @@ func (f Flow) Stop(ctx context.Context) error {
 }
 
 // serve starts the service when none of this version runs, and waits until the
-// one that runs has looked at what zk follows.
+// one that runs has polled what zk follows.
 func (f Flow) serve(ctx context.Context, s store.Store) error {
 	running, _, err := f.service(ctx, s)
 	if err == nil && !running {
@@ -148,8 +148,8 @@ func (f Flow) serve(ctx context.Context, s store.Store) error {
 	}
 	deadline := time.Now().Add(firstAnswers)
 	for {
-		running, looked, err := f.service(ctx, s)
-		if err != nil || running && looked {
+		running, polled, err := f.service(ctx, s)
+		if err != nil || running && polled {
 			return err
 		}
 		if !time.Now().Before(deadline) {
@@ -176,10 +176,10 @@ func (f Flow) start(ctx context.Context) error {
 }
 
 // service reports whether a service of this version runs, and whether it has
-// looked at both outside services for all that zk follows.
+// polled both outside services for all that zk follows.
 func (f Flow) service(
 	ctx context.Context, s store.Store,
-) (running, looked bool, err error) {
+) (running, polled bool, err error) {
 	state, err := store.ReadState(ctx, s)
 	if err != nil {
 		return false, false, err
@@ -187,12 +187,12 @@ func (f Flow) service(
 	holder, err := store.ServiceHolder(f.home)
 	running = holder != 0 && holder == state.Service.PID &&
 		state.Service.Version == f.version
-	looked = true
-	for _, look := range []store.Look{state.Linear, state.GitHub} {
-		looked = looked && look.Service.Equal(state.Service.Started) &&
-			slices.Equal(look.Following, state.Following)
+	polled = true
+	for _, poll := range []store.Poll{state.Linear, state.GitHub} {
+		polled = polled && poll.Service.Equal(state.Service.Started) &&
+			slices.Equal(poll.Following, state.Following)
 	}
-	return running, looked, err
+	return running, polled, err
 }
 
 // shown reads from s what Show returns, the pull requests through query.

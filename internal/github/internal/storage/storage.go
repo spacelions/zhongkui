@@ -1,28 +1,51 @@
-// Package storage keeps GitHub's answers, in GitHub's words: the table
-// pull_requests and GitHub's rows of changes, through the store's answers and
-// reads; the store runs the tables' upgrades.
+// Package storage keeps GitHub's writes, in GitHub's words: the tables
+// pull_requests and github_polls and GitHub's rows of changes, through the
+// store's writes and reads; the store runs the tables' upgrades.
 package storage
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
+
+	"github.com/uptrace/bun"
 
 	"github.com/spacelions/zhongkui/internal/github/internal/client"
 	"github.com/spacelions/zhongkui/internal/store"
 )
 
-// Keep returns the answers that keep these pull requests and the changes in
-// them that the look that began at asked noticed. With an error, nothing of
-// them is to be kept.
+// The rows of the table github_polls.
+const (
+	seenRow     = "seen"
+	branchesRow = "main_branches"
+)
+
+// pollRow is a row of the table github_polls: what the GitHub part keeps of
+// its last poll, as JSON.
+type pollRow struct {
+	bun.BaseModel `bun:"table:github_polls"`
+
+	Name  string `bun:",pk"`
+	Value string
+}
+
+// Keep returns the writes that keep these pull requests, the changes in
+// them that the poll that began at asked noticed, the marks of what was seen
+// and what was kept of each repository's main branch. With an error,
+// nothing of them is to be kept.
 func Keep(
 	pullRequests []client.PullRequest, changes []client.Change,
-	asked time.Time,
-) ([]store.Answer, error) {
-	answers, err := keptPullRequests(pullRequests)
-	return append(answers, store.ChangeAnswer(changeRows(changes, asked))), err
+	asked time.Time, seen map[string]string,
+	branches map[string]client.RepositoryMain,
+) ([]store.Write, error) {
+	writes, failed := keptPullRequests(pullRequests)
+	rows, err := pollRows(seen, branches)
+	return append(writes, store.ChangeWrite(changeRows(changes, asked)),
+		store.Does(store.Queries().NewInsert().Model(&rows).
+			On("CONFLICT (name) DO UPDATE").Set("value = excluded.value")),
+	), errors.Join(failed, err)
 }
 
 // changeRows returns the changes of pull requests as the store takes them.
@@ -40,37 +63,55 @@ func changeRows(
 	return rows
 }
 
-// EncodeMain returns each repository's main metadata that has a known SHA,
-// as the look record keeps it.
-func EncodeMain(
-	main map[string]client.RepositoryMain,
-) (map[string]json.RawMessage, error) {
-	encoded := map[string]json.RawMessage{}
-	var failed error
-	for repo, m := range main {
-		if m.SHA == "" {
-			continue
+// pollRows encodes the marks of what was seen and each repository's main
+// branch that has a known SHA. Both are written each time, so that a poll
+// replaces the last one whole.
+func pollRows(
+	seen map[string]string, branches map[string]client.RepositoryMain,
+) ([]pollRow, error) {
+	known := map[string]client.RepositoryMain{}
+	for repo, m := range branches {
+		if m.SHA != "" {
+			known[repo] = m
 		}
-		raw, err := json.Marshal(m)
-		encoded[repo], failed = raw, errors.Join(failed, err)
 	}
-	return encoded, failed
+	seenText, seenErr := json.Marshal(seen)
+	branchesText, branchesErr := json.Marshal(known)
+	return []pollRow{
+		{Name: seenRow, Value: string(seenText)},
+		{Name: branchesRow, Value: string(branchesText)},
+	}, errors.Join(seenErr, branchesErr)
 }
 
-// Main returns the main metadata of repo that look keeps, and whether it
-// keeps any.
-func Main(
-	look store.Look, repo string,
-) (client.RepositoryMain, bool, error) {
-	raw := look.Main[strings.ToLower(repo)]
-	if len(raw) == 0 {
-		return client.RepositoryMain{}, false, nil
+// Seen returns, inside db, the marks of what the last poll saw.
+func Seen(ctx context.Context, db bun.IDB) (map[string]string, error) {
+	var seen map[string]string
+	if err := decodedRow(ctx, db, seenRow, &seen); err != nil {
+		return nil, fmt.Errorf("reading the stored marks: %w", err)
 	}
-	var main client.RepositoryMain
-	if err := json.Unmarshal(raw, &main); err != nil {
-		return client.RepositoryMain{}, false, fmt.Errorf(
-			"decoding stored main metadata for %s: %w", repo, err,
-		)
+	return seen, nil
+}
+
+// decodedRow decodes the row name of github_polls into v, leaving v as it is
+// when there is none.
+func decodedRow(ctx context.Context, db bun.IDB, name string, v any) error {
+	var texts []string
+	err := db.NewSelect().Model((*pollRow)(nil)).Column("value").
+		Where("name = ?", name).Scan(ctx, &texts)
+	if err != nil || len(texts) == 0 {
+		return err
 	}
-	return main, true, nil
+	return json.Unmarshal([]byte(texts[0]), v)
+}
+
+// MainBranches returns, inside db, what was kept of each repository's main
+// branch, by lower-case owner/name.
+func MainBranches(
+	ctx context.Context, db bun.IDB,
+) (map[string]client.RepositoryMain, error) {
+	var branches map[string]client.RepositoryMain
+	if err := decodedRow(ctx, db, branchesRow, &branches); err != nil {
+		return nil, fmt.Errorf("reading the stored main branches: %w", err)
+	}
+	return branches, nil
 }
