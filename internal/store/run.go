@@ -107,6 +107,7 @@ func ReserveRun[I, P any](
 	if run.State != RunRunning {
 		err = errors.New("reserved run must be in running state")
 	} else {
+		run.Criteria = noNUL(run.Criteria)
 		run.Reason = noNUL(run.Reason)
 		row := runRow{
 			Run: run, StartedAt: stampNano(run.StartedAt),
@@ -172,8 +173,8 @@ func (s Store) TransitionRun(ctx context.Context, t RunTransition) error {
 		Set("state = ?, reason = ?", t.ToState, noNUL(t.Reason)).
 		Where("id = ? and state = ?", t.ID, t.FromState)
 	vals := [5]string{
-		t.Verdict, t.Conversation, stampNano(t.EndedAt),
-		t.ResultJSON, t.ReviewURL,
+		noNUL(t.Verdict), noNUL(t.Conversation), stampNano(t.EndedAt),
+		noNUL(t.ResultJSON), noNUL(t.ReviewURL),
 	}
 	for i, col := range [5]string{
 		"verdict", "conversation", "ended_at", "result_json", "review_url",

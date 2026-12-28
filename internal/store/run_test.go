@@ -244,17 +244,17 @@ func TestRunLifecycleAndDelivery(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Running -> posting with NUL in reason (stripped cleanly).
+	// Running -> posting with NUL bytes in text fields (stripped cleanly).
 	endedAt := started.Add(15 * time.Minute)
 	err = s.TransitionRun(ctx, RunTransition{
 		ID:           r.ID,
 		FromState:    RunRunning,
 		ToState:      RunPosting,
 		Reason:       "awaiting\x00 post",
-		Verdict:      "changes needed",
-		Conversation: "conv-uuid-1",
+		Verdict:      "changes\x00 needed",
+		Conversation: "conv-\x00uuid-1",
 		EndedAt:      endedAt,
-		ResultJSON:   `{"form":"zk review","version":1}`,
+		ResultJSON:   `{"form":"zk ` + "\x00" + `review","version":1}`,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -306,11 +306,12 @@ func TestRunLifecycleAndDelivery(t *testing.T) {
 		t.Fatalf("ReadUnfinishedRuns: %+v %v", unfinished, err)
 	}
 
-	// Posting -> completed preserves verdict, conversation, ended_at, result_json.
+	// Posting -> completed preserves verdict, conversation, ended_at,
+	// result_json, and strips any NUL byte in review_url.
 	reviewURL := "https://github.com/owner/repo/pull/140#pullrequestreview-9"
 	if err := s.TransitionRun(ctx, RunTransition{
 		ID: r.ID, FromState: RunPosting, ToState: RunCompleted,
-		ReviewURL: reviewURL,
+		ReviewURL: reviewURL + "\x00",
 	}); err != nil {
 		t.Fatal(err)
 	}

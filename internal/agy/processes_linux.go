@@ -15,6 +15,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"syscall"
 )
 
 // procRoot is the Linux procfs mount point.
@@ -65,24 +66,30 @@ func listProcessesFrom(procDir string) ([]processInfo, error) {
 		}
 	}
 	var procs []processInfo
+	if err == nil {
+		procs, err = readProcEntries(root, bootID, entries)
+	}
+	return procs, errors.Join(err, root.Close())
+}
+
+func readProcEntries(
+	root *os.Root, bootID string, entries []fs.DirEntry,
+) ([]processInfo, error) {
+	var procs []processInfo
 	for _, entry := range entries {
-		if err != nil {
-			break
-		}
 		pid, parseErr := strconv.Atoi(entry.Name())
 		if parseErr != nil || pid <= 0 || !entry.IsDir() {
 			continue
 		}
-		info, ok, readErr := readProcessIn(root, bootID, pid)
-		if readErr != nil {
-			err = readErr
-			break
+		info, ok, err := readProcessIn(root, bootID, pid)
+		if err != nil {
+			return nil, err
 		}
 		if ok {
 			procs = append(procs, info)
 		}
 	}
-	return procs, errors.Join(err, root.Close())
+	return procs, nil
 }
 
 // readBootID reads the kernel boot UUID so start times never match across boot.
@@ -104,13 +111,17 @@ func readProcessIn(
 ) (processInfo, bool, error) {
 	name := strconv.Itoa(pid) + "/stat"
 	data, err := root.ReadFile(name)
-	if errors.Is(err, fs.ErrNotExist) {
+	if processVanished(err) {
 		return processInfo{}, false, nil
 	}
 	if err != nil {
 		return processInfo{}, false, err
 	}
 	return parseProcStat(pid, bootID, data)
+}
+
+func processVanished(err error) bool {
+	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ESRCH)
 }
 
 // parseProcStat parses Linux /proc/<pid>/stat, skipping zombies and dead tasks.

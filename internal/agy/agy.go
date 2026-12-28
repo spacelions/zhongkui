@@ -59,8 +59,8 @@ type EndedRecord struct {
 	EndedAt  time.Time `json:"ended_at"`
 }
 
-// SessionSpec configures one independent waiting review session.
-type SessionSpec struct {
+// sessionSpec configures one independent waiting review session.
+type sessionSpec struct {
 	RunID, Program, Dir, OutputDir string
 	Args, Env                      []string
 }
@@ -134,7 +134,7 @@ func Start(
 	if err := inv.Validate(); err != nil {
 		return nil, err
 	}
-	return StartSession(ctx, SessionSpec{
+	return startSession(ctx, sessionSpec{
 		RunID: runID, Program: inv.Program, Args: inv.Args(),
 		Dir: inv.Workspace, OutputDir: outputDir, Env: inv.Env(),
 	})
@@ -209,7 +209,7 @@ func decodeOneObject[T any](
 	return value, nil
 }
 
-func validateSessionSpec(spec SessionSpec) error {
+func validateSessionSpec(spec sessionSpec) error {
 	if !runIDPattern.MatchString(spec.RunID) {
 		return fmt.Errorf("invalid run ID %q", spec.RunID)
 	}
@@ -220,14 +220,6 @@ func validateSessionSpec(spec SessionSpec) error {
 	}
 	if spec.Env == nil {
 		return errors.New("session environment must be explicitly set")
-	}
-	for _, entry := range spec.Env {
-		name, _, _ := strings.Cut(entry, "=")
-		switch name {
-		case "GITHUB_TOKEN", "GH_TOKEN", "GITHUB_ENTERPRISE_TOKEN",
-			"GH_ENTERPRISE_TOKEN", "LINEAR_API_KEY":
-			return fmt.Errorf("forbidden secret %s in session environment", name)
-		}
 	}
 	return nil
 }

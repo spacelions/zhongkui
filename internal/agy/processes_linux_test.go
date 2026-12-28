@@ -3,10 +3,12 @@
 package agy
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -132,5 +134,25 @@ func TestLinuxSyntheticProc(t *testing.T) {
 	}
 	if _, _, err := readProcessFrom(dirStat, 10); err == nil {
 		t.Error("directory as stat succeeded")
+	}
+
+	// Linux /proc/<pid>/stat reads can return ESRCH when a task vanishes after
+	// open; both ErrNotExist and ESRCH must be treated as a gone process.
+	esrchPathErr := &fs.PathError{
+		Op: "read", Path: "/proc/42/stat", Err: syscall.ESRCH,
+	}
+	for name, tc := range map[string]struct {
+		err  error
+		want bool
+	}{
+		"nil":        {nil, false},
+		"not exist":  {fs.ErrNotExist, true},
+		"esrch":      {syscall.ESRCH, true},
+		"esrch path": {esrchPathErr, true},
+		"permission": {fs.ErrPermission, false},
+	} {
+		if got := processVanished(tc.err); got != tc.want {
+			t.Errorf("processVanished(%s) = %v, want %v", name, got, tc.want)
+		}
 	}
 }
