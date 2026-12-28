@@ -122,6 +122,9 @@ linters:
         - pattern: '^unix\.(Getenv|Environ)$'
           pkg: '^golang\.org/x/sys/unix$'
           msg: only cmd/zk and the outside world read the environment
+        - pattern: '^github\.(\w+Command|\w+Query|New\w*)(\..+)?$'
+          pkg: '^github\.com/spacelions/zhongkui/internal/github$'
+          msg: judging never goes online or reads the database
     nolintlint:
       require-explanation: true
       require-specific: true
@@ -171,6 +174,7 @@ linters:
             - github.com/spacelions/zhongkui/internal/lang
             - github.com/spacelions/zhongkui/internal/workflow
             - github.com/spacelions/zhongkui/internal/assemble
+            - github.com/spacelions/zhongkui/internal/github$
             - github.com/pelletier/go-toml/v2
         judging-reads-no-files:
           list-mode: lax
@@ -239,7 +243,7 @@ linters:
               desc: go/importer starts `go list`; parse with go/parser
             - pkg: "golang.org/x/tools/go/packages"
               desc: go/packages starts `go list`; parse with go/parser
-            - pkg: "github.com/spacelions/zhongkui/internal/github"
+            - pkg: "github.com/spacelions/zhongkui/internal/github/"
               desc: judging never imports the outside world
             - pkg: "github.com/spacelions/zhongkui/internal/git$"
               desc: judging never imports the outside world
@@ -276,6 +280,21 @@ linters:
             - pkg: "github.com/spacelions/zhongkui/internal/cli"
               desc: dependencies only point down
 
+        # Of judging, only internal/assemble takes the GitHub part's shapes,
+        # through its front door; judging-stays-pure keeps everything behind
+        # the door out, and forbidigo the pieces that go online or read the
+        # database.
+        only-assemble-reads-github:
+          list-mode: lax
+          files:
+            - "${base-path}/internal/check/**"
+            - "${base-path}/internal/report/**"
+            - "${base-path}/internal/config/**"
+            - "${base-path}/internal/lang/**"
+            - "${base-path}/internal/workflow/**"
+          deny:
+            - pkg: "github.com/spacelions/zhongkui/internal/github"
+              desc: of judging, only internal/assemble takes the GitHub part's shapes
         judging-bottom:
           list-mode: lax
           files:
@@ -364,10 +383,23 @@ linters:
               desc: dependencies only point down
             - pkg: "github.com/spacelions/zhongkui/internal/runner"
               desc: dependencies only point down
-            - pkg: "github.com/spacelions/zhongkui/internal/store"
-              desc: dependencies only point down
             - pkg: "github.com/spacelions/zhongkui/internal/cli"
               desc: dependencies only point down
+        # A package for an outside service may keep its own tables through the
+        # store; so far only internal/github does.
+        outside-world-keeps-no-tables:
+          list-mode: lax
+          files:
+            - "${base-path}/internal/git/**"
+            - "${base-path}/internal/nix/**"
+            - "${base-path}/internal/keychain/**"
+            - "${base-path}/internal/linear/**"
+            - "${base-path}/internal/launchd/**"
+            - "${base-path}/internal/ai/**"
+            - "${base-path}/internal/sandbox/**"
+          deny:
+            - pkg: "github.com/spacelions/zhongkui/internal/store"
+              desc: so far only internal/github keeps its own tables
         github-alone:
           list-mode: lax
           files: ["${base-path}/internal/github/**"]
@@ -978,18 +1010,29 @@ linters:
         #   to build fake vendors).
         # - Store: internal/store, zk's own database, which the flows share. It
         #   only saves and reads what they hand it, and imports nothing else of
-        #   zk, so it knows no service whose answers it keeps.
+        #   zk, so it knows no service whose answers it keeps. A package for an
+        #   outside service may keep its own tables through it (so far only
+        #   internal/github): the store runs the connection, the transactions
+        #   and every table's upgrades, and that package writes and reads its
+        #   own rows.
         # - Judging: internal/assemble, workflow, check, report, config and
         #   lang/<language>. It decides from what it is handed, and imports
-        #   no outside world. internal/workflow is generic and imports only the
-        #   standard library; internal/assemble sits above workflow and check.
+        #   no outside world, except that internal/assemble takes the shapes of
+        #   internal/github's front door: it never creates, receives or calls
+        #   the GitHub pieces that go online or read the database. internal/workflow is generic and
+        #   imports only the standard library; internal/assemble sits above
+        #   workflow and check.
         # - Outside world: one package per outside system, named after it,
         #   such as internal/git, github, nix and ai (whose root defines the
         #   unified AI tool interface without importing vendor subpackages).
         #   It holds what zk knows of that system: how to ask it, and what its
         #   answers mean, such as what changed between two of them. It decides
         #   nothing of zk's own work: what to do next, or whether a check
-        #   passes. These never import each other or judging.
+        #   passes. These never import each other or judging. internal/github
+        #   is an anti-corruption layer: behind its front door,
+        #   internal/github/internal/ speaks only GitHub's words; the front
+        #   door's command_ and query_ files translate them into zk's, with
+        #   every shape that crosses the door defined once in types.go.
         # - Shared by the API clients: internal/httpapi, the request code that
         #   internal/github and internal/linear share, below the outside world.
         #   Nothing else may import it.
@@ -1137,6 +1180,11 @@ linters:
       - linters: [forbidigo]
         text: 'forbidden because "[^"]*(own writer|read the environment)"$'
         path: "_test\\.go$|^e2e/|^internal/testutil/"
+      # The GitHub pieces that go online or read the database are banned in
+      # judging only, its tests included.
+      - linters: [forbidigo]
+        text: 'forbidden because "judging never goes online or reads the database"$'
+        path-except: "^internal/(check|report|config|lang|workflow|assemble)/"
       # The entry point and the outside-world packages that read the
       # environment may use it.
       - linters: [forbidigo]
