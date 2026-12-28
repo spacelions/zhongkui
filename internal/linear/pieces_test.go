@@ -3,6 +3,7 @@ package linear
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http/httptest"
 	"reflect"
 	"slices"
@@ -282,8 +283,9 @@ func TestPollCommandBrokenRows(t *testing.T) {
 	} {
 		s := opened(t, row)
 		command := served(t, testutil.NewFakeAPI(200, titled))
-		if _, _, err := command.Run(t.Context(), s, following); err == nil {
-			t.Error(name, "read a broken issue")
+		_, failure, err := command.Run(t.Context(), s, following)
+		if err == nil || failure != nil {
+			t.Error(name, "read a broken issue:", failure, err)
 		}
 	}
 }
@@ -340,6 +342,47 @@ func TestIssuesQuery(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+// cutText is a kept issue whose lists Linear cut short as goesOn says, in
+// the order state history, relations, inverse relations, attachments and
+// comments.
+func cutText(goesOn [5]bool) string {
+	return fmt.Sprintf(`{"id":"I1","identifier":"SPA-1",`+
+		`"stateHistory":{"pageInfo":{"hasPreviousPage":%t}},`+
+		`"relations":{"pageInfo":{"hasNextPage":%t}},`+
+		`"inverseRelations":{"pageInfo":{"hasNextPage":%t}},`+
+		`"attachments":{"pageInfo":{"hasNextPage":%t}},`+
+		`"comments":{"pageInfo":{"hasNextPage":%t}}}`,
+		goesOn[0], goesOn[1], goesOn[2], goesOn[3], goesOn[4])
+}
+
+// TestIssuesQueryCutShort checks that an issue names exactly the one list
+// that Linear cut short, each in turn, and none when Linear cut none.
+func TestIssuesQueryCutShort(t *testing.T) {
+	names := []string{
+		"state history", "relations", "inverse relations", "attachments",
+		"comments",
+	}
+	for i := -1; i < len(names); i++ {
+		var goesOn [5]bool
+		var want []string
+		if i >= 0 {
+			goesOn[i], want = true, []string{names[i]}
+		}
+		s := opened(t, [5]string{"I1", "SPA-1", "p", "", cutText(goesOn)})
+		err := s.Read(t.Context(), func(ctx context.Context, db bun.IDB) error {
+			issues, err := NewIssuesQuery().All(ctx, db, []string{"p"})
+			if err != nil || len(issues) != 1 ||
+				!slices.Equal(issues[0].CutShort, want) {
+				t.Errorf("%v: got %v, %v; want %v", goesOn, issues, err, want)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 

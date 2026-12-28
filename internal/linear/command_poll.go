@@ -57,8 +57,11 @@ func (c PollCommand) Run(
 			return stored, broken
 		},
 	})
-	if broken != nil || failure != nil {
-		return nil, failure, broken
+	if broken != nil {
+		return nil, nil, broken
+	}
+	if failure != nil {
+		return nil, failure, nil
 	}
 	writes, err = storage.Keep(answer.Issues, answer.Changes, poll.Asked)
 	return writes, nil, err
