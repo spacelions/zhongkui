@@ -16,8 +16,9 @@
 // what is stored and why. A redirect is different: the clients follow none, and
 // Show returns it as an error. With nothing to follow it starts nothing.
 //
-// Only Add asks an outside service, Linear, for the projects to follow. The key
-// for that is chosen by keychain.Key and is never stored.
+// Only Add asks an outside service, Linear, for the projects to follow, through
+// the ProjectsQuery it is handed, which gets the key itself; the key is never
+// stored.
 package dashboard
 
 import (
@@ -48,10 +49,9 @@ var ErrNothingAdded = errors.New(
 
 // Flow runs zk dashboard. Use New; the zero value can do nothing.
 type Flow struct {
-	linear       linear.Client
+	projects     linear.ProjectsQuery
 	pullRequests github.PullRequestsQuery
-	// envKey is the value of LINEAR_API_KEY, and home that of HOME.
-	envKey  string
+	// home is the value of HOME.
 	home    string
 	version string
 	program string
@@ -59,10 +59,8 @@ type Flow struct {
 
 // Options is what New makes a Flow of.
 type Options struct {
-	Linear linear.Client
-	// EnvKey is the value of LINEAR_API_KEY, which comes before the key in
-	// the keychain.
-	EnvKey string
+	// Projects asks Linear for the projects to follow.
+	Projects linear.ProjectsQuery
 	// Home is the value of HOME, below which the database is.
 	Home string
 	// Version is that of this zk, which the service must have too, and
@@ -76,8 +74,8 @@ type Options struct {
 // New returns a flow that works as o says.
 func New(o Options) Flow {
 	return Flow{
-		linear: o.Linear, pullRequests: o.PullRequests, envKey: o.EnvKey,
-		home: o.Home, version: o.Version, program: o.Program,
+		projects: o.Projects, pullRequests: o.PullRequests, home: o.Home,
+		version: o.Version, program: o.Program,
 	}
 }
 

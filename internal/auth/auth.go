@@ -21,15 +21,15 @@ import (
 // Flow runs zk auth. Use New; the zero value can ask Linear nothing.
 type Flow struct {
 	keychain keychain.Keychain
-	linear   linear.Client
+	user     linear.UserQuery
 	// envKey is the value of LINEAR_API_KEY.
 	envKey string
 }
 
-// New returns a flow that keeps keys in kc and asks client about them. envKey
-// is the value of LINEAR_API_KEY.
-func New(kc keychain.Keychain, client linear.Client, envKey string) Flow {
-	return Flow{keychain: kc, linear: client, envKey: envKey}
+// New returns a flow that keeps keys in kc and asks Linear through user whose
+// they are. envKey is the value of LINEAR_API_KEY.
+func New(kc keychain.Keychain, user linear.UserQuery, envKey string) Flow {
+	return Flow{keychain: kc, user: user, envKey: envKey}
 }
 
 // Status is what zk auth status reports.
@@ -53,7 +53,7 @@ func (f Flow) Login(ctx context.Context, key string) (string, error) {
 	if key == "" {
 		return "", errors.New("no key on standard input")
 	}
-	user, err := f.linear.Viewer(ctx, key)
+	user, err := f.user.Of(ctx, key)
 	if errors.Is(err, linear.ErrRefused) {
 		return "", errors.New(
 			"the key was refused by Linear, so zk did not keep it",
@@ -81,7 +81,7 @@ func (f Flow) Status(ctx context.Context) (Status, error) {
 		)
 	}
 	status := Status{Found: true, FromEnv: fromEnv}
-	user, err := f.linear.Viewer(ctx, key)
+	user, err := f.user.Of(ctx, key)
 	if errors.Is(err, linear.ErrRefused) {
 		status.Refused = true
 		return status, nil

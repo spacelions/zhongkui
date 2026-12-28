@@ -11,7 +11,6 @@ import (
 
 	"github.com/spacelions/zhongkui/internal/git"
 	"github.com/spacelions/zhongkui/internal/github"
-	"github.com/spacelions/zhongkui/internal/keychain"
 	"github.com/spacelions/zhongkui/internal/linear"
 	"github.com/spacelions/zhongkui/internal/store"
 )
@@ -57,11 +56,7 @@ func (f Flow) Add(
 		return Added{}, err
 	}
 	defer func() { err = errors.Join(err, s.Close()) }()
-	key, err := keychain.Keychain{}.LinearKey(ctx, f.envKey)
-	if err != nil {
-		return Added{}, err
-	}
-	added, err = f.choose(ctx, key, repository, names)
+	added, err = f.choose(ctx, repository, names)
 	if err != nil {
 		return Added{}, err
 	}
@@ -97,19 +92,19 @@ func repositoryOf(ctx context.Context, folder string) (string, error) {
 
 // choose returns the projects that zk is to follow with repository.
 func (f Flow) choose(
-	ctx context.Context, key, repository string, names []string,
+	ctx context.Context, repository string, names []string,
 ) (Added, error) {
 	if len(names) > 0 {
-		return f.named(ctx, key, repository, names)
+		return f.named(ctx, repository, names)
 	}
-	return f.found(ctx, key, repository)
+	return f.found(ctx, repository)
 }
 
 // named returns the projects with these names, whatever their case, each once.
 func (f Flow) named(
-	ctx context.Context, key, repository string, names []string,
+	ctx context.Context, repository string, names []string,
 ) (Added, error) {
-	all, err := f.linear.Projects(ctx, key)
+	all, err := f.projects.All(ctx)
 	if err != nil {
 		return Added{}, err
 	}
@@ -141,9 +136,9 @@ func (f Flow) named(
 // found returns the project that most of the issues are in that link a pull
 // request of repository; of two with as many, the first by name.
 func (f Flow) found(
-	ctx context.Context, key, repository string,
+	ctx context.Context, repository string,
 ) (Added, error) {
-	linking, err := f.linear.LinkingIssues(ctx, key, repository)
+	linking, err := f.projects.Linking(ctx, repository)
 	if err != nil {
 		return Added{}, err
 	}
@@ -154,7 +149,7 @@ func (f Flow) found(
 		}
 	}
 	if len(count) == 0 {
-		all, err := f.linear.Projects(ctx, key)
+		all, err := f.projects.All(ctx)
 		if err != nil {
 			return Added{}, err
 		}

@@ -49,7 +49,9 @@ func execute(
 		Stdin:  stdin,
 		Stdout: stdout,
 		Stderr: &stderr,
-		Auth:   auth.New(keychain.Keychain{}, linear.New(server.URL), ""),
+		Auth: auth.New(
+			keychain.Keychain{}, linear.NewUserQuery(server.URL), "",
+		),
 	})
 	return stderr.String(), err
 }

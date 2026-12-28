@@ -8,7 +8,9 @@
 // LINEAR_API_URL. An empty address means Linear's own,
 // https://api.linear.app, and trailing slashes are dropped. Unlike other API
 // clients, it does not get its token itself: each call is handed the key,
-// since zk auth checks keys from more than one place. Each call checks its
+// since zk auth checks keys from more than one place. So is UserQuery's, zk
+// auth's piece, while ProjectsQuery, zk dashboard add's, gets the key each
+// time it asks, with the Key that cmd/zk made it with. Each call checks its
 // settings before the key is sent anywhere: the client was made with New, the
 // key is not empty, and the address is one that internal/httpapi takes.
 //

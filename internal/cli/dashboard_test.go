@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"io"
 	"os"
 	"path/filepath"
@@ -10,6 +11,11 @@ import (
 	"github.com/spacelions/zhongkui/internal/github"
 	"github.com/spacelions/zhongkui/internal/linear"
 )
+
+// unitKey is the Linear key of these tests.
+func unitKey(context.Context) (string, error) {
+	return "lin_api_fake_unit", nil
+}
 
 // TestCleanedError checks that an error of zk dashboard is cleaned before it is
 // handed back to be printed: a home folder that is a file, whose name has a
@@ -26,7 +32,7 @@ func TestCleanedError(t *testing.T) {
 		Stdout: io.Discard,
 		Stderr: io.Discard,
 		Dashboard: dashboard.New(dashboard.Options{
-			Linear: linear.New(""), EnvKey: "lin_api_fake_unit", Home: home,
+			Projects: linear.NewProjectsQuery("", unitKey), Home: home,
 			PullRequests: github.NewPullRequestsQuery(),
 		}),
 	})
