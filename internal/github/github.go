@@ -104,21 +104,20 @@ func New(baseURL string) Client {
 	}
 }
 
-// post sends body, as JSON, to path under the repository repo, and fails
-// unless GitHub answers 201 Created and the whole answer can be read.
+// post sends body, as JSON, to path under the repository repo, and returns
+// the answer when GitHub answers with status and the whole answer can be read.
 func (c Client) post(
-	ctx context.Context, repo, path string, body any,
-) error {
+	ctx context.Context, repo, path string, status int, body any,
+) ([]byte, error) {
 	if !repositoryPattern.MatchString(repo) {
-		return fmt.Errorf("%q %w", repo, ErrRepository)
+		return nil, fmt.Errorf("%q %w", repo, ErrRepository)
 	}
-	_, err := c.call(ctx, httpapi.Call{
+	return c.call(ctx, httpapi.Call{
 		Path:    "/repos/" + repo + path,
 		Body:    body,
-		Status:  http.StatusCreated,
+		Status:  status,
 		Message: message,
 	})
-	return err
 }
 
 // call makes call at the client's address, and returns the answer. It gets the

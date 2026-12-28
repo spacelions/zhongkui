@@ -189,6 +189,36 @@ func TestMigrateChanges(t *testing.T) {
 	}
 }
 
+// TestMigrateRuns checks that a database from before runs gets the runs table
+// and its two indexes, after a sibling backup without them, keeping its data.
+func TestMigrateRuns(t *testing.T) {
+	home := t.TempDir()
+	path := databaseFile(t, home)
+	s := opened(t, home)
+	const made = `select name from sqlite_schema where name like 'runs%'
+		order by name`
+	db := raw(t, path, `drop table runs`,
+		`delete from bun_migrations where name = '20261227000001'`,
+		`insert into state values ('github', '{"failure":"kept"}')`)
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s = opened(t, home)
+	copied := "before-20261227000001_runs"
+	if got := copies(t, path); !slices.Equal(got, []string{copied}) {
+		t.Fatal("copies:", got)
+	}
+	if got := column(t, raw(t, path+"."+copied), made); len(got) != 0 {
+		t.Error("the copy got", got)
+	}
+	want := []string{"runs", "runs_pull_request", "runs_running"}
+	state, err := ReadState(t.Context(), s)
+	if got := column(t, db, made); err != nil || !slices.Equal(got, want) ||
+		state.GitHub.Failure != "kept" {
+		t.Error("after the migration:", got, state.GitHub, err)
+	}
+}
+
 // TestNewerRefused checks that a database that records a migration that zk
 // does not know is refused with a message to update zk, and that nothing is
 // written: only the mode of a file that others could read is set.

@@ -475,3 +475,75 @@ func TestRenderHookAndWrapperBehavior(t *testing.T) {
 		}
 	})
 }
+
+func TestRenderHooksConfig(t *testing.T) {
+	for _, bad := range []string{
+		"", "/", "rel/hook.sh", "/run/hook\x00.sh",
+		"/run/hook\n.sh", "/run/hook\r.sh",
+	} {
+		if _, _, err := RenderHooksConfig(bad); err == nil {
+			t.Errorf("RenderHooksConfig(%q) unexpectedly succeeded", bad)
+		}
+	}
+
+	dir := filepath.Join(t.TempDir(), "Application Support", "run '1' & 2")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	hookPath := filepath.Join(dir, "hook.sh")
+	if err := os.WriteFile(
+		hookPath, []byte("#!/bin/sh\nprintf 'ok'\n"), 0o700,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	hooksJSON, settingsJSON, err := RenderHooksConfig(hookPath)
+	if err != nil {
+		t.Fatalf("RenderHooksConfig: %v", err)
+	}
+	if !strings.Contains(string(hooksJSON), "\n  ") ||
+		!strings.Contains(string(settingsJSON), "\n  ") {
+		t.Fatalf("expected indented JSON:\nhooks:\n%s\nsettings:\n%s",
+			hooksJSON, settingsJSON)
+	}
+	if strings.Contains(string(hooksJSON), `\u0026`) ||
+		strings.Contains(string(settingsJSON), `\u0026`) {
+		t.Errorf("RenderHooksConfig escaped &: %s", hooksJSON)
+	}
+
+	var hooks map[string]hookDefinition
+	if err := json.Unmarshal(hooksJSON, &hooks); err != nil {
+		t.Fatalf("unmarshal hooksJSON: %v", err)
+	}
+	var settings settingsConfig
+	if err := json.Unmarshal(settingsJSON, &settings); err != nil {
+		t.Fatalf("unmarshal settingsJSON: %v", err)
+	}
+	for name, cfg := range map[string]map[string]hookDefinition{
+		"hooks.json":    hooks,
+		"settings.json": settings.Hooks,
+	} {
+		gate, ok := cfg["zk-gate"]
+		if !ok || len(gate.PreToolUse) != 1 {
+			t.Fatalf("%s missing zk-gate PreToolUse: %+v", name, cfg)
+		}
+		grp := gate.PreToolUse[0]
+		if grp.Matcher != "*" || len(grp.Hooks) != 1 {
+			t.Fatalf("%s unexpected matcher group: %+v", name, grp)
+		}
+		h := grp.Hooks[0]
+		if h.Type != "command" || h.Command != quotePOSIX(hookPath) ||
+			h.Timeout <= 10 {
+			t.Fatalf("%s unexpected handler: %+v", name, h)
+		}
+	}
+
+	// Prove sh -c executes the rendered command with spaces, quotes, and &.
+	cmd := exec.CommandContext(
+		t.Context(), "/bin/sh", "-c", hooks["zk-gate"].PreToolUse[0].Hooks[0].Command,
+	)
+	out, err := cmd.Output()
+	if err != nil || string(out) != "ok" {
+		t.Fatalf("sh -c rendered command: out=%q err=%v", out, err)
+	}
+}

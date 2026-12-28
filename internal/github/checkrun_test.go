@@ -1,6 +1,7 @@
 package github
 
 import (
+	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -107,5 +108,17 @@ func TestCreateCheckRunReusesConnection(t *testing.T) {
 	}
 	if n := conns.Load(); n != 1 {
 		t.Errorf("two calls opened %d connections, want 1", n)
+	}
+}
+
+func TestCreateCheckRunBadRepository(t *testing.T) {
+	t.Setenv("GITHUB_TOKEN", testToken)
+	api, client := fakeGitHub(t, http.StatusCreated, "{}")
+	err := client.CreateCheckRun(t.Context(), "not-a-repo", failed)
+	if !errors.Is(err, ErrRepository) {
+		t.Errorf("got %v, want ErrRepository", err)
+	}
+	if requests := api.Take(); len(requests) != 0 {
+		t.Errorf("GitHub got %d requests, want 0", len(requests))
 	}
 }
