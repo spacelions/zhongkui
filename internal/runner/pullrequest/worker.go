@@ -19,7 +19,13 @@ import (
 
 const livePollInterval = 5 * time.Second
 
-type pendingCleanup struct{ repo, worktreePath, runDir string }
+type (
+	pendingCleanup struct{ repo, worktreePath, runDir string }
+	settleResult   struct {
+		hasLive             bool
+		liveDue, recheckDue time.Time
+	}
+)
 
 // Options configures a pull request Worker.
 type Options struct {
@@ -52,12 +58,10 @@ func NewWorker(o Options) *Worker {
 	root := filepath.Join(o.Home, "Library", "Caches", "zk", "repositories")
 	return &Worker{
 		store: o.Store, home: o.Home, program: o.Program, vendors: o.Vendors,
-		log: o.Log, wake: o.Wake,
-		diffs:           newDiffCache(root),
+		log: o.Log, wake: o.Wake, diffs: newDiffCache(root),
 		prepFails:       map[prepKey]prepFailure{},
 		pendingCleanups: map[string]pendingCleanup{},
-		stopWatch:       make(chan struct{}),
-		reconcile:       true,
+		stopWatch:       make(chan struct{}), reconcile: true,
 	}
 }
 
@@ -130,18 +134,20 @@ func (w *Worker) sweep(ctx context.Context) (time.Time, error) {
 			return time.Time{}, err
 		}
 	}
-	live, liveDue, err := w.settleRunning(ctx)
+	res, err := w.settleRunning(ctx)
 	if err != nil {
 		return time.Time{}, err
 	}
-	projDue, live, liveDue, immediate, err := w.allocateLoop(ctx, live, liveDue)
+	projDue, live, liveDue, immediate, err := w.allocateLoop(
+		ctx, res.hasLive, res.liveDue,
+	)
 	if err != nil {
 		return time.Time{}, err
 	}
 	if immediate {
 		return time.Now().UTC().Round(0), nil
 	}
-	due := earlierDue(liveDue, projDue)
+	due := earlierDue(earlierDue(liveDue, res.recheckDue), projDue)
 	if live {
 		due = earlierDue(due, time.Now().UTC().Round(0).Add(livePollInterval))
 	}
@@ -174,9 +180,7 @@ func (w *Worker) allocateLoop(
 			if sameAllocation(alloc, lastRefused) {
 				w.log.Warn("review reservation refused twice; backing off",
 					"pull_request", alloc.Key, "role", alloc.Role)
-				return earlierDue(
-					projDue, time.Now().UTC().Round(0).Add(survivorRecheck),
-				), live, liveDue, false, nil
+				return earlierDue(projDue, recheckAt()), live, liveDue, false, nil
 			}
 			lastRefused = alloc
 			continue
@@ -187,20 +191,19 @@ func (w *Worker) allocateLoop(
 
 func (w *Worker) stepAllocation(
 	ctx context.Context, alloc Allocation, live bool, liveDue time.Time,
-) (outLive bool, outDue time.Time, refused, immediate bool, err error) {
+) (bool, time.Time, bool, bool, error) {
 	if alloc.Kind == AllocateNeed {
-		interrupted, err := w.acquireForCandidate(ctx, alloc, liveDue)
-		return live, liveDue, false, interrupted || len(w.wake) > 0, err
+		inter, err := w.acquireForCandidate(ctx, alloc, liveDue)
+		return live, liveDue, false, inter || len(w.wake) > 0, err
 	}
-	started, refused, interrupted, err := w.startAllocated(ctx, alloc, liveDue)
-	if err != nil || interrupted {
-		return live, liveDue, false, interrupted, err
+	started, refused, inter, err := w.startAllocated(ctx, alloc, liveDue)
+	if err != nil || inter {
+		return live, liveDue, false, inter, err
 	}
 	if started {
 		live = true
-		liveDue = earlierDue(
-			liveDue, time.Now().UTC().Round(0).Add(runner.RunTimeout),
-		)
+		nextDue := time.Now().UTC().Round(0).Add(runner.RunTimeout)
+		liveDue = earlierDue(liveDue, nextDue)
 	}
 	return live, liveDue, refused, false, nil
 }
@@ -210,7 +213,7 @@ func (w *Worker) startAllocated(
 ) (started, refused, interrupted bool, err error) {
 	opCtx, cancel := boundByDeadline(ctx, liveDue)
 	defer cancel()
-	started, refused, prepErr, dbErr := w.prepareAndStart(opCtx, alloc)
+	started, refused, mainSHA, prepErr, dbErr := w.prepareAndStart(opCtx, alloc)
 	if opCtx.Err() != nil && ctx.Err() == nil {
 		return false, false, true, nil
 	}
@@ -218,36 +221,33 @@ func (w *Worker) startAllocated(
 		return false, false, false, dbErr
 	}
 	if prepErr != nil {
-		w.recordPrepFailure(ctx, alloc, prepErr)
+		w.recordPrepFailure(ctx, alloc, mainSHA, prepErr)
 	}
 	return started, refused, false, nil
 }
 
-func (w *Worker) settleRunning(
-	ctx context.Context,
-) (hasLive bool, nearest time.Time, err error) {
-	hasLive, nearest = w.retryPendingCleanups(ctx)
+func (w *Worker) settleRunning(ctx context.Context) (settleResult, error) {
+	res := w.retryPendingCleanups(ctx)
 	unfinished, err := store.ReadUnfinishedRuns(ctx, w.store)
 	if err != nil {
-		return false, time.Time{}, err
+		return settleResult{}, err
 	}
 	for _, run := range unfinished {
 		if run.State != store.RunRunning {
 			continue
 		}
-		live, dl, err := w.settleOneRun(ctx, run)
+		one, err := w.settleOneRun(ctx, run)
 		if err != nil {
-			return false, time.Time{}, err
+			return settleResult{}, err
 		}
-		if live {
-			hasLive = true
-			nearest = earlierDue(nearest, dl)
-		}
+		res.hasLive = res.hasLive || one.hasLive
+		res.liveDue = earlierDue(res.liveDue, one.liveDue)
+		res.recheckDue = earlierDue(res.recheckDue, one.recheckDue)
 	}
-	return hasLive, nearest, nil
+	return res, nil
 }
 
-func (w *Worker) retryPendingCleanups(ctx context.Context) (bool, time.Time) {
+func (w *Worker) retryPendingCleanups(ctx context.Context) settleResult {
 	for id, pc := range w.pendingCleanups {
 		if err := w.cleanupRun(
 			context.WithoutCancel(ctx), pc.repo, pc.worktreePath, pc.runDir,
@@ -259,9 +259,9 @@ func (w *Worker) retryPendingCleanups(ctx context.Context) (bool, time.Time) {
 		delete(w.pendingCleanups, id)
 	}
 	if len(w.pendingCleanups) == 0 {
-		return false, time.Time{}
+		return settleResult{}
 	}
-	return true, time.Now().UTC().Round(0).Add(survivorRecheck)
+	return settleResult{hasLive: true, recheckDue: recheckAt()}
 }
 
 func (w *Worker) reconcileOrphanCache(ctx context.Context) error {
@@ -285,8 +285,7 @@ func (w *Worker) reconcileOrphanCache(ctx context.Context) error {
 			continue
 		}
 		repo, wt := "", ""
-		if run, found, rErr := store.ReadRun(ctx, w.store, name); rErr == nil &&
-			found {
+		if run, ok, rErr := store.ReadRun(ctx, w.store, name); rErr == nil && ok {
 			repo, wt = run.Repository, run.WorktreePath
 		}
 		dir := filepath.Join(runner.RunsRoot(w.home), name)

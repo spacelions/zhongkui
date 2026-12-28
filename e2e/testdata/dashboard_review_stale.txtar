@@ -63,7 +63,11 @@ store wait '^runs: [^|]+\|spacelions/zhongkui\|3\|review\|2\|.*\|posting\|'
 github on 'open: pullRequests' marks4a.json
 github on 'nodes(' full4a.json
 sql poll_now.sql
-exec sh check_restored_once.sh pull3a.sha
+store wait '^pull_requests: spacelions/zhongkui\|3\|.*"title":"feat\[SPA-0\]: pull3a"'
+store wait '^state: reviews\|.*"spacelions/zhongkui#3":\{"headSha":"[0-9a-f]{40}",.*"kind":"done","step":"review"'
+store
+cp stdout restored.txt
+exec sh check_restored_once.sh pull3a.sha restored.txt
 
 -- keychain/zk:linear --
 lin_api_fake_kept
@@ -94,14 +98,7 @@ where repository = 'spacelions/zhongkui' and number = 3 and round = 1;
 -- check_restored_once.sh --
 set -eu
 sha=$(cat "$1")
-i=0
-while [ "$i" -lt 100 ]; do
-  if grep -q "$sha" "$WORK/home/Library/Application Support/zk/zk.db" 2>/dev/null; then
-    break
-  fi
-  sleep 0.05
-  i=$((i + 1))
-done
+grep -q "\"spacelions/zhongkui#3\":{\"headSha\":\"$sha\"" "$2"
 count=$(grep -c "$sha" "$WORK/runs.log")
 if [ "$count" != "1" ]; then
   echo "expected pull3a ($sha) to run once, got $count" >&2

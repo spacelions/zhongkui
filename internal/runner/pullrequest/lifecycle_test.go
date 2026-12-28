@@ -43,6 +43,7 @@ type fakeVendor struct {
 	name       string
 	program    string
 	findErr    error
+	renderErr  error
 	onFind     func()
 	onRender   func()
 	readOutput func(outputDir string) (ai.Output, error)
@@ -72,6 +73,9 @@ func (f fakeVendor) ConversationOutputRoot(home string) string {
 func (f fakeVendor) RenderHook(cfg ai.HookConfig) ([]byte, error) {
 	if f.onRender != nil {
 		f.onRender()
+	}
+	if f.renderErr != nil {
+		return nil, f.renderErr
 	}
 	if !ai.ValidAbsPath(cfg.ZKPath) || !ai.ValidAbsPath(cfg.PolicyPath) {
 		return nil, errors.New("zk and policy paths must be valid absolute paths")
@@ -681,12 +685,53 @@ func TestLifecyclePrepareErrorsAndReserveConflicts(t *testing.T) {
 		t.Fatalf("reserveRun uncached diff: ok=%v err=%v", ok, err)
 	}
 	// prepareAndStart discards cache cleanly when reserveRun rejects.
-	if launched, refused, pErr, dErr := w.prepareAndStart(
+	if launched, refused, failedMain, pErr, dErr := w.prepareAndStart(
 		t.Context(), alloc,
-	); launched || !refused || pErr != nil || dErr != nil {
-		t.Fatalf("prepareAndStart rejected reserve: %v %v %v %v",
-			launched, refused, pErr, dErr)
+	); launched || !refused || failedMain != "" || pErr != nil || dErr != nil {
+		t.Fatalf("prepareAndStart rejected reserve: %v %v %q %v %v",
+			launched, refused, failedMain, pErr, dErr)
 	}
+
+	// If main moves in the database mid-preparation and preparation fails,
+	// backoff is recorded against the failed mainSHA rather than the new main.
+	newMainSHA := strings.Repeat("d", 40)
+	movedMainVendor := fakeVendor{
+		name:      "gemini",
+		program:   aiProg,
+		renderErr: errors.New("render hook broke"),
+		onRender: func() {
+			execSQL(t, home,
+				`update state set value = json_set(value, `+
+					`'$.main."o/r".sha', '`+newMainSHA+`') `+
+					`where name = 'github'`)
+		},
+	}
+	wMoved := NewWorker(Options{
+		Store: s, Home: home, Program: fakeZK,
+		Vendors: runner.NewVendors(movedMainVendor),
+		Log:     log, Wake: make(chan struct{}, 1),
+	})
+	if started, refused, inter, err := wMoved.startAllocated(
+		t.Context(), alloc, time.Time{},
+	); err != nil || started || refused || inter {
+		t.Fatalf("moved-main prep failure = %v %v %v %v",
+			started, refused, inter, err)
+	}
+	oldKey := prepKey{"o/r", repo.mainSHA, repo.head1, alloc.Role}
+	newKey := prepKey{"o/r", newMainSHA, repo.head1, alloc.Role}
+	if _, ok := wMoved.prepFails[oldKey]; !ok {
+		t.Fatalf("expected backoff on failed main %q, got %+v",
+			repo.mainSHA, wMoved.prepFails)
+	}
+	if _, ok := wMoved.prepFails[newKey]; ok {
+		t.Fatalf("backoff leaked onto moved main %q: %+v",
+			newMainSHA, wMoved.prepFails)
+	}
+	// Restore original main SHA for the double-refused check below.
+	execSQL(t, home,
+		`update state set value = json_set(value, `+
+			`'$.main."o/r".sha', '`+repo.mainSHA+`') `+
+			`where name = 'github'`)
 
 	// Double-refused reservation guard exits allocateLoop with backoff cleanly:
 	// swap settingsBlobId after prepareRun reads it and before reserveRun runs.
@@ -867,8 +912,8 @@ func TestLifecycleSettleCancelOrphanAndCleanup(t *testing.T) {
 		WorktreePath: pathsCancel.CheckoutDir, OutputPath: pathsCancel.OutputDir,
 		Marker: "m-cancel", StartedAt: t0, DeadlineAt: t0.Add(time.Hour),
 	})
-	if live, _, err := w.settleRunning(t.Context()); err != nil || live {
-		t.Fatalf("settleRunning(cancel): live=%v err=%v", live, err)
+	if res, err := w.settleRunning(t.Context()); err != nil || res.hasLive {
+		t.Fatalf("settleRunning(cancel): res=%+v err=%v", res, err)
 	}
 	cancelled, _, err := store.ReadRun(t.Context(), s, "run-cancel")
 	if err != nil || cancelled.State != store.RunCancelled ||
@@ -901,13 +946,69 @@ func TestLifecycleSettleCancelOrphanAndCleanup(t *testing.T) {
 
 	// finalizeRun handles ErrRunState cleanly. If cleanup fails AFTER
 	// TransitionRun persists posting, the run stays safely in posting while
-	// pendingCleanups keeps retrying until cleanup succeeds.
-	if live, _, err := w.finalizeRun(
+	// pendingCleanups keeps retrying via recheckDue (never liveDue) until
+	// cleanup succeeds.
+	if res, err := w.finalizeRun(
 		t.Context(), store.Run{ID: "run-cancel"}, runner.Observation{},
 		runner.EndedDecision{Outcome: runner.EndFailed, EndedAt: t0},
-	); err != nil || live {
-		t.Fatalf("finalizeRun ErrRunState = live:%v err:%v", live, err)
+	); err != nil || res.hasLive {
+		t.Fatalf("finalizeRun ErrRunState = res:%+v err:%v", res, err)
 	}
+	// Foreign or outside WorktreePath is rejected by ownedRunDir: settleOneRun
+	// fails visibly on unreadable gate policy and finalizeRun leaves it intact.
+	foreignDir := t.TempDir()
+	foreignWT := filepath.Join(foreignDir, "checkout")
+	if err := os.MkdirAll(foreignWT, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	foreignOut := runner.MakePaths(home, "run-foreign").OutputDir
+	if err := os.MkdirAll(foreignOut, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	rawEndForeign, err := json.Marshal(ai.EndedRecord{
+		RunID: "run-foreign", ExitCode: 0, EndedAt: t0.Add(time.Minute),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range map[string]string{
+		ai.EndedFile: string(rawEndForeign),
+		ai.OutFile:   `{"conversation_id":"c","status":"SUCCESS","response":"ok"}`,
+	} {
+		if err := os.WriteFile(
+			filepath.Join(foreignOut, name), []byte(body), 0o600,
+		); err != nil {
+			t.Fatal(err)
+		}
+	}
+	foreignRun := store.Run{
+		ID: "run-foreign", Repository: "o/r", Number: 1,
+		Role: assemblepullrequest.StepReview, Round: 1, Vendor: "gemini",
+		Model: "m", HeadSHA: headSHA,
+		Criteria: "## Acceptance criteria\n\n- **AC1:** one.",
+		MainSHA:  mainSHA, FormVersion: 1,
+		State: store.RunRunning, WorktreePath: foreignWT, OutputPath: foreignOut,
+		Marker: "m-foreign", StartedAt: t0, DeadlineAt: t0.Add(time.Hour),
+	}
+	// Restore open pull request so runCancelled does not cancel run-foreign.
+	seedLifecycleStore(t, s, lifecycleSeed{
+		mainSHA: mainSHA, blobID: "b1", cfgText: lifecycleConfig,
+		issues: []linear.Issue{iss}, pulls: []github.PullRequest{pull},
+	})
+	insertRunningRow(t, s, foreignRun)
+	if res, err := w.settleOneRun(t.Context(), foreignRun); err != nil ||
+		res.hasLive {
+		t.Fatalf("settleOneRun(foreign): res=%+v err=%v", res, err)
+	}
+	gotForeign, _, err := store.ReadRun(t.Context(), s, "run-foreign")
+	if err != nil || gotForeign.State != store.RunFailed ||
+		!strings.Contains(gotForeign.Reason, "gate policy unreadable") {
+		t.Fatalf("foreign run = %+v, %v", gotForeign, err)
+	}
+	if _, err := os.Stat(foreignWT); err != nil {
+		t.Errorf("foreign worktree was unexpectedly removed: %v", err)
+	}
+
 	symRun := filepath.Join(runner.RunsRoot(home), "run-sym-fail")
 	if err := os.MkdirAll(runner.RunsRoot(home), 0o700); err != nil {
 		t.Fatal(err)
@@ -923,7 +1024,7 @@ func TestLifecycleSettleCancelOrphanAndCleanup(t *testing.T) {
 		WorktreePath: filepath.Join(symRun, "checkout"),
 		Marker:       "m-sym", StartedAt: t0, DeadlineAt: t0.Add(time.Hour),
 	})
-	if live, due, err := w.finalizeRun(
+	if res, err := w.finalizeRun(
 		t.Context(), store.Run{
 			ID:           "run-sym-fail",
 			WorktreePath: filepath.Join(symRun, "checkout"),
@@ -932,28 +1033,28 @@ func TestLifecycleSettleCancelOrphanAndCleanup(t *testing.T) {
 			Outcome: runner.EndPosting, EndedAt: t0,
 			Form: &form.Result{Verdict: "nothing must change"},
 		},
-	); err != nil || !live || due.IsZero() {
-		t.Fatalf("finalizeRun cleanup fail = live:%v due:%v err:%v",
-			live, due, err)
+	); err != nil || !res.hasLive || !res.liveDue.IsZero() ||
+		res.recheckDue.IsZero() {
+		t.Fatalf("finalizeRun cleanup fail = res:%+v err:%v", res, err)
 	}
 	persisted, found, err := store.ReadRun(t.Context(), s, "run-sym-fail")
 	if err != nil || !found || persisted.State != store.RunPosting {
 		t.Fatalf("run not persisted before cleanup: %+v %v %v",
 			persisted, found, err)
 	}
-	// Next settleRunning retries cleanup, still fails while symlink exists;
-	// after removing obstacle it clears pendingCleanups cleanly.
-	if live, due, err := w.settleRunning(t.Context()); err != nil ||
-		!live || due.IsZero() {
-		t.Fatalf("held pendingCleanup settleRunning = %v %v %v", live, due, err)
+	// Next settleRunning retries cleanup, still fails while symlink exists,
+	// setting ONLY recheckDue (never liveDue); removing obstacle clears it.
+	if res, err := w.settleRunning(t.Context()); err != nil ||
+		!res.hasLive || !res.liveDue.IsZero() || res.recheckDue.IsZero() {
+		t.Fatalf("held pendingCleanup settleRunning = %+v %v", res, err)
 	}
 	if err := os.Remove(symRun); err != nil {
 		t.Fatal(err)
 	}
-	if live, _, err := w.settleRunning(t.Context()); err != nil || live ||
+	if res, err := w.settleRunning(t.Context()); err != nil || res.hasLive ||
 		len(w.pendingCleanups) != 0 {
-		t.Fatalf("cleared pendingCleanup settleRunning = %v %v %+v",
-			live, err, w.pendingCleanups)
+		t.Fatalf("cleared pendingCleanup settleRunning = %+v %v %+v",
+			res, err, w.pendingCleanups)
 	}
 
 	// reconcileOrphanCache keeps live dirs, removes orphans.
@@ -1029,6 +1130,51 @@ func TestLifecycleSynctestDeadlinesBackoffAndErrors(t *testing.T) {
 		)
 		if unblocked.Actions[0].Kind != workflow.ActionStart || len(fails) != 0 {
 			t.Fatalf("expired backoff = %+v fails=%+v", unblocked.Actions, fails)
+		}
+
+		// Failing pendingCleanup sets 5s recheckDue (NOT liveDue), so another
+		// pull request's 10s fetch bounded by res.liveDue is NOT cut off while
+		// sweep still schedules a 5s recheck wakeup.
+		sHome := t.TempDir()
+		sStore := openTestStore(t, sHome)
+		symFail := filepath.Join(runner.RunsRoot(sHome), "run-sym-synctest")
+		if err := os.MkdirAll(runner.RunsRoot(sHome), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(t.TempDir(), symFail); err != nil {
+			t.Fatal(err)
+		}
+		sw := NewWorker(Options{
+			Store: sStore, Home: sHome,
+			Log:  slog.New(slog.NewTextHandler(io.Discard, nil)),
+			Wake: make(chan struct{}, 1),
+		})
+		sw.pendingCleanups["run-sym-synctest"] = pendingCleanup{
+			runDir: symFail,
+		}
+		res, err := sw.settleRunning(t.Context())
+		if err != nil || !res.hasLive || !res.liveDue.IsZero() ||
+			res.recheckDue.IsZero() {
+			t.Fatalf("synctest settleRunning = %+v, %v", res, err)
+		}
+		fetchCtx, fetchCancel := boundByDeadline(t.Context(), res.liveDue)
+		defer fetchCancel()
+		<-time.After(2 * survivorRecheck)
+		synctest.Wait()
+		if fetchCtx.Err() != nil {
+			t.Fatalf("recheckDue cut off 10s fetch: %v", fetchCtx.Err())
+		}
+		beforeSweep := time.Now().UTC().Round(0)
+		sweepDue, err := sw.sweep(t.Context())
+		if err != nil || !sweepDue.Equal(beforeSweep.Add(survivorRecheck)) {
+			t.Fatalf("sweep due = %v, want %v (err=%v)",
+				sweepDue, beforeSweep.Add(survivorRecheck), err)
+		}
+		if !sw.wait(t.Context(), sweepDue) {
+			t.Fatal("wait returned false before recheckDue")
+		}
+		if elapsed := time.Since(beforeSweep); elapsed != survivorRecheck {
+			t.Fatalf("wait elapsed = %v, want %v", elapsed, survivorRecheck)
 		}
 	})
 
@@ -1207,15 +1353,15 @@ func TestLifecycleLiveWatchAndErrorBranches(t *testing.T) {
 	if err != nil || due.IsZero() {
 		t.Fatalf("live watch sweep: due=%v err=%v", due, err)
 	}
-	// Expired deadline with short timeout fails StopRun -> procErr path.
+	// Expired deadline with short timeout fails StopRun -> procErr sets
+	// recheckDue (NOT liveDue).
 	expiredRow := liveRow
 	expiredRow.DeadlineAt = now.Add(-time.Second)
 	shortCtx, shortCancel := context.WithTimeout(t.Context(), 120*time.Millisecond)
 	defer shortCancel()
-	if live, recheck, err := w.settleOneRun(shortCtx, expiredRow); err != nil ||
-		!live || recheck.IsZero() {
-		t.Fatalf("procErr settleOneRun: live=%v recheck=%v err=%v",
-			live, recheck, err)
+	if res, err := w.settleOneRun(shortCtx, expiredRow); err != nil ||
+		!res.hasLive || !res.liveDue.IsZero() || res.recheckDue.IsZero() {
+		t.Fatalf("procErr settleOneRun: res=%+v err=%v", res, err)
 	}
 
 	// 2. evaluateSnapshot with 2 pull requests, existing run, and corrupt main.
@@ -1396,7 +1542,7 @@ func testLifecycleDBDropErrors(
 	); err == nil {
 		t.Error("startAllocated dropped pull_requests succeeded")
 	}
-	if _, _, err := w1.settleRunning(t.Context()); err == nil {
+	if _, err := w1.settleRunning(t.Context()); err == nil {
 		t.Error("settleRunning dropped pull_requests succeeded")
 	}
 
@@ -1424,7 +1570,7 @@ func testLifecycleDBDropErrors(
 		outDir: preservePaths.OutputDir, endedAt: t0.Add(time.Minute),
 		resultJSON: validResultNoCriteriaJSON(),
 	})
-	if _, _, err := w2.finalizeRun(
+	if _, err := w2.finalizeRun(
 		t.Context(), store.Run{
 			ID: "run-preserve", WorktreePath: preservePaths.CheckoutDir,
 		}, runner.Observation{},

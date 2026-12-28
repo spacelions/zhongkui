@@ -225,15 +225,15 @@ func (w *Worker) acquireForCandidate(
 }
 
 func (w *Worker) recordPrepFailure(
-	ctx context.Context, alloc Allocation, prepErr error,
+	ctx context.Context, alloc Allocation, mainSHA string, prepErr error,
 ) {
-	st, err := store.ReadState(ctx, w.store)
-	mainSHA := ""
-	if err == nil {
-		if m, ok, dErr := decodeMain(
-			st.GitHub.Main, alloc.Repository,
-		); dErr == nil && ok {
-			mainSHA = m.SHA
+	if mainSHA == "" {
+		if st, err := store.ReadState(ctx, w.store); err == nil {
+			if m, ok, dErr := decodeMain(
+				st.GitHub.Main, alloc.Repository,
+			); dErr == nil && ok {
+				mainSHA = m.SHA
+			}
 		}
 	}
 	pk := prepKey{
@@ -282,6 +282,10 @@ func (w *Worker) cleanupRun(
 		}
 	}
 	return runner.CleanRunDir(w.home, runDir)
+}
+
+func recheckAt() time.Time {
+	return time.Now().UTC().Round(0).Add(survivorRecheck)
 }
 
 func linkedIdentifier(p github.PullRequest) string {

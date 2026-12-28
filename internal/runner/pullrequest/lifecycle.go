@@ -9,7 +9,6 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -46,20 +45,20 @@ type prepEnv struct {
 
 func (w *Worker) prepareAndStart(
 	ctx context.Context, alloc Allocation,
-) (launched, refused bool, prepErr, dbErr error) {
+) (launched, refused bool, failedMainSHA string, prepErr, dbErr error) {
 	prep, prepErr, dbErr := w.prepareRun(ctx, alloc)
 	if dbErr != nil || prepErr != nil {
-		return false, false, prepErr, dbErr
+		return false, false, prep.mainSHA, prepErr, dbErr
 	}
 	startedAt := time.Now().UTC().Round(0)
 	deadlineAt := startedAt.Add(runner.RunTimeout)
 	reserved, dbErr := w.reserveRun(ctx, prep, startedAt, deadlineAt)
 	if dbErr != nil || !reserved {
 		w.discardRunCache(ctx, alloc.Repository, prep.paths)
-		return false, dbErr == nil, nil, dbErr
+		return false, dbErr == nil, "", nil, dbErr
 	}
 	launched, dbErr = w.launchReserved(ctx, prep, startedAt, deadlineAt)
-	return launched, false, nil, dbErr
+	return launched, false, "", nil, dbErr
 }
 
 func (w *Worker) prepareRun(
@@ -82,23 +81,24 @@ func (w *Worker) prepareRun(
 	if err != nil {
 		return preparedRun{}, err, nil
 	}
+	failed := preparedRun{mainSHA: mainMeta.SHA}
 	cp, pinnedMain, comp, patch, err := fetchPinnedRepo(
 		ctx, w.diffs.root, alloc.Repository, mainMeta, alloc.Input.Head,
 	)
 	if err != nil {
-		return preparedRun{}, err, nil
+		return failed, err, nil
 	}
 	runID, marker := "run-"+rand.Text(), rand.Text()
 	paths, err := runner.SetupWorkspace(w.home, runID)
 	if err != nil {
-		return preparedRun{}, err, nil
+		return failed, err, nil
 	}
 	step, err := w.buildPreparedEnv(ctx, prepEnv{
 		vendorBin, runID, paths, alloc, snap, cfg, cp, pinnedMain, comp, patch,
 	})
 	if err != nil {
 		w.discardRunCache(ctx, alloc.Repository, paths)
-		return preparedRun{}, err, nil
+		return failed, err, nil
 	}
 	return preparedRun{
 		runID, marker, mainMeta.SHA, mainMeta.SettingsBlobID, alloc, paths, step,
@@ -220,21 +220,26 @@ func (w *Worker) launchReserved(
 	return true, nil
 }
 
+func (w *Worker) ownedRunDir(run store.Run) string {
+	paths := runner.MakePaths(w.home, run.ID)
+	if run.WorktreePath == "" || run.WorktreePath != paths.CheckoutDir ||
+		!runner.IsRunOwnedPath(w.home, paths.RunDir) {
+		return ""
+	}
+	return paths.RunDir
+}
+
 func (w *Worker) settleOneRun(
 	ctx context.Context, run store.Run,
-) (bool, time.Time, error) {
+) (settleResult, error) {
 	cancelled, cancelReason, err := w.runCancelled(ctx, run)
 	if err != nil {
-		return false, time.Time{}, err
-	}
-	runDir := ""
-	if run.WorktreePath != "" {
-		runDir = filepath.Dir(run.WorktreePath)
+		return settleResult{}, err
 	}
 	obs, dec, procErr := runner.ObserveAndSettle(ctx, w.vendors,
 		runner.ObserveInput{
 			Vendor: run.Vendor, RunID: run.ID,
-			OutputDir: run.OutputPath, RunDir: runDir,
+			OutputDir: run.OutputPath, RunDir: w.ownedRunDir(run),
 			Identity: runner.ProcessIdentity{
 				PID: run.PID, SessionID: run.SessionID,
 				StartTime: run.ProcStart,
@@ -245,10 +250,10 @@ func (w *Worker) settleOneRun(
 	if procErr != nil {
 		w.log.Warn("review process check or stop deferred", "run_id", run.ID,
 			"error", procErr)
-		return true, time.Now().UTC().Round(0).Add(survivorRecheck), nil
+		return settleResult{hasLive: true, recheckDue: recheckAt()}, nil
 	}
 	if dec.Outcome == runner.EndWatch {
-		return true, run.DeadlineAt, nil
+		return settleResult{hasLive: true, liveDue: run.DeadlineAt}, nil
 	}
 	return w.finalizeRun(ctx, run, obs, dec)
 }
@@ -256,7 +261,7 @@ func (w *Worker) settleOneRun(
 func (w *Worker) finalizeRun(
 	ctx context.Context, run store.Run,
 	obs runner.Observation, dec runner.EndedDecision,
-) (bool, time.Time, error) {
+) (settleResult, error) {
 	tr := store.RunTransition{
 		ID: run.ID, FromState: store.RunRunning, ToState: string(dec.Outcome),
 		Reason: dec.Reason, Conversation: obs.ConversationID,
@@ -276,10 +281,9 @@ func (w *Worker) finalizeRun(
 		err = w.store.TransitionRun(ctx, tr)
 	}
 	if err != nil && !errors.Is(err, store.ErrRunState) {
-		return false, time.Time{}, err
+		return settleResult{}, err
 	}
-	if run.WorktreePath != "" && runner.IsRunOwnedPath(w.home, run.WorktreePath) {
-		runDir := filepath.Dir(run.WorktreePath)
+	if runDir := w.ownedRunDir(run); runDir != "" {
 		if cErr := w.cleanupRun(
 			context.WithoutCancel(ctx), run.Repository, run.WorktreePath, runDir,
 		); cErr != nil {
@@ -288,8 +292,8 @@ func (w *Worker) finalizeRun(
 			}
 			w.log.Warn("review cleanup failed after persist; retrying later",
 				"run_id", run.ID, "error", cErr)
-			return true, time.Now().UTC().Round(0).Add(survivorRecheck), nil
+			return settleResult{hasLive: true, recheckDue: recheckAt()}, nil
 		}
 	}
-	return false, time.Time{}, nil
+	return settleResult{}, nil
 }
