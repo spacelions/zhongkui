@@ -9,8 +9,8 @@
 //
 // This file builds the JSON reply agy expects, wraps every allowed shell
 // command so it runs through the confined runner instead of directly on the
-// machine, and renders the shell script that refuses the action if zk is
-// missing, crashes, or prints nothing.
+// machine, renders the shell script that refuses the action if zk is missing,
+// crashes, or prints nothing, and renders the hook config files agy loads.
 package agy
 
 import (
@@ -81,6 +81,59 @@ type hookResponse struct {
 	Decision  string            `json:"decision"`
 	Reason    string            `json:"reason,omitempty"`
 	Overwrite *commandOverwrite `json:"overwrite,omitempty"`
+}
+
+type hookCommand struct {
+	Type    string `json:"type"`
+	Command string `json:"command"`
+	Timeout int    `json:"timeout"`
+}
+
+type hookMatcherGroup struct {
+	Matcher string        `json:"matcher"`
+	Hooks   []hookCommand `json:"hooks"`
+}
+
+type hookDefinition struct {
+	PreToolUse []hookMatcherGroup `json:"PreToolUse"`
+}
+
+type settingsConfig struct {
+	Hooks map[string]hookDefinition `json:"hooks"`
+}
+
+// RenderHooksConfig builds the indented hooks.json and settings.json files
+// that wire agy's PreToolUse hook to hookPath.
+func RenderHooksConfig(
+	hookPath string,
+) (hooksJSON, settingsJSON []byte, err error) {
+	if !validAbsPath(hookPath) {
+		return nil, nil, errors.New("hook path must be a valid absolute path")
+	}
+	hooks := map[string]hookDefinition{
+		"zk-gate": {
+			PreToolUse: []hookMatcherGroup{{
+				Matcher: "*",
+				Hooks: []hookCommand{{
+					Type:    "command",
+					Command: quotePOSIX(hookPath),
+					Timeout: 15,
+				}},
+			}},
+		},
+	}
+	hooksJSON, err1 := encodeIndentedJSON(hooks)
+	settingsJSON, err2 := encodeIndentedJSON(settingsConfig{Hooks: hooks})
+	return hooksJSON, settingsJSON, errors.Join(err1, err2)
+}
+
+func encodeIndentedJSON(v any) ([]byte, error) {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	err := enc.Encode(v)
+	return buf.Bytes(), err
 }
 
 // RenderHook renders hook.sh.tmpl with POSIX-quoted pinned paths.

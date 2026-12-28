@@ -3,6 +3,7 @@ package github
 import (
 	"context"
 	"fmt"
+	"net/http"
 )
 
 // CheckRun is a check result on one commit, with the fields that GitHub's
@@ -34,7 +35,9 @@ type Output struct {
 func (c Client) CreateCheckRun(
 	ctx context.Context, repo string, run CheckRun,
 ) error {
-	if err := c.post(ctx, repo, "/check-runs", run); err != nil {
+	if _, err := c.post(
+		ctx, repo, "/check-runs", http.StatusCreated, run,
+	); err != nil {
 		return fmt.Errorf("creating the check run: %w", err)
 	}
 	return nil
