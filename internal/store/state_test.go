@@ -88,9 +88,28 @@ func TestBrokenState(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := ReadState(t.Context(), s); err == nil {
-			t.Error("read a broken row", name)
+		if _, err := ReadState(t.Context(), s); err == nil ||
+			!strings.Contains(err.Error(), "a stored JSON text") {
+			t.Error("read a broken row", name, err)
 		}
+	}
+}
+
+// TestUnknownStateRowIgnored checks that a row in the state table whose name
+// is not recognized is ignored without error.
+func TestUnknownStateRowIgnored(t *testing.T) {
+	ctx := t.Context()
+	s := opened(t, t.TempDir())
+	_, err := s.db.ExecContext(ctx, `insert into state values
+		('future', 'not JSON'),
+		('linear', '{"answered":"2026-01-02T03:04:05Z"}')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := ReadState(ctx, s)
+	want := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	if err != nil || !got.Linear.Answered.Equal(want) {
+		t.Error(got, err)
 	}
 }
 

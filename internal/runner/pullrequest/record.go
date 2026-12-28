@@ -1,6 +1,7 @@
-// This file converts pure pull request decisions into the compact records saved
-// in zk's database and keeps waiting start times steady across sweeps while a
-// pull request's input, action and reason stay the same.
+// record.go converts pure pull request decisions for
+// internal/runner/pullrequest into the compact records saved in zk's database
+// and keeps waiting start times steady across sweeps while a pull request's
+// input, action and reason stay the same.
 
 package pullrequest
 

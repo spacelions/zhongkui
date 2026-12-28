@@ -1,10 +1,9 @@
-// Package daemon is the flow behind zk dashboard run, the background service:
-// it holds the service lock, manages the service log, and runs the Linear and
-// GitHub polling loops (internal/daemon/poll) alongside the pull request
-// review worker (internal/daemon/pullrequest) against zk's database,
-// internal/store. It also evaluates the per-step tool gate for review runs.
-// It only reads from outside APIs, and it does not start or stop itself: zk
-// dashboard does, through launchd.
+// Package daemon is the thin background service shell behind zk dashboard run:
+// daemon.go and log.go hold the service lock and manage the service log, and
+// run the Linear and GitHub polling loops (internal/daemon/poll) alongside the
+// pull request review worker (internal/runner/pullrequest) against zk's
+// database, internal/store. It only reads from outside APIs, and it does not
+// start or stop itself: zk dashboard does, through launchd.
 package daemon
 
 import (
@@ -17,9 +16,9 @@ import (
 	"time"
 
 	"github.com/spacelions/zhongkui/internal/daemon/poll"
-	"github.com/spacelions/zhongkui/internal/daemon/pullrequest"
 	"github.com/spacelions/zhongkui/internal/github"
 	"github.com/spacelions/zhongkui/internal/linear"
+	"github.com/spacelions/zhongkui/internal/runner/pullrequest"
 	"github.com/spacelions/zhongkui/internal/store"
 )
 

@@ -100,7 +100,7 @@ func newDashboard(
 	}
 	cmd.AddCommand(
 		newAdd(flow), newRemove(flow), newStop(flow),
-		newRun(run), newGate(run, stdin),
+		newRun(run), newGate(stdin),
 	)
 	return cmd
 }

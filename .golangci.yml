@@ -267,6 +267,8 @@ linters:
               desc: dependencies only point down
             - pkg: "github.com/spacelions/zhongkui/internal/daemon"
               desc: dependencies only point down
+            - pkg: "github.com/spacelions/zhongkui/internal/runner"
+              desc: dependencies only point down
             - pkg: "github.com/spacelions/zhongkui/internal/store"
               desc: dependencies only point down
             - pkg: "github.com/spacelions/zhongkui/internal/cli"
@@ -358,6 +360,8 @@ linters:
             - pkg: "github.com/spacelions/zhongkui/internal/dashboard"
               desc: dependencies only point down
             - pkg: "github.com/spacelions/zhongkui/internal/daemon"
+              desc: dependencies only point down
+            - pkg: "github.com/spacelions/zhongkui/internal/runner"
               desc: dependencies only point down
             - pkg: "github.com/spacelions/zhongkui/internal/store"
               desc: dependencies only point down
@@ -664,6 +668,25 @@ linters:
             - pkg: "github.com/spacelions/zhongkui/internal/dashboard"
               desc: flow packages never import each other
 
+        # Runner: AI step execution shared by flows and the gate command in
+        # cli. Sits below flows and above store, judging and the outside world.
+        runner-stays-below-flows:
+          list-mode: lax
+          files: ["${base-path}/internal/runner/**"]
+          deny:
+            - pkg: "github.com/spacelions/zhongkui/internal/cli"
+              desc: dependencies only point down
+            - pkg: "github.com/spacelions/zhongkui/internal/verify"
+              desc: runner sits below flows and never imports them
+            - pkg: "github.com/spacelions/zhongkui/internal/verdict"
+              desc: runner sits below flows and never imports them
+            - pkg: "github.com/spacelions/zhongkui/internal/auth"
+              desc: runner sits below flows and never imports them
+            - pkg: "github.com/spacelions/zhongkui/internal/dashboard"
+              desc: runner sits below flows and never imports them
+            - pkg: "github.com/spacelions/zhongkui/internal/daemon"
+              desc: runner sits below flows and never imports them
+
         # Support.
         testutil-only-in-tests:
           list-mode: lax
@@ -737,6 +760,8 @@ linters:
               desc: testutil holds generic helpers, not product code
             - pkg: "github.com/spacelions/zhongkui/internal/daemon"
               desc: testutil holds generic helpers, not product code
+            - pkg: "github.com/spacelions/zhongkui/internal/runner"
+              desc: testutil holds generic helpers, not product code
             - pkg: "github.com/spacelions/zhongkui/internal/store"
               desc: testutil holds generic helpers, not product code
 
@@ -789,7 +814,7 @@ linters:
         # the clone lives.
         #
         # The layers, and where new code goes. Imports only point down: entry,
-        # then flow, then the store, judging and the outside world.
+        # then flow, then runner, then the store, judging and the outside world.
         # - Entry: cmd/zk builds the clients and the flows, and turns errors
         #   into exit codes. internal/cli holds the commands, the flags and
         #   the output for people, and reaches the store, judging and the
@@ -797,6 +822,10 @@ linters:
         # - Flow: one package per command, such as internal/verify and
         #   internal/verdict. Flows never import each other: code that two
         #   commands both need moves down a layer.
+        # - Runner: internal/runner, AI step execution shared by flows (daemon,
+        #   dashboard) and the gate command in cli. It sits below flows and
+        #   above the store, judging and the outside world, and never imports
+        #   flows or cli.
         # - Store: internal/store, zk's own database, which the flows share. It
         #   only saves and reads what they hand it, and imports nothing else of
         #   zk, so it knows no service whose answers it keeps.
@@ -843,6 +872,7 @@ linters:
             - "!${base-path}/internal/auth/**"
             - "!${base-path}/internal/dashboard/**"
             - "!${base-path}/internal/daemon/**"
+            - "!${base-path}/internal/runner/**"
             - "!${base-path}/internal/store/**"
             - "!${base-path}/internal/testutil/**"
             - "!${base-path}/analyzers/**"
@@ -913,6 +943,8 @@ linters:
             - "github.com/spacelions/zhongkui/internal/dashboard/"
             - "github.com/spacelions/zhongkui/internal/daemon$"
             - "github.com/spacelions/zhongkui/internal/daemon/"
+            - "github.com/spacelions/zhongkui/internal/runner$"
+            - "github.com/spacelions/zhongkui/internal/runner/"
             - "github.com/spacelions/zhongkui/internal/store$"
             - "github.com/spacelions/zhongkui/internal/store/"
             - "github.com/spacelions/zhongkui/internal/testutil$"

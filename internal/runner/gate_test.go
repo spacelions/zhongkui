@@ -1,4 +1,4 @@
-package daemon
+package runner
 
 import (
 	"bytes"
@@ -88,7 +88,7 @@ func writePolicy(t *testing.T, path string, p GatePolicy) {
 func runGate(t *testing.T, policyPath, input string) (string, error) {
 	t.Helper()
 	var out bytes.Buffer
-	err := (Flow{}).Gate(
+	err := Gate(
 		t.Context(), policyPath, strings.NewReader(input), &out,
 	)
 	return strings.TrimSpace(out.String()), err
@@ -415,7 +415,7 @@ func TestGateCommandsTasksAndHandIn(t *testing.T) {
 		t.Fatalf("broken json = %q, %v", got, err)
 	}
 	var nilOut bytes.Buffer
-	if err := (Flow{}).Gate(
+	if err := Gate(
 		t.Context(), f.policyPath, nil, &nilOut,
 	); err != nil || !strings.Contains(nilOut.String(), `"decision":"deny"`) {
 		t.Fatalf("nil stdin = %q, %v", nilOut.String(), err)
@@ -436,7 +436,7 @@ func TestGateFailClosedErrors(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if err := (Flow{}).Gate(
+	if err := Gate(
 		ctx, f.policyPath, strings.NewReader("{}"), io.Discard,
 	); err == nil {
 		t.Error("expected cancelled context error")
@@ -482,7 +482,7 @@ func TestGateFailClosedErrors(t *testing.T) {
 	}
 	for _, p := range badPolicies {
 		var out bytes.Buffer
-		err := (Flow{}).Gate(t.Context(), p, strings.NewReader("{}"), &out)
+		err := Gate(t.Context(), p, strings.NewReader("{}"), &out)
 		if err == nil || out.Len() != 0 {
 			t.Errorf("policy %q: err=%v, out=%q", p, err, out.String())
 		}
@@ -505,7 +505,7 @@ func TestGateFailClosedErrors(t *testing.T) {
 		}
 	}
 
-	if err := (Flow{}).Gate(
+	if err := Gate(
 		t.Context(), f.policyPath, errReader{}, io.Discard,
 	); err == nil {
 		t.Error("expected stdin read error")

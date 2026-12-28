@@ -111,7 +111,7 @@ import (
 
 	"github.com/spacelions/zhongkui/internal/agy"
 	"github.com/spacelions/zhongkui/internal/check/form"
-	"github.com/spacelions/zhongkui/internal/daemon"
+	"github.com/spacelions/zhongkui/internal/runner"
 	"github.com/spacelions/zhongkui/internal/testutil"
 )
 
@@ -535,7 +535,7 @@ func gateHook(ts *testscript.TestScript, neg bool, args []string) {
 		if len(args) != 3 {
 			ts.Fatalf("usage: [!] gatehook validate policy-json result-json")
 		}
-		var policy daemon.GatePolicy
+		var policy runner.GatePolicy
 		ts.Check(json.Unmarshal([]byte(ts.ReadFile(args[1])), &policy))
 		_, err := form.Validate(policy.Form, []byte(ts.ReadFile(args[2])))
 		if neg && err == nil {
