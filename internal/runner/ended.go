@@ -1,6 +1,8 @@
-// Pure settlement rules for a running AI step: enforces confirmed gate bypass,
-// cancellation and the one-hour limit, distinguishes a timely exit observed
-// late from a timeout, checks vendor output and validates the result form.
+// Pure settlement rules and global concurrency helpers for running AI steps:
+// enforces confirmed gate bypass, cancellation and the one-hour limit,
+// distinguishes a timely exit observed late from a timeout, checks vendor
+// output and gate policy readability, validates the result form, and counts
+// live runs globally across zk's store.
 
 package runner
 
@@ -11,10 +13,27 @@ import (
 	"time"
 
 	"github.com/spacelions/zhongkui/internal/check/form"
+	"github.com/spacelions/zhongkui/internal/store"
 )
 
-// RunTimeout is the fixed 1-hour wall-clock limit enforced by the service.
-const RunTimeout = time.Hour
+const (
+	// RunTimeout is the fixed 1-hour wall-clock limit enforced by the service.
+	RunTimeout = time.Hour
+	// MaxConcurrentRuns is the global limit on live AI runs executing at once.
+	MaxConcurrentRuns = 10
+)
+
+// LiveRunCount returns how many runs across zk's store currently occupy a live
+// AI execution slot (state running).
+func LiveRunCount(runs []store.Run) int {
+	n := 0
+	for _, r := range runs {
+		if r.State == store.RunRunning {
+			n++
+		}
+	}
+	return n
+}
 
 // EndOutcome is the pure lifecycle classification for a running attempt.
 type EndOutcome string
@@ -52,6 +71,7 @@ type EndedInput struct {
 	BypassConfirmed            bool
 	BypassReason               string
 	FormSpec                   form.Spec
+	FormError                  string
 	ResultPresent              bool
 	ResultBytes                []byte
 }
@@ -67,8 +87,8 @@ type EndedDecision struct {
 
 // ClassifyEnd evaluates a running attempt in strict priority order: confirmed
 // gate bypass first, then confirmed cancellation, then liveness and 1-hour
-// deadline, then exit record and vendor output, then result form validation,
-// and finally clean entry into posting.
+// deadline, then exit record and vendor output, then gate policy readability
+// and result form validation, and finally clean entry into posting.
 func ClassifyEnd(in EndedInput) EndedDecision {
 	if in.BypassConfirmed {
 		reason := cmp.Or(in.BypassReason, "confirmed gate bypass")
@@ -80,7 +100,7 @@ func ClassifyEnd(in EndedInput) EndedDecision {
 		}
 	}
 	if in.Cancelled {
-		reason := cmp.Or(in.CancelReason, "review cancelled")
+		reason := cmp.Or(in.CancelReason, "run cancelled")
 		if in.Alive {
 			return EndedDecision{Outcome: EndStop, Reason: reason}
 		}
@@ -92,7 +112,7 @@ func ClassifyEnd(in EndedInput) EndedDecision {
 		if !in.DeadlineAt.IsZero() && !in.Now.Before(in.DeadlineAt) {
 			return EndedDecision{
 				Outcome: EndStop, TimedOut: true,
-				Reason: "review exceeded 1-hour limit",
+				Reason: "run exceeded 1-hour limit",
 			}
 		}
 		return EndedDecision{Outcome: EndWatch}
@@ -110,53 +130,56 @@ func classifyExited(in EndedInput) EndedDecision {
 	}
 	if !in.EndedPresent {
 		if !in.DeadlineAt.IsZero() && !in.Now.Before(in.DeadlineAt) {
-			return fail("review exceeded 1-hour limit", true)
+			return fail("run exceeded 1-hour limit", true)
 		}
-		return fail("review process ended without an exit record", false)
+		return fail("run process ended without an exit record", false)
 	}
 	if !in.EndedValid {
 		return fail(cmp.Or(in.EndedError, "invalid exit record"), false)
 	}
 	if !in.DeadlineAt.IsZero() && in.EndedAt.After(in.DeadlineAt) {
-		return fail("review exceeded 1-hour limit", true)
+		return fail("run exceeded 1-hour limit", true)
 	}
 	if in.ExitCode != 0 {
-		return fail(fmt.Sprintf("reviewer exited with code %d", in.ExitCode),
+		return fail(fmt.Sprintf("AI program exited with code %d", in.ExitCode),
 			false)
 	}
 	if reason, failed := vendorFailure(in); failed {
 		return fail(reason, false)
 	}
 	if !in.ResultPresent || len(bytes.TrimSpace(in.ResultBytes)) == 0 {
-		return fail("reviewer produced no result form", false)
+		return fail("AI program produced no result form", false)
+	}
+	if in.FormError != "" {
+		return fail("run gate policy unreadable: "+in.FormError, false)
 	}
 	res, err := form.Validate(in.FormSpec, in.ResultBytes)
 	if err != nil {
 		return fail("invalid result form: "+err.Error(), false)
 	}
 	return EndedDecision{
-		Outcome: EndPosting, Reason: "review finished; ready to post",
+		Outcome: EndPosting, Reason: "run finished; ready to post",
 		EndedAt: in.EndedAt, Form: &res,
 	}
 }
 
 func vendorFailure(in EndedInput) (string, bool) {
 	if !in.OutputPresent {
-		return "reviewer produced no output", true
+		return "AI program produced no output", true
 	}
 	if !in.OutputValid {
-		return cmp.Or(in.OutputError, "invalid reviewer output"), true
+		return cmp.Or(in.OutputError, "invalid AI program output"), true
 	}
 	if in.VendorError != "" {
-		return "reviewer error: " + in.VendorError, true
+		return "AI program error: " + in.VendorError, true
 	}
 	if !in.VendorSucceeded {
 		if in.VendorStatus != "" {
 			return fmt.Sprintf(
-				"reviewer finished with status %q", in.VendorStatus,
+				"AI program finished with status %q", in.VendorStatus,
 			), true
 		}
-		return "reviewer did not report success", true
+		return "AI program did not report success", true
 	}
 	return "", false
 }

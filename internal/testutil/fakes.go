@@ -24,6 +24,7 @@ func WithFakes(run func() int) int {
 	for name, script := range map[string]string{
 		"security": FakeSecurity, "gh": FakeGh,
 		"launchctl": FakeLaunchctl, "agy": FakeAgy,
+		"sandbox-exec": FakeSandboxExec,
 	} {
 		path := filepath.Join(dir, name)
 		if err := os.WriteFile(path, []byte(script), 0o755); err != nil {

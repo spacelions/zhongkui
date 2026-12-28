@@ -345,7 +345,8 @@ func TestStopGracefulStubbornDescendantsAndIsolation(t *testing.T) {
 		StartTime: visitorInfo.StartTime,
 	}
 
-	// Reused-PID simulation: right PID and SID, WRONG StartTime -> ZERO signal.
+	// Reused-PID simulation: right PID and SID, WRONG StartTime -> ZERO signal
+	// (both via Stop's boot guard and same-boot seedOwned identity check).
 	reusedID := ProcessIdentity{
 		PID: visitorID.PID, SessionID: visitorID.SessionID,
 		StartTime: "0.000001",
@@ -353,6 +354,16 @@ func TestStopGracefulStubbornDescendantsAndIsolation(t *testing.T) {
 	res, err := Stop(t.Context(), reusedID)
 	if err != nil || res.Matched || !res.Stopped {
 		t.Fatalf("Stop(reusedID): res=%+v err=%v", res, err)
+	}
+	sameBootReused := ProcessIdentity{
+		PID: visitorID.PID, SessionID: visitorID.SessionID,
+		StartTime: visitorID.StartTime + "-reused",
+	}
+	res, err = stopWithBudgets(
+		t.Context(), sameBootReused, time.Second, time.Second, listProcesses,
+	)
+	if err != nil || res.Matched || !res.Stopped {
+		t.Fatalf("stopWithBudgets(sameBootReused): res=%+v err=%v", res, err)
 	}
 	if alive, err := IsAlive(visitorID); err != nil || !alive {
 		t.Fatalf("visitor killed on mismatched StartTime: alive=%v err=%v",
@@ -648,6 +659,62 @@ func TestStopListErrorNeverReportsStopped(t *testing.T) {
 	)
 	if !errors.Is(err, wantErr) || !res.Matched || res.Stopped {
 		t.Fatalf("mid-wait list err: res=%+v err=%v", res, err)
+	}
+
+	// When the exact wrapper identity is alive, stopChecked bypasses checkBoot
+	// (immune to host boot-time clock steps) and proceeds to list/stop.
+	aliveCalls := 0
+	bootCalled := false
+	res, err = stopChecked(t.Context(), id, time.Second, time.Second, stopHooks{
+		isAlive: func(ProcessIdentity) (bool, error) { return true, nil },
+		checkBoot: func(string) (bool, error) {
+			bootCalled = true
+			return false, nil
+		},
+		list: func() ([]processInfo, error) { aliveCalls++; return nil, nil },
+	})
+	if err != nil || bootCalled || aliveCalls != 1 || !res.Stopped {
+		t.Fatalf("alive stopChecked: boot=%v list=%d res=%+v err=%v",
+			bootCalled, aliveCalls, res, err)
+	}
+	aliveErr := errors.New("isAlive failed")
+	res, err = stopChecked(t.Context(), id, time.Second, time.Second, stopHooks{
+		isAlive:   func(ProcessIdentity) (bool, error) { return false, aliveErr },
+		checkBoot: func(string) (bool, error) { bootCalled = true; return true, nil },
+		list:      func() ([]processInfo, error) { return nil, nil },
+	})
+	if !errors.Is(err, aliveErr) || bootCalled || res.Stopped {
+		t.Fatalf("aliveErr stopChecked: boot=%v res=%+v err=%v",
+			bootCalled, res, err)
+	}
+
+	// Pre-boot start time (when wrapper is not live) skips process scan
+	// completely; boot check error returns Stopped=false and err.
+	called := false
+	notAlive := func(ProcessIdentity) (bool, error) { return false, nil }
+	res, err = stopChecked(t.Context(), id, time.Second, time.Second, stopHooks{
+		isAlive:   notAlive,
+		checkBoot: func(string) (bool, error) { return false, nil },
+		list:      func() ([]processInfo, error) { called = true; return nil, nil },
+	})
+	if err != nil || called || res.Matched || !res.Stopped {
+		t.Fatalf("pre-boot stopChecked: called=%v res=%+v err=%v",
+			called, res, err)
+	}
+	bootErr := errors.New("boot read failed")
+	res, err = stopChecked(t.Context(), id, time.Second, time.Second, stopHooks{
+		isAlive:   notAlive,
+		checkBoot: func(string) (bool, error) { return false, bootErr },
+		list:      func() ([]processInfo, error) { called = true; return nil, nil },
+	})
+	if !errors.Is(err, bootErr) || called || res.Stopped {
+		t.Fatalf("boot error stopChecked: called=%v res=%+v err=%v",
+			called, res, err)
+	}
+	if res, err := stopWithBudgets(
+		t.Context(), ProcessIdentity{}, time.Second, time.Second, listProcesses,
+	); err != nil || !res.Stopped {
+		t.Fatalf("empty stopWithBudgets: res=%+v err=%v", res, err)
 	}
 }
 

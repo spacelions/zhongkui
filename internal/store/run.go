@@ -78,9 +78,22 @@ type PostAttempt struct {
 	SentAt, NextPostAt      time.Time
 }
 
-// ReserveRun reads current following, state, open issues, open pull requests
-// and runs in one immediate transaction, calls decide, and when ok is true
-// inserts the chosen run (in state running).
+// ReadSnapshot reads following, state, all issues of followed projects (open
+// or closed), open pull requests of followed repositories, and runs together.
+func ReadSnapshot[I, P any](
+	ctx context.Context, s Store,
+) (Snapshot[I, P], error) {
+	var snap Snapshot[I, P]
+	err := s.reading(ctx, func(ctx context.Context, tx bun.Tx) error {
+		var rErr error
+		snap, rErr = readSnapshot[I, P](ctx, tx)
+		return rErr
+	})
+	return snap, err
+}
+
+// ReserveRun reads the full snapshot in one immediate transaction, calls
+// decide, and when ok is true inserts the chosen run in state running.
 func ReserveRun[I, P any](
 	ctx context.Context, s Store,
 	decide func(Snapshot[I, P]) (Run, bool, error),
@@ -89,14 +102,7 @@ func ReserveRun[I, P any](
 	if err != nil {
 		return false, s.failed(err)
 	}
-	var snap Snapshot[I, P]
-	var texts []string
-	pullErr := openPullRequests(tx).
-		Where("repository in (?)", followedRepositories(tx)).Scan(ctx, &texts)
-	pulls, broken := decoded[P](texts)
-	runs, runsErr := selectRuns(ctx, tx, "")
-	snap.PullRequests, snap.Runs = pulls, runs
-	err = errors.Join(snap.readOpen(ctx, tx), pullErr, broken, runsErr)
+	snap, err := readSnapshot[I, P](ctx, tx)
 	if err != nil {
 		return false, s.failed(ended(ctx, errors.Join(err, tx.Rollback())))
 	}
@@ -123,6 +129,25 @@ func ReserveRun[I, P any](
 	}
 	err = s.failedIf(ctx, tx.Commit())
 	return err == nil, err
+}
+
+func readSnapshot[I, P any](
+	ctx context.Context, tx bun.Tx,
+) (Snapshot[I, P], error) {
+	var snap Snapshot[I, P]
+	var issueTexts, pullTexts []string
+	issueErr := tx.NewSelect().Model((*issueRow)(nil)).Column("issue").
+		Where("project in (?)", followedProjects(tx)).
+		Order("id").Scan(ctx, &issueTexts)
+	issues, brokenIssues := decoded[I](issueTexts)
+	pullErr := openPullRequests(tx).
+		Where("repository in (?)", followedRepositories(tx)).Scan(ctx, &pullTexts)
+	pulls, brokenPulls := decoded[P](pullTexts)
+	runs, runsErr := selectRuns(ctx, tx, "")
+	snap.Issues, snap.PullRequests, snap.Runs = issues, pulls, runs
+	return snap, errors.Join(
+		snap.read(ctx, tx), issueErr, brokenIssues, pullErr, brokenPulls, runsErr,
+	)
 }
 
 func (s Store) failedIf(ctx context.Context, err error) error {

@@ -59,6 +59,12 @@ func TestLinuxRealProcReaders(t *testing.T) {
 	}) {
 		t.Fatalf("listProcesses missing self: len=%d err=%v", len(procs), err)
 	}
+	if same, err := sameBoot(self.StartTime); err != nil || !same {
+		t.Fatalf("sameBoot(self): same=%v err=%v", same, err)
+	}
+	if same, err := sameBoot("old-boot:1"); err != nil || same {
+		t.Fatalf("sameBoot(old): same=%v err=%v", same, err)
+	}
 }
 
 func TestLinuxSyntheticProc(t *testing.T) {
@@ -105,6 +111,18 @@ func TestLinuxSyntheticProc(t *testing.T) {
 	}
 	if _, err := listProcessesFrom(filepath.Join(fake, "nope")); err == nil {
 		t.Error("listProcessesFrom missing procDir succeeded")
+	}
+	if _, err := sameBootFrom(filepath.Join(fake, "nope"), "a:1"); err == nil {
+		t.Error("sameBootFrom missing procDir succeeded")
+	}
+	if same, err := sameBootFrom(fake, "boot-uuid-1:123"); err != nil || !same {
+		t.Errorf("sameBootFrom(match): same=%v err=%v", same, err)
+	}
+	if same, err := sameBootFrom(fake, "other-boot:123"); err != nil || same {
+		t.Errorf("sameBootFrom(mismatch): same=%v err=%v", same, err)
+	}
+	if same, err := sameBootFrom(fake, "boot-uuid-1:"); err != nil || same {
+		t.Errorf("sameBootFrom(empty ticks): same=%v err=%v", same, err)
 	}
 	emptyBoot := t.TempDir()
 	if _, _, err := readProcessFrom(emptyBoot, 1); err == nil {

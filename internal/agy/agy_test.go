@@ -248,6 +248,10 @@ printf '"response":"ok","structured_output":{"form":"zk review","version":1}}\n'
 	if _, err := Start(t.Context(), badInv, "run-bad", t.TempDir()); err == nil {
 		t.Error("Start accepted empty model")
 	}
+	wantBrain := filepath.Join(inv.Home, ".gemini", "antigravity-cli", "brain")
+	if got := BrainDir(inv.Home); got != wantBrain {
+		t.Errorf("BrainDir = %q, want %q", got, wantBrain)
+	}
 }
 
 func TestDecodeOutputAndReadEndedErrors(t *testing.T) {

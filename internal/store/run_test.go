@@ -154,10 +154,16 @@ func TestReserveRunSnapshotAndConcurrentRemoval(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := s.KeepLook(ctx, Linear, Look{},
-		IssueAnswer([]Issue{{
-			ID: "i1", Identifier: "SPA-1", Project: "p",
-			Answer: answer{Title: "Spec"},
-		}}),
+		IssueAnswer([]Issue{
+			{
+				ID: "i1", Identifier: "SPA-1", Project: "p",
+				Answer: answer{Title: "Spec"},
+			},
+			{
+				ID: "i2", Identifier: "SPA-2", Project: "p", Closed: "done",
+				Answer: answer{Title: "Closed spec"},
+			},
+		}),
 		PullRequestAnswer([]PullRequest{{
 			Repository: "o/r", Number: 7,
 			Answer: answer{Title: "Pull request 7"},
@@ -166,10 +172,18 @@ func TestReserveRunSnapshotAndConcurrentRemoval(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Decide declines -> nothing written.
+	// ReadSnapshot sees open and closed issues of followed projects, open pull
+	// requests of followed repositories, and all runs consistently.
+	gotSnap, err := ReadSnapshot[answer, answer](ctx, s)
+	if err != nil || len(gotSnap.Following) != 1 || len(gotSnap.Issues) != 2 ||
+		len(gotSnap.PullRequests) != 1 || len(gotSnap.Runs) != 0 {
+		t.Fatalf("ReadSnapshot: %+v err=%v", gotSnap, err)
+	}
+
+	// Decide declines -> nothing written; ReserveRun also sees closed issues.
 	ok, err := ReserveRun[answer, answer](ctx, s,
 		func(snap Snapshot[answer, answer]) (Run, bool, error) {
-			if len(snap.Following) != 1 || len(snap.Issues) != 1 ||
+			if len(snap.Following) != 1 || len(snap.Issues) != 2 ||
 				len(snap.PullRequests) != 1 || len(snap.Runs) != 0 {
 				t.Errorf("unexpected snapshot: %+v", snap)
 			}

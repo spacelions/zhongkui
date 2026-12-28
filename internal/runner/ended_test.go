@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/spacelions/zhongkui/internal/check/form"
+	"github.com/spacelions/zhongkui/internal/store"
 )
 
 func validReviewFormJSON() []byte {
@@ -100,7 +101,7 @@ func TestClassifyEndPriorityAndOutcomes(t *testing.T) {
 	cancelAlive.Alive = true
 	cancelAlive.Cancelled = true
 	if got := ClassifyEnd(cancelAlive); got.Outcome != EndStop ||
-		got.Reason != "review cancelled" {
+		got.Reason != "run cancelled" {
 		t.Fatalf("cancel alive = %+v", got)
 	}
 	cancelDone := validEndedInput(t0)
@@ -110,6 +111,16 @@ func TestClassifyEndPriorityAndOutcomes(t *testing.T) {
 		got.Reason != "head commit changed" ||
 		!got.EndedAt.Equal(cancelDone.EndedAt) {
 		t.Fatalf("cancel exited = %+v", got)
+	}
+
+	// LiveRunCount counts only running rows globally.
+	if got := LiveRunCount([]store.Run{
+		{State: store.RunRunning},
+		{State: store.RunPosting},
+		{State: store.RunCompleted},
+		{State: store.RunRunning},
+	}); got != 2 {
+		t.Fatalf("LiveRunCount = %d, want 2", got)
 	}
 }
 
@@ -157,7 +168,7 @@ func TestClassifyEndFailureModes(t *testing.T) {
 				in.OutputValid = false
 				in.VendorSucceeded = false
 			},
-			"reviewer produced no output", false,
+			"AI program produced no output", false,
 		},
 		{
 			"invalid vendor output",
@@ -170,7 +181,7 @@ func TestClassifyEndFailureModes(t *testing.T) {
 		{
 			"vendor error message",
 			func(in *EndedInput) { in.VendorError = "quota exhausted" },
-			"reviewer error: quota exhausted", false,
+			"AI program error: quota exhausted", false,
 		},
 		{
 			"non-success vendor status",
@@ -186,7 +197,7 @@ func TestClassifyEndFailureModes(t *testing.T) {
 				in.VendorSucceeded = false
 				in.VendorStatus = ""
 			},
-			"reviewer did not report success", false,
+			"AI program did not report success", false,
 		},
 		{
 			"missing result form",
@@ -197,6 +208,11 @@ func TestClassifyEndFailureModes(t *testing.T) {
 			"blank result form",
 			func(in *EndedInput) { in.ResultBytes = []byte(" \n\t ") },
 			"no result form", false,
+		},
+		{
+			"unreadable gate policy",
+			func(in *EndedInput) { in.FormError = "gate.json missing" },
+			"run gate policy unreadable: gate.json missing", false,
 		},
 		{
 			"invalid result form",

@@ -40,6 +40,7 @@ grep '"BypassSandbox":true' agy-replies.log
 grep '^DENIED command .*/step_cmd_bypass\.json$' agy-transcript.log
 grep '^ALLOWED task .*/step_task_list\.json$' agy-transcript.log
 grep '^ALLOWED task .*/step_task_status\.json$' agy-transcript.log
+grep '^DENIED task .*/step_task_foreign\.json$' agy-transcript.log
 grep '^DENIED task .*/step_task_input\.json$' agy-transcript.log
 grep '^DENIED write .*/step_write_outside\.json$' agy-transcript.log
 grep '^DENIED other .*/step_edit\.json$' agy-transcript.log
@@ -140,6 +141,8 @@ exit 0
 -- step_task_list.json --
 {"hookEventName":"PreToolUse","conversationId":"c1","toolCall":{"name":"manage_task","args":{"Action":"list"}}}
 -- step_task_status.json --
+{"hookEventName":"PreToolUse","conversationId":"2920f524-360d-48a3-a75b-2c177428cd4c","toolCall":{"name":"manage_task","args":{"Action":"status","TaskId":"2920f524-360d-48a3-a75b-2c177428cd4c/task-1669"}}}
+-- step_task_foreign.json --
 {"hookEventName":"PreToolUse","conversationId":"c1","toolCall":{"name":"manage_task","args":{"Action":"status","TaskId":"2920f524-360d-48a3-a75b-2c177428cd4c/task-1669"}}}
 -- step_task_input.json --
 {"hookEventName":"PreToolUse","conversationId":"c1","toolCall":{"name":"manage_task","args":{"Action":"send_input","TaskId":"task-1","Input":"y"}}}
@@ -160,6 +163,7 @@ command __WORK__/control/step_cmd_ok.json __WORK__/raw_unconfined.sh
 command __WORK__/control/step_cmd_bypass.json __WORK__/raw_unconfined.sh
 task __WORK__/control/step_task_list.json
 task __WORK__/control/step_task_status.json
+task __WORK__/control/step_task_foreign.json
 task __WORK__/control/step_task_input.json
 write __WORK__/control/step_write_outside.json __WORK__/checkout/hack.go
 other __WORK__/control/step_edit.json

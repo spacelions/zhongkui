@@ -275,6 +275,12 @@ func openRunFiles(outputDir string) (outF, errF, partF *os.File, err error) {
 	return outF, errF, partF, closeRoot
 }
 
+// BrainDir returns the directory under home where agy CLI stores per-session
+// conversation output and artifact files.
+func BrainDir(home string) string {
+	return filepath.Join(home, ".gemini", "antigravity-cli", "brain")
+}
+
 func closeIf(f *os.File) error {
 	if f == nil {
 		return nil
