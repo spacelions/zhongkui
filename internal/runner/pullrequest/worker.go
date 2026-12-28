@@ -1,8 +1,10 @@
-// This file runs the single pull request review worker alongside the polling
-// loops. On startup, on each wake signal and at each retry deadline, it reads
-// short database snapshots, visits open pull requests oldest first, fetches
-// diffs on demand, re-reads any pull request that changes during a fetch, and
-// saves the resulting review decisions without starting AI or posting.
+// worker.go runs the single pull request review worker in
+// internal/runner/pullrequest, started by internal/daemon alongside the
+// polling loops. On startup, on each wake signal and at each retry deadline,
+// it reads short database snapshots, visits open pull requests oldest first,
+// fetches diffs on demand, re-reads any pull request that changes during a
+// fetch, and saves the resulting review decisions without starting AI or
+// posting.
 
 package pullrequest
 
