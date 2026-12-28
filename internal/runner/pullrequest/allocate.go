@@ -1,8 +1,8 @@
 // allocate.go chooses which eligible pull request takes a free concurrent
 // review slot (oldest first, primary review before security review, checking
 // older contenders before younger ones), builds the exact result form
-// specification for the allocated review, and provides shared pull request
-// key and linked issue identifier helpers.
+// specification for the allocated review, and provides the shared pull request
+// key formatter.
 
 package pullrequest
 
@@ -18,7 +18,6 @@ import (
 	"github.com/spacelions/zhongkui/internal/assemble/issue"
 	assemblepullrequest "github.com/spacelions/zhongkui/internal/assemble/pullrequest"
 	"github.com/spacelions/zhongkui/internal/check/form"
-	"github.com/spacelions/zhongkui/internal/github"
 	"github.com/spacelions/zhongkui/internal/workflow"
 )
 
@@ -197,14 +196,6 @@ func candidateKey(c Candidate) string {
 		return strings.ToLower(c.Key)
 	}
 	return pullRequestKey(c.Repository, c.Number)
-}
-
-func linkedIdentifier(p github.PullRequest) string {
-	ref := assemblepullrequest.ExtractIssueID(p.Title)
-	if ref.Kind != assemblepullrequest.IssueFound {
-		return ""
-	}
-	return ref.Identifier
 }
 
 func pullRequestKey(repo string, number int) string {

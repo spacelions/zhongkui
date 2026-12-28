@@ -147,11 +147,11 @@ func classifyExited(in EndedInput) EndedDecision {
 	if reason, failed := vendorFailure(in); failed {
 		return fail(reason, false)
 	}
+	if in.FormError != "" {
+		return fail(in.FormError, false)
+	}
 	if !in.ResultPresent || len(bytes.TrimSpace(in.ResultBytes)) == 0 {
 		return fail("AI program produced no result form", false)
-	}
-	if in.FormError != "" {
-		return fail("run gate policy unreadable: "+in.FormError, false)
 	}
 	res, err := form.Validate(in.FormSpec, in.ResultBytes)
 	if err != nil {

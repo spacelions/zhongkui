@@ -44,6 +44,12 @@ func (w *Worker) refreshDecisions(
 		if c.Decision.Legacy || c.Decision.Ended {
 			continue
 		}
+		if needsDiff(c.Decision) {
+			if prev, ok := snap.Reviews[c.Key]; ok {
+				merged[c.Key] = prev
+			}
+			continue
+		}
 		merged[c.Key] = toStoredDecision(
 			now, c.Decision, snap.Reviews[c.Key],
 		)

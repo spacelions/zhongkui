@@ -210,8 +210,18 @@ func TestClassifyEndFailureModes(t *testing.T) {
 			"no result form", false,
 		},
 		{
+			"form error without result",
+			func(in *EndedInput) {
+				in.ResultPresent = false
+				in.FormError = "reading result.json: permission denied"
+			},
+			"reading result.json: permission denied", false,
+		},
+		{
 			"unreadable gate policy",
-			func(in *EndedInput) { in.FormError = "gate.json missing" },
+			func(in *EndedInput) {
+				in.FormError = "run gate policy unreadable: gate.json missing"
+			},
 			"run gate policy unreadable: gate.json missing", false,
 		},
 		{

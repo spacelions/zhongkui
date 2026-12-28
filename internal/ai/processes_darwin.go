@@ -68,7 +68,7 @@ func sameBootDarwin(startTime string, boot unix.Timeval) (bool, error) {
 	}
 	sec, err1 := strconv.ParseInt(secStr, 10, 64)
 	usec, err2 := strconv.ParseInt(usecStr, 10, 64)
-	if err1 != nil || err2 != nil || usec < 0 {
+	if err1 != nil || err2 != nil || sec < 0 || usec < 0 {
 		return false, fmt.Errorf("malformed process start time %q", startTime)
 	}
 	return sec > boot.Sec || (sec == boot.Sec && usec >= int64(boot.Usec)), nil

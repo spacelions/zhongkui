@@ -9,7 +9,6 @@ package runner
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -90,20 +89,22 @@ func readOutputArtifact(
 
 func readRunFiles(vendor, runID, runDir string, obs *Observation) {
 	if runDir == "" {
-		obs.FormError = "run directory is empty"
+		obs.FormError = "run gate policy unreadable: run directory is empty"
 		return
 	}
 	pol, pErr := loadGatePolicy(filepath.Join(runDir, "gate.json"))
 	switch {
 	case pErr != nil:
-		obs.FormError = pErr.Error()
+		obs.FormError = "run gate policy unreadable: " + pErr.Error()
 	case pol.RunID != runID:
 		obs.FormError = fmt.Sprintf(
-			"gate policy run_id %q does not match %q", pol.RunID, runID,
+			"run gate policy unreadable: run_id %q does not match %q",
+			pol.RunID, runID,
 		)
 	case pol.Vendor != vendor:
 		obs.FormError = fmt.Sprintf(
-			"gate policy vendor %q does not match %q", pol.Vendor, vendor,
+			"run gate policy unreadable: vendor %q does not match %q",
+			pol.Vendor, vendor,
 		)
 	default:
 		obs.FormSpec = pol.Form
@@ -131,13 +132,8 @@ func checkStructuredConflict(obs *Observation, structured []byte) {
 	var otherVerdict string
 	if resOut, err := form.Validate(obs.FormSpec, structured); err == nil {
 		otherVerdict = resOut.Verdict
-	} else {
-		var partial struct {
-			Verdict string `json:"verdict"`
-		}
-		if json.Unmarshal(structured, &partial) == nil {
-			otherVerdict = partial.Verdict
-		}
+	} else if v, ok := form.ExtractVerdict(structured); ok {
+		otherVerdict = v
 	}
 	if otherVerdict != "" && otherVerdict != resFile.Verdict {
 		obs.FormError = fmt.Sprintf(

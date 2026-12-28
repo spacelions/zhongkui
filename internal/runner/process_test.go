@@ -232,8 +232,36 @@ func TestReadObservationEdgeCasesAndMissingGatePolicy(t *testing.T) {
 		t.Fatalf("symlink result.json obs = %+v, err=%v", symObs, err)
 	}
 	if dec := Settle(endedAt, endedAt.Add(RunTimeout), symObs, false, ""); dec.
-		Outcome != EndFailed {
+		Outcome != EndFailed ||
+		!strings.Contains(dec.Reason, "reading result.json:") ||
+		strings.Contains(dec.Reason, "gate policy") {
 		t.Fatalf("symlink result.json settled as %+v", dec)
+	}
+	// Unreadable symlink result.json with NO structured_output still fails
+	// with the result.json read error rather than "no result form".
+	noStructOut := t.TempDir()
+	if err := os.WriteFile(
+		filepath.Join(noStructOut, ai.OutFile),
+		[]byte(`{"conversation_id":"c4","status":"SUCCESS"}`), 0o600,
+	); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(
+		filepath.Join(noStructOut, ai.EndedFile), rawEnd, 0o600,
+	); err != nil {
+		t.Fatal(err)
+	}
+	symNoStructObs, err := ReadObservation(
+		vendors, "alpha", "run-nogate", noStructOut, runDir, ProcessIdentity{},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dec := Settle(
+		endedAt, endedAt.Add(RunTimeout), symNoStructObs, false, "",
+	); dec.Outcome != EndFailed ||
+		!strings.Contains(dec.Reason, "reading result.json:") {
+		t.Fatalf("symlink result.json without structured settled as %+v", dec)
 	}
 	_ = os.Remove(resPath)
 

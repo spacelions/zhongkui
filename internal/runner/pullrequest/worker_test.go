@@ -191,6 +191,21 @@ func TestWorkerOldestFirstAndStableWaitSince(t *testing.T) {
 	if err != nil || !st2.Reviews["o/r#1"].WaitSince[step].Equal(since1) {
 		t.Fatalf("WaitSince changed: %+v vs %v", st2.Reviews["o/r#1"], since1)
 	}
+
+	// Brand-new Worker with a cold in-memory diff cache (simulating a service
+	// restart) preserves WaitSince verbatim instead of overwriting it with an
+	// interim "need diff" record.
+	restarted := NewWorker(
+		s, home, slog.New(slog.NewTextHandler(&logBuf, nil)), wake,
+	)
+	if _, err := restarted.sweep(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	st3, err := store.ReadState(t.Context(), s)
+	if err != nil || !st3.Reviews["o/r#1"].WaitSince[step].Equal(since1) {
+		t.Fatalf("WaitSince lost across restart: %+v vs %v",
+			st3.Reviews["o/r#1"], since1)
+	}
 }
 
 func TestWorkerPreemptAndRereadDuringFetch(t *testing.T) {
@@ -339,10 +354,8 @@ func TestWorkerEarlyBreakOnWakeAfterFetch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Early break stopped after #1 fetched while wake was pending: #1 has
-	// its diff path decided while #2 was not fetched yet.
-	if st.Reviews["o/r#1"].HeadSHA != head1 ||
-		st.Reviews["o/r#1"].Path != "full" || st.Reviews["o/r#2"].Path != "" {
+	// Early break stopped after #1 fetched while wake was pending.
+	if st.Reviews["o/r#1"].HeadSHA != head1 || st.Reviews["o/r#2"].HasInput {
 		t.Fatalf("expected early break after #1, got %+v", st.Reviews)
 	}
 }
@@ -487,7 +500,8 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 		t.Errorf("acquireDiff(missing main) = %v", err)
 	}
 
-	// Unified snapshot feeds stored runs AND closed linked Linear issues into
+	// Unified snapshot feeds stored runs (here a running run on an older head
+	// triggering ActionStop) AND closed linked Linear issues into
 	// refreshDecisions in a single transaction.
 	homeU := t.TempDir()
 	sU := openTestStore(t, homeU)
@@ -519,7 +533,7 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 			return store.Run{
 				ID: "run-u1", Repository: "o/r", Number: 1,
 				Role: assemblepullrequest.StepReview, Round: 1,
-				Vendor: "gemini", Model: "m", HeadSHA: headC,
+				Vendor: "gemini", Model: "m", HeadSHA: strings.Repeat("0", 40),
 				MainSHA: mainC, FormVersion: 1, State: store.RunRunning,
 				Marker: "m1", StartedAt: nowU, DeadlineAt: nowU.Add(time.Hour),
 			}, true, nil
@@ -529,9 +543,30 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 	}
 	wU := NewWorker(sU, homeU, slog.New(slog.NewTextHandler(&logBuf, nil)), wake)
 	candsU, _, err := wU.refreshDecisions(t.Context())
+	hasStop := len(candsU) == 1 && slices.ContainsFunc(
+		candsU[0].Decision.Actions,
+		func(a workflow.Action) bool { return a.Kind == workflow.ActionStop },
+	)
 	if err != nil || len(candsU) != 1 ||
-		candsU[0].Decision.Criteria.Value.HasIssue != true {
+		!candsU[0].Decision.Criteria.Value.HasIssue || !hasStop {
 		t.Fatalf("unified snapshot cands = %+v, err=%v", candsU, err)
+	}
+
+	// firstMissingDiff skips pull requests already attempted for the same head
+	// so an uncacheable older fetch cannot starve a younger pull request.
+	needDec := assemblepullrequest.Decision{
+		Input:   assemblepullrequest.Input{Head: "h1"},
+		Actions: []workflow.Action{{Kind: workflow.ActionNeed}},
+	}
+	gotNeed, ok := firstMissingDiff(
+		[]Candidate{
+			{Key: "o/r#1", Decision: needDec},
+			{Key: "o/r#2", Decision: needDec},
+		},
+		map[diffAttempt]bool{{key: "o/r#1", head: "h1"}: true},
+	)
+	if !ok || gotNeed.Key != "o/r#2" {
+		t.Fatalf("firstMissingDiff skipped = (%+v, %v)", gotNeed, ok)
 	}
 
 	// Corrupt main metadata propagates error from Run.

@@ -60,6 +60,7 @@ func TestDarwinProcessReaders(t *testing.T) {
 		{"", false, true},
 		{"1000", false, true},
 		{"bad.500", false, true},
+		{"-5.0", false, true},
 		{"1000.-1", false, true},
 		{"999.999999", false, false},
 		{"1000.499", false, false},

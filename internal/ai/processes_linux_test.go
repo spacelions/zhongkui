@@ -124,7 +124,9 @@ func TestLinuxSyntheticProc(t *testing.T) {
 	if same, err := sameBootFrom(fake, "other-boot:123"); err != nil || same {
 		t.Errorf("sameBootFrom(mismatch): same=%v err=%v", same, err)
 	}
-	for _, bad := range []string{"", "no-colon", ":123", "boot-uuid-1:"} {
+	for _, bad := range []string{
+		"", "no-colon", ":123", "boot-uuid-1:", "garbage:xyz", "boot-uuid-1:-1",
+	} {
 		if same, err := sameBootFrom(fake, bad); err == nil || same {
 			t.Errorf("sameBootFrom(%q): same=%v err=%v", bad, same, err)
 		}

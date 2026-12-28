@@ -72,6 +72,8 @@ func (w *Worker) wait(ctx context.Context, due time.Time) bool {
 	}
 }
 
+type diffAttempt struct{ key, head string }
+
 // sweep reads unified database snapshots, evaluates open pull requests oldest
 // first, fetches missing diffs on demand, and saves any decision changes.
 func (w *Worker) sweep(ctx context.Context) (time.Time, error) {
@@ -79,15 +81,17 @@ func (w *Worker) sweep(ctx context.Context) (time.Time, error) {
 	case <-w.wake:
 	default:
 	}
+	attempted := map[diffAttempt]bool{}
 	for {
 		cands, due, err := w.refreshDecisions(ctx)
 		if err != nil {
 			return time.Time{}, err
 		}
-		need, ok := firstMissingDiff(cands)
+		need, ok := firstMissingDiff(cands, attempted)
 		if !ok {
 			return due, nil
 		}
+		attempted[diffAttempt{need.Key, need.Decision.Input.Head}] = true
 		if err := w.acquireDiff(ctx, need); err != nil {
 			return time.Time{}, err
 		}
@@ -129,9 +133,20 @@ func (w *Worker) fetchDiff(ctx context.Context, target diffTarget) error {
 	return nil
 }
 
-func firstMissingDiff(cands []Candidate) (Candidate, bool) {
+func linkedIdentifier(p github.PullRequest) string {
+	ref := assemblepullrequest.ExtractIssueID(p.Title)
+	if ref.Kind != assemblepullrequest.IssueFound {
+		return ""
+	}
+	return ref.Identifier
+}
+
+func firstMissingDiff(
+	cands []Candidate, attempted map[diffAttempt]bool,
+) (Candidate, bool) {
 	for _, c := range cands {
-		if needsDiff(c.Decision) {
+		if needsDiff(c.Decision) &&
+			!attempted[diffAttempt{c.Key, c.Decision.Input.Head}] {
 			return c, true
 		}
 	}

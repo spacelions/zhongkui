@@ -53,7 +53,10 @@ func sameBootFrom(procDir, startTime string) (bool, error) {
 
 func sameBootLinux(startTime, bootID string) (bool, error) {
 	prefix, ticks, ok := strings.Cut(startTime, ":")
-	if !ok || prefix == "" || ticks == "" {
+	if !ok || prefix == "" {
+		return false, fmt.Errorf("malformed process start time %q", startTime)
+	}
+	if _, err := strconv.ParseUint(ticks, 10, 64); err != nil {
 		return false, fmt.Errorf("malformed process start time %q", startTime)
 	}
 	return prefix == bootID, nil
