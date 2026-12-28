@@ -147,7 +147,10 @@ hooks {
         glob = everything
         exclude = docs
         depends = "committed"
-        check = "go test ./..."
+        // git exports GIT_DIR and others to this hook. The tests get a GIT_DIR
+        // that is no repository instead: a test that runs git without
+        // clearing what it inherits fails, and never reaches a repository.
+        check = "GIT_DIR=/dev/null go test ./..."
       }
     }
   }

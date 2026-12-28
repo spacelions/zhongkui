@@ -380,10 +380,12 @@ jobs:
         # lists packages that have no tests, at 0%. -count=1 runs the tests
         # even when the restored cache holds results from an earlier run,
         # which go test would otherwise print as (cached) instead.
+        # GIT_DIR=/dev/null is no repository: a test that runs git without
+        # clearing the settings it inherits fails here.
         run: |
           list=$(go list ./... | grep -v -x 'github.com/spacelions/zhongkui/e2e')
           mapfile -t pkgs <<< "$list"
-          GORACE= go test -count=1 -race -cover -coverpkg=./... \
+          GIT_DIR=/dev/null GORACE= go test -count=1 -race -cover -coverpkg=./... \
             -coverprofile="$RUNNER_TEMP/unit.out" "${pkgs[@]}"
       - name: End-to-end tests
         shell: nix develop -c bash -euo pipefail {0}
@@ -391,9 +393,11 @@ jobs:
         # merges every script's data there. No -cover here: go test -cover
         # would point GOCOVERDIR at a directory of its own. -count=1 as
         # above: a cached result would run no zk and leave GOCOVERDIR empty.
+        # GIT_DIR as above.
         run: |
           mkdir -p "$RUNNER_TEMP/e2e"
-          GOCOVERDIR="$RUNNER_TEMP/e2e" go test -count=1 ./e2e
+          GIT_DIR=/dev/null GOCOVERDIR="$RUNNER_TEMP/e2e" \
+            go test -count=1 ./e2e
           go tool covdata textfmt -i="$RUNNER_TEMP/e2e" -o="$RUNNER_TEMP/e2e.out"
       - name: Coverage
         shell: nix develop -c bash -euo pipefail {0}
