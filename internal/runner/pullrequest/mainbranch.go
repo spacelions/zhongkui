@@ -11,13 +11,14 @@ import (
 	"github.com/spacelions/zhongkui/internal/store"
 )
 
-// mains is each repository's main metadata, by lower-case owner/name.
-type mains map[string]github.Main
+// mainBranches is what was kept of each repository's main branch, by
+// lower-case owner/name.
+type mainBranches map[string]github.Main
 
-// openWithMains reads the open pull requests through q, and the main
-// metadata of their repositories into m, in the same read.
-func openWithMains(
-	q github.PullRequestsQuery, m mains,
+// openWithMainBranches reads the open pull requests through q, and what was
+// kept of their repositories' main branches into m, in the same read.
+func openWithMainBranches(
+	q github.PullRequestsQuery, m mainBranches,
 ) store.OpenPullRequests[github.PullRequest] {
 	return func(
 		ctx context.Context, db bun.IDB, repositories []string,
@@ -27,10 +28,10 @@ func openWithMains(
 	}
 }
 
-// oneWithMain reads one pull request through q, and the main metadata of
-// its repository into m, in the same read.
-func oneWithMain(
-	q github.PullRequestsQuery, m mains,
+// oneWithMainBranch reads one pull request through q, and what was kept of
+// its repository's main branch into m, in the same read.
+func oneWithMainBranch(
+	q github.PullRequestsQuery, m mainBranches,
 ) store.OnePullRequest[github.PullRequest] {
 	return func(
 		ctx context.Context, db bun.IDB, repository string, number int,
@@ -41,8 +42,9 @@ func oneWithMain(
 	}
 }
 
-// read reads, inside db, the main metadata of repositories through q into m.
-func (m mains) read(
+// read reads, inside db, what was kept of repositories' main branches through
+// q into m.
+func (m mainBranches) read(
 	ctx context.Context, db bun.IDB, q github.PullRequestsQuery,
 	repositories []string,
 ) error {

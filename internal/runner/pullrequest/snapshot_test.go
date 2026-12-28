@@ -23,7 +23,7 @@ func TestBuildFactsAllStates(t *testing.T) {
 	t0 := time.Date(2026, 12, 27, 10, 0, 0, 0, time.UTC)
 	followed := []store.Followed{{Repository: "o/r", Project: "p1", Name: "one"}}
 	// Main metadata as the GitHub part hands it over.
-	good := mains{"o/r": {
+	good := mainBranches{"o/r": {
 		SHA:            strings.Repeat("a", 40),
 		Settings:       github.SettingsPresent,
 		SettingsText:   "[roles.acceptance]\nvendor = \"gemini\"\nmodel = \"m\"\n",
@@ -138,13 +138,13 @@ func TestBuildFactsAllStates(t *testing.T) {
 	legacy.PullRequest.Origin = github.OriginUnknown
 	legacy.PullRequest.Commits = nil
 	facts = buildFacts(
-		mains{}, legacy, "o/r", 1, nil, assemblepullrequest.DiffFact{},
+		mainBranches{}, legacy, "o/r", 1, nil, assemblepullrequest.DiffFact{},
 	)
 	if !assemblepullrequest.IsLegacy(facts) || facts.CheckAttempts != nil {
 		t.Fatalf("legacy = %+v", facts)
 	}
 
-	facts = buildFacts(mains{"o/r": {}},
+	facts = buildFacts(mainBranches{"o/r": {}},
 		baseSnap(), "o/r", 1, nil, assemblepullrequest.DiffFact{},
 	)
 	if facts.MainSHA != "" {
@@ -202,9 +202,11 @@ func TestBuildFactsSettingsRulesAndIssues(t *testing.T) {
 				Repository: "o/r",
 			},
 		}
-		main := mains{"o/r": {SHA: sha, Settings: tc.settings, Rules: tc.rules}}
+		branches := mainBranches{"o/r": {
+			SHA: sha, Settings: tc.settings, Rules: tc.rules,
+		}}
 		facts := buildFacts(
-			main, snap, "o/r", 1, nil, assemblepullrequest.DiffFact{},
+			branches, snap, "o/r", 1, nil, assemblepullrequest.DiffFact{},
 		)
 		if facts.Settings.Presence != tc.wantSet ||
 			facts.Rules != tc.wantRule || facts.RulesTruncated != tc.wantCut {
@@ -428,10 +430,10 @@ func TestMainsReadErrors(t *testing.T) {
 	}
 	q := github.NewPullRequestsQuery()
 	_, openErr := store.ReadSnapshot[linear.Issue, github.PullRequest](
-		ctx, s, openWithMains(q, mains{}),
+		ctx, s, openWithMainBranches(q, mainBranches{}),
 	)
 	_, oneErr := store.ReadPullRequestSnapshot[linear.Issue, github.PullRequest](
-		ctx, s, "o/r", 1, oneWithMain(q, mains{}), linkedIdentifier,
+		ctx, s, "o/r", 1, oneWithMainBranch(q, mainBranches{}), linkedIdentifier,
 	)
 	if openErr == nil || oneErr == nil {
 		t.Error("no error:", openErr, oneErr)

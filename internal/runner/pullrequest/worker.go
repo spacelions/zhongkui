@@ -110,12 +110,12 @@ func (w *Worker) sweep(ctx context.Context) (time.Time, error) {
 }
 
 func (w *Worker) acquireDiff(ctx context.Context, c Candidate) error {
-	main := mains{}
+	branches := mainBranches{}
 	snap, err := store.ReadPullRequestSnapshot[
 		linear.Issue, github.PullRequest,
-	](ctx, w.store, c.Repository, c.Number, oneWithMain(w.pullRequests, main),
-		linkedIdentifier)
-	mainMeta := main[strings.ToLower(c.Repository)]
+	](ctx, w.store, c.Repository, c.Number,
+		oneWithMainBranch(w.pullRequests, branches), linkedIdentifier)
+	mainMeta := branches[strings.ToLower(c.Repository)]
 	if err != nil || !snap.Found || mainMeta.SHA == "" ||
 		snap.PullRequest.Head == "" {
 		return err
