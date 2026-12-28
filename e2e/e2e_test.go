@@ -118,8 +118,11 @@ import (
 
 var (
 	// binDir holds the zk binary that the scripts run, and the fake gh,
-	// security and launchctl.
+	// security, launchctl and sandbox-exec.
 	binDir string
+	// agyBinDir holds the default FakeAgy in its own folder after binDir so a
+	// script's fakeagy override in $WORK/bin is never shadowed by binDir/gh.
+	agyBinDir string
 	// version is that of the zk in binDir.
 	version string
 	// coverStage holds one coverage directory per script; it is empty when
@@ -153,16 +156,27 @@ func run(m *testing.M) int {
 		return 1
 	}
 	for name, script := range map[string]string{
-		"gh":        testutil.FakeGh,
-		"security":  testutil.FakeSecurity,
-		"launchctl": testutil.FakeLaunchctl,
-		"agy":       testutil.FakeAgy,
+		"gh":           testutil.FakeGh,
+		"security":     testutil.FakeSecurity,
+		"launchctl":    testutil.FakeLaunchctl,
+		"sandbox-exec": testutil.FakeSandboxExec,
 	} {
 		path := filepath.Join(binDir, name)
 		if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
 			report("writing the fake "+name+":", err)
 			return 1
 		}
+	}
+	agyBinDir = filepath.Join(tmp, "agybin")
+	if err := os.Mkdir(agyBinDir, 0o700); err != nil {
+		report("creating the fake agy directory:", err)
+		return 1
+	}
+	if err := os.WriteFile(
+		filepath.Join(agyBinDir, "agy"), []byte(testutil.FakeAgy), 0o755,
+	); err != nil {
+		report("writing the fake agy:", err)
+		return 1
 	}
 	if coverDir != "" {
 		coverStage = filepath.Join(tmp, "cover")
@@ -269,6 +283,7 @@ func TestScripts(t *testing.T) {
 		Setup: setup,
 		Cmds: map[string]func(*testscript.TestScript, bool, []string){
 			"exitcode": exitCode,
+			"fakeagy":  fakeAgy,
 			"fakelint": fakeLint,
 			"fakenix":  fakeNix,
 			"gatehook": gateHook,
@@ -284,8 +299,8 @@ func TestScripts(t *testing.T) {
 // fake GitHub and Linear and, when coverage is on, gives the script a coverage
 // directory of its own.
 func setup(env *testscript.Env) error {
-	env.Setenv("PATH",
-		binDir+string(os.PathListSeparator)+env.Getenv("PATH"))
+	sep := string(os.PathListSeparator)
+	env.Setenv("PATH", binDir+sep+agyBinDir+sep+env.Getenv("PATH"))
 	// Scripts make commits in throwaway repositories: give git an identity,
 	// and keep the machine's git settings out.
 	for name, value := range map[string]string{

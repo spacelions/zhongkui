@@ -94,7 +94,9 @@ func (w *Worker) evaluateSnapshot(
 		facts.Diff = w.diffs.lookup(now, diffTarget{
 			key, facts.Repository, facts.MainSHA, facts.HeadSHA,
 		})
-		dec := assemblepullrequest.Decide(now, facts)
+		dec := applyPrepBackoff(
+			now, facts, assemblepullrequest.Decide(now, facts), w.prepFails,
+		)
 		cands = append(cands, Candidate{
 			Repository: facts.Repository, Number: p.Number, Key: key,
 			CreatedAt: facts.CreatedAt, Decision: dec,
@@ -111,6 +113,36 @@ func (w *Worker) persist(
 		return err
 	}
 	return w.store.KeepReviews(ctx, merged)
+}
+
+func (w *Worker) runCancelled(
+	ctx context.Context, run store.Run,
+) (bool, string, error) {
+	snap, err := store.ReadPullRequestSnapshot[
+		linear.Issue, github.PullRequest,
+	](ctx, w.store, run.Repository, run.Number, linkedIdentifier)
+	if err != nil {
+		return false, "", err
+	}
+	absent := assemblepullrequest.DiffFact{Presence: assemble.Absent}
+	facts, err := buildFacts(snap, run.Repository, run.Number, nil, absent)
+	if err != nil {
+		return false, "", err
+	}
+	if ended, reason := assemblepullrequest.CheckEnded(facts); ended {
+		return true, reason, nil
+	}
+	if facts.GitHubLook.Current && facts.HeadSHA != "" &&
+		facts.HeadSHA != run.HeadSHA {
+		return true, "head commit changed", nil
+	}
+	_, crit, _ := assemblepullrequest.ResolveCriteria(
+		facts.Title, facts.LinearLook, facts.Issue,
+	)
+	if crit.Presence == assemble.Known && crit.Value.Text != run.Criteria {
+		return true, "acceptance criteria changed", nil
+	}
+	return false, "", nil
 }
 
 func toStoredDecision(
@@ -171,10 +203,7 @@ func stepWaitSince(
 ) map[string]time.Time {
 	sameStep := sameInput && prev.HasInput && prev.Path != ""
 	out := map[string]time.Time{}
-	for _, role := range []string{
-		assemblepullrequest.StepReview,
-		assemblepullrequest.StepSecurityReview,
-	} {
+	for _, role := range reviewRoles {
 		act, ok := findAction(cur.Actions, role)
 		if !ok || skipRoleWait(role, act.Kind) {
 			continue
@@ -227,6 +256,12 @@ func findAction(
 		}
 	}
 	return store.ReviewAction{}, false
+}
+
+func needsDiff(dec assemblepullrequest.Decision) bool {
+	return slices.ContainsFunc(dec.Actions, func(a workflow.Action) bool {
+		return a.Kind == workflow.ActionNeed
+	})
 }
 
 func workerDue(now time.Time, dec assemblepullrequest.Decision) time.Time {

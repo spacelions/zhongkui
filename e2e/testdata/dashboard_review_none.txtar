@@ -2,8 +2,9 @@
 # rejected before git fetch, plain unprotected documentation is skipped, a
 # repository without .zhongkui/config.toml opts out, an invalid role blocks, a
 # named but missing issue blocks, a truncated GitHub or Linear list blocks only
-# the affected pull request while a healthy sibling still qualifies, and a
-# legacy row without main or rules still displays and starts nothing.
+# the affected pull request while a healthy sibling still qualifies and
+# settles, and a legacy row without main or rules still displays and starts
+# nothing.
 
 env HOME=$WORK/home
 env TZ=UTC
@@ -12,6 +13,7 @@ env FAKE_GH_TOKEN=token-for-tests
 env FAKE_GH_HOSTS=127.0.0.1
 env FAKE_GIT_ROOT=$WORK/remotes
 
+fakeagy fake_agy.sh
 exec sh setup_git.sh
 
 # Follow five repositories covering every non-qualifying case plus a healthy
@@ -40,7 +42,7 @@ exitcode 0 zk dashboard
 stdout '^legacy#1 '
 stdout '^zhongkui#5 '
 
-# Wait for the worker to persist all non-legacy decisions.
+# Wait for the worker to persist all non-legacy decisions and settle healthy #5.
 store wait '"spacelions/forkrepo#1":\{.*"waitReason":"pull request is from a fork"'
 store wait '"spacelions/noconfig#1":\{.*"skipped":true,"waitReason":"repository has no \.zhongkui/config\.toml on main"'
 store wait '"spacelions/badrole#1":\{.*"waitReason":"\.zhongkui/config\.toml on [0-9a-f]{40}:\\nroles\.acceptance\.vendor \\"claude\\" is not gemini"'
@@ -48,23 +50,21 @@ store wait '"spacelions/zhongkui#1":\{.*"path":"skip",.*"skipped":true,"waitReas
 store wait '"spacelions/zhongkui#2":\{.*"waitReason":"linked issue SPA-999 was not found in followed projects"'
 store wait '"spacelions/zhongkui#3":\{.*"waitReason":"GitHub truncated reviews"'
 store wait '"spacelions/zhongkui#4":\{.*"waitReason":"Linear truncated state history for SPA-20"'
-store wait '"spacelions/zhongkui#5":\{"headSha":"[0-9a-f]{40}","criteria":"## Acceptance criteria\\n\\n- \*\*AC1:\*\* sibling works\.","hasInput":true,"path":"full",.*"kind":"start","step":"review"'
+store wait '^runs: [^|]+\|spacelions/zhongkui\|5\|review\|1\|gemini\|gemini-4-neon-xhigh\|[0-9a-f]{40}\|## Acceptance criteria[\s\S]*\|posting\|'
 
-# Verify zhongkui DID populate Library/Caches/zk/repositories while fork,
-# opt-out, invalid role and legacy NEVER triggered git fetch.
-exists 'home/Library/Caches/zk/repositories/spacelions/zhongkui.git/HEAD'
+# Verify fork, opt-out, invalid role and legacy NEVER triggered git fetch.
 ! exists 'home/Library/Caches/zk/repositories/spacelions/forkrepo.git'
 ! exists 'home/Library/Caches/zk/repositories/spacelions/noconfig.git'
 ! exists 'home/Library/Caches/zk/repositories/spacelions/badrole.git'
 ! exists 'home/Library/Caches/zk/repositories/spacelions/legacy.git'
 
 # Verify legacy row is stored in pull_requests yet has no entry in reviews, and
-# none of the non-qualifying pull requests received a start action.
+# ONLY healthy sibling zhongkui#5 ever created a run row.
 store
 cp stdout store.txt
 stdout '^pull_requests: spacelions/legacy\|1\|\|'
 ! grep 'spacelions/legacy#1' store.txt
-exec sh check_none_started.sh store.txt
+exec sh check_only_healthy_ran.sh store.txt
 
 -- keychain/zk:linear --
 lin_api_fake_kept
@@ -77,15 +77,23 @@ lin_api_fake_kept
 -- spa20_250.json --
 {"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[
 {"id":"i20","identifier":"SPA-20","title":"Long history","description":"## Acceptance criteria\n\n- **AC1:** history cut.\n","project":{"id":"p1","name":"zhongkui"},"state":{"name":"Todo","type":"unstarted"},"stateHistory":{"pageInfo":{"hasPreviousPage":true},"nodes":[{"startedAt":"2026-12-27T09:00:00Z"}]}}]}}}
--- check_none_started.sh --
+-- fake_agy.sh --
+#!/bin/sh
 set -eu
-line=$(grep '^state: reviews|' "$1")
-# Only spacelions/zhongkui#5 may have "kind":"start".
-count=$(printf '%s' "$line" | grep -o '"kind":"start"' | wc -l | tr -d ' ')
+run_dir=$(cd .. && pwd)
+cat > "$run_dir/result.json" <<'EOF'
+{"form":"zk review","version":1,"verdict":"nothing must change","must_change":[],"earlier":[],"criteria":[{"criterion":"AC1","state":"proved","why":"verified"}],"security_review":{"needed":"no","why":"clean"},"text":"**Round 1 review (Gemini)**\n**Nothing must change**\n\nNone"}
+EOF
+printf '{"conversation_id":"conv-none-5","status":"SUCCESS","response":"done"}\n'
+-- check_only_healthy_ran.sh --
+set -eu
+count=$(grep -c '^runs: ' "$1")
 if [ "$count" != "1" ]; then
-  echo "expected exactly 1 start action (healthy sibling), got $count" >&2
+  echo "expected exactly 1 run row (healthy sibling #5), got $count" >&2
+  grep '^runs: ' "$1" >&2 || true
   exit 1
 fi
+grep -q '^runs: [^|]*|spacelions/zhongkui|5|review|1|' "$1"
 -- setup_git.sh --
 set -eu
 mkdir -p remotes/spacelions
@@ -93,12 +101,26 @@ for repo in zhongkui forkrepo noconfig badrole legacy; do
   git init -q -b main "$repo"
   git -C "$repo" remote add origin "git@github.com:spacelions/$repo.git"
 done
-mkdir -p zhongkui/internal/cli
+mkdir -p zhongkui/internal/cli zhongkui/.zhongkui zhongkui/docs/workflow
 printf 'readme\n' > zhongkui/README.md
 printf 'package cli\n' > zhongkui/internal/cli/ok.go
+cat > zhongkui/.zhongkui/config.toml <<'EOF'
+[protected]
+documents = ["AGENTS.md"]
+
+[roles.coding]
+vendor = "claude"
+model = "sonnet"
+
+[roles.acceptance]
+vendor = "gemini"
+model = "gemini-4-neon-xhigh"
+EOF
+printf 'Header\n---\nReview pull request {PR} round {ROUND} ({REVIEWER}).\n' > zhongkui/docs/workflow/5a-review-a-pull-request.md
 git -C zhongkui add .
 git -C zhongkui commit -q -m init
 main_sha=$(git -C zhongkui rev-parse HEAD)
+blob1=$(git -C zhongkui rev-parse "$main_sha:.zhongkui/config.toml")
 
 git -C zhongkui checkout -q -b docs_only
 printf 'readme updated\n' > zhongkui/README.md
@@ -126,7 +148,7 @@ mkmarks() {
     "$main_sha" "$settings" "$rules" "$nodes" > "$out"
 }
 
-good_settings="{\"type\":\"blob\",\"oid\":\"b1\",\"object\":{\"oid\":\"b1\",\"text\":\"$good_cfg\",\"isBinary\":false,\"isTruncated\":false}}"
+good_settings="{\"type\":\"blob\",\"oid\":\"$blob1\",\"object\":{\"oid\":\"$blob1\",\"text\":\"$good_cfg\",\"isBinary\":false,\"isTruncated\":false}}"
 bad_settings="{\"type\":\"blob\",\"oid\":\"b2\",\"object\":{\"oid\":\"b2\",\"text\":\"$bad_cfg\",\"isBinary\":false,\"isTruncated\":false}}"
 
 mkmarks marks_zhongkui.json "$good_settings" "{\"id\":\"z1\",\"headRefOid\":\"$docs_sha\"},{\"id\":\"z2\",\"headRefOid\":\"$ok_sha\"},{\"id\":\"z3\",\"headRefOid\":\"$ok_sha\"},{\"id\":\"z4\",\"headRefOid\":\"$ok_sha\"},{\"id\":\"z5\",\"headRefOid\":\"$ok_sha\"}"

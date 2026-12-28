@@ -1,0 +1,309 @@
+# SPA-283 AC3, AC6: verify expanded pinned sheet and includes, exact commit in
+# an isolated detached worktree, complete material directory, configured model,
+# role conflict and Claude-under-Gemini rejection, moving main between reads,
+# and removing a follow or changing criteria during fetch with zero stale start.
+
+env HOME=$WORK/home
+env TZ=UTC
+env LINEAR_API_KEY=lin_api_fake_env
+env FAKE_GH_TOKEN=token-for-tests
+env FAKE_GH_HOSTS=127.0.0.1
+env FAKE_GIT_ROOT=$WORK/remotes
+
+fakeagy fake_agy.sh
+exec sh setup_git.sh
+
+linear answers projects.json projects.json projects.json projects.json
+exitcode 0 zk dashboard add zhongkui --project zhongkui
+exitcode 0 zk dashboard add badmodel --project zhongkui
+exitcode 0 zk dashboard add conflict --project zhongkui
+exitcode 0 zk dashboard add moved --project zhongkui
+
+linear on 'stateHistory(' issues1.json
+linear on 'history(first: 50)' history.json
+github on '"name":"zhongkui"' marks_ok.json
+github on '"name":"badmodel"' marks_badmodel.json
+github on '"name":"conflict"' marks_conflict.json
+github on '"name":"moved"' marks_moved.json
+github on 'nodes(' full1.json
+
+exitcode 0 zk dashboard
+! stderr .
+
+# Part 1: zhongkui#1 settles to posting; badmodel (Claude under Gemini),
+# conflict (same vendor for coding and acceptance), and moved (main moved
+# between reads) start NOTHING.
+store wait '^runs: [^|]+\|spacelions/zhongkui\|1\|review\|1\|gemini\|gemini-4-neon-xhigh\|[\s\S]*?\|posting\|'
+store wait '"spacelions/badmodel#1":\{.*"waitReason":".*gemini'
+store wait '"spacelions/conflict#1":\{.*"waitReason":".*matches roles\.coding\.vendor'
+store wait '"spacelions/moved#1":\{.*"reason":".*origin/main does not match the pinned commit'
+
+# Inspect captured prompt, model, worktree, and material from zhongkui#1!
+grep '^MODEL=gemini-4-neon-xhigh$' captured/meta.txt
+grep '^WT_IS_FILE=yes$' captured/meta.txt
+exec sh check_exact_commit.sh captured/meta.txt pull1.sha
+# Sheet header above --- was stripped; includes expanded; placeholders substituted.
+! grep 'HEADER_MUST_BE_STRIPPED' captured/prompt.txt
+grep 'Review pull request 1 round 1 \(Gemini\)\.' captured/prompt.txt
+grep 'Shared included note for pull request 1\.' captured/prompt.txt
+! grep '\[Include:' captured/prompt.txt
+! grep '\{PR\}' captured/prompt.txt
+# Material files and real agy control files are present and accurate.
+grep '^# Pull Request spacelions/zhongkui#1$' captured/pull-request.md
+grep '^# Issue SPA-10: Gets check$' captured/issue.md
+grep 'AC1:\*\* exact gets check' captured/issue.md
+grep '^internal/cli/ok\.go$' captured/changed-files.txt
+grep '\+package cli // ok-pull1' captured/diff.patch
+grep '^# Pinned main rules$' captured/material-AGENTS.md
+grep '^# Pinned main rules$' captured/workspace-AGENTS.md
+grep '"vendor": "gemini"' captured/gate.json
+grep '"PreToolUse"' captured/settings.json
+grep '"PreToolUse"' captured/hooks.json
+grep 'dashboard gate' captured/hook.sh
+grep '"verdict":"nothing must change"' captured/result.json
+
+store
+cp stdout part1.txt
+! grep '^runs: [^|]*\|spacelions/badmodel\|' part1.txt
+! grep '^runs: [^|]*\|spacelions/conflict\|' part1.txt
+! grep '^runs: [^|]*\|spacelions/moved\|' part1.txt
+
+# Part 2: Remove follow AND change criteria during a slow fetch -> NO stale start!
+exitcode 0 zk dashboard stop
+linear answers projects.json projects.json
+exitcode 0 zk dashboard add rmrepo --project zhongkui
+exitcode 0 zk dashboard add critrepo --project zhongkui
+
+# Install a git gate wrapper in $WORK/bin that pauses fetches for rmrepo and
+# critrepo until signaled, so we can unfollow rmrepo and change SPA-20 mid-fetch!
+exec sh install_git_pause.sh
+env PATH=$WORK/bin:$PATH
+
+github on '"name":"rmrepo"' marks_rm.json
+github on '"name":"critrepo"' marks_crit.json
+github on 'nodes(' full2.json
+exitcode 0 zk dashboard
+
+# Wait until rmrepo's git fetch is in flight, then unfollow rmrepo and release!
+exec sh wait_file.sh pause_rm.hit
+exitcode 0 zk dashboard remove rmrepo
+exec sh touch_file.sh pause_rm.go
+
+# Wait until critrepo's git fetch is in flight, update SPA-20 criteria on Linear,
+# wait for Linear poll to commit updated criteria, then release the fetch!
+exec sh wait_file.sh pause_crit.hit
+linear on 'stateHistory(' issues2.json
+sql poll_now.sql
+store wait 'AC1:\*\* updated\.'
+exec sh touch_file.sh pause_crit.go
+
+# critrepo#1 MUST run ONLY on the NEW criteria ("AC1: updated"), NEVER on "AC1: old"!
+store wait '^runs: [^|]+\|spacelions/critrepo\|1\|review\|1\|[\s\S]*?AC1:\*\* updated\.[\s\S]*?\|posting\|'
+store
+cp stdout part2.txt
+! grep '^runs: [^|]*\|spacelions/rmrepo\|' part2.txt
+! grep '^runs: [^|]*\|spacelions/critrepo\|[\s\S]*AC1:\*\* old' part2.txt
+
+-- keychain/zk:linear --
+lin_api_fake_kept
+-- projects.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[{"id":"p1","name":"zhongkui"}]}}}
+-- issues1.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[
+{"id":"i10","identifier":"SPA-10","title":"Gets check","description":"## Acceptance criteria\n\n- **AC1:** exact gets check.\n","project":{"id":"p1","name":"zhongkui"},"state":{"name":"Todo","type":"unstarted"},"stateHistory":{"nodes":[{"startedAt":"2026-12-27T09:00:00Z"}]}},
+{"id":"i20","identifier":"SPA-20","title":"Crit race","description":"## Acceptance criteria\n\n- **AC1:** old.\n","project":{"id":"p1","name":"zhongkui"},"state":{"name":"Todo","type":"unstarted"},"stateHistory":{"nodes":[{"startedAt":"2026-12-27T09:00:00Z"}]}}]}}}
+-- issues2.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[
+{"id":"i10","identifier":"SPA-10","title":"Gets check","description":"## Acceptance criteria\n\n- **AC1:** exact gets check.\n","project":{"id":"p1","name":"zhongkui"},"state":{"name":"Todo","type":"unstarted"},"stateHistory":{"nodes":[{"startedAt":"2026-12-27T09:00:00Z"}]}},
+{"id":"i20","identifier":"SPA-20","title":"Crit race","description":"## Acceptance criteria\n\n- **AC1:** updated.\n","project":{"id":"p1","name":"zhongkui"},"state":{"name":"Todo","type":"unstarted"},"stateHistory":{"nodes":[{"startedAt":"2026-12-27T09:00:00Z"}]}}]}}}
+-- history.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[{"id":"i10","history":{"nodes":[]}},{"id":"i20","history":{"nodes":[]}}]}}}
+-- check_exact_commit.sh --
+set -eu
+want=$(cat "$2")
+grep -q "^HEAD=$want$" "$1"
+-- wait_file.sh --
+set -eu
+i=0
+while [ ! -f "$1" ] && [ "$i" -lt 400 ]; do
+  sleep 0.05
+  i=$((i + 1))
+done
+[ -f "$1" ]
+-- touch_file.sh --
+: > "$1"
+-- poll_now.sql --
+update state set value = json_set(value, '$.asked', '2020-01-01T00:00:00Z')
+where name in ('github', 'linear');
+-- install_git_pause.sh --
+set -eu
+real_git=$(command -v git)
+mkdir -p "$WORK/bin"
+cat > "$WORK/bin/git" <<EOF
+#!/bin/sh
+case "\$*" in
+*fetch*rmrepo*)
+  if [ ! -f "$WORK/pause_rm.hit" ]; then
+    : > "$WORK/pause_rm.hit"
+    i=0
+    while [ ! -f "$WORK/pause_rm.go" ] && [ "\$i" -lt 400 ]; do
+      sleep 0.05
+      i=\$((i + 1))
+    done
+  fi
+  ;;
+*fetch*critrepo*)
+  if [ ! -f "$WORK/pause_crit.hit" ]; then
+    : > "$WORK/pause_crit.hit"
+    i=0
+    while [ ! -f "$WORK/pause_crit.go" ] && [ "\$i" -lt 400 ]; do
+      sleep 0.05
+      i=\$((i + 1))
+    done
+  fi
+  ;;
+esac
+exec "$real_git" "\$@"
+EOF
+chmod +x "$WORK/bin/git"
+-- fake_agy.sh --
+#!/bin/sh
+set -eu
+work=$(cd "$(dirname "$0")/.." && pwd)
+run_dir=$(cd .. && pwd)
+model=""
+prompt=""
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+  --model) model=$2; shift 2 ;;
+  --print) prompt=$2; shift 2 ;;
+  *) shift ;;
+  esac
+done
+if grep -q 'SPA-10' "$run_dir/material/pull-request.md"; then
+  mkdir -p "$work/captured"
+  wt_file=no
+  [ -f "$run_dir/checkout/.git" ] && wt_file=yes
+  head_sha=$(git -C "$run_dir/checkout" rev-parse HEAD)
+  printf 'MODEL=%s\nWT_IS_FILE=%s\nHEAD=%s\n' "$model" "$wt_file" "$head_sha" > "$work/captured/meta.txt"
+  printf '%s\n' "$prompt" > "$work/captured/prompt.txt"
+  cp "$run_dir/material/pull-request.md" "$work/captured/pull-request.md"
+  cp "$run_dir/material/issue.md" "$work/captured/issue.md"
+  cp "$run_dir/material/changed-files.txt" "$work/captured/changed-files.txt"
+  cp "$run_dir/material/diff.patch" "$work/captured/diff.patch"
+  cp "$run_dir/material/AGENTS.md" "$work/captured/material-AGENTS.md"
+  cp "$run_dir/workspace/AGENTS.md" "$work/captured/workspace-AGENTS.md"
+  cp "$run_dir/gate.json" "$work/captured/gate.json"
+  cp "$run_dir/hook.sh" "$work/captured/hook.sh"
+  cp "$run_dir/settings.json" "$work/captured/settings.json"
+  cp "$run_dir/workspace/.agents/hooks.json" "$work/captured/hooks.json"
+fi
+cat > "$run_dir/result.json" <<'EOF'
+{"form":"zk review","version":1,"verdict":"nothing must change","must_change":[],"earlier":[],"criteria":[{"criterion":"AC1","state":"proved","why":"checked"}],"security_review":{"needed":"no","why":"clean"},"text":"**Round 1 review (Gemini)**\n**Nothing must change**\n\nNone"}
+EOF
+if [ -d "$work/captured" ] && [ ! -f "$work/captured/result.json" ]; then
+  cp "$run_dir/result.json" "$work/captured/result.json"
+fi
+printf '{"conversation_id":"conv-gets","status":"SUCCESS","response":"done"}\n'
+-- setup_git.sh --
+set -eu
+mkdir -p remotes/spacelions
+make_repo() {
+  r=$1
+  git init -q -b main "$r"
+  git -C "$r" remote add origin "git@github.com:spacelions/$r.git"
+  mkdir -p "$r/internal/cli" "$r/.zhongkui" "$r/docs/workflow/shared"
+  printf '# Pinned main rules\n' > "$r/AGENTS.md"
+  printf 'package cli\n' > "$r/internal/cli/ok.go"
+  cat > "$r/.zhongkui/config.toml" <<'EOF'
+[roles.coding]
+vendor = "claude"
+model = "sonnet"
+
+[roles.acceptance]
+vendor = "gemini"
+model = "gemini-4-neon-xhigh"
+EOF
+  printf 'HEADER_MUST_BE_STRIPPED\n---\nReview pull request {PR} round {ROUND} ({REVIEWER}).\n[Include: shared](shared/part.md)\n' > "$r/docs/workflow/5a-review-a-pull-request.md"
+  printf 'Shared included note for pull request {PR}.\n' > "$r/docs/workflow/shared/part.md"
+  git -C "$r" add .
+  git -C "$r" commit -q -m init
+}
+
+make_repo zhongkui
+make_repo badmodel
+make_repo conflict
+main_ok=$(git -C zhongkui rev-parse HEAD)
+blob_ok=$(git -C zhongkui rev-parse "$main_ok:.zhongkui/config.toml")
+git -C zhongkui checkout -q -b pull1
+printf 'package cli // ok-pull1\n' > zhongkui/internal/cli/ok.go
+git -C zhongkui add .
+git -C zhongkui commit -q -m pull1
+pull1_sha=$(git -C zhongkui rev-parse HEAD)
+printf '%s\n' "$pull1_sha" > pull1.sha
+git -C zhongkui checkout -q main
+git clone -q --bare zhongkui remotes/spacelions/zhongkui.git
+
+# moved: marks pins old main1, while bare remote main has moved to main2!
+make_repo moved
+main_old=$(git -C moved rev-parse HEAD)
+blob_old=$(git -C moved rev-parse "$main_old:.zhongkui/config.toml")
+git -C moved checkout -q -b pull1
+printf 'package cli // moved\n' > moved/internal/cli/ok.go
+git -C moved add .
+git -C moved commit -q -m pull1
+moved_pull=$(git -C moved rev-parse HEAD)
+git -C moved checkout -q main
+printf 'advance main\n' > moved/README.md
+git -C moved add .
+git -C moved commit -q -m advance
+git clone -q --bare moved remotes/spacelions/moved.git
+
+# rmrepo and critrepo for mid-fetch race tests.
+for r in rmrepo critrepo; do
+  make_repo "$r"
+  m=$(git -C "$r" rev-parse HEAD)
+  b=$(git -C "$r" rev-parse "$m:.zhongkui/config.toml")
+  git -C "$r" checkout -q -b pull1
+  printf 'package cli // %s\n' "$r" > "$r/internal/cli/ok.go"
+  git -C "$r" add .
+  git -C "$r" commit -q -m pull1
+  h=$(git -C "$r" rev-parse HEAD)
+  git -C "$r" checkout -q main
+  git clone -q --bare "$r" "remotes/spacelions/$r.git"
+  eval "${r}_main=$m; ${r}_blob=$b; ${r}_head=$h"
+done
+
+good_cfg='[roles.coding]\nvendor = \"claude\"\nmodel = \"sonnet\"\n\n[roles.acceptance]\nvendor = \"gemini\"\nmodel = \"gemini-4-neon-xhigh\"\n'
+badmodel_cfg='[roles.coding]\nvendor = \"claude\"\nmodel = \"sonnet\"\n\n[roles.acceptance]\nvendor = \"gemini\"\nmodel = \"claude-sonnet\"\n'
+conflict_cfg='[roles.coding]\nvendor = \"gemini\"\nmodel = \"gemini-4-neon-xhigh\"\n\n[roles.acceptance]\nvendor = \"gemini\"\nmodel = \"gemini-4-neon-xhigh\"\n'
+rules='[{"type":"REQUIRED_STATUS_CHECKS","parameters":{"requiredStatusChecks":[{"context":"Lint","integrationId":15368}]}}]'
+pass='{"totalCount":1,"nodes":[{"name":"Lint","status":"COMPLETED","conclusion":"SUCCESS","databaseId":1,"completedAt":"2026-12-27T10:00:00Z","checkSuite":{"app":{"databaseId":15368}}}]}'
+
+mkmarks() {
+  printf '{"data":{"repository":{"main":{"target":{"oid":"%s","settings":{"type":"blob","oid":"%s","object":{"oid":"%s","text":"%s","isBinary":false,"isTruncated":false}}},"rules":{"totalCount":1,"pageInfo":{"hasNextPage":false},"nodes":%s}},"open":{"pageInfo":{"hasNextPage":false},"nodes":[%s]},"recent":{"pageInfo":{},"nodes":[]}}}}\n' \
+    "$2" "$3" "$3" "$4" "$rules" "$5" > "$1"
+}
+
+mkmarks marks_ok.json "$main_ok" "$blob_ok" "$good_cfg" "{\"id\":\"z1\",\"headRefOid\":\"$pull1_sha\"}"
+mkmarks marks_badmodel.json "$main_ok" "$blob_ok" "$badmodel_cfg" "{\"id\":\"bm1\",\"headRefOid\":\"$pull1_sha\"}"
+mkmarks marks_conflict.json "$main_ok" "$blob_ok" "$conflict_cfg" "{\"id\":\"cf1\",\"headRefOid\":\"$pull1_sha\"}"
+mkmarks marks_moved.json "$main_old" "$blob_old" "$good_cfg" "{\"id\":\"mv1\",\"headRefOid\":\"$moved_pull\"}"
+mkmarks marks_rm.json "$rmrepo_main" "$rmrepo_blob" "$good_cfg" "{\"id\":\"rm1\",\"headRefOid\":\"$rmrepo_head\"}"
+mkmarks marks_crit.json "$critrepo_main" "$critrepo_blob" "$good_cfg" "{\"id\":\"cr1\",\"headRefOid\":\"$critrepo_head\"}"
+
+mkpull() {
+  id=$1; repo=$2; num=$3; title=$4; sha=$5; ts=$6
+  printf '{"id":"%s","number":%s,"title":"%s","state":"OPEN","createdAt":"2026-12-27T09:%s:00Z","updatedAt":"2026-12-27T10:%s:00Z","headRefOid":"%s","isCrossRepository":false,"repository":{"nameWithOwner":"spacelions/%s"},"author":{"login":"ada"},"commits":{"nodes":[{"commit":{"oid":"%s","statusCheckRollup":{"contexts":%s}}}]}}' \
+    "$id" "$num" "$title" "$ts" "$ts" "$sha" "$repo" "$sha" "$pass"
+}
+
+printf '{"data":{"nodes":[%s,%s,%s,%s]}}\n' \
+  "$(mkpull z1 zhongkui 1 'feat[SPA-10]: valid gets' "$pull1_sha" 01)" \
+  "$(mkpull bm1 badmodel 1 'feat[SPA-0]: bad model' "$pull1_sha" 02)" \
+  "$(mkpull cf1 conflict 1 'feat[SPA-0]: conflict' "$pull1_sha" 03)" \
+  "$(mkpull mv1 moved 1 'feat[SPA-0]: moved main' "$moved_pull" 04)" > full1.json
+
+printf '{"data":{"nodes":[%s,%s]}}\n' \
+  "$(mkpull rm1 rmrepo 1 'feat[SPA-0]: unfollowed mid fetch' "$rmrepo_head" 01)" \
+  "$(mkpull cr1 critrepo 1 'feat[SPA-20]: crit changed mid fetch' "$critrepo_head" 02)" > full2.json

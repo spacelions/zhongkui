@@ -15,6 +15,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/spacelions/zhongkui/internal/assemble"
 	assemblepullrequest "github.com/spacelions/zhongkui/internal/assemble/pullrequest"
 	"github.com/spacelions/zhongkui/internal/github"
 	"github.com/spacelions/zhongkui/internal/linear"
@@ -154,7 +155,10 @@ func TestWorkerOldestFirstAndStableWaitSince(t *testing.T) {
 	// Record a fetch failure for closed #99 so failure pruning runs.
 	var logBuf bytes.Buffer
 	wake := make(chan struct{}, 1)
-	w := NewWorker(s, home, slog.New(slog.NewTextHandler(&logBuf, nil)), wake)
+	w := NewWorker(Options{
+		Store: s, Home: home,
+		Log: slog.New(slog.NewTextHandler(&logBuf, nil)), Wake: wake,
+	})
 	w.diffs.failures["o/r#99"] = diffFailure{mainSHA: mainSHA, headSHA: head1}
 
 	// First sweep visits #1 before #2 and drops legacy #3.
@@ -174,7 +178,7 @@ func TestWorkerOldestFirstAndStableWaitSince(t *testing.T) {
 	}
 	if st1.Reviews["o/r#1"].Path != "full" ||
 		len(st1.Reviews["o/r#2"].Actions) != 3 ||
-		len(st1.Reviews["o/r#2"].WaitSince) != 2 {
+		len(st1.Reviews["o/r#2"].WaitSince) != 1 {
 		t.Fatalf("decisions = %+v", st1.Reviews)
 	}
 	step := assemblepullrequest.StepReview
@@ -192,19 +196,46 @@ func TestWorkerOldestFirstAndStableWaitSince(t *testing.T) {
 		t.Fatalf("WaitSince changed: %+v vs %v", st2.Reviews["o/r#1"], since1)
 	}
 
-	// Brand-new Worker with a cold in-memory diff cache (simulating a service
-	// restart) preserves WaitSince verbatim instead of overwriting it with an
-	// interim "need diff" record.
-	restarted := NewWorker(
-		s, home, slog.New(slog.NewTextHandler(&logBuf, nil)), wake,
-	)
+	// Record a recently failed run on #1 so #1 stays in retry-backoff wait
+	// across a cold restart: a brand-new Worker with an empty diff cache must
+	// preserve WaitSince verbatim instead of overwriting it with an interim
+	// "need diff" record.
+	now := time.Now().UTC().Round(0)
+	insertRunningRow(t, s, store.Run{
+		ID: "run-wait-restart", Repository: "o/r", Number: 1,
+		Role: step, Round: 1, Vendor: "gemini", Model: "gemini-4-neon-xhigh",
+		HeadSHA: head1, MainSHA: mainSHA, FormVersion: 1,
+		State: store.RunRunning, Marker: "m-wr",
+		StartedAt: now, DeadlineAt: now.Add(time.Hour),
+	})
+	if err := s.TransitionRun(t.Context(), store.RunTransition{
+		ID: "run-wait-restart", FromState: store.RunRunning,
+		ToState: store.RunFailed, Reason: "boom", EndedAt: now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.sweep(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	stBefore, err := store.ReadState(t.Context(), s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitSince := stBefore.Reviews["o/r#1"].WaitSince[step]
+	if waitSince.IsZero() {
+		t.Fatal("missing WaitSince before restart")
+	}
+	restarted := NewWorker(Options{
+		Store: s, Home: home,
+		Log: slog.New(slog.NewTextHandler(&logBuf, nil)), Wake: wake,
+	})
 	if _, err := restarted.sweep(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	st3, err := store.ReadState(t.Context(), s)
-	if err != nil || !st3.Reviews["o/r#1"].WaitSince[step].Equal(since1) {
+	if err != nil || !st3.Reviews["o/r#1"].WaitSince[step].Equal(waitSince) {
 		t.Fatalf("WaitSince lost across restart: %+v vs %v",
-			st3.Reviews["o/r#1"], since1)
+			st3.Reviews["o/r#1"], waitSince)
 	}
 }
 
@@ -255,7 +286,10 @@ func TestWorkerPreemptAndRereadDuringFetch(t *testing.T) {
 
 	wake := make(chan struct{}, 1)
 	var logBuf bytes.Buffer
-	w := NewWorker(s, home, slog.New(slog.NewTextHandler(&logBuf, nil)), wake)
+	w := NewWorker(Options{
+		Store: s, Home: home,
+		Log: slog.New(slog.NewTextHandler(&logBuf, nil)), Wake: wake,
+	})
 	if _, err := w.sweep(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -336,7 +370,10 @@ func TestWorkerEarlyBreakOnWakeAfterFetch(t *testing.T) {
 
 	wake := make(chan struct{}, 1)
 	var logBuf bytes.Buffer
-	w := NewWorker(s, home, slog.New(slog.NewTextHandler(&logBuf, nil)), wake)
+	w := NewWorker(Options{
+		Store: s, Home: home,
+		Log: slog.New(slog.NewTextHandler(&logBuf, nil)), Wake: wake,
+	})
 	go func() {
 		for {
 			if _, err := os.Stat(ready); err == nil {
@@ -354,9 +391,15 @@ func TestWorkerEarlyBreakOnWakeAfterFetch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Early break stopped after #1 fetched while wake was pending.
-	if st.Reviews["o/r#1"].HeadSHA != head1 || st.Reviews["o/r#2"].HasInput {
-		t.Fatalf("expected early break after #1, got %+v", st.Reviews)
+	// Early break stopped after #1 fetched while wake was pending: #1 diff is
+	// cached while #2 was neither fetched nor saved.
+	now := time.Now().UTC()
+	d1 := w.diffs.lookup(now, diffTarget{"o/r#1", "o/r", mainSHA, head1})
+	d2 := w.diffs.lookup(now, diffTarget{"o/r#2", "o/r", mainSHA, head2})
+	if d1.Presence != assemble.Known || d2.Presence != assemble.Absent ||
+		st.Reviews["o/r#2"].HasInput {
+		t.Fatalf("expected early break after #1: d1=%+v d2=%+v rev=%+v",
+			d1, d2, st.Reviews)
 	}
 }
 
@@ -375,7 +418,10 @@ func TestWorkerBackoffRetryWithSynctest(t *testing.T) {
 	// Verify 5-minute backoff for #1 does not block sibling #2.
 	wake := make(chan struct{}, 1)
 	var logBuf bytes.Buffer
-	w := NewWorker(s, home, slog.New(slog.NewTextHandler(&logBuf, nil)), wake)
+	w := NewWorker(Options{
+		Store: s, Home: home,
+		Log: slog.New(slog.NewTextHandler(&logBuf, nil)), Wake: wake,
+	})
 	due, err := w.sweep(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -434,28 +480,24 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 	s := openTestStore(t, home)
 	var logBuf bytes.Buffer
 	wake := make(chan struct{}, 1)
-	w := NewWorker(s, home, slog.New(slog.NewTextHandler(&logBuf, nil)), wake)
+	w := NewWorker(Options{
+		Store: s, Home: home,
+		Log: slog.New(slog.NewTextHandler(&logBuf, nil)), Wake: wake,
+	})
 
 	// Sweep on empty DB succeeds and skips KeepReviews.
 	if _, err := w.sweep(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 
-	// Canceled fetchDiff returns context error cleanly.
+	// Run exits cleanly when canceled before sweep.
 	canceled, cancel := context.WithCancel(t.Context())
 	cancel()
-	if err := w.fetchDiff(canceled, diffTarget{
-		pullRequestKey: "o/r#1", repo: "o/r",
-		mainSHA: strings.Repeat("a", 40), headSHA: strings.Repeat("b", 40),
-	}); !errors.Is(err, context.Canceled) {
-		t.Errorf("canceled fetchDiff = %v", err)
-	}
-	// Run exits cleanly when canceled before sweep.
 	if err := w.Run(canceled); err != nil {
 		t.Errorf("Run on canceled ctx = %v", err)
 	}
 
-	// Canceled context during fetchDiff inside sweep returns ctx err.
+	// Canceled context during acquireForCandidate inside sweep returns ctx err.
 	readyCancel := filepath.Join(t.TempDir(), "ready_cancel")
 	mainC, headC, _, _, hookC := setupBareRemote(t)
 	cancelHook := `case "$*" in *"+` + headC + `:"*) : > "` + readyCancel +
@@ -469,7 +511,10 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 		t, 1, "feat[SPA-0]: hang", headC, time.Now(), false,
 	)
 	seedRepo(t, sC, mainC, hangingPull)
-	wC := NewWorker(sC, homeC, slog.New(slog.NewTextHandler(&logBuf, nil)), wake)
+	wC := NewWorker(Options{
+		Store: sC, Home: homeC,
+		Log: slog.New(slog.NewTextHandler(&logBuf, nil)), Wake: wake,
+	})
 	cctx, ccancel := context.WithCancel(t.Context())
 	go func() {
 		for {
@@ -482,22 +527,6 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 	}()
 	if _, err := wC.sweep(cctx); !errors.Is(err, context.Canceled) {
 		t.Errorf("canceled sweep = %v", err)
-	}
-
-	// acquireDiff returns nil cleanly when pull request or main metadata is
-	// missing.
-	if err := wC.acquireDiff(t.Context(), Candidate{
-		Repository: "o/r", Number: 99, Key: "o/r#99",
-	}); err != nil {
-		t.Errorf("acquireDiff(missing pull request) = %v", err)
-	}
-	execSQL(t, homeC,
-		`update state set value = json_set(value, '$.main', json('{}')) `+
-			`where name = 'github'`)
-	if err := wC.acquireDiff(t.Context(), Candidate{
-		Repository: "o/r", Number: 1, Key: "o/r#1",
-	}); err != nil {
-		t.Errorf("acquireDiff(missing main) = %v", err)
 	}
 
 	// Unified snapshot feeds stored runs (here a running run on an older head
@@ -541,7 +570,10 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 	); err != nil {
 		t.Fatal(err)
 	}
-	wU := NewWorker(sU, homeU, slog.New(slog.NewTextHandler(&logBuf, nil)), wake)
+	wU := NewWorker(Options{
+		Store: sU, Home: homeU,
+		Log: slog.New(slog.NewTextHandler(&logBuf, nil)), Wake: wake,
+	})
 	candsU, _, err := wU.refreshDecisions(t.Context())
 	hasStop := len(candsU) == 1 && slices.ContainsFunc(
 		candsU[0].Decision.Actions,
@@ -550,23 +582,6 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 	if err != nil || len(candsU) != 1 ||
 		!candsU[0].Decision.Criteria.Value.HasIssue || !hasStop {
 		t.Fatalf("unified snapshot cands = %+v, err=%v", candsU, err)
-	}
-
-	// firstMissingDiff skips pull requests already attempted for the same head
-	// so an uncacheable older fetch cannot starve a younger pull request.
-	needDec := assemblepullrequest.Decision{
-		Input:   assemblepullrequest.Input{Head: "h1"},
-		Actions: []workflow.Action{{Kind: workflow.ActionNeed}},
-	}
-	gotNeed, ok := firstMissingDiff(
-		[]Candidate{
-			{Key: "o/r#1", Decision: needDec},
-			{Key: "o/r#2", Decision: needDec},
-		},
-		map[diffAttempt]bool{{key: "o/r#1", head: "h1"}: true},
-	)
-	if !ok || gotNeed.Key != "o/r#2" {
-		t.Fatalf("firstMissingDiff skipped = (%+v, %v)", gotNeed, ok)
 	}
 
 	// Corrupt main metadata propagates error from Run.
@@ -591,19 +606,25 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 	})
 	execSQL(t, home2,
 		`insert into pull_requests values ('o/r', 1, '', 'not JSON')`)
-	w2 := NewWorker(s2, home2, slog.New(slog.NewTextHandler(&logBuf, nil)), wake)
+	w2 := NewWorker(Options{
+		Store: s2, Home: home2,
+		Log: slog.New(slog.NewTextHandler(&logBuf, nil)), Wake: wake,
+	})
 	if _, err := w2.sweep(t.Context()); err == nil {
 		t.Error("expected ReadSnapshot error")
 	}
 
-	// Snapshot read failure inside acquireDiff (dropped pull_requests).
+	// Snapshot read failure inside acquireForCandidate (dropped pull_requests).
 	home3 := t.TempDir()
 	s3 := openTestStore(t, home3)
 	execSQL(t, home3, `drop table pull_requests`)
-	w3 := NewWorker(s3, home3, slog.New(slog.NewTextHandler(&logBuf, nil)), wake)
-	if err := w3.acquireDiff(t.Context(), Candidate{
+	w3 := NewWorker(Options{
+		Store: s3, Home: home3,
+		Log: slog.New(slog.NewTextHandler(&logBuf, nil)), Wake: wake,
+	})
+	if _, err := w3.acquireForCandidate(t.Context(), Allocation{
 		Repository: "o/r", Number: 1, Key: "o/r#1",
-	}); err == nil {
+	}, time.Time{}); err == nil {
 		t.Error("expected snapshot error")
 	}
 

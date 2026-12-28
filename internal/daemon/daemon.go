@@ -18,6 +18,7 @@ import (
 	"github.com/spacelions/zhongkui/internal/daemon/poll"
 	"github.com/spacelions/zhongkui/internal/github"
 	"github.com/spacelions/zhongkui/internal/linear"
+	"github.com/spacelions/zhongkui/internal/runner"
 	"github.com/spacelions/zhongkui/internal/runner/pullrequest"
 	"github.com/spacelions/zhongkui/internal/store"
 )
@@ -34,22 +35,27 @@ type Flow struct {
 	github  github.Client
 	version string
 	home    string
+	program string
+	vendors runner.Vendors
 }
 
 // Options is what New makes a Flow of.
 type Options struct {
 	Linear linear.Client
 	GitHub github.Client
-	// Version is that of this zk, and Home the value of HOME.
+	// Version is that of this zk, Home the value of HOME, Program the path to
+	// this zk executable, and Vendors the registered AI review tools.
 	Version string
 	Home    string
+	Program string
+	Vendors runner.Vendors
 }
 
 // New returns a flow that asks Linear and GitHub as o says.
 func New(o Options) Flow {
 	return Flow{
-		linear: o.Linear, github: o.GitHub,
-		version: o.Version, home: o.Home,
+		linear: o.Linear, github: o.GitHub, version: o.Version,
+		home: o.Home, program: o.Program, vendors: o.Vendors,
 	}
 }
 
@@ -89,7 +95,10 @@ func (f Flow) Run(ctx context.Context, stderr io.Writer) (err error) {
 		}
 		lin := poll.NewLinear(f.linear, pollOpts)
 		hub := poll.NewGitHub(f.github, pollOpts)
-		worker := pullrequest.NewWorker(s, f.home, log, wake)
+		worker := pullrequest.NewWorker(pullrequest.Options{
+			Store: s, Home: f.home, Program: f.program,
+			Vendors: f.vendors, Log: log, Wake: wake,
+		})
 		err = run(ctx, lin.Run, hub.Run, worker.Run)
 	}
 	if err != nil && ctx.Err() == nil {

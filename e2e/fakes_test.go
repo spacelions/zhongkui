@@ -37,6 +37,15 @@ func fakeNix(ts *testscript.TestScript, neg bool, args []string) {
 	}
 }
 
+// fakeAgy installs a custom fake agy script from file into $WORK/bin, first on
+// PATH, so e2e lifecycle scripts can drive deterministic fake reviewer runs.
+func fakeAgy(ts *testscript.TestScript, neg bool, args []string) {
+	if neg || len(args) != 1 {
+		ts.Fatalf("usage: fakeagy script-file")
+	}
+	install(ts, "agy", ts.ReadFile(args[0]))
+}
+
 // fakeLint installs a fake golangci-lint in $WORK/bin, first on PATH.
 func fakeLint(ts *testscript.TestScript, neg bool, args []string) {
 	if neg || len(args) != 0 {

@@ -1,7 +1,7 @@
 // Package pullrequest is the pull request runner under internal/runner: it
 // watches the pull requests that zk stores, turns stored GitHub, Linear and
-// git facts into review decisions, and writes them back to zk's database.
-// It never starts an AI review or posts to GitHub on its own.
+// git facts into review decisions, prepares and launches automated reviews,
+// and settles finished runs back to zk's database.
 //
 // snapshot.go translates stored pull request snapshots and review runs into
 // the pure facts evaluated by internal/assemble/pullrequest.
@@ -31,6 +31,10 @@ func buildFacts(
 	repo string, number int, runs []store.Run,
 	diff assemblepullrequest.DiffFact,
 ) (assemblepullrequest.Facts, error) {
+	assembleRuns, err := toAssembleRuns(runs)
+	if err != nil {
+		return assemblepullrequest.Facts{}, err
+	}
 	p := snap.PullRequest
 	name := cmp.Or(p.Repository.NameWithOwner, repo)
 	started := snap.State.Service.Started
@@ -40,16 +44,14 @@ func buildFacts(
 		Removed:    !snap.Found || p.State == "GONE",
 		GitHubLook: lookHealth(snap.State.GitHub, snap.State.Following, started),
 		LinearLook: lookHealth(snap.State.Linear, snap.State.Following, started),
-		Diff:       diff,
-		Runs:       toAssembleRuns(runs),
+		Diff:       diff, Runs: assembleRuns,
 	}
 	if snap.Found {
 		facts.State, facts.Title = p.State, p.Title
 		facts.HeadSHA, facts.CreatedAt = p.HeadRefOID, p.CreatedAt
 		facts.Fork = forkFact(p.IsCrossRepository)
 		facts.TruncatedLists = p.TruncatedLists()
-		facts.CheckAttempts = buildAttempts(p)
-		facts.Reviews = buildReviews(p)
+		facts.CheckAttempts, facts.Reviews = buildAttempts(p), buildReviews(p)
 		facts.Issue = buildLinkedIssue(p.Title, snap.Issues)
 	}
 	mainMeta, ok, err := decodeMain(snap.State.GitHub.Main, name)
@@ -57,8 +59,7 @@ func buildFacts(
 		return assemblepullrequest.Facts{}, err
 	}
 	if ok && mainMeta.SHA != "" {
-		facts.MainSHA = mainMeta.SHA
-		facts.Settings = settingsFact(mainMeta)
+		facts.MainSHA, facts.Settings = mainMeta.SHA, settingsFact(mainMeta)
 		applyRules(&facts, mainMeta)
 	}
 	return facts, nil
@@ -72,53 +73,63 @@ func decodeMain(
 		return github.RepositoryMain{}, false, nil
 	}
 	var main github.RepositoryMain
-	if err := json.Unmarshal(raw, &main); err != nil {
-		return github.RepositoryMain{}, false, fmt.Errorf(
-			"decoding stored main metadata for %s: %w", repo, err,
-		)
+	err := json.Unmarshal(raw, &main)
+	if err != nil {
+		err = fmt.Errorf("decoding stored main metadata for %s: %w", repo, err)
 	}
-	return main, true, nil
+	return main, err == nil, err
 }
 
-func toAssembleRuns(runs []store.Run) []assemblepullrequest.ReviewRun {
+func toAssembleRuns(runs []store.Run) ([]assemblepullrequest.ReviewRun, error) {
 	if len(runs) == 0 {
-		return nil
+		return nil, nil
 	}
 	out := make([]assemblepullrequest.ReviewRun, 0, len(runs))
 	for _, r := range runs {
 		ar := assemblepullrequest.ReviewRun{
 			ID: r.ID, Role: r.Role, Vendor: r.Vendor, Round: r.Round,
-			Input: assemblepullrequest.Input{
-				Head: r.HeadSHA, Detail: r.Criteria,
-			},
+			Input:   assemblepullrequest.Input{Head: r.HeadSHA, Detail: r.Criteria},
 			State:   assemblepullrequest.ReviewState(r.State),
 			Started: r.StartedAt, Ended: r.EndedAt,
 			Reason: r.Reason, Verdict: r.Verdict,
 			Marker: r.Marker, Link: r.ReviewURL, PostRetryAt: r.NextPostAt,
 		}
-		applyResultJSON(&ar, r.ResultJSON)
+		if err := applyResultJSON(r, &ar); err != nil {
+			return nil, err
+		}
 		out = append(out, ar)
 	}
-	return out
+	return out, nil
 }
 
-func applyResultJSON(ar *assemblepullrequest.ReviewRun, raw string) {
-	if raw == "" {
-		return
+func applyResultJSON(r store.Run, ar *assemblepullrequest.ReviewRun) error {
+	if r.State != store.RunCompleted && r.State != store.RunPosting {
+		return nil
+	}
+	if strings.TrimSpace(r.ResultJSON) == "" {
+		return fmt.Errorf("stored %s run %s is missing result_json",
+			r.State, r.ID)
 	}
 	var res form.Result
-	if json.Unmarshal([]byte(raw), &res) != nil {
-		return
+	if err := json.Unmarshal([]byte(r.ResultJSON), &res); err != nil {
+		return fmt.Errorf("decoding stored result_json for %s run %s: %w",
+			r.State, r.ID, err)
+	}
+	if r.Verdict != "" && res.Verdict != r.Verdict {
+		return fmt.Errorf(
+			"stored %s run %s verdict %q disagrees with result_json %q",
+			r.State, r.ID, r.Verdict, res.Verdict,
+		)
 	}
 	ar.FindingCount = len(res.MustChange)
-	ar.MustChange = res.MustChange
-	ar.Earlier = res.Earlier
+	ar.MustChange, ar.Earlier = res.MustChange, res.Earlier
 	if res.SecurityReview != nil {
 		ar.SecuritySignal = assemblepullrequest.SecuritySignal(
 			res.SecurityReview.Needed,
 		)
 		ar.SecurityReason = res.SecurityReview.Why
 	}
+	return nil
 }
 
 func matchSnapIssues(title string, all []linear.Issue) []linear.Issue {
@@ -144,11 +155,11 @@ func followsRepository(following []store.Followed, repository string) bool {
 func lookHealth(
 	look store.Look, following []store.Followed, started time.Time,
 ) assemblepullrequest.LookHealth {
-	current := !started.IsZero() && look.Service.Equal(started) &&
+	cur := !started.IsZero() && look.Service.Equal(started) &&
 		look.Failure == "" && !look.Answered.IsZero() &&
 		slices.Equal(look.Following, following)
 	return assemblepullrequest.LookHealth{
-		Current: current, Failure: look.Failure, Until: look.Until,
+		Current: cur, Failure: look.Failure, Until: look.Until,
 	}
 }
 
@@ -159,9 +170,8 @@ func forkFact(cross *bool) assemble.Fact[bool] {
 	return assemble.Fact[bool]{Presence: assemble.Known, Value: *cross}
 }
 
-func settingsFact(
-	main github.RepositoryMain,
-) assemblepullrequest.SettingsFact {
+func settingsFact(main github.RepositoryMain) assemblepullrequest.SettingsFact {
+	const prefix = ".zhongkui/config.toml on main is "
 	switch main.SettingsStatus {
 	case github.SettingsPresent:
 		return assemblepullrequest.SettingsFact{
@@ -171,13 +181,11 @@ func settingsFact(
 		return assemblepullrequest.SettingsFact{Presence: assemble.Absent}
 	case github.SettingsUnreadable:
 		return assemblepullrequest.SettingsFact{
-			Presence: assemble.Unavailable,
-			Reason:   ".zhongkui/config.toml on main is unreadable",
+			Presence: assemble.Unavailable, Reason: prefix + "unreadable",
 		}
 	default:
 		return assemblepullrequest.SettingsFact{
-			Presence: assemble.Unavailable,
-			Reason:   ".zhongkui/config.toml on main is unknown",
+			Presence: assemble.Unavailable, Reason: prefix + "unknown",
 		}
 	}
 }
@@ -186,14 +194,14 @@ func applyRules(facts *assemblepullrequest.Facts, main github.RepositoryMain) {
 	switch main.RulesStatus {
 	case github.RulesKnown:
 		facts.Rules = assemble.Known
-		facts.RequiredChecks = make(
-			[]assemblepullrequest.RequiredCheck, len(main.RequiredChecks),
-		)
+		checks := make([]assemblepullrequest.RequiredCheck,
+			len(main.RequiredChecks))
 		for i, rc := range main.RequiredChecks {
-			facts.RequiredChecks[i] = assemblepullrequest.RequiredCheck{
+			checks[i] = assemblepullrequest.RequiredCheck{
 				Name: rc.Name, AppID: rc.AppID,
 			}
 		}
+		facts.RequiredChecks = checks
 	case github.RulesTruncated:
 		facts.Rules, facts.RulesTruncated = assemble.Unavailable, true
 	default:
@@ -214,7 +222,8 @@ func buildAttempts(p github.PullRequest) []assemblepullrequest.Attempt {
 	nodes := commit.StatusCheckRollup.Contexts.Nodes
 	out := make([]assemblepullrequest.Attempt, 0, len(nodes))
 	for _, c := range nodes {
-		if c.Name != "" {
+		switch {
+		case c.Name != "":
 			out = append(out, assemblepullrequest.Attempt{
 				Kind: assemblepullrequest.CheckRun, Name: c.Name,
 				AppID: c.CheckSuite.App.DatabaseID, Status: c.Status,
@@ -222,7 +231,7 @@ func buildAttempts(p github.PullRequest) []assemblepullrequest.Attempt {
 				CompletedAt: c.CompletedAt, CreatedAt: c.CreatedAt,
 				DatabaseID: c.DatabaseID,
 			})
-		} else if c.Context != "" {
+		case c.Context != "":
 			out = append(out, assemblepullrequest.Attempt{
 				Kind: assemblepullrequest.CheckStatus, Name: c.Context,
 				State: c.State, CreatedAt: c.CreatedAt,
@@ -250,8 +259,8 @@ func buildReviews(p github.PullRequest) []assemblepullrequest.SubmittedReview {
 func buildLinkedIssue(
 	title string, issues []linear.Issue,
 ) assemblepullrequest.LinkedIssueFact {
-	ref := assemblepullrequest.ExtractIssueID(title)
-	if ref.Kind != assemblepullrequest.IssueFound {
+	if assemblepullrequest.ExtractIssueID(title).Kind !=
+		assemblepullrequest.IssueFound {
 		return assemblepullrequest.LinkedIssueFact{}
 	}
 	switch len(issues) {
@@ -271,7 +280,7 @@ func buildLinkedIssue(
 
 func issueTruncatedLists(i linear.Issue) []string {
 	var cut []string
-	for _, check := range []struct {
+	for _, c := range [...]struct {
 		truncated bool
 		name      string
 	}{
@@ -281,8 +290,8 @@ func issueTruncatedLists(i linear.Issue) []string {
 		{i.Attachments.PageInfo.HasNextPage, "attachments"},
 		{i.Comments.PageInfo.HasNextPage, "comments"},
 	} {
-		if check.truncated {
-			cut = append(cut, check.name)
+		if c.truncated {
+			cut = append(cut, c.name)
 		}
 	}
 	return cut

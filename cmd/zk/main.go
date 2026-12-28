@@ -64,6 +64,7 @@ func main() {
 	// zk verdict posts to the GitHub that zk's background service asks.
 	githubURL := os.Getenv("GITHUB_API_URL")
 	home := os.Getenv("HOME")
+	vendors := runner.NewVendors(agy.New())
 	err = cli.Execute(ctx, cli.Options{
 		Version: info.Main.Version,
 		Args:    os.Args[1:],
@@ -81,8 +82,9 @@ func main() {
 		Daemon: daemon.New(daemon.Options{
 			Linear: linearClient, GitHub: github.NewForService(githubURL),
 			Version: info.Main.Version, Home: home,
+			Program: program, Vendors: vendors,
 		}),
-		Vendors: runner.NewVendors(agy.New()),
+		Vendors: vendors,
 	})
 	stop()
 	if errors.Is(err, cli.ErrChecksFailed) {

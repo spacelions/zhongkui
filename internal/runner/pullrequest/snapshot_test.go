@@ -79,11 +79,15 @@ func TestBuildFactsAllStates(t *testing.T) {
 		}
 	}
 
-	// Happy path: attempts, reviews, linked issue, rules, settings and runs.
+	// Happy path: attempts, reviews, linked issue, rules, settings and runs
+	// (completed, posting, failed with corrupt JSON ignored, running).
 	validResult := `{"form":"zk review","version":1,"verdict":"changes needed",` +
 		`"must_change":[{"title":"fix","body":"x"}],"earlier":[],` +
 		`"security_review":{"needed":"yes","why":"touches auth"},` +
 		`"text":"body"}`
+	postingResult := `{"form":"zk review","version":1,` +
+		`"verdict":"nothing must change","must_change":[],"earlier":[],` +
+		`"security_review":{"needed":"no","why":"ok"},"text":"body"}`
 	storedRuns := []store.Run{
 		{
 			ID: "r1", Repository: "o/r", Number: 1,
@@ -92,14 +96,20 @@ func TestBuildFactsAllStates(t *testing.T) {
 			Verdict: "changes needed", ResultJSON: validResult,
 		},
 		{
-			ID: "r2", Repository: "o/r", Number: 1,
+			ID: "r1p", Repository: "o/r", Number: 1,
 			Role: assemblepullrequest.StepReview, Vendor: "gemini", Round: 2,
+			HeadSHA: strings.Repeat("b", 40), State: store.RunPosting,
+			Verdict: "nothing must change", ResultJSON: postingResult,
+		},
+		{
+			ID: "r2", Repository: "o/r", Number: 1,
+			Role: assemblepullrequest.StepReview, Vendor: "gemini", Round: 3,
 			HeadSHA: strings.Repeat("b", 40), State: store.RunFailed,
 			ResultJSON: "{bad",
 		},
 		{
 			ID: "r3", Repository: "o/r", Number: 1,
-			Role: assemblepullrequest.StepReview, Vendor: "gemini", Round: 3,
+			Role: assemblepullrequest.StepReview, Vendor: "gemini", Round: 4,
 			HeadSHA: strings.Repeat("b", 40), State: store.RunRunning,
 		},
 	}
@@ -113,10 +123,45 @@ func TestBuildFactsAllStates(t *testing.T) {
 		facts.Reviews[1].CommitOID != "" ||
 		facts.Issue.Presence != assemble.Known ||
 		facts.Rules != assemble.Known || len(facts.RequiredChecks) != 1 ||
-		len(facts.Runs) != 3 || facts.Runs[0].FindingCount != 1 ||
+		len(facts.Runs) != 4 || facts.Runs[0].FindingCount != 1 ||
 		facts.Runs[0].SecuritySignal != assemblepullrequest.SignalYes ||
-		facts.Runs[0].SecurityReason != "touches auth" {
+		facts.Runs[0].SecurityReason != "touches auth" ||
+		facts.Runs[1].SecuritySignal != assemblepullrequest.SignalNo {
 		t.Fatalf("happy facts = %+v, err = %v", facts, err)
+	}
+
+	// Settled runs (completed/posting) with missing, corrupt, or verdict-
+	// mismatched result_json must fail instead of silently dropping findings.
+	for _, tc := range []struct {
+		name string
+		run  store.Run
+		want string
+	}{
+		{
+			"completed missing result_json",
+			store.Run{ID: "bad1", State: store.RunCompleted, ResultJSON: "  "},
+			"missing result_json",
+		},
+		{
+			"posting corrupt result_json",
+			store.Run{ID: "bad2", State: store.RunPosting, ResultJSON: "{bad"},
+			"decoding stored result_json",
+		},
+		{
+			"completed verdict mismatch",
+			store.Run{
+				ID: "bad3", State: store.RunCompleted,
+				Verdict: "changes needed", ResultJSON: postingResult,
+			},
+			"disagrees with result_json",
+		},
+	} {
+		if _, err := buildFacts(
+			baseSnap(), "o/r", 1, []store.Run{tc.run},
+			assemblepullrequest.DiffFact{},
+		); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: err = %v, want %q", tc.name, err, tc.want)
+		}
 	}
 
 	// Look from an earlier daemon run is NOT current after restart.
