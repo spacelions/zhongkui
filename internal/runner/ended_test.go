@@ -1,4 +1,4 @@
-package review
+package runner
 
 import (
 	"strings"
@@ -149,6 +149,15 @@ func TestClassifyEndFailureModes(t *testing.T) {
 			"nonzero exit code",
 			func(in *EndedInput) { in.ExitCode = 71 },
 			"exited with code 71", false,
+		},
+		{
+			"missing vendor output with exit zero and valid form",
+			func(in *EndedInput) {
+				in.OutputPresent = false
+				in.OutputValid = false
+				in.VendorSucceeded = false
+			},
+			"reviewer produced no output", false,
 		},
 		{
 			"invalid vendor output",

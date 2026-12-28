@@ -1,4 +1,4 @@
-package review
+package pullrequest
 
 import (
 	"slices"
@@ -6,19 +6,19 @@ import (
 	"testing"
 
 	"github.com/spacelions/zhongkui/internal/assemble/issue"
-	"github.com/spacelions/zhongkui/internal/assemble/pullrequest"
+	assemblepullrequest "github.com/spacelions/zhongkui/internal/assemble/pullrequest"
 	"github.com/spacelions/zhongkui/internal/check/form"
 )
 
 func baseInstructionInput() InstructionInput {
 	return InstructionInput{
-		Role:            pullrequest.StepReview,
+		Role:            assemblepullrequest.StepReview,
 		Repository:      "spacelions/zhongkui",
 		Reviewer:        "Gemini",
 		HeadSHA:         "1111111111111111111111111111111111111111",
 		MainSHA:         "2222222222222222222222222222222222222222",
 		IssueIdentifier: "SPA-283",
-		Path:            pullrequest.ScopeFull,
+		Path:            assemblepullrequest.ScopeFull,
 		Number:          42,
 		Round:           2,
 		FormVersion:     form.Version,
@@ -69,7 +69,7 @@ func TestExpandInstructionMissingAndExpansion(t *testing.T) {
 	// Full primary expansion with nested includes, placeholders, open items,
 	// filtered manual rounds, criteria, unverified notes, and protected docs.
 	full := baseInstructionInput()
-	full.Path = pullrequest.ScopeProtectedDocs
+	full.Path = assemblepullrequest.ScopeProtectedDocs
 	rendered, missing, err = ExpandInstruction(full)
 	if err != nil || len(missing) != 0 {
 		t.Fatalf("full expand = (%v, %v)", missing, err)
@@ -123,7 +123,7 @@ func TestExpandInstructionMissingAndExpansion(t *testing.T) {
 
 	// Security review role uses SheetSecurityReview and security heading.
 	sec := baseInstructionInput()
-	sec.Role = pullrequest.StepSecurityReview
+	sec.Role = assemblepullrequest.StepSecurityReview
 	sec.Files = map[string]string{
 		SheetSecurityReview: "Top\n---\nSecurity #{PR} round {ROUND} ({REVIEWER})\n",
 	}

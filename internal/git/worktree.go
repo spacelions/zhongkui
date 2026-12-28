@@ -67,7 +67,7 @@ func (c Copy) RemoveWorktree(ctx context.Context, dir string) error {
 	var rmErr error
 	if err == nil {
 		if _, _, wErr := c.repo.git(
-			ctx, "worktree", "remove", "--force", "--", dir,
+			ctx, "worktree", "remove", "--force", "--force", "--", dir,
 		); wErr != nil {
 			rmErr = removeWorktreeDir(dir)
 		}

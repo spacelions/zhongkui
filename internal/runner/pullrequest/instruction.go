@@ -1,9 +1,10 @@
-// Pure prompt assembly for automated pull request reviews: keeps the trusted
-// workflow sheet below its first divider, expands pinned includes in place,
-// substitutes the pull request number, round and reviewer placeholders, checks
-// for unresolved placeholders, and appends the service run directions.
+// instruction.go assembles the prompt for an automated pull request review:
+// keeps the trusted workflow sheet below its first divider, expands pinned
+// includes in place, substitutes the pull request number, round and reviewer
+// placeholders, checks for unresolved placeholders, and appends the service
+// run directions.
 
-package review
+package pullrequest
 
 import (
 	"bytes"
@@ -19,7 +20,7 @@ import (
 	"unicode"
 
 	"github.com/spacelions/zhongkui/internal/assemble/issue"
-	"github.com/spacelions/zhongkui/internal/assemble/pullrequest"
+	assemblepullrequest "github.com/spacelions/zhongkui/internal/assemble/pullrequest"
 	"github.com/spacelions/zhongkui/internal/check/form"
 )
 
@@ -49,7 +50,7 @@ type InstructionInput struct {
 	Role, Repository, Reviewer string
 	HeadSHA, MainSHA           string
 	IssueIdentifier            string
-	Path                       pullrequest.Scope
+	Path                       assemblepullrequest.Scope
 	Number, Round, FormVersion int
 	Criteria                   issue.CriteriaResult
 	OpenFindings               []form.EarlierRef
@@ -121,9 +122,9 @@ func ExpandInstruction(
 
 func sheetPath(role string) (string, error) {
 	switch role {
-	case pullrequest.StepReview:
+	case assemblepullrequest.StepReview:
 		return SheetReview, nil
-	case pullrequest.StepSecurityReview:
+	case assemblepullrequest.StepSecurityReview:
 		return SheetSecurityReview, nil
 	default:
 		return "", fmt.Errorf("unsupported review role %q", role)
@@ -237,7 +238,7 @@ func resolveIncludePath(curPath, target string) (string, error) {
 func renderServiceAppendix(in InstructionInput) (string, error) {
 	formName := form.Review
 	heading := fmt.Sprintf("**Round %d review (%s)**", in.Round, in.Reviewer)
-	if in.Role == pullrequest.StepSecurityReview {
+	if in.Role == assemblepullrequest.StepSecurityReview {
 		formName = form.SecurityReview
 		heading = fmt.Sprintf(
 			"**Round %d security review (%s)**", in.Round, in.Reviewer,
@@ -247,8 +248,8 @@ func renderServiceAppendix(in InstructionInput) (string, error) {
 	view := instructionView{
 		InstructionInput: in,
 		FormName:         formName,
-		IsReview:         in.Role == pullrequest.StepReview,
-		IsProtDocs:       in.Path == pullrequest.ScopeProtectedDocs,
+		IsReview:         in.Role == assemblepullrequest.StepReview,
+		IsProtDocs:       in.Path == assemblepullrequest.ScopeProtectedDocs,
 		Heading:          heading,
 		HasIssueFile:     in.Criteria.HasIssue,
 	}

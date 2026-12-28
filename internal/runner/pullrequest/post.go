@@ -1,9 +1,9 @@
-// Pure publication rules for finished pull request reviews: reconciles lost
-// replies from complete GitHub review lists by hidden receipt marker, cancels
-// stale unsent posts, respects GitHub rate-limit waits and schedules
-// five-minute retries.
+// post.go holds the publication rules for finished pull request reviews:
+// reconciles lost replies from complete GitHub review lists by hidden receipt
+// marker, cancels stale unsent posts, respects GitHub rate-limit waits and
+// schedules five-minute retries.
 
-package review
+package pullrequest
 
 import (
 	"cmp"
@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/spacelions/zhongkui/internal/assemble/pullrequest"
+	assemblepullrequest "github.com/spacelions/zhongkui/internal/assemble/pullrequest"
 	"github.com/spacelions/zhongkui/internal/check/form"
 )
 
@@ -44,12 +44,12 @@ const (
 // PostInput holds every pure observation needed to decide one posting run.
 type PostInput struct {
 	Now             time.Time
-	Input           pullrequest.Input
+	Input           assemblepullrequest.Input
 	Marker          string
 	PostSentAt      time.Time
 	NextPostAt      time.Time
 	GitHubUntil     time.Time
-	GitHubLook      pullrequest.LookHealth
+	GitHubLook      assemblepullrequest.LookHealth
 	GitHubAnswered  time.Time
 	Ended           bool
 	EndReason       string
@@ -58,7 +58,7 @@ type PostInput struct {
 	CriteriaKnown   bool
 	CurrentCriteria string
 	ReviewsComplete bool
-	Reviews         []pullrequest.SubmittedReview
+	Reviews         []assemblepullrequest.SubmittedReview
 }
 
 // PostDecision is the pure publication outcome returned by DecidePost.
@@ -180,7 +180,7 @@ func postStaleReason(in PostInput) (string, bool) {
 }
 
 func findReceiptLink(
-	reviews []pullrequest.SubmittedReview, marker, headSHA string,
+	reviews []assemblepullrequest.SubmittedReview, marker, headSHA string,
 ) (string, bool) {
 	for _, rev := range reviews {
 		if !rev.ViewerDidAuthor ||
@@ -192,7 +192,7 @@ func findReceiptLink(
 		if headSHA != "" && rev.CommitOID != headSHA {
 			continue
 		}
-		if got := pullrequest.ExtractReceiptMarker(rev.Body); got == marker {
+		if got := assemblepullrequest.ExtractReceiptMarker(rev.Body); got == marker {
 			return rev.URL, true
 		}
 	}

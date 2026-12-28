@@ -1,9 +1,8 @@
-// Pure settlement rules for a running pull request review: enforces confirmed
-// gate bypass, cancellation and the one-hour limit, distinguishes a timely
-// exit observed late from a timeout, checks vendor errors and validates the
-// result form.
+// Pure settlement rules for a running AI step: enforces confirmed gate bypass,
+// cancellation and the one-hour limit, distinguishes a timely exit observed
+// late from a timeout, checks vendor output and validates the result form.
 
-package review
+package runner
 
 import (
 	"bytes"
@@ -31,7 +30,7 @@ const (
 	// EndFailed means the run failed with a visible reason.
 	EndFailed EndOutcome = "failed"
 	// EndCancelled means confirmed cancellation or superseded input ended the
-	// run without consuming a retry attempt or advancing the pull request.
+	// run without consuming a retry attempt or advancing the work item.
 	EndCancelled EndOutcome = "cancelled"
 )
 
@@ -68,7 +67,7 @@ type EndedDecision struct {
 
 // ClassifyEnd evaluates a running attempt in strict priority order: confirmed
 // gate bypass first, then confirmed cancellation, then liveness and 1-hour
-// deadline, then exit record and vendor errors, then result form validation,
+// deadline, then exit record and vendor output, then result form validation,
 // and finally clean entry into posting.
 func ClassifyEnd(in EndedInput) EndedDecision {
 	if in.BypassConfirmed {
@@ -142,13 +141,16 @@ func classifyExited(in EndedInput) EndedDecision {
 }
 
 func vendorFailure(in EndedInput) (string, bool) {
-	if in.OutputPresent && !in.OutputValid {
+	if !in.OutputPresent {
+		return "reviewer produced no output", true
+	}
+	if !in.OutputValid {
 		return cmp.Or(in.OutputError, "invalid reviewer output"), true
 	}
 	if in.VendorError != "" {
 		return "reviewer error: " + in.VendorError, true
 	}
-	if in.OutputPresent && !in.VendorSucceeded {
+	if !in.VendorSucceeded {
 		if in.VendorStatus != "" {
 			return fmt.Sprintf(
 				"reviewer finished with status %q", in.VendorStatus,

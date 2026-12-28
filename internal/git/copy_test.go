@@ -673,6 +673,31 @@ func TestCopyWorktreeBlobIDAndDiffPatch(t *testing.T) {
 		t.Errorf("second RemoveWorktree: %v", err)
 	}
 
+	// Locked worktree (e.g., interrupted setup) is still removed and leaves no
+	// stale administrative entry in the bare copy.
+	lockedDir := filepath.Join(t.TempDir(), "locked-checkout")
+	if err := cp.AddWorktree(t.Context(), lockedDir, headSHA); err != nil {
+		t.Fatal(err)
+	}
+	adminRoot := filepath.Join(cp.Repo().Dir, "worktrees")
+	adminEntries, err := os.ReadDir(adminRoot)
+	if err != nil || len(adminEntries) != 1 {
+		t.Fatalf("worktrees admin entries = %v, %v", adminEntries, err)
+	}
+	lockFile := filepath.Join(adminRoot, adminEntries[0].Name(), "locked")
+	if err := os.WriteFile(lockFile, []byte("interrupted\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := cp.RemoveWorktree(t.Context(), lockedDir); err != nil {
+		t.Fatalf("RemoveWorktree locked worktree: %v", err)
+	}
+	if _, err := os.Lstat(lockedDir); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("locked worktree still exists: %v", err)
+	}
+	if left, err := os.ReadDir(adminRoot); err == nil && len(left) != 0 {
+		t.Errorf("stale worktree admin entries remained: %v", left)
+	}
+
 	// Unregistered directory with read-only nested dir falls back to safe
 	// unlock+remove without failing.
 	stray := filepath.Join(t.TempDir(), "stray")

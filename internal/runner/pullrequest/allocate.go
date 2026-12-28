@@ -1,28 +1,27 @@
-// Package review holds the pure rules for running automated pull request
-// reviews: choosing which open pull request takes a free slot, building its
-// result form specification, expanding its pinned workflow instruction,
-// classifying how a finished run ended, and deciding how to post the review.
-//
-// allocate.go orders eligible pull requests oldest first, checks older
-// contenders before younger ones, runs the primary review before the security
-// review, and fills only free concurrent review slots.
-package review
+// allocate.go chooses which eligible pull request takes a free concurrent
+// review slot (oldest first, primary review before security review, checking
+// older contenders before younger ones) and builds the exact result form
+// specification for the allocated review.
+
+package pullrequest
 
 import (
 	"cmp"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/spacelions/zhongkui/internal/assemble/issue"
-	"github.com/spacelions/zhongkui/internal/assemble/pullrequest"
+	assemblepullrequest "github.com/spacelions/zhongkui/internal/assemble/pullrequest"
+	"github.com/spacelions/zhongkui/internal/check/form"
 	"github.com/spacelions/zhongkui/internal/workflow"
 )
 
 var reviewRoles = [2]string{
-	pullrequest.StepReview,
-	pullrequest.StepSecurityReview,
+	assemblepullrequest.StepReview,
+	assemblepullrequest.StepSecurityReview,
 }
 
 // AllocationKind is the action Allocate asks the worker to take for a free
@@ -49,7 +48,7 @@ type Candidate struct {
 	Number     int
 	Key        string
 	CreatedAt  time.Time
-	Decision   pullrequest.Decision
+	Decision   assemblepullrequest.Decision
 }
 
 // Allocation is the single oldest actionable choice returned by Allocate.
@@ -60,21 +59,21 @@ type Allocation struct {
 	Key        string
 	Role       string
 	Round      int
-	Input      pullrequest.Input
+	Input      assemblepullrequest.Input
 	Vendor     string
 	Model      string
-	Path       pullrequest.Scope
+	Path       assemblepullrequest.Scope
 	Criteria   issue.CriteriaResult
-	Rounds     pullrequest.RoundPlan
+	Rounds     assemblepullrequest.RoundPlan
 	Reason     string
 }
 
 // LiveCount returns the number of runs currently occupying a live process
 // slot. Only running attempts occupy slots; posting runs occupy none.
-func LiveCount(runs []pullrequest.ReviewRun) int {
+func LiveCount(runs []assemblepullrequest.ReviewRun) int {
 	n := 0
 	for _, r := range runs {
-		if r.State == pullrequest.ReviewRunning {
+		if r.State == assemblepullrequest.ReviewRunning {
 			n++
 		}
 	}
@@ -83,10 +82,7 @@ func LiveCount(runs []pullrequest.ReviewRun) int {
 
 // FreeSlots returns how many of maxLiveRuns concurrent review slots are
 // currently free.
-func FreeSlots(maxLiveRuns int, runs []pullrequest.ReviewRun) int {
-	if maxLiveRuns <= 0 {
-		return 0
-	}
+func FreeSlots(maxLiveRuns int, runs []assemblepullrequest.ReviewRun) int {
 	return max(maxLiveRuns-LiveCount(runs), 0)
 }
 
@@ -114,6 +110,44 @@ func Allocate(
 		}
 	}
 	return Allocation{Kind: AllocateNone}
+}
+
+// ReviewerDisplayName formats a configured vendor name for headings and
+// instructions (for example, "gemini" becomes "Gemini").
+func ReviewerDisplayName(vendor string) string {
+	trimmed := strings.TrimSpace(vendor)
+	if trimmed == "" {
+		return ""
+	}
+	r, size := utf8.DecodeRuneInString(trimmed)
+	return string(unicode.ToUpper(r)) + trimmed[size:]
+}
+
+// BuildFormSpec builds the result form specification for alloc. It excludes
+// alloc.Round from ManualRounds so form.ValidateSpec accepts a round that
+// shares its number with a manual review, and populates acceptance criteria
+// fields only for primary pull request reviews with a linked issue.
+func BuildFormSpec(alloc Allocation) form.Spec {
+	formName := form.Review
+	if alloc.Role == assemblepullrequest.StepSecurityReview {
+		formName = form.SecurityReview
+	}
+	spec := form.Spec{
+		Form:        formName,
+		Version:     form.Version,
+		Reviewer:    ReviewerDisplayName(alloc.Vendor),
+		Round:       alloc.Round,
+		EarlierOpen: slices.Clone(alloc.Rounds.OpenFindings[alloc.Role]),
+		ManualRounds: filterManualRounds(
+			alloc.Rounds.ManualRounds[alloc.Role], alloc.Round,
+		),
+	}
+	if formName == form.Review && alloc.Criteria.HasIssue {
+		spec.HasIssue = true
+		spec.Criteria = slices.Clone(alloc.Criteria.IDs)
+		spec.UnnumberedCriteria = alloc.Criteria.Unnumbered
+	}
+	return spec
 }
 
 func pickCandidate(c Candidate) (Allocation, bool) {
@@ -177,5 +211,15 @@ func candidateKey(c Candidate) string {
 	if c.Key != "" {
 		return strings.ToLower(c.Key)
 	}
-	return strings.ToLower(c.Repository) + "#" + strconv.Itoa(c.Number)
+	return pullRequestKey(c.Repository, c.Number)
+}
+
+func filterManualRounds(rounds []int, currentRound int) []int {
+	var out []int
+	for _, r := range rounds {
+		if r >= 1 && r != currentRound && !slices.Contains(out, r) {
+			out = append(out, r)
+		}
+	}
+	return out
 }
