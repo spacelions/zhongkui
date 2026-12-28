@@ -386,20 +386,19 @@ linters:
             - pkg: "github.com/spacelions/zhongkui/internal/cli"
               desc: dependencies only point down
         # A package for an outside service may keep its own tables through the
-        # store; so far only internal/github does.
+        # store; so far only internal/github and internal/linear do.
         outside-world-keeps-no-tables:
           list-mode: lax
           files:
             - "${base-path}/internal/git/**"
             - "${base-path}/internal/nix/**"
             - "${base-path}/internal/keychain/**"
-            - "${base-path}/internal/linear/**"
             - "${base-path}/internal/launchd/**"
             - "${base-path}/internal/ai/**"
             - "${base-path}/internal/sandbox/**"
           deny:
             - pkg: "github.com/spacelions/zhongkui/internal/store"
-              desc: so far only internal/github keeps its own tables
+              desc: so far only internal/github and internal/linear keep their own tables
         github-alone:
           list-mode: lax
           files: ["${base-path}/internal/github/**"]
@@ -1012,9 +1011,9 @@ linters:
         #   only saves and reads what they hand it, and imports nothing else of
         #   zk, so it knows no service whose answers it keeps. A package for an
         #   outside service may keep its own tables through it (so far only
-        #   internal/github): the store runs the connection, the transactions
-        #   and every table's upgrades, and that package writes and reads its
-        #   own rows.
+        #   internal/github and internal/linear): the store runs the
+        #   connection, the transactions and every table's upgrades, and that
+        #   package writes and reads its own rows.
         # - Judging: internal/assemble, workflow, check, report, config and
         #   lang/<language>. It decides from what it is handed, and imports
         #   no outside world, except that internal/assemble takes the shapes of
@@ -1029,8 +1028,8 @@ linters:
         #   answers mean, such as what changed between two of them. It decides
         #   nothing of zk's own work: what to do next, or whether a check
         #   passes. These never import each other or judging. internal/github
-        #   is an anti-corruption layer: behind its front door,
-        #   internal/github/internal/ speaks only GitHub's words; the front
+        #   and internal/linear are anti-corruption layers: behind each front
+        #   door, its internal/ speaks only that service's words; the front
         #   door's command_ and query_ files translate them into zk's, with
         #   every shape that crosses the door defined once in types.go.
         # - Shared by the API clients: internal/httpapi, the request code that
