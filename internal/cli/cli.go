@@ -43,6 +43,7 @@ import (
 	"github.com/spacelions/zhongkui/internal/auth"
 	"github.com/spacelions/zhongkui/internal/daemon"
 	"github.com/spacelions/zhongkui/internal/dashboard"
+	"github.com/spacelions/zhongkui/internal/runner"
 	"github.com/spacelions/zhongkui/internal/verdict"
 	"github.com/spacelions/zhongkui/internal/verify"
 )
@@ -77,6 +78,8 @@ type Options struct {
 	Dashboard dashboard.Flow
 	// Daemon is the flow behind zk dashboard run, the background service.
 	Daemon daemon.Flow
+	// Vendors are the AI reviewers available to the hidden gate command.
+	Vendors runner.Vendors
 }
 
 // Execute runs the command line in opts and returns the command's error.
@@ -114,7 +117,9 @@ func newRoot(opts Options) *cobra.Command {
 	root.AddCommand(newVerify(opts.Verify))
 	root.AddCommand(newVerdict(opts.Verdict))
 	root.AddCommand(newAuth(opts.Auth, opts.Stdin))
-	root.AddCommand(newDashboard(opts.Dashboard, opts.Daemon, opts.Stdin))
+	root.AddCommand(newDashboard(
+		opts.Dashboard, opts.Daemon, opts.Vendors, opts.Stdin,
+	))
 	return root
 }
 

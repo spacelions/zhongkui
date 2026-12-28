@@ -1,6 +1,6 @@
 //go:build darwin
 
-package agy
+package ai
 
 import (
 	"os"

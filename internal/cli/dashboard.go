@@ -1,3 +1,7 @@
+// dashboard.go defines "zk dashboard" and its subcommands (add, remove, stop,
+// and the hidden run and gate commands), formats the plain-text dashboard
+// view, and cleans untrusted text from Linear and GitHub before printing.
+
 package cli
 
 import (
@@ -15,6 +19,7 @@ import (
 
 	"github.com/spacelions/zhongkui/internal/daemon"
 	"github.com/spacelions/zhongkui/internal/dashboard"
+	"github.com/spacelions/zhongkui/internal/runner"
 )
 
 // printed is what zk dashboard and zk dashboard add print. Every text in the
@@ -68,7 +73,8 @@ type failureScreen struct{ Service, Reason, Kind, Since string }
 // newDashboard builds zk dashboard and its commands, which run flow, and, for
 // the hidden zk dashboard run, the background service.
 func newDashboard(
-	flow dashboard.Flow, run daemon.Flow, stdin io.Reader,
+	flow dashboard.Flow, run daemon.Flow, vendors runner.Vendors,
+	stdin io.Reader,
 ) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "dashboard",
@@ -100,7 +106,7 @@ func newDashboard(
 	}
 	cmd.AddCommand(
 		newAdd(flow), newRemove(flow), newStop(flow),
-		newRun(run), newGate(stdin),
+		newRun(run), newGate(vendors, stdin),
 	)
 	return cmd
 }

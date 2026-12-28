@@ -14,6 +14,8 @@ import (
 	"io"
 	"slices"
 	"strings"
+
+	"github.com/spacelions/zhongkui/internal/ai"
 )
 
 type hookEnvelope struct {
@@ -47,29 +49,31 @@ var (
 	}
 )
 
-// DecodeRequest strictly decodes an agy PreToolUse hook JSON payload. Even on
-// error, HookRequest.ToolName is populated when a valid tool name was present.
-func DecodeRequest(raw []byte) (HookRequest, error) {
-	if len(raw) > MaxHookBytes {
-		return HookRequest{}, errors.New("tool request exceeds 1 MiB limit")
+// DecodeHookRequest strictly decodes an agy PreToolUse hook JSON payload into
+// the shared ai.HookRequest format. Even on error, HookRequest.ToolName is
+// populated when a valid tool name was present.
+func (Client) DecodeHookRequest(raw []byte) (ai.HookRequest, error) {
+	if len(raw) > ai.MaxHookBytes {
+		return ai.HookRequest{}, errors.New("tool request exceeds 1 MiB limit")
 	}
 	var env hookEnvelope
 	if err := decodeStrictJSON(raw, &env); err != nil {
-		return HookRequest{}, err
+		return ai.HookRequest{}, err
 	}
 	if env.HookEventName != hookEventPreToolUse || env.StepIdx < 0 ||
 		env.ToolCall == nil {
-		return HookRequest{}, errors.New("invalid PreToolUse hook envelope")
+		return ai.HookRequest{}, errors.New("invalid PreToolUse hook envelope")
 	}
-	req := HookRequest{
+	req := ai.HookRequest{
 		ConversationID:        env.ConversationID,
 		ArtifactDirectoryPath: env.ArtifactDirectoryPath,
 		ToolName:              env.ToolCall.Name,
 	}
-	return req, decodeToolArgs(env.ToolCall, &req)
+	err := decodeToolArgs(env.ToolCall, &req)
+	return req, err
 }
 
-func decodeToolArgs(tc *hookToolCall, req *HookRequest) error {
+func decodeToolArgs(tc *hookToolCall, req *ai.HookRequest) error {
 	if strings.TrimSpace(tc.Name) == "" {
 		return errors.New("toolCall: name must not be empty")
 	}
@@ -91,7 +95,7 @@ func decodeToolArgs(tc *hookToolCall, req *HookRequest) error {
 	}
 }
 
-func decodeReadArgs(raw json.RawMessage, req *HookRequest) error {
+func decodeReadArgs(raw json.RawMessage, req *ai.HookRequest) error {
 	var a struct {
 		Path                           string
 		StartLine, EndLine, ByteOffset int
@@ -102,11 +106,11 @@ func decodeReadArgs(raw json.RawMessage, req *HookRequest) error {
 	if strings.TrimSpace(a.Path) == "" {
 		return errors.New("read_file args: Path must not be empty")
 	}
-	req.Path = a.Path
+	req.Tool, req.Path = ai.HookToolRead, a.Path
 	return nil
 }
 
-func decodeCommandArgs(raw json.RawMessage, req *HookRequest) error {
+func decodeCommandArgs(raw json.RawMessage, req *ai.HookRequest) error {
 	var a struct {
 		CommandLine                                   string
 		ToolSummary                                   string `json:"toolSummary"`
@@ -119,12 +123,12 @@ func decodeCommandArgs(raw json.RawMessage, req *HookRequest) error {
 	if strings.TrimSpace(a.CommandLine) == "" {
 		return errors.New("run_command args: CommandLine must not be empty")
 	}
-	req.CommandLine = a.CommandLine
+	req.Tool, req.CommandLine = ai.HookToolCommand, a.CommandLine
 	req.BypassSandbox, req.IsDaemon = a.BypassSandbox, a.IsDaemon
 	return nil
 }
 
-func decodeTaskArgs(raw json.RawMessage, req *HookRequest) error {
+func decodeTaskArgs(raw json.RawMessage, req *ai.HookRequest) error {
 	var a struct {
 		Action, Input string
 		TaskID        string `json:"TaskId"`
@@ -135,11 +139,12 @@ func decodeTaskArgs(raw json.RawMessage, req *HookRequest) error {
 	if strings.TrimSpace(a.Action) == "" {
 		return errors.New("manage_task args: Action must not be empty")
 	}
+	req.Tool = ai.HookToolTask
 	req.TaskAction, req.TaskID = a.Action, a.TaskID
 	return nil
 }
 
-func decodeWriteArgs(raw json.RawMessage, req *HookRequest) error {
+func decodeWriteArgs(raw json.RawMessage, req *ai.HookRequest) error {
 	var a struct {
 		Path              string
 		Content           *string
@@ -155,6 +160,7 @@ func decodeWriteArgs(raw json.RawMessage, req *HookRequest) error {
 	if a.Content == nil {
 		return errors.New(`write_file args: missing required key "Content"`)
 	}
+	req.Tool = ai.HookToolWrite
 	req.Path, req.Content, req.Append = a.Path, *a.Content, a.Append
 	req.HasArtifactMetadata = len(a.ArtifactMetadata) > 0
 	return nil

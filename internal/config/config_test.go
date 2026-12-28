@@ -128,7 +128,7 @@ yes_if = [
     "internal/dashboard/**", "internal/store/**", "internal/launchd/**",
     "internal/daemon/**", "internal/check/protected.go",
     "internal/check/permission.go", "internal/workflow/**",
-    "internal/agy/**", "internal/sandbox/**"
+    "internal/ai/**", "internal/sandbox/**"
   ] },
   { fact = "added lines", contains = [
     "os/exec", "net/http", "os.Getenv", "os.LookupEnv"

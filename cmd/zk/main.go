@@ -34,6 +34,7 @@ import (
 	"os/signal"
 	"runtime/debug"
 
+	"github.com/spacelions/zhongkui/internal/ai/agy"
 	"github.com/spacelions/zhongkui/internal/auth"
 	"github.com/spacelions/zhongkui/internal/cli"
 	"github.com/spacelions/zhongkui/internal/daemon"
@@ -43,6 +44,7 @@ import (
 	"github.com/spacelions/zhongkui/internal/keychain"
 	"github.com/spacelions/zhongkui/internal/linear"
 	"github.com/spacelions/zhongkui/internal/nix"
+	"github.com/spacelions/zhongkui/internal/runner"
 	"github.com/spacelions/zhongkui/internal/verdict"
 	"github.com/spacelions/zhongkui/internal/verify"
 )
@@ -80,6 +82,7 @@ func main() {
 			Linear: linearClient, GitHub: github.NewForService(githubURL),
 			Version: info.Main.Version, Home: home,
 		}),
+		Vendors: runner.NewVendors(agy.New()),
 	})
 	stop()
 	if errors.Is(err, cli.ErrChecksFailed) {
