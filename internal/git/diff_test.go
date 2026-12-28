@@ -152,6 +152,24 @@ func TestDiffStatsIgnoresPathspecEnv(t *testing.T) {
 			}
 		})
 	}
+	t.Run("GIT_CONFIG_COUNT", func(t *testing.T) {
+		t.Setenv("GIT_CONFIG_COUNT", "1")
+		t.Setenv("GIT_CONFIG_KEY_0", "core.bigFileThreshold")
+		t.Setenv("GIT_CONFIG_VALUE_0", "1")
+		got, err := repo.DiffStats(t.Context(), "main", "HEAD", exclude)
+		if err != nil || !slices.Equal(got, want) {
+			t.Fatalf("DiffStats with GIT_CONFIG_COUNT = %+v, %v; want %+v",
+				got, err, want)
+		}
+	})
+	t.Run("GIT_CONFIG_PARAMETERS", func(t *testing.T) {
+		t.Setenv("GIT_CONFIG_PARAMETERS", "'core.bigFileThreshold=1'")
+		got, err := repo.DiffStats(t.Context(), "main", "HEAD", exclude)
+		if err != nil || !slices.Equal(got, want) {
+			t.Fatalf("DiffStats with GIT_CONFIG_PARAMETERS = %+v, %v; want %+v",
+				got, err, want)
+		}
+	})
 }
 
 func TestDiffStatsErrors(t *testing.T) {

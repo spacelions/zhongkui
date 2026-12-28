@@ -16,6 +16,17 @@ cp base.go internal/base.go
 exec git add .zhongkui internal/base.go
 exec git commit -q -m 'feat(check)[SPA-287]: seed base branch'
 
+# The repository's real .zhongkui/config.toml parses cleanly as-is.
+exitcode 0 zk verify --only size --base main
+! stdout .
+! stderr .
+
+# Pin max_added_lines to 1000 so temporarily raising the limit on main never
+# breaks this test, while keeping the real excludes and failing if
+# max_added_lines is removed from .zhongkui/config.toml.
+exec sh -c 'awk -f pin_limit.awk zhongkui.toml > .zhongkui/config.toml'
+exec git commit -q --allow-empty -am 'feat(check)[SPA-287]: pin test limit'
+
 # Without origin/main, the hook fails closed.
 exitcode 2 hk run pre-push -q --step size --from-ref 0000000000000000000000000000000000000000 --to-ref HEAD
 stderr 'base branch origin/main not found'
@@ -52,8 +63,7 @@ stderr '  internal/prod\.go: \+1000'
 stderr '  internal/extra\.go: \+1'
 stderr 'split this change into smaller pull requests\.'
 
-# Branch-deletion push (all-zero target ref) exits 0 cleanly for both size
-# and committed steps.
+# Branch-deletion push (all-zero target ref) exits 0 cleanly.
 exitcode 0 hk run pre-push -q --step size --from-ref HEAD --to-ref 0000000000000000000000000000000000000000
 exitcode 0 hk run pre-push -q --step committed --from-ref HEAD --to-ref 0000000000000000000000000000000000000000
 
@@ -76,3 +86,13 @@ shift 2
 exec zk "$@"
 -- base.go --
 package internal
+-- pin_limit.awk --
+/^max_added_lines = [0-9]+$/ {
+	print "max_added_lines = 1000"
+	found = 1
+	next
+}
+{ print }
+END {
+	if (!found) exit 1
+}

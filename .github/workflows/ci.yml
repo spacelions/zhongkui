@@ -15,11 +15,11 @@
 # own judge. The Lint, Tests and coverage and Security jobs then each check
 # zk's fingerprint and run parts of .zhongkui/config.toml through it
 # (zk verify --only <part>). On pull requests, Lint first runs
-# zk verify --only size before Nix or any cache runs. zk reads its settings
-# and the lint rules from main, runs commands inside the repository's Nix dev
-# shell, and exits with a code other than 0 when a check fails, which turns
-# the job red. Tests and coverage still runs go test with coverage directly
-# until zk checks coverage in M4.
+# zk verify --only size before any cache or nix develop runs. zk reads its
+# settings and the lint rules from main, runs commands inside the
+# repository's Nix dev shell, and exits with a code other than 0 when a check
+# fails, which turns the job red. Tests and coverage still runs go test with
+# coverage directly until zk checks coverage in M4.
 name: CI
 
 on:
@@ -172,7 +172,9 @@ jobs:
         shell: nix develop -c bash -euo pipefail {0}
         run: |
           mkdir -p "$RUNNER_TEMP/built"
-          go build -o "$RUNNER_TEMP/built/zk" ./cmd/zk
+          # Build statically so zk does not depend on a matching /nix/store
+          # dynamic linker across jobs.
+          CGO_ENABLED=0 go build -o "$RUNNER_TEMP/built/zk" ./cmd/zk
       - name: Record where zk came from and its fingerprint
         id: hand-over
         shell: bash
@@ -249,6 +251,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
       # zk reads its settings from main: the same commit that zk was built
       # from, so the two agree. On pull requests this unshallows the clone so
       # both the product code size check and the title check have the full
@@ -268,16 +271,15 @@ jobs:
             git fetch --no-tags --no-recurse-submodules --depth=1 \
               origin "+$MAIN_SHA:refs/remotes/origin/main"
           fi
-      # Product code size hard check: runs on pull requests before Nix or any
-      # cache, so no pull request code has executed yet. The steps below still
-      # run when this step fails (guarded on steps.fetch.outcome == 'success')
-      # so lint and title findings appear in the same run.
+      # Product code size hard check: runs on pull requests before any cache
+      # or nix develop runs, so no pull request code has executed yet. The
+      # steps below still run when this step fails (guarded on
+      # steps.fetch.outcome == 'success') so lint and title findings appear
+      # in the same run.
       - name: zk verify --only size
         if: github.event_name == 'pull_request'
         shell: bash
         run: '"$RUNNER_TEMP/zk-bin/zk" verify --only size'
-      - if: ${{ !cancelled() && steps.fetch.outcome == 'success' }}
-        uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
       # Go's build cache, its module cache and golangci-lint's own cache.
       # The action restores here and saves when the job succeeds.
       #
