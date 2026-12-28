@@ -245,7 +245,7 @@ func (r Repo) git(ctx context.Context, args ...string) ([]byte, int, error) {
 		}
 		cmd.WaitDelay = 5 * time.Second
 	} else {
-		cmd.Env = append(os.Environ(), "LC_ALL=C")
+		cmd.Env = gitEnv()
 	}
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -263,4 +263,19 @@ func (r Repo) git(ctx context.Context, args ...string) ([]byte, int, error) {
 		return nil, code, fmt.Errorf("git %s: %w", sub, err)
 	}
 	return nil, code, fmt.Errorf("git %s: %s", sub, msg)
+}
+
+// gitEnv returns the process environment with LC_ALL=C and without Git
+// pathspec override variables that could weaken exclude pathspecs.
+func gitEnv() []string {
+	env := slices.DeleteFunc(os.Environ(), func(entry string) bool {
+		key, _, _ := strings.Cut(entry, "=")
+		switch key {
+		case "GIT_LITERAL_PATHSPECS", "GIT_GLOB_PATHSPECS",
+			"GIT_NOGLOB_PATHSPECS", "GIT_ICASE_PATHSPECS":
+			return true
+		}
+		return false
+	})
+	return append(env, "LC_ALL=C")
 }
