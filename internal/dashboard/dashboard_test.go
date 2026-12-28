@@ -384,11 +384,27 @@ func TestAddAsksForProjectsOnly(t *testing.T) {
 // from stored review decisions and hides stale ones on head change.
 func TestShowProjectsReviewLines(t *testing.T) {
 	home := t.TempDir()
-	run(t, home, following, `insert into pull_requests values `+
-		`('o/r', 1, '', '{"id":"P1","number":1,"title":"feat[SPA-0]: ok",`+
-		`"state":"OPEN","headRefOid":"h1","repository":{"nameWithOwner":"o/r"}}')`)
+	run(t, home, following)
 	s := opened(t, home)
-	err := s.KeepReviews(t.Context(), map[string]store.ReviewDecision{
+	// GitHub has o/r's open #1 at head h1, which a poll keeps.
+	hub, url := testutil.ServeFakeGitHub(t)
+	hub.Put("o/r", testutil.GitHubPullRequest{
+		Number: 1, Title: "feat[SPA-0]: ok", Head: "h1",
+	})
+	now := time.Now().UTC().Round(0)
+	writes, failure, err := github.NewPollCommand(url).Run(t.Context(), s,
+		github.Poll{Repositories: []string{"o/r"}, Asked: now})
+	if err == nil {
+		err = failure
+	}
+	if err == nil {
+		err = s.KeepPoll(t.Context(), store.GitHub,
+			store.Poll{Asked: now, Answered: now}, writes...)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = s.KeepReviews(t.Context(), map[string]store.ReviewDecision{
 		"o/r#1": {
 			HeadSHA: "h1", HasInput: true, Path: "full", Vendor: "gemini",
 			PrimaryRound: 1,
