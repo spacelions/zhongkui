@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"log/slog"
 	"os"
@@ -15,12 +14,11 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/uptrace/bun/schema"
-
 	assemblepullrequest "github.com/spacelions/zhongkui/internal/assemble/pullrequest"
 	"github.com/spacelions/zhongkui/internal/github"
 	"github.com/spacelions/zhongkui/internal/linear"
 	"github.com/spacelions/zhongkui/internal/store"
+	"github.com/spacelions/zhongkui/internal/testutil"
 	"github.com/spacelions/zhongkui/internal/workflow"
 )
 
@@ -72,87 +70,79 @@ func execSQL(t *testing.T, home string, statements ...string) {
 	}
 }
 
-// keptPull is a pull request as the GitHub part keeps it: GitHub's own
-// answer, in GitHub's words.
-type keptPull map[string]any
-
+// makePullRequest is an open pull request of o/r on the fake GitHub, from a
+// fork or not, whose latest commit passed the Lint check that main requires.
 func makePullRequest(
-	t *testing.T, number int, title, headSHA string,
-	created time.Time, fork bool,
-) keptPull {
-	t.Helper()
-	check := map[string]any{
-		"name": "Lint", "status": "COMPLETED", "conclusion": "SUCCESS",
-		"completedAt": created.Format(time.RFC3339), "databaseId": 1,
-		"checkSuite": map[string]any{"app": map[string]any{"databaseId": 15}},
+	number int, title, headSHA string, created time.Time, fork bool,
+) testutil.GitHubPullRequest {
+	origin := "same"
+	if fork {
+		origin = "fork"
 	}
-	commit := map[string]any{
-		"oid": headSHA, "statusCheckRollup": map[string]any{
-			"contexts": map[string]any{"nodes": []any{check}},
-		},
-	}
-	return keptPull{
-		"id": "P" + string(rune('0'+number)), "number": number,
-		"title": title, "state": "OPEN", "headRefOid": headSHA,
-		"createdAt": created, "isCrossRepository": fork,
-		"repository": map[string]any{"nameWithOwner": "o/r"},
-		"commits": map[string]any{
-			"nodes": []any{map[string]any{"commit": commit}},
-		},
+	return testutil.GitHubPullRequest{
+		Number: number, Title: title, Head: headSHA, Created: created,
+		Origin: origin, Checks: []testutil.GitHubCheck{{
+			Name: "Lint", AppID: 15, Conclusion: "SUCCESS", CompletedAt: created,
+		}},
 	}
 }
 
-// keptPulls is the answer that keeps pull requests in the GitHub part's
-// table, as it writes them.
-func keptPulls(t *testing.T, pullRequests ...keptPull) store.Write {
-	t.Helper()
-	queries := make([]schema.QueryAppender, 0, len(pullRequests))
-	for _, p := range pullRequests {
-		text, err := json.Marshal(p)
-		if err != nil {
-			t.Fatal(err)
-		}
-		row := map[string]any{
-			"repository": "o/r", "number": p["number"], "closed": "",
-			"pull_request": string(text),
-		}
-		queries = append(queries, store.Queries().NewInsert().Model(&row).
-			TableExpr("pull_requests").
-			On("CONFLICT (repository, number) DO UPDATE").
-			Set("closed = excluded.closed").
-			Set("pull_request = excluded.pull_request"))
-	}
-	return store.Does(queries...)
+// gitHub is a fake GitHub behind a local server, which zk polls for o/r.
+type gitHub struct {
+	*testutil.FakeGitHub
+	url string
 }
 
+// keep polls g for o/r, as the background service does, and keeps what it
+// answered with poll in s.
+func (g gitHub) keep(
+	ctx context.Context, s store.Store, poll store.Poll,
+) error {
+	writes, failure, err := github.NewPollCommand(g.url).Run(ctx, s,
+		github.Poll{Repositories: []string{"o/r"}, Asked: poll.Asked})
+	if err == nil {
+		err = failure
+	}
+	if err != nil {
+		return err
+	}
+	return s.KeepPoll(ctx, store.GitHub, poll, writes...)
+}
+
+// seedRepo has s follow o/r and keep a poll of a fake GitHub whose o/r has
+// these pull requests and a main at mainSHA, with testConfig as its settings
+// and the Lint check required; it returns that GitHub.
 func seedRepo(
-	t *testing.T, s store.Store, mainSHA string, pullRequests ...keptPull,
-) {
+	t *testing.T, s store.Store, mainSHA string,
+	pullRequests ...testutil.GitHubPullRequest,
+) gitHub {
 	t.Helper()
 	ctx := t.Context()
+	fake, url := testutil.ServeFakeGitHub(t)
+	fake.Main("o/r", testutil.GitHubMain{
+		SHA: mainSHA, Settings: testConfig,
+		Required: []testutil.GitHubRequiredCheck{{Name: "Lint", AppID: 15}},
+	})
+	fake.Put("o/r", pullRequests...)
+	hub := gitHub{fake, url}
 	now := time.Now().UTC().Round(0)
 	followed := []store.Followed{{Repository: "o/r", Project: "p1", Name: "one"}}
-	rawMain, err := json.Marshal(map[string]any{
-		"sha": mainSHA, "settingsStatus": "present",
-		"settingsText": testConfig, "rulesStatus": "known",
-		"requiredChecks": []map[string]any{{"name": "Lint", "appId": 15}},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	err = errors.Join(
+	err := errors.Join(
 		s.Started(ctx, store.Service{PID: 1, Version: "v1", Started: now}),
 		s.Follow(ctx, "o/r", followed),
 		s.KeepPoll(ctx, store.Linear, store.Poll{
 			Service: now, Following: followed, Asked: now, Answered: now,
 		}),
-		s.KeepPoll(ctx, store.GitHub, store.Poll{
-			Service: now, Following: followed, Asked: now, Answered: now,
-		}, keptPulls(t, pullRequests...), keptMainBranches(string(rawMain))),
 	)
+	if err == nil {
+		err = hub.keep(ctx, s, store.Poll{
+			Service: now, Following: followed, Asked: now, Answered: now,
+		})
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
+	return hub
 }
 
 func TestWorkerOldestFirstAndStableWaitSince(t *testing.T) {
@@ -168,11 +158,12 @@ func TestWorkerOldestFirstAndStableWaitSince(t *testing.T) {
 	t1 := time.Date(2026, 12, 27, 9, 0, 0, 0, time.UTC)
 	t2 := t1.Add(time.Hour)
 	// Insert #2 (newer) and #1 (older) plus a legacy row without fork.
-	older := makePullRequest(t, 1, "feat[SPA-0]: older", head1, t1, false)
-	newer := makePullRequest(t, 2, "feat[SPA-0]: newer", head2, t2, false)
-	legacy := keptPull{
-		"id": "P3", "number": 3, "title": "feat[SPA-0]: legacy",
-		"state": "OPEN", "repository": map[string]any{"nameWithOwner": "o/r"},
+	older := makePullRequest(1, "feat[SPA-0]: older", head1, t1, false)
+	newer := makePullRequest(2, "feat[SPA-0]: newer", head2, t2, false)
+	// GitHub's answer for #3 says neither its head nor whether it comes
+	// from a fork, as answers kept before zk asked for them.
+	legacy := testutil.GitHubPullRequest{
+		Number: 3, Title: "feat[SPA-0]: legacy",
 	}
 	seedRepo(t, s, mainSHA, newer, older, legacy)
 	// Record a fetch failure for closed #99 so failure pruning runs.
@@ -251,24 +242,25 @@ func TestWorkerPreemptAndRereadDuringFetch(t *testing.T) {
 	}
 	home := t.TempDir()
 	s := openTestStore(t, home)
-	first := makePullRequest(t, 1, "feat[SPA-0]: one", head1, t1, false)
+	first := makePullRequest(1, "feat[SPA-0]: one", head1, t1, false)
 	second := makePullRequest(
-		t, 2, "feat[SPA-0]: two", head2, t1.Add(time.Minute), false,
+		2, "feat[SPA-0]: two", head2, t1.Add(time.Minute), false,
 	)
-	seedRepo(t, s, mainSHA, first, second)
+	hub := seedRepo(t, s, mainSHA, first, second)
 
-	updated := makePullRequest(t, 1, "feat[SPA-0]: one", head2, t1, false)
+	updated := makePullRequest(1, "feat[SPA-0]: one", head2, t1, false)
 	updateErr := make(chan error, 1)
 	go func() {
 		for {
 			if _, err := os.Stat(ready); err == nil {
+				hub.Put("o/r", updated)
 				cur, err := store.ReadState(t.Context(), s)
 				if err == nil {
-					err = s.KeepPoll(t.Context(), store.GitHub, store.Poll{
+					err = hub.keep(t.Context(), s, store.Poll{
 						Service:   cur.Service.Started,
 						Following: cur.Following,
 						Answered:  time.Now().UTC().Round(0),
-					}, keptPulls(t, updated))
+					})
 				}
 				updateErr <- err
 				_ = os.WriteFile(release, []byte("go"), 0o600)
@@ -303,16 +295,16 @@ func TestWorkerPreemptAndRereadDuringFetch(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- w.Run(ctx) }()
 
-	reverted := makePullRequest(t, 1, "feat[SPA-0]: one", head1, t1, false)
+	hub.Put("o/r", makePullRequest(1, "feat[SPA-0]: one", head1, t1, false))
 	curState, err := store.ReadState(t.Context(), s)
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = s.KeepPoll(t.Context(), store.GitHub, store.Poll{
+	err = hub.keep(t.Context(), s, store.Poll{
 		Service:   curState.Service.Started,
 		Following: curState.Following,
 		Answered:  time.Now().UTC().Round(0),
-	}, keptPulls(t, reverted))
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -353,9 +345,9 @@ func TestWorkerEarlyBreakOnWakeAfterFetch(t *testing.T) {
 	}
 	home := t.TempDir()
 	s := openTestStore(t, home)
-	first := makePullRequest(t, 1, "feat[SPA-0]: one", head1, t1, false)
+	first := makePullRequest(1, "feat[SPA-0]: one", head1, t1, false)
 	second := makePullRequest(
-		t, 2, "feat[SPA-0]: two", head2, t1.Add(time.Minute), false,
+		2, "feat[SPA-0]: two", head2, t1.Add(time.Minute), false,
 	)
 	seedRepo(t, s, mainSHA, first, second)
 
@@ -394,9 +386,9 @@ func TestWorkerBackoffRetryWithSynctest(t *testing.T) {
 	home := t.TempDir()
 	s := openTestStore(t, home)
 	t1 := time.Date(2026, 12, 27, 9, 0, 0, 0, time.UTC)
-	badPull := makePullRequest(t, 1, "feat[SPA-0]: bad commit", badHead, t1, false)
+	badPull := makePullRequest(1, "feat[SPA-0]: bad commit", badHead, t1, false)
 	goodPull := makePullRequest(
-		t, 2, "feat[SPA-0]: good sibling", head1, t1.Add(time.Minute), false,
+		2, "feat[SPA-0]: good sibling", head1, t1.Add(time.Minute), false,
 	)
 	seedRepo(t, s, mainSHA, badPull, goodPull)
 
@@ -500,9 +492,9 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 	homeC := t.TempDir()
 	sC := openTestStore(t, homeC)
 	hangingPull := makePullRequest(
-		t, 1, "feat[SPA-0]: hang", headC, time.Now(), false,
+		1, "feat[SPA-0]: hang", headC, time.Now(), false,
 	)
-	seedRepo(t, sC, mainC, hangingPull)
+	hubC := seedRepo(t, sC, mainC, hangingPull)
 	wC := NewWorker(
 		sC, github.NewPullRequestsQuery(), homeC,
 		slog.New(slog.NewTextHandler(&logBuf, nil)), wake,
@@ -528,8 +520,15 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 	}); err != nil {
 		t.Errorf("acquireDiff(missing pull request) = %v", err)
 	}
-	execSQL(t, homeC,
-		`update github_polls set value = '{}' where name = 'main_branches'`)
+	// GitHub now gives o/r's main no commit, so no main branch is kept.
+	hubC.Main("o/r", testutil.GitHubMain{})
+	nowC := time.Now().UTC().Round(0)
+	if err := hubC.keep(t.Context(), sC, store.Poll{
+		Service: nowC, Asked: nowC, Answered: nowC,
+		Following: []store.Followed{{Repository: "o/r", Project: "p1", Name: "one"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
 	if err := wC.acquireDiff(t.Context(), Candidate{
 		Repository: "o/r", Number: 1, Key: "o/r#1",
 	}); err != nil {
@@ -543,7 +542,7 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 	sU := openTestStore(t, homeU)
 	nowU := time.Now().UTC().Round(0)
 	closedPull := makePullRequest(
-		t, 1, "feat[SPA-42]: linked closed issue", headC, nowU, false,
+		1, "feat[SPA-42]: linked closed issue", headC, nowU, false,
 	)
 	seedRepo(t, sU, mainC, closedPull)
 	closedIssue := linear.Issue{
@@ -608,27 +607,26 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 		t.Fatalf("firstMissingDiff skipped = (%+v, %v)", gotNeed, ok)
 	}
 
-	// Corrupt main metadata propagates error from Run.
+	// Corrupt stored review decisions propagate an error from Run.
 	mainSHA := strings.Repeat("a", 40)
 	linkedPull := makePullRequest(
-		t, 1, "feat[SPA-10]: linked", strings.Repeat("b", 40), time.Now(), false,
+		1, "feat[SPA-10]: linked", strings.Repeat("b", 40), time.Now(), false,
 	)
 	seedRepo(t, s, mainSHA, linkedPull)
 	execSQL(t, home,
-		`update github_polls set value = '{"o/r":"bad"}' `+
-			`where name = 'main_branches'`)
+		`insert or replace into state values ('reviews', 'not JSON')`)
 	if err := w.Run(t.Context()); err == nil {
-		t.Error("expected error on corrupt main metadata")
+		t.Error("expected error on corrupt review decisions")
 	}
 
-	// Corrupt pull_requests row fails ReadSnapshot in sweep.
+	// A corrupt row of a followed project's issue fails ReadSnapshot in sweep.
 	home2 := t.TempDir()
 	s2 := openTestStore(t, home2)
 	_ = s2.Follow(t.Context(), "o/r", []store.Followed{
 		{Repository: "o/r", Project: "p1", Name: "one"},
 	})
 	execSQL(t, home2,
-		`insert into pull_requests values ('o/r', 1, '', 'not JSON')`)
+		`insert into issues values ('b', 'SPA-2', 'p1', '', 'not JSON')`)
 	w2 := NewWorker(
 		s2, github.NewPullRequestsQuery(), home2,
 		slog.New(slog.NewTextHandler(&logBuf, nil)), wake,
@@ -637,10 +635,10 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 		t.Error("expected ReadSnapshot error")
 	}
 
-	// Snapshot read failure inside acquireDiff (dropped pull_requests).
+	// Snapshot read failure inside acquireDiff (dropped state).
 	home3 := t.TempDir()
 	s3 := openTestStore(t, home3)
-	execSQL(t, home3, `drop table pull_requests`)
+	execSQL(t, home3, `drop table state`)
 	w3 := NewWorker(
 		s3, github.NewPullRequestsQuery(), home3,
 		slog.New(slog.NewTextHandler(&logBuf, nil)), wake,

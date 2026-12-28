@@ -396,12 +396,3 @@ func TestDiffCacheLookupAcquireAndBackoff(t *testing.T) {
 		t.Errorf("calls = %q, %v", string(data), err)
 	}
 }
-
-// keptMainBranches is the answer that keeps raw as what was kept of o/r's
-// main branch in the GitHub part's table, as it writes it.
-func keptMainBranches(raw string) store.Write {
-	return store.Does(store.Queries().NewRaw(`insert into github_polls
-		values ('main_branches', ?)
-		on conflict (name) do update set value = excluded.value`,
-		`{"o/r":`+raw+`}`))
-}
