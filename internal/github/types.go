@@ -57,8 +57,8 @@ type PullRequest struct {
 	// Commits holds the latest commit, with its checks.
 	Commits []Commit
 	// RequiredChecks says how each check that its repository's main branch
-	// requires stands on its latest commit; only the reads with main branches
-	// fill it.
+	// requires stands on its latest commit; every read of PullRequestsQuery
+	// fills it.
 	RequiredChecks []RequiredCheckOutcome
 }
 

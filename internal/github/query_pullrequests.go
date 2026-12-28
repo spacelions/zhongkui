@@ -23,16 +23,12 @@ func NewPullRequestsQuery() PullRequestsQuery {
 	return PullRequestsQuery{}
 }
 
-// Open returns, inside db, the kept open pull requests of repositories.
-func (PullRequestsQuery) Open(
+// Open returns, inside db, the kept open pull requests of repositories,
+// with how each check that their main branch requires stands.
+func (q PullRequestsQuery) Open(
 	ctx context.Context, db bun.IDB, repositories []string,
 ) ([]PullRequest, error) {
-	kept, err := storage.Open(ctx, db, repositories)
-	pullRequests := make([]PullRequest, 0, len(kept))
-	for _, p := range kept {
-		pullRequests = append(pullRequests, translated(p))
-	}
-	return pullRequests, err
+	return q.OpenWithMainBranches(MainBranches{})(ctx, db, repositories)
 }
 
 // OpenWithMainBranches returns the read of the kept open pull requests of
@@ -75,15 +71,17 @@ func (PullRequestsQuery) OneWithMainBranch(
 }
 
 // read puts, inside db, what was kept of each repository's main branch into
-// m, and returns it as kept.
+// m, and returns it as kept, by lower-case owner/name as m.
 func (m MainBranches) read(
 	ctx context.Context, db bun.IDB,
 ) (map[string]client.RepositoryMain, error) {
 	kept, err := storage.MainBranches(ctx, db)
+	lower := make(map[string]client.RepositoryMain, len(kept))
 	for repository, branch := range kept {
+		lower[strings.ToLower(repository)] = branch
 		m[strings.ToLower(repository)] = translatedMainBranch(branch)
 	}
-	return kept, err
+	return lower, err
 }
 
 // withChecks returns p in zk's words, with how each check that its main

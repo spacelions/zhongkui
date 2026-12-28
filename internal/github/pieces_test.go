@@ -160,6 +160,43 @@ func TestPullRequestsQuery(t *testing.T) {
 	}
 }
 
+// TestMainBranchOfAnyCase checks that a main branch kept under another case
+// of its repository's name still says how the required checks stand, through
+// every read.
+func TestMainBranchOfAnyCase(t *testing.T) {
+	ctx := t.Context()
+	var kept client.PullRequest
+	if err := json.Unmarshal([]byte(stored), &kept); err != nil {
+		t.Fatal(err)
+	}
+	writes, err := storage.Keep([]client.PullRequest{kept}, nil, time.Now(),
+		nil, map[string]client.RepositoryMain{"O/R": {
+			SHA: "main", RulesStatus: "known",
+			RequiredChecks: []client.RequiredCheck{{Name: "Tests", AppID: 15}},
+		}})
+	s, openErr := store.Open(ctx, t.TempDir())
+	if err = errors.Join(err, openErr); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	if err := s.KeepPoll(ctx, store.GitHub, store.Poll{},
+		writes...); err != nil {
+		t.Fatal(err)
+	}
+	want := []RequiredCheckOutcome{{Name: "Tests", Outcome: CheckPassed}}
+	err = s.Read(ctx, func(ctx context.Context, db bun.IDB) error {
+		open, err := NewPullRequestsQuery().Open(ctx, db, []string{"o/r"})
+		if err != nil || len(open) != 1 ||
+			!reflect.DeepEqual(open[0].RequiredChecks, want) {
+			t.Error(open, err)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 // TestBrokenMainBranches checks that main metadata that does not decode
 // fails the reads of the pull requests.
 func TestBrokenMainBranches(t *testing.T) {

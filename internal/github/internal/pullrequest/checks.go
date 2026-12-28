@@ -58,15 +58,14 @@ func Required(p client.PullRequest, required []client.RequiredCheck) []Result {
 }
 
 // headChecks returns the runs and statuses of p's latest commit, none when
-// that commit is not its head.
+// that commit is not known to be its head.
 func headChecks(p client.PullRequest) []client.Check {
 	nodes := p.Commits.Nodes
 	if len(nodes) == 0 {
 		return nil
 	}
 	commit := nodes[len(nodes)-1].Commit
-	if commit.StatusCheckRollup == nil ||
-		(commit.OID != "" && p.HeadRefOID != "" && commit.OID != p.HeadRefOID) {
+	if commit.StatusCheckRollup == nil || commit.OID != p.HeadRefOID {
 		return nil
 	}
 	return commit.StatusCheckRollup.Contexts.Nodes

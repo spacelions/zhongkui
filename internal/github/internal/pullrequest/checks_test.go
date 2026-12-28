@@ -283,9 +283,15 @@ func TestRequiredOnlyOnTheHead(t *testing.T) {
 	stale.HeadRefOID = "newer"
 	noRollup := headWith(t)
 	noRollup.Commits.Nodes[0].Commit.StatusCheckRollup = nil
+	noSHA := headWith(t, attempt{
+		run: true, name: "Lint",
+		status: "COMPLETED", conclusion: "SUCCESS",
+	})
+	noSHA.Commits.Nodes[0].Commit.OID = ""
 	for name, p := range map[string]client.PullRequest{
 		"another commit": stale, "no checks": noRollup,
-		"no commit": {HeadRefOID: "h"},
+		"a commit without its SHA": noSHA,
+		"no commit":                {HeadRefOID: "h"},
 	} {
 		if got := outcomeOf(t, p, lint); got.Outcome != Missing {
 			t.Errorf("%s: %+v", name, got)
