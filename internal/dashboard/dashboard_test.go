@@ -89,6 +89,11 @@ func write(t *testing.T, home, name, text string) {
 	}
 }
 
+// unitKey is the Linear key of these tests.
+func unitKey(context.Context) (string, error) {
+	return "lin_api_fake_unit", nil
+}
+
 // flow returns a flow on home, with a WORK of the test's own for the fakes, and
 // stops the service when the test ends.
 func flow(t *testing.T, home string) (Flow, string) {
@@ -101,8 +106,8 @@ func flow(t *testing.T, home string) (Flow, string) {
 		t.Fatal(err)
 	}
 	f := New(Options{
-		Linear: linear.New("http://127.0.0.1:9"), EnvKey: "lin_api_fake_unit",
-		Home: home, Version: testVersion, Program: program,
+		Projects: linear.NewProjectsQuery("http://127.0.0.1:9", unitKey),
+		Home:     home, Version: testVersion, Program: program,
 		PullRequests: github.NewPullRequestsQuery(),
 	})
 	t.Cleanup(func() {
@@ -366,7 +371,7 @@ func TestAddAsksForProjectsOnly(t *testing.T) {
 	// A broken issue of the project is the service's to find.
 	run(t, home, broken("p"))
 	f, _ := flow(t, home)
-	f.linear = linear.New(server.URL)
+	f.projects = linear.NewProjectsQuery(server.URL, unitKey)
 	added, err := f.Add(t.Context(), newRepo(t), []string{"one"})
 	want := []Followed{{Repository: "o/r", Project: "p", Name: "one"}}
 	state, readErr := store.ReadState(t.Context(), opened(t, home))

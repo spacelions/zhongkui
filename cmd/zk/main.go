@@ -58,8 +58,9 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	// Go puts build information into every binary it builds, so it is there.
 	info, _ := debug.ReadBuildInfo()
-	// zk auth and zk dashboard ask the same Linear with the same key.
-	linearClient := linear.New(os.Getenv("LINEAR_API_URL"))
+	// zk auth, zk dashboard add and the service ask the same Linear; zk auth
+	// and zk dashboard add choose the key the same way.
+	linearURL := os.Getenv("LINEAR_API_URL")
 	linearKey := os.Getenv("LINEAR_API_KEY")
 	// zk verdict posts to the GitHub that zk's background service asks.
 	githubURL := os.Getenv("GITHUB_API_URL")
@@ -74,17 +75,20 @@ func main() {
 		Verdict: verdict.New(git.Repo{Dir: "."},
 			github.NewCheckRunCommand(githubURL),
 			os.Getenv("GITHUB_REPOSITORY")),
-		Auth: auth.New(keychain.Keychain{}, linearClient, linearKey),
+		Auth: auth.New(keychain.Keychain{}, linear.NewUserQuery(linearURL),
+			linearKey),
 		Dashboard: dashboard.New(dashboard.Options{
-			Linear:       linearClient,
-			EnvKey:       linearKey,
+			Projects: linear.NewProjectsQuery(linearURL,
+				func(ctx context.Context) (string, error) {
+					return keychain.Keychain{}.LinearKey(ctx, linearKey)
+				}),
 			Home:         home,
 			Version:      info.Main.Version,
 			Program:      program,
 			PullRequests: github.NewPullRequestsQuery(),
 		}),
 		Daemon: daemon.New(daemon.Options{
-			Linear:       linearClient,
+			Linear:       linear.New(linearURL),
 			Poll:         github.NewPollCommand(githubURL),
 			PullRequests: github.NewPullRequestsQuery(),
 			Version:      info.Main.Version,
