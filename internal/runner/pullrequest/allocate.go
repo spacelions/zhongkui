@@ -1,13 +1,15 @@
 // allocate.go chooses which eligible pull request takes a free concurrent
 // review slot (oldest first, primary review before security review, checking
-// older contenders before younger ones) and builds the exact result form
-// specification for the allocated review.
+// older contenders before younger ones), builds the exact result form
+// specification for the allocated review, and provides shared pull request
+// key and linked issue identifier helpers.
 
 package pullrequest
 
 import (
 	"cmp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -16,6 +18,7 @@ import (
 	"github.com/spacelions/zhongkui/internal/assemble/issue"
 	assemblepullrequest "github.com/spacelions/zhongkui/internal/assemble/pullrequest"
 	"github.com/spacelions/zhongkui/internal/check/form"
+	"github.com/spacelions/zhongkui/internal/github"
 	"github.com/spacelions/zhongkui/internal/workflow"
 )
 
@@ -66,24 +69,6 @@ type Allocation struct {
 	Criteria   issue.CriteriaResult
 	Rounds     assemblepullrequest.RoundPlan
 	Reason     string
-}
-
-// LiveCount returns the number of runs currently occupying a live process
-// slot. Only running attempts occupy slots; posting runs occupy none.
-func LiveCount(runs []assemblepullrequest.ReviewRun) int {
-	n := 0
-	for _, r := range runs {
-		if r.State == assemblepullrequest.ReviewRunning {
-			n++
-		}
-	}
-	return n
-}
-
-// FreeSlots returns how many of maxLiveRuns concurrent review slots are
-// currently free.
-func FreeSlots(maxLiveRuns int, runs []assemblepullrequest.ReviewRun) int {
-	return max(maxLiveRuns-LiveCount(runs), 0)
 }
 
 // Allocate orders candidates oldest first (pull request creation time, then
@@ -212,6 +197,18 @@ func candidateKey(c Candidate) string {
 		return strings.ToLower(c.Key)
 	}
 	return pullRequestKey(c.Repository, c.Number)
+}
+
+func linkedIdentifier(p github.PullRequest) string {
+	ref := assemblepullrequest.ExtractIssueID(p.Title)
+	if ref.Kind != assemblepullrequest.IssueFound {
+		return ""
+	}
+	return ref.Identifier
+}
+
+func pullRequestKey(repo string, number int) string {
+	return strings.ToLower(repo) + "#" + strconv.Itoa(number)
 }
 
 func filterManualRounds(rounds []int, currentRound int) []int {

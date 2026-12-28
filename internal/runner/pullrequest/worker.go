@@ -1,27 +1,19 @@
 // worker.go runs the single pull request review worker in
 // internal/runner/pullrequest, started by internal/daemon alongside the
 // polling loops. On startup, on each wake signal and at each retry deadline,
-// it reads short database snapshots, visits open pull requests oldest first,
-// fetches diffs on demand, re-reads any pull request that changes during a
-// fetch, and saves the resulting review decisions without starting AI or
-// posting.
+// it reads unified database snapshots, visits open pull requests oldest first,
+// fetches diffs on demand, re-reads after each fetch, and saves the resulting
+// review decisions without starting AI or posting.
 
 package pullrequest
 
 import (
-	"bytes"
-	"cmp"
 	"context"
-	"encoding/json"
-	"errors"
 	"log/slog"
 	"path/filepath"
 	"slices"
-	"strconv"
-	"strings"
 	"time"
 
-	"github.com/spacelions/zhongkui/internal/assemble"
 	assemblepullrequest "github.com/spacelions/zhongkui/internal/assemble/pullrequest"
 	"github.com/spacelions/zhongkui/internal/github"
 	"github.com/spacelions/zhongkui/internal/linear"
@@ -35,13 +27,6 @@ type Worker struct {
 	log   *slog.Logger
 	wake  <-chan struct{}
 	diffs *diffCache
-}
-
-type examined struct {
-	decision store.ReviewDecision
-	due      time.Time
-	drop     bool
-	fetched  bool
 }
 
 // NewWorker returns a pull request decision worker reading and writing s with
@@ -87,89 +72,47 @@ func (w *Worker) wait(ctx context.Context, due time.Time) bool {
 	}
 }
 
-// sweep visits open pull requests oldest first and saves any decision changes.
+// sweep reads unified database snapshots, evaluates open pull requests oldest
+// first, fetches missing diffs on demand, and saves any decision changes.
 func (w *Worker) sweep(ctx context.Context) (time.Time, error) {
 	select {
 	case <-w.wake:
 	default:
 	}
-	view, pulls, err := store.ReadList[linear.Issue, github.PullRequest](
-		ctx, w.store,
-	)
-	if err != nil {
-		return time.Time{}, err
-	}
-	slices.SortFunc(pulls, func(a, b github.PullRequest) int {
-		return cmp.Or(
-			a.CreatedAt.Compare(b.CreatedAt), cmp.Compare(a.Key(), b.Key()),
-		)
-	})
-	merged, openKeys := activeDecisions(view.Reviews, pulls)
-	for k := range w.diffs.failures {
-		if !openKeys[k] {
-			delete(w.diffs.failures, k)
-		}
-	}
-	var earliest time.Time
-	for _, p := range pulls {
-		key := p.Key()
-		res, err := w.examinePullRequest(
-			ctx, p.Repository.NameWithOwner, p.Number, merged[key],
-		)
+	for {
+		cands, due, err := w.refreshDecisions(ctx)
 		if err != nil {
 			return time.Time{}, err
 		}
-		if res.drop {
-			delete(merged, key)
-		} else {
-			merged[key] = res.decision
+		need, ok := firstMissingDiff(cands)
+		if !ok {
+			return due, nil
 		}
-		earliest = earlierDue(earliest, res.due)
-		if res.fetched && len(w.wake) > 0 {
-			break
+		if err := w.acquireDiff(ctx, need); err != nil {
+			return time.Time{}, err
+		}
+		if len(w.wake) > 0 {
+			_, due, err = w.refreshDecisions(ctx)
+			return due, err
 		}
 	}
-	return earliest, w.persist(ctx, view.Reviews, merged)
 }
 
-func (w *Worker) examinePullRequest(
-	ctx context.Context, repo string, number int, prev store.ReviewDecision,
-) (examined, error) {
-	fetched := false
-	for {
-		snap, err := store.ReadPullRequestSnapshot[
-			linear.Issue, github.PullRequest,
-		](ctx, w.store, repo, number, linkedIdentifier)
-		if err != nil {
-			return examined{}, err
-		}
-		now := time.Now().UTC().Round(0)
-		absent := assemblepullrequest.DiffFact{Presence: assemble.Absent}
-		facts, err := buildFacts(snap, repo, number, absent)
-		if err != nil {
-			return examined{}, err
-		}
-		target := diffTarget{
-			pullRequestKey(facts.Repository, number), facts.Repository,
-			facts.MainSHA, facts.HeadSHA,
-		}
-		facts.Diff = w.diffs.lookup(now, target)
-		dec := assemblepullrequest.Decide(now, facts)
-		if needsDiff(dec) {
-			if err := w.fetchDiff(ctx, target); err != nil {
-				return examined{}, err
-			}
-			fetched = true
-			continue
-		}
-		if dec.Legacy || dec.Ended {
-			return examined{drop: true, fetched: fetched}, nil
-		}
-		return examined{
-			decision: toStoredDecision(now, dec, prev),
-			due:      workerDue(now, dec), fetched: fetched,
-		}, nil
+func (w *Worker) acquireDiff(ctx context.Context, c Candidate) error {
+	snap, err := store.ReadPullRequestSnapshot[
+		linear.Issue, github.PullRequest,
+	](ctx, w.store, c.Repository, c.Number, linkedIdentifier)
+	if err != nil || !snap.Found {
+		return err
 	}
+	mainMeta, ok, err := decodeMain(snap.State.GitHub.Main, c.Repository)
+	if err != nil || !ok || mainMeta.SHA == "" ||
+		snap.PullRequest.HeadRefOID == "" {
+		return err
+	}
+	return w.fetchDiff(ctx, diffTarget{
+		c.Key, c.Repository, mainMeta.SHA, snap.PullRequest.HeadRefOID,
+	})
 }
 
 func (w *Worker) fetchDiff(ctx context.Context, target diffTarget) error {
@@ -186,74 +129,17 @@ func (w *Worker) fetchDiff(ctx context.Context, target diffTarget) error {
 	return nil
 }
 
-func (w *Worker) persist(
-	ctx context.Context, existing, merged map[string]store.ReviewDecision,
-) error {
-	same, err := sameReviews(existing, merged)
-	if err != nil || same {
-		return err
-	}
-	return w.store.KeepReviews(ctx, merged)
-}
-
-func activeDecisions(
-	existing map[string]store.ReviewDecision, pulls []github.PullRequest,
-) (map[string]store.ReviewDecision, map[string]bool) {
-	out := make(map[string]store.ReviewDecision, len(pulls))
-	open := make(map[string]bool, len(pulls))
-	for _, p := range pulls {
-		key := p.Key()
-		open[key] = true
-		if dec, ok := existing[key]; ok {
-			out[key] = dec
+func firstMissingDiff(cands []Candidate) (Candidate, bool) {
+	for _, c := range cands {
+		if needsDiff(c.Decision) {
+			return c, true
 		}
 	}
-	return out, open
-}
-
-func linkedIdentifier(p github.PullRequest) string {
-	ref := assemblepullrequest.ExtractIssueID(p.Title)
-	if ref.Kind != assemblepullrequest.IssueFound {
-		return ""
-	}
-	return ref.Identifier
-}
-
-func pullRequestKey(repo string, number int) string {
-	return strings.ToLower(repo) + "#" + strconv.Itoa(number)
+	return Candidate{}, false
 }
 
 func needsDiff(dec assemblepullrequest.Decision) bool {
 	return slices.ContainsFunc(dec.Actions, func(a workflow.Action) bool {
 		return a.Kind == workflow.ActionNeed
 	})
-}
-
-func workerDue(now time.Time, dec assemblepullrequest.Decision) time.Time {
-	if !dec.HasInput {
-		return time.Time{}
-	}
-	var earliest time.Time
-	for _, a := range dec.Actions {
-		if a.Due.After(now) {
-			earliest = earlierDue(earliest, a.Due)
-		}
-	}
-	return earliest
-}
-
-func earlierDue(a, b time.Time) time.Time {
-	if a.IsZero() || (!b.IsZero() && b.Before(a)) {
-		return b
-	}
-	return a
-}
-
-func sameReviews(a, b map[string]store.ReviewDecision) (bool, error) {
-	if len(a) == 0 && len(b) == 0 {
-		return true, nil
-	}
-	rawA, errA := json.Marshal(a)
-	rawB, errB := json.Marshal(b)
-	return bytes.Equal(rawA, rawB), errors.Join(errA, errB)
 }

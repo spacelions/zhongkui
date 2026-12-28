@@ -1,17 +1,111 @@
-// record.go converts pure pull request decisions for
-// internal/runner/pullrequest into the compact records saved in zk's database
-// and keeps waiting start times steady across sweeps while a pull request's
-// input, action and reason stay the same.
+// record.go refreshes and persists pull request review decisions in zk's
+// database from unified store snapshots, evaluates stored pull requests and
+// prior runs into candidates, and keeps waiting start times steady across
+// sweeps while a pull request's input, action and reason stay equal.
 
 package pullrequest
 
 import (
+	"bytes"
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"slices"
 	"time"
 
+	"github.com/spacelions/zhongkui/internal/assemble"
 	assemblepullrequest "github.com/spacelions/zhongkui/internal/assemble/pullrequest"
+	"github.com/spacelions/zhongkui/internal/github"
+	"github.com/spacelions/zhongkui/internal/linear"
 	"github.com/spacelions/zhongkui/internal/store"
 	"github.com/spacelions/zhongkui/internal/workflow"
 )
+
+func (w *Worker) refreshDecisions(
+	ctx context.Context,
+) ([]Candidate, time.Time, error) {
+	snap, err := store.ReadSnapshot[linear.Issue, github.PullRequest](
+		ctx, w.store,
+	)
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	now := time.Now().UTC().Round(0)
+	cands, err := w.evaluateSnapshot(snap, now)
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	openKeys := map[string]bool{}
+	merged := map[string]store.ReviewDecision{}
+	var earliest time.Time
+	for _, c := range cands {
+		openKeys[c.Key] = true
+		if c.Decision.Legacy || c.Decision.Ended {
+			continue
+		}
+		merged[c.Key] = toStoredDecision(
+			now, c.Decision, snap.Reviews[c.Key],
+		)
+		earliest = earlierDue(earliest, workerDue(now, c.Decision))
+	}
+	for k := range w.diffs.failures {
+		if !openKeys[k] {
+			delete(w.diffs.failures, k)
+		}
+	}
+	return cands, earliest, w.persist(ctx, snap.Reviews, merged)
+}
+
+func (w *Worker) evaluateSnapshot(
+	snap store.Snapshot[linear.Issue, github.PullRequest], now time.Time,
+) ([]Candidate, error) {
+	pulls := slices.Clone(snap.PullRequests)
+	slices.SortFunc(pulls, func(a, b github.PullRequest) int {
+		return cmp.Or(
+			a.CreatedAt.Compare(b.CreatedAt), cmp.Compare(a.Key(), b.Key()),
+		)
+	})
+	runsByPull := map[string][]store.Run{}
+	for _, r := range snap.Runs {
+		k := pullRequestKey(r.Repository, r.Number)
+		runsByPull[k] = append(runsByPull[k], r)
+	}
+	cands := make([]Candidate, 0, len(pulls))
+	for _, p := range pulls {
+		key := p.Key()
+		pSnap := store.PullRequestSnapshot[linear.Issue, github.PullRequest]{
+			State: snap.State, PullRequest: p, Found: true,
+			Issues: matchSnapIssues(p.Title, snap.Issues),
+		}
+		absent := assemblepullrequest.DiffFact{Presence: assemble.Absent}
+		facts, err := buildFacts(
+			pSnap, p.Repository.NameWithOwner, p.Number, runsByPull[key], absent,
+		)
+		if err != nil {
+			return nil, err
+		}
+		facts.Diff = w.diffs.lookup(now, diffTarget{
+			key, facts.Repository, facts.MainSHA, facts.HeadSHA,
+		})
+		dec := assemblepullrequest.Decide(now, facts)
+		cands = append(cands, Candidate{
+			Repository: facts.Repository, Number: p.Number, Key: key,
+			CreatedAt: facts.CreatedAt, Decision: dec,
+		})
+	}
+	return cands, nil
+}
+
+func (w *Worker) persist(
+	ctx context.Context, existing, merged map[string]store.ReviewDecision,
+) error {
+	same, err := sameReviews(existing, merged)
+	if err != nil || same {
+		return err
+	}
+	return w.store.KeepReviews(ctx, merged)
+}
 
 func toStoredDecision(
 	now time.Time, dec assemblepullrequest.Decision, prev store.ReviewDecision,
@@ -127,4 +221,33 @@ func findAction(
 		}
 	}
 	return store.ReviewAction{}, false
+}
+
+func workerDue(now time.Time, dec assemblepullrequest.Decision) time.Time {
+	if !dec.HasInput {
+		return time.Time{}
+	}
+	var earliest time.Time
+	for _, a := range dec.Actions {
+		if a.Due.After(now) {
+			earliest = earlierDue(earliest, a.Due)
+		}
+	}
+	return earliest
+}
+
+func earlierDue(a, b time.Time) time.Time {
+	if a.IsZero() || (!b.IsZero() && b.Before(a)) {
+		return b
+	}
+	return a
+}
+
+func sameReviews(a, b map[string]store.ReviewDecision) (bool, error) {
+	if len(a) == 0 && len(b) == 0 {
+		return true, nil
+	}
+	rawA, errA := json.Marshal(a)
+	rawB, errB := json.Marshal(b)
+	return bytes.Equal(rawA, rawB), errors.Join(errA, errB)
 }

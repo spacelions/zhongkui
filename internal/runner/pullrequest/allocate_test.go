@@ -12,39 +12,6 @@ import (
 	"github.com/spacelions/zhongkui/internal/workflow"
 )
 
-func TestLiveCountAndFreeSlots(t *testing.T) {
-	runs := []assemblepullrequest.ReviewRun{
-		{ID: "r1", State: assemblepullrequest.ReviewRunning},
-		{ID: "r2", State: assemblepullrequest.ReviewPosting},
-		{ID: "r3", State: assemblepullrequest.ReviewCompleted},
-		{ID: "r4", State: assemblepullrequest.ReviewFailed},
-		{ID: "r5", State: assemblepullrequest.ReviewCancelled},
-	}
-	if got := LiveCount(runs); got != 1 {
-		t.Fatalf("LiveCount = %d, want 1", got)
-	}
-	if got := FreeSlots(2, runs); got != 1 {
-		t.Fatalf("FreeSlots(2) = %d, want 1", got)
-	}
-	if got := FreeSlots(10, runs); got != 9 {
-		t.Fatalf("FreeSlots(10) = %d, want 9", got)
-	}
-	if got := FreeSlots(0, runs); got != 0 {
-		t.Fatalf("FreeSlots(0) = %d, want 0", got)
-	}
-	if got := FreeSlots(-1, runs); got != 0 {
-		t.Fatalf("FreeSlots(-1) = %d, want 0", got)
-	}
-	full := []assemblepullrequest.ReviewRun{
-		{ID: "a", State: assemblepullrequest.ReviewRunning},
-		{ID: "b", State: assemblepullrequest.ReviewRunning},
-		{ID: "c", State: assemblepullrequest.ReviewRunning},
-	}
-	if got := FreeSlots(2, full); got != 0 {
-		t.Fatalf("FreeSlots(2, 3 running) = %d, want 0", got)
-	}
-}
-
 func TestAllocateOrderingSlotsAndRoles(t *testing.T) {
 	t0 := time.Date(2026, 12, 27, 10, 0, 0, 0, time.UTC)
 	readyStart := func(role string, round int) assemblepullrequest.Decision {

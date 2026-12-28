@@ -3,8 +3,8 @@
 // git facts into review decisions, and writes them back to zk's database.
 // It never starts an AI review or posts to GitHub on its own.
 //
-// snapshot.go translates stored pull request snapshots into the pure facts
-// evaluated by internal/assemble/pullrequest.
+// snapshot.go translates stored pull request snapshots and review runs into
+// the pure facts evaluated by internal/assemble/pullrequest.
 package pullrequest
 
 import (
@@ -17,16 +17,19 @@ import (
 
 	"github.com/spacelions/zhongkui/internal/assemble"
 	assemblepullrequest "github.com/spacelions/zhongkui/internal/assemble/pullrequest"
+	"github.com/spacelions/zhongkui/internal/check/form"
 	"github.com/spacelions/zhongkui/internal/github"
 	"github.com/spacelions/zhongkui/internal/linear"
 	"github.com/spacelions/zhongkui/internal/store"
 )
 
-// buildFacts translates a stored pull request snapshot and optional cached
-// diff into the pure facts evaluated by internal/assemble/pullrequest.
+// buildFacts translates a stored pull request snapshot, prior runs and
+// optional cached diff into the pure facts evaluated by
+// internal/assemble/pullrequest.
 func buildFacts(
 	snap store.PullRequestSnapshot[linear.Issue, github.PullRequest],
-	repo string, number int, diff assemblepullrequest.DiffFact,
+	repo string, number int, runs []store.Run,
+	diff assemblepullrequest.DiffFact,
 ) (assemblepullrequest.Facts, error) {
 	p := snap.PullRequest
 	name := cmp.Or(p.Repository.NameWithOwner, repo)
@@ -38,6 +41,7 @@ func buildFacts(
 		GitHubLook: lookHealth(snap.State.GitHub, snap.State.Following, started),
 		LinearLook: lookHealth(snap.State.Linear, snap.State.Following, started),
 		Diff:       diff,
+		Runs:       toAssembleRuns(runs),
 	}
 	if snap.Found {
 		facts.State, facts.Title = p.State, p.Title
@@ -48,11 +52,87 @@ func buildFacts(
 		facts.Reviews = buildReviews(p)
 		facts.Issue = buildLinkedIssue(p.Title, snap.Issues)
 	}
-	raw := snap.State.GitHub.Main[strings.ToLower(name)]
-	if err := applyMain(&facts, raw); err != nil {
+	mainMeta, ok, err := decodeMain(snap.State.GitHub.Main, name)
+	if err != nil {
 		return assemblepullrequest.Facts{}, err
 	}
+	if ok && mainMeta.SHA != "" {
+		facts.MainSHA = mainMeta.SHA
+		facts.Settings = settingsFact(mainMeta)
+		applyRules(&facts, mainMeta)
+	}
 	return facts, nil
+}
+
+func decodeMain(
+	all map[string]json.RawMessage, repo string,
+) (github.RepositoryMain, bool, error) {
+	raw := all[strings.ToLower(repo)]
+	if len(raw) == 0 {
+		return github.RepositoryMain{}, false, nil
+	}
+	var main github.RepositoryMain
+	if err := json.Unmarshal(raw, &main); err != nil {
+		return github.RepositoryMain{}, false, fmt.Errorf(
+			"decoding stored main metadata for %s: %w", repo, err,
+		)
+	}
+	return main, true, nil
+}
+
+func toAssembleRuns(runs []store.Run) []assemblepullrequest.ReviewRun {
+	if len(runs) == 0 {
+		return nil
+	}
+	out := make([]assemblepullrequest.ReviewRun, 0, len(runs))
+	for _, r := range runs {
+		ar := assemblepullrequest.ReviewRun{
+			ID: r.ID, Role: r.Role, Vendor: r.Vendor, Round: r.Round,
+			Input: assemblepullrequest.Input{
+				Head: r.HeadSHA, Detail: r.Criteria,
+			},
+			State:   assemblepullrequest.ReviewState(r.State),
+			Started: r.StartedAt, Ended: r.EndedAt,
+			Reason: r.Reason, Verdict: r.Verdict,
+			Marker: r.Marker, Link: r.ReviewURL, PostRetryAt: r.NextPostAt,
+		}
+		applyResultJSON(&ar, r.ResultJSON)
+		out = append(out, ar)
+	}
+	return out
+}
+
+func applyResultJSON(ar *assemblepullrequest.ReviewRun, raw string) {
+	if raw == "" {
+		return
+	}
+	var res form.Result
+	if json.Unmarshal([]byte(raw), &res) != nil {
+		return
+	}
+	ar.FindingCount = len(res.MustChange)
+	ar.MustChange = res.MustChange
+	ar.Earlier = res.Earlier
+	if res.SecurityReview != nil {
+		ar.SecuritySignal = assemblepullrequest.SecuritySignal(
+			res.SecurityReview.Needed,
+		)
+		ar.SecurityReason = res.SecurityReview.Why
+	}
+}
+
+func matchSnapIssues(title string, all []linear.Issue) []linear.Issue {
+	ref := assemblepullrequest.ExtractIssueID(title)
+	if ref.Kind != assemblepullrequest.IssueFound {
+		return nil
+	}
+	var matched []linear.Issue
+	for _, i := range all {
+		if strings.EqualFold(i.Identifier, ref.Identifier) {
+			matched = append(matched, i)
+		}
+	}
+	return matched
 }
 
 func followsRepository(following []store.Followed, repository string) bool {
@@ -77,25 +157,6 @@ func forkFact(cross *bool) assemble.Fact[bool] {
 		return assemble.Fact[bool]{Presence: assemble.Absent}
 	}
 	return assemble.Fact[bool]{Presence: assemble.Known, Value: *cross}
-}
-
-func applyMain(facts *assemblepullrequest.Facts, raw json.RawMessage) error {
-	if len(raw) == 0 {
-		return nil
-	}
-	var main github.RepositoryMain
-	if err := json.Unmarshal(raw, &main); err != nil {
-		return fmt.Errorf(
-			"decoding stored main metadata for %s: %w", facts.Repository, err,
-		)
-	}
-	if main.SHA == "" {
-		return nil
-	}
-	facts.MainSHA = main.SHA
-	facts.Settings = settingsFact(main)
-	applyRules(facts, main)
-	return nil
 }
 
 func settingsFact(

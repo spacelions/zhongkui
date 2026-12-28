@@ -17,6 +17,7 @@ import (
 
 	assemblepullrequest "github.com/spacelions/zhongkui/internal/assemble/pullrequest"
 	"github.com/spacelions/zhongkui/internal/github"
+	"github.com/spacelions/zhongkui/internal/linear"
 	"github.com/spacelions/zhongkui/internal/store"
 	"github.com/spacelions/zhongkui/internal/workflow"
 )
@@ -338,8 +339,10 @@ func TestWorkerEarlyBreakOnWakeAfterFetch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Early break stopped after #1 fetched while wake was pending.
-	if st.Reviews["o/r#1"].HeadSHA != head1 || st.Reviews["o/r#2"].HasInput {
+	// Early break stopped after #1 fetched while wake was pending: #1 has
+	// its diff path decided while #2 was not fetched yet.
+	if st.Reviews["o/r#1"].HeadSHA != head1 ||
+		st.Reviews["o/r#1"].Path != "full" || st.Reviews["o/r#2"].Path != "" {
 		t.Fatalf("expected early break after #1, got %+v", st.Reviews)
 	}
 }
@@ -439,7 +442,7 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 		t.Errorf("Run on canceled ctx = %v", err)
 	}
 
-	// Canceled context during fetchDiff inside examinePullRequest returns ctx err.
+	// Canceled context during fetchDiff inside sweep returns ctx err.
 	readyCancel := filepath.Join(t.TempDir(), "ready_cancel")
 	mainC, headC, _, _, hookC := setupBareRemote(t)
 	cancelHook := `case "$*" in *"+` + headC + `:"*) : > "` + readyCancel +
@@ -464,10 +467,71 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 			<-time.After(5 * time.Millisecond)
 		}
 	}()
-	if _, err := wC.examinePullRequest(
-		cctx, "o/r", 1, store.ReviewDecision{},
-	); !errors.Is(err, context.Canceled) {
-		t.Errorf("canceled examinePullRequest = %v", err)
+	if _, err := wC.sweep(cctx); !errors.Is(err, context.Canceled) {
+		t.Errorf("canceled sweep = %v", err)
+	}
+
+	// acquireDiff returns nil cleanly when pull request or main metadata is
+	// missing.
+	if err := wC.acquireDiff(t.Context(), Candidate{
+		Repository: "o/r", Number: 99, Key: "o/r#99",
+	}); err != nil {
+		t.Errorf("acquireDiff(missing pull request) = %v", err)
+	}
+	execSQL(t, homeC,
+		`update state set value = json_set(value, '$.main', json('{}')) `+
+			`where name = 'github'`)
+	if err := wC.acquireDiff(t.Context(), Candidate{
+		Repository: "o/r", Number: 1, Key: "o/r#1",
+	}); err != nil {
+		t.Errorf("acquireDiff(missing main) = %v", err)
+	}
+
+	// Unified snapshot feeds stored runs AND closed linked Linear issues into
+	// refreshDecisions in a single transaction.
+	homeU := t.TempDir()
+	sU := openTestStore(t, homeU)
+	nowU := time.Now().UTC().Round(0)
+	closedPull := makePullRequest(
+		t, 1, "feat[SPA-42]: linked closed issue", headC, nowU, false,
+	)
+	seedRepo(t, sU, mainC, closedPull)
+	closedIssue := linear.Issue{
+		ID: "iss-42", Identifier: "SPA-42",
+		Description: "## Acceptance criteria\n- AC1: works",
+	}
+	closedIssue.State.Type = "completed"
+	if err := sU.KeepLook(t.Context(), store.Linear, store.Look{
+		Service:   nowU,
+		Following: []store.Followed{{Repository: "o/r", Project: "p1", Name: "one"}},
+		Asked:     nowU, Answered: nowU,
+	}, store.IssueAnswer([]store.Issue{{
+		ID: "iss-42", Identifier: "SPA-42", Project: "p1",
+		Closed: "completed", Answer: closedIssue,
+	}})); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.ReserveRun[linear.Issue, github.PullRequest](
+		t.Context(), sU,
+		func(store.Snapshot[linear.Issue, github.PullRequest]) (
+			store.Run, bool, error,
+		) {
+			return store.Run{
+				ID: "run-u1", Repository: "o/r", Number: 1,
+				Role: assemblepullrequest.StepReview, Round: 1,
+				Vendor: "gemini", Model: "m", HeadSHA: headC,
+				MainSHA: mainC, FormVersion: 1, State: store.RunRunning,
+				Marker: "m1", StartedAt: nowU, DeadlineAt: nowU.Add(time.Hour),
+			}, true, nil
+		},
+	); err != nil {
+		t.Fatal(err)
+	}
+	wU := NewWorker(sU, homeU, slog.New(slog.NewTextHandler(&logBuf, nil)), wake)
+	candsU, _, err := wU.refreshDecisions(t.Context())
+	if err != nil || len(candsU) != 1 ||
+		candsU[0].Decision.Criteria.Value.HasIssue != true {
+		t.Fatalf("unified snapshot cands = %+v, err=%v", candsU, err)
 	}
 
 	// Corrupt main metadata propagates error from Run.
@@ -484,7 +548,7 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 		t.Error("expected error on corrupt main metadata")
 	}
 
-	// Corrupt pull_requests row fails ReadList in sweep.
+	// Corrupt pull_requests row fails ReadSnapshot in sweep.
 	home2 := t.TempDir()
 	s2 := openTestStore(t, home2)
 	_ = s2.Follow(t.Context(), "o/r", []store.Followed{
@@ -494,17 +558,17 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 		`insert into pull_requests values ('o/r', 1, '', 'not JSON')`)
 	w2 := NewWorker(s2, home2, slog.New(slog.NewTextHandler(&logBuf, nil)), wake)
 	if _, err := w2.sweep(t.Context()); err == nil {
-		t.Error("expected ReadList error")
+		t.Error("expected ReadSnapshot error")
 	}
 
-	// Snapshot read failure inside examinePullRequest (dropped pull_requests).
+	// Snapshot read failure inside acquireDiff (dropped pull_requests).
 	home3 := t.TempDir()
 	s3 := openTestStore(t, home3)
 	execSQL(t, home3, `drop table pull_requests`)
 	w3 := NewWorker(s3, home3, slog.New(slog.NewTextHandler(&logBuf, nil)), wake)
-	if _, err := w3.examinePullRequest(
-		t.Context(), "o/r", 1, store.ReviewDecision{},
-	); err == nil {
+	if err := w3.acquireDiff(t.Context(), Candidate{
+		Repository: "o/r", Number: 1, Key: "o/r#1",
+	}); err == nil {
 		t.Error("expected snapshot error")
 	}
 

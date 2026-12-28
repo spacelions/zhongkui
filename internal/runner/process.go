@@ -9,6 +9,7 @@ package runner
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -60,7 +61,8 @@ func readObservationWith(
 		obs.EndedError = eErr.Error()
 	}
 	structured := readOutputArtifact(v, in.OutputDir, &obs)
-	readRunFiles(in.RunID, in.RunDir, &obs)
+	readRunFiles(in.Vendor, in.RunID, in.RunDir, &obs)
+	checkStructuredConflict(&obs, structured)
 	if !obs.ResultPresent && len(structured) > 0 {
 		obs.ResultPresent, obs.ResultBytes = true, structured
 	}
@@ -86,7 +88,7 @@ func readOutputArtifact(
 	return out.StructuredOutput
 }
 
-func readRunFiles(runID, runDir string, obs *Observation) {
+func readRunFiles(vendor, runID, runDir string, obs *Observation) {
 	if runDir == "" {
 		obs.FormError = "run directory is empty"
 		return
@@ -99,13 +101,49 @@ func readRunFiles(runID, runDir string, obs *Observation) {
 		obs.FormError = fmt.Sprintf(
 			"gate policy run_id %q does not match %q", pol.RunID, runID,
 		)
+	case pol.Vendor != vendor:
+		obs.FormError = fmt.Sprintf(
+			"gate policy vendor %q does not match %q", pol.Vendor, vendor,
+		)
 	default:
 		obs.FormSpec = pol.Form
 	}
-	if raw, hasRes, rErr := readRootFileOptional(
+	raw, hasRes, rErr := readRootFileOptional(
 		runDir, "result.json", maxRunResultBytes,
-	); hasRes && rErr == nil {
+	)
+	if rErr != nil {
+		obs.FormError = cmp.Or(
+			obs.FormError, "reading result.json: "+rErr.Error(),
+		)
+	} else if hasRes {
 		obs.ResultPresent, obs.ResultBytes = true, raw
+	}
+}
+
+func checkStructuredConflict(obs *Observation, structured []byte) {
+	if !obs.ResultPresent || len(structured) == 0 || obs.FormError != "" {
+		return
+	}
+	resFile, err := form.Validate(obs.FormSpec, obs.ResultBytes)
+	if err != nil {
+		return
+	}
+	var otherVerdict string
+	if resOut, err := form.Validate(obs.FormSpec, structured); err == nil {
+		otherVerdict = resOut.Verdict
+	} else {
+		var partial struct {
+			Verdict string `json:"verdict"`
+		}
+		if json.Unmarshal(structured, &partial) == nil {
+			otherVerdict = partial.Verdict
+		}
+	}
+	if otherVerdict != "" && otherVerdict != resFile.Verdict {
+		obs.FormError = fmt.Sprintf(
+			"result.json verdict %q disagrees with structured output %q",
+			resFile.Verdict, otherVerdict,
+		)
 	}
 }
 

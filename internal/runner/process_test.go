@@ -190,6 +190,111 @@ func TestReadObservationEdgeCasesAndMissingGatePolicy(t *testing.T) {
 		t.Fatalf("mismatched run_id obs = %+v, err=%v", mismatchObs, err)
 	}
 
+	// Mismatched gate.json vendor fails visibly via FormError.
+	mismatchPol.RunID = "run-nogate"
+	mismatchPol.Vendor = "beta"
+	polBytes, err = json.Marshal(mismatchPol)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(
+		filepath.Join(runDir, "gate.json"), polBytes, 0o600,
+	); err != nil {
+		t.Fatal(err)
+	}
+	vendorMismatchObs, err := ReadObservation(
+		vendors, "alpha", "run-nogate", outDir, runDir, ProcessIdentity{},
+	)
+	if err != nil || !strings.Contains(vendorMismatchObs.FormError, "vendor") {
+		t.Fatalf("mismatched vendor obs = %+v, err=%v", vendorMismatchObs, err)
+	}
+
+	// Valid gate.json + unreadable symlink result.json sets FormError instead
+	// of silently falling back to structured_output.
+	mismatchPol.Vendor = "alpha"
+	polBytes, err = json.Marshal(mismatchPol)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(
+		filepath.Join(runDir, "gate.json"), polBytes, 0o600,
+	); err != nil {
+		t.Fatal(err)
+	}
+	resPath := filepath.Join(runDir, "result.json")
+	if err := os.Symlink(filepath.Join(t.TempDir(), "x"), resPath); err != nil {
+		t.Fatal(err)
+	}
+	symObs, err := ReadObservation(
+		vendors, "alpha", "run-nogate", outDir, runDir, ProcessIdentity{},
+	)
+	if err != nil || !strings.Contains(symObs.FormError, "reading result.json:") {
+		t.Fatalf("symlink result.json obs = %+v, err=%v", symObs, err)
+	}
+	if dec := Settle(endedAt, endedAt.Add(RunTimeout), symObs, false, ""); dec.
+		Outcome != EndFailed {
+		t.Fatalf("symlink result.json settled as %+v", dec)
+	}
+	_ = os.Remove(resPath)
+
+	// Conflicting verdicts between result.json and structured_output (both
+	// full valid forms, or valid result.json + partial structured JSON) fail
+	// visibly; agreeing verdicts succeed cleanly; invalid result.json passes
+	// through without conflict error.
+	changesForm := `{"form":"zk review","version":1,` +
+		`"verdict":"changes needed",` +
+		`"must_change":[{"number":1,"title":"Fix bug"}],` +
+		`"earlier":[],"criteria":[],` +
+		`"security_review":{"needed":"no","why":"safe"},` +
+		`"text":"**Round 1 review (Gemini)**\n**Changes needed**\nFix bug"}`
+	if err := os.WriteFile(resPath, []byte(changesForm), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	conflictObs, err := ReadObservation(
+		vendors, "alpha", "run-nogate", outDir, runDir, ProcessIdentity{},
+	)
+	if err != nil || !strings.Contains(conflictObs.FormError, "disagrees") {
+		t.Fatalf("conflicting full forms obs = %+v, err=%v", conflictObs, err)
+	}
+	if dec := Settle(
+		endedAt, endedAt.Add(RunTimeout), conflictObs, false, "",
+	); dec.Outcome != EndFailed {
+		t.Fatalf("conflicting forms settled as %+v", dec)
+	}
+	if err := os.WriteFile(resPath, validReviewFormJSON(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	agreeObs, err := ReadObservation(
+		vendors, "alpha", "run-nogate", outDir, runDir, ProcessIdentity{},
+	)
+	if err != nil || agreeObs.FormError != "" {
+		t.Fatalf("agreeing forms obs = %+v, err=%v", agreeObs, err)
+	}
+	partialOutDir := t.TempDir()
+	partialOut := `{"conversation_id":"c3","status":"SUCCESS",` +
+		`"structured_output":{"verdict":"changes needed"}}`
+	if err := os.WriteFile(
+		filepath.Join(partialOutDir, ai.OutFile), []byte(partialOut), 0o600,
+	); err != nil {
+		t.Fatal(err)
+	}
+	partialObs, err := ReadObservation(
+		vendors, "alpha", "run-nogate", partialOutDir, runDir, ProcessIdentity{},
+	)
+	if err != nil || !strings.Contains(partialObs.FormError, "disagrees") {
+		t.Fatalf("partial structured conflict obs = %+v, err=%v", partialObs, err)
+	}
+	if err := os.WriteFile(resPath, []byte(`{}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	invalidResObs, err := ReadObservation(
+		vendors, "alpha", "run-nogate", outDir, runDir, ProcessIdentity{},
+	)
+	if err != nil || invalidResObs.FormError != "" {
+		t.Fatalf("invalid result.json obs = %+v, err=%v", invalidResObs, err)
+	}
+	_ = os.Remove(resPath)
+
 	// Empty runDir sets FormError; corrupt ended file sets EndedError.
 	if err := os.WriteFile(
 		filepath.Join(outDir, ai.EndedFile), []byte("{bad"), 0o600,
