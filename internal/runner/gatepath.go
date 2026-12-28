@@ -3,7 +3,7 @@
 // through os.Root inside the run's checkout, review material, or own output
 // folder so symlinks cannot escape into other files on the machine.
 
-package daemon
+package runner
 
 import (
 	"errors"

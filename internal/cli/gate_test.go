@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/spacelions/zhongkui/internal/check/form"
-	"github.com/spacelions/zhongkui/internal/daemon"
+	"github.com/spacelions/zhongkui/internal/runner"
 )
 
 func TestDashboardGateCommand(t *testing.T) {
@@ -25,7 +25,7 @@ func TestDashboardGateCommand(t *testing.T) {
 	if err := os.WriteFile(file, []byte("package a\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	policy := daemon.GatePolicy{
+	policy := runner.GatePolicy{
 		RunID:       "r1",
 		CheckoutDir: checkout,
 		MaterialDir: material,

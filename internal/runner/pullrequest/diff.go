@@ -1,6 +1,7 @@
-// This file caches verified git diffs between main and pull request commits
-// and tracks per-pull-request retry backoffs when git fetches fail, so one
-// failing repository or commit does not block unrelated pull requests.
+// diff.go caches verified git diffs between main and pull request commits
+// for internal/runner/pullrequest and tracks per-pull-request retry backoffs
+// when git fetches fail, so one failing repository or commit does not block
+// unrelated pull requests.
 
 package pullrequest
 
