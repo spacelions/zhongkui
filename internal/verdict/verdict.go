@@ -80,12 +80,11 @@ func (f Flow) Run(ctx context.Context, head string) error {
 	touched := check.Protected(settings.Protected, changed)
 	text := report.ProtectedCheckRun(touched)
 	err = f.checkRun.Run(ctx, f.repository, github.CheckResult{
-		Name:       report.ProtectedCheckName,
-		HeadSHA:    sha,
-		Status:     "completed",
-		Conclusion: conclusion(touched),
-		Title:      text.Title,
-		Summary:    text.Summary,
+		Name:    report.ProtectedCheckName,
+		HeadSHA: sha,
+		Passed:  len(touched) == 0,
+		Title:   text.Title,
+		Summary: text.Summary,
 	})
 	// The client says what is wrong with the repository; only here is it
 	// known where the value came from.
@@ -93,13 +92,4 @@ func (f Flow) Run(ctx context.Context, head string) error {
 		return fmt.Errorf("GITHUB_REPOSITORY is missing or malformed: %w", err)
 	}
 	return err
-}
-
-// conclusion returns how the protected-files check ended, given touched,
-// the protected files that the commit changed.
-func conclusion(touched []string) string {
-	if len(touched) == 0 {
-		return "success"
-	}
-	return "failure"
 }

@@ -112,7 +112,7 @@ func translatedMainBranch(kept client.RepositoryMain) MainBranch {
 func translated(p client.PullRequest) PullRequest {
 	out := PullRequest{
 		Repository: p.Repository.NameWithOwner, Number: p.Number,
-		Title: p.Title, URL: p.URL, Body: p.Body, State: p.State,
+		Title: p.Title, URL: p.URL, Body: p.Body, State: PullRequestState(p.State),
 		Draft: p.IsDraft, Author: p.Author.Login, Head: p.HeadRefOID,
 		Additions: p.Additions, Deletions: p.Deletions,
 		ChangedFiles: p.ChangedFiles, CreatedAt: p.CreatedAt,

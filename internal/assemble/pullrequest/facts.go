@@ -64,21 +64,22 @@ type DiffFact struct {
 
 // Facts holds every pure observation needed to judge one pull request.
 type Facts struct {
-	Repository, State, Title, HeadSHA, MainSHA, RulesReason string
-	Number                                                  int
-	CreatedAt                                               time.Time
-	Followed, Removed, Legacy, RulesTruncated               bool
-	GitHubPoll, LinearPoll                                  PollHealth
-	Fork                                                    assemble.Fact[bool]
-	Settings                                                SettingsFact
-	Rules                                                   assemble.Presence
-	TruncatedLists                                          []string
-	Issue                                                   LinkedIssueFact
-	Diff                                                    DiffFact
-	Runs                                                    []ReviewRun
+	Repository, Title, HeadSHA, MainSHA, RulesReason string
+	Number                                           int
+	CreatedAt                                        time.Time
+	Followed, Removed, Legacy, RulesTruncated        bool
+	GitHubPoll, LinearPoll                           PollHealth
+	Fork                                             assemble.Fact[bool]
+	Settings                                         SettingsFact
+	Rules                                            assemble.Presence
+	TruncatedLists                                   []string
+	Issue                                            LinkedIssueFact
+	Diff                                             DiffFact
+	Runs                                             []ReviewRun
 
-	// RequiredChecks says how each check that main requires stands, and
+	// State, RequiredChecks, how each check that main requires stands, and
 	// Reviews are the pull request's, as the GitHub part hands them over.
+	State          github.PullRequestState
 	RequiredChecks []github.RequiredCheckOutcome
 	Reviews        []github.Review
 }
@@ -136,9 +137,9 @@ func CheckEnded(f Facts) (bool, string) {
 	switch {
 	case f.Removed:
 		return true, "pull request was removed"
-	case f.State == "MERGED":
+	case f.State == github.PullRequestMerged:
 		return true, "pull request is merged"
-	case f.State == "CLOSED":
+	case f.State == github.PullRequestClosed:
 		return true, "pull request is closed"
 	default:
 		return false, ""
@@ -171,7 +172,7 @@ func evaluateOpenFacts(f Facts) FactsEvaluation {
 			Reason: cmp.Or(f.GitHubPoll.Failure, "waiting for current GitHub poll"),
 		}
 	}
-	if f.State != "OPEN" {
+	if f.State != github.PullRequestOpen {
 		return factsResult(FactsWait, "pull request state is unknown")
 	}
 	if ev, stop := checkRepoFacts(f); stop {
