@@ -2,6 +2,7 @@ package testutil
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -118,10 +119,20 @@ func (f *FakeGitHub) Main(repository string, main GitHubMain) {
 }
 
 // Put adds these pull requests to repository, owner/name, or puts them in
-// place of those with the same numbers, as changed now.
+// place of those with the same numbers, as changed now. It panics on an
+// Origin other than "fork", "same" or "", so that a mistyped one fails the
+// test instead of passing for a pull request from the same repository.
 func (f *FakeGitHub) Put(
 	repository string, pullRequests ...GitHubPullRequest,
 ) {
+	for _, p := range pullRequests {
+		switch p.Origin {
+		case "", "same", "fork":
+		default:
+			panic(fmt.Sprintf("testutil: pull request %d has origin %q, "+
+				`not "fork", "same" or ""`, p.Number, p.Origin))
+		}
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	r := f.repository(repository)
