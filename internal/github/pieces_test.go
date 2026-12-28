@@ -79,14 +79,16 @@ const stored = `{
   "comments": {"totalCount": 2, "nodes": [{
     "createdAt": "2026-01-03T00:00:00Z", "path": "a.go", "line": 4,
     "body": "Comment", "author": {"login": "bob"}, "url": "https://c"}]},
-  "reviews": {"totalCount": 1, "nodes": [{
+  "reviews": {"totalCount": 2, "nodes": [{
     "submittedAt": "2026-01-04T00:00:00Z", "state": "COMMENTED",
     "body": "Review", "author": {"login": "cy"}, "id": "R1",
     "url": "https://r", "commit": {"oid": "reviewed"},
     "viewerDidAuthor": true,
     "comments": {"totalCount": 1, "nodes": [{
       "createdAt": "2026-01-05T00:00:00Z", "path": "b.go", "line": 5,
-      "body": "Inline", "author": {"login": "cy"}, "url": "https://i"}]}}]},
+      "body": "Inline", "author": {"login": "cy"}, "url": "https://i"}]}}, {
+    "state": "PENDING", "body": "Draft", "author": {"login": "zk"},
+    "id": "R2", "viewerDidAuthor": true}]},
   "commits": {"nodes": [{"commit": {
     "oid": "head", "url": "https://h", "messageHeadline": "Headline",
     "committedDate": "2026-01-06T00:00:00Z",
@@ -158,6 +160,43 @@ func TestPullRequestsQuery(t *testing.T) {
 	}
 }
 
+// TestMainBranchOfAnyCase checks that a main branch kept under another case
+// of its repository's name still says how the required checks stand, through
+// every read.
+func TestMainBranchOfAnyCase(t *testing.T) {
+	ctx := t.Context()
+	var kept client.PullRequest
+	if err := json.Unmarshal([]byte(stored), &kept); err != nil {
+		t.Fatal(err)
+	}
+	writes, err := storage.Keep([]client.PullRequest{kept}, nil, time.Now(),
+		nil, map[string]client.RepositoryMain{"O/R": {
+			SHA: "main", RulesStatus: "known",
+			RequiredChecks: []client.RequiredCheck{{Name: "Tests", AppID: 15}},
+		}})
+	s, openErr := store.Open(ctx, t.TempDir())
+	if err = errors.Join(err, openErr); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	if err := s.KeepPoll(ctx, store.GitHub, store.Poll{},
+		writes...); err != nil {
+		t.Fatal(err)
+	}
+	want := []RequiredCheckOutcome{{Name: "Tests", Outcome: CheckPassed}}
+	err = s.Read(ctx, func(ctx context.Context, db bun.IDB) error {
+		open, err := NewPullRequestsQuery().Open(ctx, db, []string{"o/r"})
+		if err != nil || len(open) != 1 ||
+			!reflect.DeepEqual(open[0].RequiredChecks, want) {
+			t.Error(open, err)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 // TestBrokenMainBranches checks that main metadata that does not decode
 // fails the reads of the pull requests.
 func TestBrokenMainBranches(t *testing.T) {
@@ -202,8 +241,7 @@ func TestBrokenMainBranches(t *testing.T) {
 // wantMainBranch is the stored main branch of o/r in zk's words.
 var wantMainBranch = MainBranch{
 	SHA: "main", Settings: SettingsPresent, SettingsText: "text",
-	Rules:          RulesKnown,
-	RequiredChecks: []RequiredCheck{{Name: "Tests", AppID: 15}},
+	Rules: RulesKnown,
 }
 
 // wantPullRequest is the stored pull request in zk's words.
@@ -228,15 +266,20 @@ func wantPullRequest() PullRequest {
 				Author: "cy", Body: "Inline", Path: "b.go", Line: &five,
 				URL: "https://i", CreatedAt: day(5),
 			}},
+		}, {
+			// A draft that zk's account wrote is not one it submitted.
+			ID: "R2", Author: "zk", State: "PENDING", Body: "Draft",
 		}},
+		RequiredChecks: []RequiredCheckOutcome{
+			{Name: "Tests", Outcome: CheckPassed},
+		},
 		Commits: []Commit{{
 			SHA: "head", URL: "https://h", Headline: "Headline",
 			CommittedAt: day(6), AuthorLogin: "ann", AuthorName: "Ann",
 			Checks: []Check{{
 				Kind: CheckRun, Name: "Tests", App: "actions", AppID: 15,
-				Status: "COMPLETED", Conclusion: "SUCCESS", StartedAt: day(7),
+				Status: "COMPLETED", Conclusion: "SUCCESS",
 				CompletedAt: day(8), CreatedAt: day(7), URL: "https://t",
-				DatabaseID: 9,
 			}, {
 				Kind: CheckStatus, Name: "ci/old", State: "PENDING",
 				CreatedAt: day(9), URL: "https://o",
@@ -245,11 +288,18 @@ func wantPullRequest() PullRequest {
 	}
 }
 
+// checkedWhole are the fields that the tests compare whole, as some of
+// their fields are zero by meaning: a check that passed has no Text.
+var checkedWhole = map[string]bool{"PullRequest.RequiredChecks": true}
+
 // filled fails for each field of vs that is zero in all of them, looking
 // into every element of each list, so that a field that zk's words gain is
 // read too.
 func filled(t *testing.T, path string, vs ...reflect.Value) {
 	t.Helper()
+	if checkedWhole[path] {
+		return
+	}
 	var flat []reflect.Value
 	for _, v := range vs {
 		switch v.Kind() {

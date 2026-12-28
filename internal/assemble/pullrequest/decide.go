@@ -227,9 +227,7 @@ func decideReady(
 		Model:    ev.Config.Roles.Acceptance.Model,
 		Criteria: ev.Criteria,
 	}
-	if c := EvaluateRequiredChecks(
-		facts.RequiredChecks, facts.CheckAttempts,
-	); !c.Passed {
+	if c := EvaluateRequiredChecks(facts.RequiredChecks); !c.Passed {
 		ans := map[string]workflow.Answer{
 			StepCI: {Kind: workflow.AnswerWait, Reason: c.Reason},
 		}

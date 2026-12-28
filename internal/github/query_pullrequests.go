@@ -8,6 +8,7 @@ import (
 	"github.com/uptrace/bun"
 
 	"github.com/spacelions/zhongkui/internal/github/internal/client"
+	"github.com/spacelions/zhongkui/internal/github/internal/pullrequest"
 	"github.com/spacelions/zhongkui/internal/github/internal/storage"
 	"github.com/spacelions/zhongkui/internal/store"
 )
@@ -22,35 +23,38 @@ func NewPullRequestsQuery() PullRequestsQuery {
 	return PullRequestsQuery{}
 }
 
-// Open returns, inside db, the kept open pull requests of repositories.
-func (PullRequestsQuery) Open(
+// Open returns, inside db, the kept open pull requests of repositories,
+// with how each check that their main branch requires stands.
+func (q PullRequestsQuery) Open(
 	ctx context.Context, db bun.IDB, repositories []string,
 ) ([]PullRequest, error) {
-	kept, err := storage.Open(ctx, db, repositories)
-	pullRequests := make([]PullRequest, 0, len(kept))
-	for _, p := range kept {
-		pullRequests = append(pullRequests, translated(p))
-	}
-	return pullRequests, err
+	return q.OpenWithMainBranches(MainBranches{})(ctx, db, repositories)
 }
 
 // OpenWithMainBranches returns the read of the kept open pull requests of
-// the repositories that the store hands it, which also puts what was kept of
-// each repository's main branch into branches, in the same read.
-func (q PullRequestsQuery) OpenWithMainBranches(
+// the repositories that the store hands it, with how each check that their
+// main branch requires stands, which also puts what was kept of each
+// repository's main branch into branches, in the same read.
+func (PullRequestsQuery) OpenWithMainBranches(
 	branches MainBranches,
 ) store.OpenPullRequests[PullRequest] {
 	return func(
 		ctx context.Context, db bun.IDB, repositories []string,
 	) ([]PullRequest, error) {
-		pullRequests, err := q.Open(ctx, db, repositories)
-		return pullRequests, errors.Join(err, branches.read(ctx, db))
+		kept, err := storage.Open(ctx, db, repositories)
+		mains, mainsErr := branches.read(ctx, db)
+		pullRequests := make([]PullRequest, 0, len(kept))
+		for _, p := range kept {
+			pullRequests = append(pullRequests, withChecks(p, mains))
+		}
+		return pullRequests, errors.Join(err, mainsErr)
 	}
 }
 
 // OneWithMainBranch returns the read of the kept pull request of a
-// repository and number, open or not, which also puts what was kept of its
-// repository's main branch into branches, in the same read.
+// repository and number, open or not, with how each check that its main
+// branch requires stands, which also puts what was kept of its repository's
+// main branch into branches, in the same read.
 func (PullRequestsQuery) OneWithMainBranch(
 	branches MainBranches,
 ) store.OnePullRequest[PullRequest] {
@@ -61,31 +65,47 @@ func (PullRequestsQuery) OneWithMainBranch(
 		if !ok || err != nil {
 			return PullRequest{}, ok, err
 		}
-		return translated(kept), true, branches.read(ctx, db)
+		mains, err := branches.read(ctx, db)
+		return withChecks(kept, mains), true, err
 	}
 }
 
 // read puts, inside db, what was kept of each repository's main branch into
-// m.
-func (m MainBranches) read(ctx context.Context, db bun.IDB) error {
+// m, and returns it as kept, by lower-case owner/name as m.
+func (m MainBranches) read(
+	ctx context.Context, db bun.IDB,
+) (map[string]client.RepositoryMain, error) {
 	kept, err := storage.MainBranches(ctx, db)
+	lower := make(map[string]client.RepositoryMain, len(kept))
 	for repository, branch := range kept {
+		lower[strings.ToLower(repository)] = branch
 		m[strings.ToLower(repository)] = translatedMainBranch(branch)
 	}
-	return err
+	return lower, err
+}
+
+// withChecks returns p in zk's words, with how each check that its main
+// branch, among mains, requires stands.
+func withChecks(
+	p client.PullRequest, mains map[string]client.RepositoryMain,
+) PullRequest {
+	out := translated(p)
+	branch := mains[strings.ToLower(p.Repository.NameWithOwner)]
+	for _, r := range pullrequest.Required(p, branch.RequiredChecks) {
+		out.RequiredChecks = append(out.RequiredChecks, RequiredCheckOutcome{
+			Name: r.Name, Outcome: CheckOutcome(r.Outcome), Text: r.Text,
+			AllPassed: r.AllPassed, AllPassedOrFailed: r.AllPassedOrFailed,
+		})
+	}
+	return out
 }
 
 // translatedMainBranch returns kept in zk's words.
 func translatedMainBranch(kept client.RepositoryMain) MainBranch {
-	branch := MainBranch{
+	return MainBranch{
 		SHA: kept.SHA, Settings: Settings(kept.SettingsStatus),
 		SettingsText: kept.SettingsText, Rules: Rules(kept.RulesStatus),
 	}
-	for _, rc := range kept.RequiredChecks {
-		branch.RequiredChecks = append(branch.RequiredChecks,
-			RequiredCheck{Name: rc.Name, AppID: rc.AppID})
-	}
-	return branch
 }
 
 // translated returns p in zk's words.
@@ -130,7 +150,7 @@ func translatedComment(c client.Comment) Comment {
 func translatedReview(r client.Review) Review {
 	out := Review{
 		ID: r.ID, Author: r.Author.Login, State: r.State, Body: r.Body,
-		URL: r.URL, SubmittedAt: r.SubmittedAt, Ours: r.ViewerDidAuthor,
+		URL: r.URL, SubmittedAt: r.SubmittedAt, Ours: pullrequest.Ours(r),
 	}
 	if r.Commit != nil {
 		out.Commit = r.Commit.OID
@@ -169,8 +189,7 @@ func translatedCheck(c client.Check) Check {
 	return Check{
 		Kind: CheckRun, Name: c.Name, App: c.CheckSuite.App.Slug,
 		AppID: c.CheckSuite.App.DatabaseID, Status: c.Status,
-		Conclusion: c.Conclusion, StartedAt: c.StartedAt,
-		CompletedAt: c.CompletedAt, CreatedAt: c.CreatedAt,
-		URL: c.Permalink, DatabaseID: c.DatabaseID,
+		Conclusion: c.Conclusion, CompletedAt: c.CompletedAt,
+		CreatedAt: c.CreatedAt, URL: c.Permalink,
 	}
 }

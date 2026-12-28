@@ -23,11 +23,10 @@ func TestBuildFactsAllStates(t *testing.T) {
 	followed := []store.Followed{{Repository: "o/r", Project: "p1", Name: "one"}}
 	// Main metadata as the GitHub part hands it over.
 	good := github.MainBranches{"o/r": {
-		SHA:            strings.Repeat("a", 40),
-		Settings:       github.SettingsPresent,
-		SettingsText:   "[roles.acceptance]\nvendor = \"gemini\"\nmodel = \"m\"\n",
-		Rules:          github.RulesKnown,
-		RequiredChecks: []github.RequiredCheck{{Name: "Lint", AppID: 15}},
+		SHA:          strings.Repeat("a", 40),
+		Settings:     github.SettingsPresent,
+		SettingsText: "[roles.acceptance]\nvendor = \"gemini\"\nmodel = \"m\"\n",
+		Rules:        github.RulesKnown,
 	}}
 	baseSnap := func() store.PullRequestSnapshot[
 		linear.Issue, github.PullRequest,
@@ -44,17 +43,9 @@ func TestBuildFactsAllStates(t *testing.T) {
 				},
 				{ID: "r2", State: "APPROVED", Body: "lgtm", Ours: true},
 			},
-			// Two commits: buildAttempts must inspect the last (head) commit.
-			Commits: []github.Commit{
-				{SHA: strings.Repeat("0", 40)},
-				{SHA: head, Checks: []github.Check{
-					{
-						Kind: github.CheckRun, Name: "Lint",
-						Status: "COMPLETED", Conclusion: "SUCCESS",
-					},
-					{Kind: github.CheckStatus, Name: "legacy", State: "SUCCESS"},
-					{Kind: github.CheckStatus},
-				}},
+			// The GitHub part says how the check that main requires stands.
+			RequiredChecks: []github.RequiredCheckOutcome{
+				{Name: "Lint", Outcome: github.CheckPassed},
 			},
 		}
 		return store.PullRequestSnapshot[linear.Issue, github.PullRequest]{
@@ -103,11 +94,12 @@ func TestBuildFactsAllStates(t *testing.T) {
 	)
 	if !facts.Followed || !facts.GitHubPoll.Current ||
 		!facts.LinearPoll.Current || facts.Fork.Presence != assemble.Known ||
-		facts.Fork.Value || len(facts.CheckAttempts) != 2 ||
-		len(facts.Reviews) != 2 || facts.Reviews[0].CommitOID == "" ||
-		facts.Reviews[1].CommitOID != "" ||
+		facts.Fork.Value ||
+		len(facts.Reviews) != 2 || facts.Reviews[0].Commit == "" ||
+		facts.Reviews[1].Commit != "" ||
 		facts.Issue.Presence != assemble.Known ||
 		facts.Rules != assemble.Known || len(facts.RequiredChecks) != 1 ||
+		facts.RequiredChecks[0].Outcome != github.CheckPassed ||
 		len(facts.Runs) != 3 || facts.Runs[0].FindingCount != 1 ||
 		facts.Runs[0].SecuritySignal != assemblepullrequest.SignalYes ||
 		facts.Runs[0].SecurityReason != "touches auth" {
@@ -135,11 +127,10 @@ func TestBuildFactsAllStates(t *testing.T) {
 
 	legacy := baseSnap()
 	legacy.PullRequest.Origin = github.OriginUnknown
-	legacy.PullRequest.Commits = nil
 	facts = buildFacts(
 		github.MainBranches{}, legacy, "o/r", 1, nil, assemblepullrequest.DiffFact{},
 	)
-	if !assemblepullrequest.IsLegacy(facts) || facts.CheckAttempts != nil {
+	if !assemblepullrequest.IsLegacy(facts) {
 		t.Fatalf("legacy = %+v", facts)
 	}
 
@@ -149,16 +140,6 @@ func TestBuildFactsAllStates(t *testing.T) {
 	)
 	if facts.MainSHA != "" {
 		t.Fatalf("empty main = %+v", facts)
-	}
-
-	staleCommit := baseSnap()
-	commits := staleCommit.PullRequest.Commits
-	commits[len(commits)-1].SHA = strings.Repeat("c", 40)
-	facts = buildFacts(
-		good, staleCommit, "o/r", 1, nil, assemblepullrequest.DiffFact{},
-	)
-	if facts.CheckAttempts != nil {
-		t.Fatalf("stale commit checks = %+v", facts.CheckAttempts)
 	}
 }
 
