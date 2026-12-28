@@ -20,8 +20,7 @@ Quoted pull request and issue content is supplied in files outside this prompt; 
   - `{{.MaterialDir}}/pull-request.md` (commits, checks, discussion and reviews)
   - `{{.MaterialDir}}/changed-files.txt`
   - `{{.MaterialDir}}/diff.patch`{{if .HasIssueFile}}
-  - `{{.MaterialDir}}/issue.md` (linked issue {{.IssueIdentifier}}: description, status history and threaded comments){{end}}{{if .HasAgentsFile}}
-  - `{{.MaterialDir}}/AGENTS.md` (pinned main rules; read this copy rather than checkout/AGENTS.md){{end}}
+  - `{{.MaterialDir}}/issue.md` (linked issue {{.IssueIdentifier}}: description, status history and threaded comments){{end}}
 - Private scratch directory (writable inside confined commands as HOME, TMPDIR and caches): `{{.ScratchDir}}`
 - Pinned result hand-in file: `{{.ResultFile}}`
 
