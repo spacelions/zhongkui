@@ -2,8 +2,8 @@
 // round plans and decisions on top of internal/workflow, internal/check and
 // internal/assemble/issue with zero I/O.
 //
-// facts.go checks PR eligibility, resolves linked issue criteria, and validates
-// pinned diff evidence before fetching code from git.
+// facts.go checks pull request eligibility, resolves linked issue criteria,
+// and validates pinned diff evidence before fetching code from git.
 package pullrequest
 
 import (
@@ -18,7 +18,7 @@ import (
 	"github.com/spacelions/zhongkui/internal/workflow"
 )
 
-// Input identifies the exact PR head commit and criteria text judged by a run.
+// Input identifies the exact head commit and criteria text judged by a run.
 type Input struct{ Head, Detail string }
 
 // Key returns an unambiguous comparable string for Input, or "" when Head is
@@ -53,7 +53,7 @@ type LinkedIssueFact struct {
 	TruncatedLists      []string
 }
 
-// DiffFact holds the pinned git comparison between main and a PR head.
+// DiffFact holds the pinned git comparison between main and a head commit.
 type DiffFact struct {
 	Presence                 assemble.Presence
 	MainSHA, HeadSHA, Reason string
@@ -80,7 +80,8 @@ type Facts struct {
 	Runs                                                    []ReviewRun
 }
 
-// FactsOutcome classifies PR-level eligibility before expensive git fetches.
+// FactsOutcome classifies pull request eligibility before expensive git
+// fetches.
 type FactsOutcome string
 
 // Eligibility outcomes returned by BuildFacts.
@@ -94,7 +95,7 @@ const (
 	FactsAsk     FactsOutcome = "ask"
 )
 
-// FactsEvaluation is the result of checking all cheap PR-level facts.
+// FactsEvaluation is the result of checking all cheap pull request facts.
 type FactsEvaluation struct {
 	Outcome  FactsOutcome
 	Reason   string
@@ -109,8 +110,9 @@ func factsResult(out FactsOutcome, reason string) FactsEvaluation {
 	return FactsEvaluation{Outcome: out, Reason: reason}
 }
 
-// IsLegacy reports whether f comes from a legacy stored PR row lacking main or
-// rule metadata that must neither start work nor display review lines.
+// IsLegacy reports whether f comes from a legacy stored pull request row
+// lacking main or rule metadata that must neither start work nor display
+// review lines.
 func IsLegacy(f Facts) bool {
 	if f.Legacy || f.MainSHA == "" || f.Fork.Presence != assemble.Known {
 		return true
@@ -118,8 +120,9 @@ func IsLegacy(f Facts) bool {
 	return f.Rules != assemble.Known && !f.RulesTruncated && f.RulesReason == ""
 }
 
-// CheckEnded reports whether work on the PR has ended because the repository
-// is unfollowed or a current GitHub look confirmed closure, merge or removal.
+// CheckEnded reports whether work on the pull request has ended because the
+// repository is unfollowed or a current GitHub look confirmed closure, merge
+// or removal.
 func CheckEnded(f Facts) (bool, string) {
 	if !f.Followed {
 		return true, "repository is no longer followed"
@@ -139,9 +142,10 @@ func CheckEnded(f Facts) (bool, string) {
 	}
 }
 
-// BuildFacts checks PR eligibility, settings, rules and linked criteria before
-// requesting a diff. Non-ended, non-legacy exits carry f.HeadSHA so downstream
-// callers hide stale verdicts as soon as a new head commit is known.
+// BuildFacts checks pull request eligibility, settings, rules and linked
+// criteria before requesting a diff. Non-ended, non-legacy exits carry
+// f.HeadSHA so downstream callers hide stale verdicts as soon as a new head
+// commit is known.
 func BuildFacts(f Facts) FactsEvaluation {
 	if ended, reason := CheckEnded(f); ended {
 		return factsResult(FactsEnded, reason)

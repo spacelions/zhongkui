@@ -25,7 +25,7 @@ func TestExtractCriteriaFormatsAndBoundaries(t *testing.T) {
 		"",
 		"**Acceptance criteria.** Unless one says otherwise, evidence is e2e.",
 		"",
-		"* **AC1, when reviews start:** Runs on open PRs.",
+		"* **AC1, when reviews start:** Runs on open pull requests.",
 		"  * Nested detail: AC2 is checked separately.",
 		"  ```text",
 		"  - **AC50:** code sample inside section ignored for IDs.",

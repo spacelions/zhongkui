@@ -29,35 +29,38 @@ github on 'open: pullRequests' marks1.json
 github on 'nodes(' full1.json
 exitcode 0 zk dashboard
 ! stderr .
-# Ordinary zk dashboard output stays unchanged in PR 2 (no review lines yet).
+# Ordinary zk dashboard output stays unchanged (no review lines yet).
 stdout '^zhongkui#1 '
 ! stdout 'waiting for a place|security review'
 
-# Wait for the worker to persist all 7 PR decisions.
+# Wait for the worker to persist all 7 pull request decisions.
 store wait '"spacelions/zhongkui#1":\{"headSha":"[0-9a-f]{40}","criteria":"","hasInput":true,"path":"full",.*"actions":\[.*"kind":"start","step":"review".*"kind":"wait","step":"security review"'
 store wait '"spacelions/zhongkui#2":\{"headSha":"[0-9a-f]{40}","criteria":"","hasInput":true,"path":"full",.*"kind":"start","step":"review"'
 store wait '"spacelions/zhongkui#3":\{"headSha":"[0-9a-f]{40}","criteria":"","hasInput":true,"path":"protected_documents",.*"kind":"start","step":"review"'
 store wait '"spacelions/zhongkui#4":\{"headSha":"[0-9a-f]{40}","criteria":"","hasInput":true,"path":"full",.*"kind":"start","step":"review".*"kind":"start","step":"security review"'
 store wait '"spacelions/zhongkui#5":\{"headSha":"[0-9a-f]{40}","criteria":"","hasInput":true,"path":"full",.*"kind":"start","step":"review".*"kind":"start","step":"security review"'
-store wait '"spacelions/zhongkui#6":\{"headSha":"[0-9a-f]{40}","criteria":"","hasInput":true,"vendor":"gemini","model":"gemini-4-neon-xhigh","waitReason":"waiting for required check \\"Lint\\""'
-store wait '"spacelions/zhongkui#7":\{"headSha":"[0-9a-f]{40}","criteria":"","hasInput":true,"vendor":"gemini","model":"gemini-4-neon-xhigh","waitReason":"waiting for required check \\"Lint\\" to finish"'
+store wait '"spacelions/zhongkui#6":\{"headSha":"[0-9a-f]{40}","criteria":"","hasInput":true,"vendor":"gemini","waitReason":"waiting for required check \\"Lint\\""'
+store wait '"spacelions/zhongkui#7":\{"headSha":"[0-9a-f]{40}","criteria":"","hasInput":true,"vendor":"gemini","waitReason":"waiting for required check \\"Lint\\" to finish"'
+
+# Confirm zk populated its isolated bare repository cache under Library/Caches.
+exists 'home/Library/Caches/zk/repositories/spacelions/zhongkui.git/HEAD'
 
 # Confirm #6 (wrong app / plain status) and #7 (pending rerun) did not start:
-# exactly 7 start actions exist across PRs #1-#5 (1+1+1+2+2).
+# exactly 7 start actions exist across pull requests #1-#5 (1+1+1+2+2).
 store
 cp stdout round1.txt
 exec sh check_start_count.sh round1.txt 7
 
-# Round 2a: Rule edit on main WITHOUT a push to PR #1 (adds required check
-# "Tests" while PR #1 keeps the exact same head SHA).
+# Round 2a: Rule edit on main WITHOUT a push to #1 (adds required check
+# "Tests" while #1 keeps the exact same head SHA).
 exitcode 0 zk dashboard stop
 github on 'open: pullRequests' marks2a.json
 github on 'nodes(' full1.json
 exitcode 0 zk dashboard
-store wait '"spacelions/zhongkui#1":\{"headSha":"[0-9a-f]{40}","criteria":"","hasInput":true,"vendor":"gemini","model":"gemini-4-neon-xhigh","waitReason":"waiting for required check \\"Tests\\""'
+store wait '"spacelions/zhongkui#1":\{"headSha":"[0-9a-f]{40}","criteria":"","hasInput":true,"vendor":"gemini","waitReason":"waiting for required check \\"Tests\\""'
 
-# Round 2b: Setting edit on main WITHOUT a push to PR #1 (removes "Tests" and
-# adds "internal/cli/**" to the security scan rules -> PR #1 now starts both
+# Round 2b: Setting edit on main WITHOUT a push to #1 (removes "Tests" and
+# adds "internal/cli/**" to the security scan rules -> #1 now starts both
 # review and security review on the same head SHA).
 exitcode 0 zk dashboard stop
 github on 'open: pullRequests' marks2b.json
@@ -113,11 +116,11 @@ mkbranch() {
   git -C zhongkui rev-parse HEAD
 }
 
-pr1_sha=$(mkbranch pr1 internal/cli/app.go 'package cli // changed')
-pr2_sha=$(mkbranch pr2 internal/cli/draft.go 'package cli // draft')
-pr3_sha=$(mkbranch pr3 AGENTS.md 'agents updated')
-pr4_sha=$(mkbranch pr4 internal/auth/key.go 'package auth')
-pr5_sha=$(mkbranch pr5 internal/cli/cmd.go 'package cli // os/exec')
+pull1_sha=$(mkbranch pull1 internal/cli/app.go 'package cli // changed')
+pull2_sha=$(mkbranch pull2 internal/cli/draft.go 'package cli // draft')
+pull3_sha=$(mkbranch pull3 AGENTS.md 'agents updated')
+pull4_sha=$(mkbranch pull4 internal/auth/key.go 'package auth')
+pull5_sha=$(mkbranch pull5 internal/cli/cmd.go 'package cli // os/exec')
 git -C zhongkui checkout -q main
 git clone -q --bare zhongkui remotes/spacelions/zhongkui.git
 
@@ -133,31 +136,31 @@ mkmarks() {
     "$main_sha" "$blob" "$blob" "$cfg" "$rules" "$nodes" > "$out"
 }
 
-open7="{\"id\":\"p1\",\"headRefOid\":\"$pr1_sha\"},{\"id\":\"p2\",\"headRefOid\":\"$pr2_sha\"},{\"id\":\"p3\",\"headRefOid\":\"$pr3_sha\"},{\"id\":\"p4\",\"headRefOid\":\"$pr4_sha\"},{\"id\":\"p5\",\"headRefOid\":\"$pr5_sha\"},{\"id\":\"p6\",\"headRefOid\":\"$pr1_sha\"},{\"id\":\"p7\",\"headRefOid\":\"$pr1_sha\"}"
+open7="{\"id\":\"p1\",\"headRefOid\":\"$pull1_sha\"},{\"id\":\"p2\",\"headRefOid\":\"$pull2_sha\"},{\"id\":\"p3\",\"headRefOid\":\"$pull3_sha\"},{\"id\":\"p4\",\"headRefOid\":\"$pull4_sha\"},{\"id\":\"p5\",\"headRefOid\":\"$pull5_sha\"},{\"id\":\"p6\",\"headRefOid\":\"$pull1_sha\"},{\"id\":\"p7\",\"headRefOid\":\"$pull1_sha\"}"
 mkmarks marks1.json blob1 "$cfg1" "$rules1" "$open7"
-mkmarks marks2a.json blob1 "$cfg1" "$rules2" "{\"id\":\"p1\",\"headRefOid\":\"$pr1_sha\"}"
-mkmarks marks2b.json blob2 "$cfg2" "$rules1" "{\"id\":\"p1\",\"headRefOid\":\"$pr1_sha\"}"
-mkmarks marks3.json blob1 "$cfg1" "$rules1" "{\"id\":\"p8\",\"headRefOid\":\"$pr1_sha\"}"
+mkmarks marks2a.json blob1 "$cfg1" "$rules2" "{\"id\":\"p1\",\"headRefOid\":\"$pull1_sha\"}"
+mkmarks marks2b.json blob2 "$cfg2" "$rules1" "{\"id\":\"p1\",\"headRefOid\":\"$pull1_sha\"}"
+mkmarks marks3.json blob1 "$cfg1" "$rules1" "{\"id\":\"p8\",\"headRefOid\":\"$pull1_sha\"}"
 
 pass_checks='{"totalCount":2,"nodes":[{"name":"Lint","status":"COMPLETED","conclusion":"SUCCESS","databaseId":10,"completedAt":"2026-12-27T10:00:00Z","checkSuite":{"app":{"databaseId":15368}}},{"name":"Protected files","status":"COMPLETED","conclusion":"FAILURE","databaseId":11,"completedAt":"2026-12-27T10:00:00Z","checkSuite":{"app":{"databaseId":6324361}}}]}'
 draft_checks='{"totalCount":2,"nodes":[{"name":"Lint","status":"COMPLETED","conclusion":"SKIPPED","databaseId":12,"completedAt":"2026-12-27T10:00:00Z","checkSuite":{"app":{"databaseId":15368}}},{"name":"Protected files","status":"COMPLETED","conclusion":"SUCCESS","databaseId":13,"completedAt":"2026-12-27T10:00:00Z","checkSuite":{"app":{"databaseId":6324361}}}]}'
 wrong_app='{"totalCount":2,"nodes":[{"context":"Lint","state":"SUCCESS","createdAt":"2026-12-27T10:00:00Z"},{"name":"Protected files","status":"COMPLETED","conclusion":"SUCCESS","databaseId":14,"completedAt":"2026-12-27T10:00:00Z","checkSuite":{"app":{"databaseId":6324361}}}]}'
 rerun_pending='{"totalCount":3,"nodes":[{"name":"Lint","status":"COMPLETED","conclusion":"SUCCESS","databaseId":15,"completedAt":"2026-12-27T10:00:00Z","checkSuite":{"app":{"databaseId":15368}}},{"name":"Lint","status":"IN_PROGRESS","conclusion":null,"databaseId":16,"startedAt":"2026-12-27T10:05:00Z","checkSuite":{"app":{"databaseId":15368}}},{"name":"Protected files","status":"COMPLETED","conclusion":"SUCCESS","databaseId":17,"completedAt":"2026-12-27T10:00:00Z","checkSuite":{"app":{"databaseId":6324361}}}]}'
 
-mkpr() {
+mkpull() {
   id=$1; num=$2; title=$3; draft=$4; sha=$5; checks=$6
   printf '{"id":"%s","number":%s,"title":"%s","state":"OPEN","isDraft":%s,"createdAt":"2026-12-27T09:0%s:00Z","updatedAt":"2026-12-27T10:0%s:00Z","headRefOid":"%s","isCrossRepository":false,"repository":{"nameWithOwner":"spacelions/zhongkui"},"author":{"login":"ada"},"commits":{"nodes":[{"commit":{"oid":"%s","statusCheckRollup":{"contexts":%s}}}]}}' \
     "$id" "$num" "$title" "$draft" "$num" "$num" "$sha" "$sha" "$checks"
 }
 
 printf '{"data":{"nodes":[%s,%s,%s,%s,%s,%s,%s]}}\n' \
-  "$(mkpr p1 1 'feat(cli)[SPA-0]: plain code' false "$pr1_sha" "$pass_checks")" \
-  "$(mkpr p2 2 'feat(cli)[SPA-0]: draft pr' true "$pr2_sha" "$draft_checks")" \
-  "$(mkpr p3 3 'docs(agents)[SPA-0]: protected doc' false "$pr3_sha" "$pass_checks")" \
-  "$(mkpr p4 4 'feat(auth)[SPA-0]: auth path' false "$pr4_sha" "$pass_checks")" \
-  "$(mkpr p5 5 'feat(cli)[SPA-0]: exec line' false "$pr5_sha" "$pass_checks")" \
-  "$(mkpr p6 6 'feat(cli)[SPA-0]: wrong app' false "$pr1_sha" "$wrong_app")" \
-  "$(mkpr p7 7 'feat(cli)[SPA-0]: rerun pending' false "$pr1_sha" "$rerun_pending")" > full1.json
+  "$(mkpull p1 1 'feat(cli)[SPA-0]: plain code' false "$pull1_sha" "$pass_checks")" \
+  "$(mkpull p2 2 'feat(cli)[SPA-0]: draft pull request' true "$pull2_sha" "$draft_checks")" \
+  "$(mkpull p3 3 'docs(agents)[SPA-0]: protected doc' false "$pull3_sha" "$pass_checks")" \
+  "$(mkpull p4 4 'feat(auth)[SPA-0]: auth path' false "$pull4_sha" "$pass_checks")" \
+  "$(mkpull p5 5 'feat(cli)[SPA-0]: exec line' false "$pull5_sha" "$pass_checks")" \
+  "$(mkpull p6 6 'feat(cli)[SPA-0]: wrong app' false "$pull1_sha" "$wrong_app")" \
+  "$(mkpull p7 7 'feat(cli)[SPA-0]: rerun pending' false "$pull1_sha" "$rerun_pending")" > full1.json
 
 printf '{"data":{"nodes":[%s]}}\n' \
-  "$(mkpr p8 8 'feat(cli)[SPA-10]: linked issue' false "$pr1_sha" "$pass_checks")" > full3.json
+  "$(mkpull p8 8 'feat(cli)[SPA-10]: linked issue' false "$pull1_sha" "$pass_checks")" > full3.json

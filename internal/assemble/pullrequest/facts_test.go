@@ -103,7 +103,7 @@ func TestInputKeyAndCheckEnded(t *testing.T) {
 
 	f := baseFacts()
 	if ended, _ := CheckEnded(f); ended {
-		t.Fatal("open followed PR should not be ended")
+		t.Fatal("open followed pull request should not be ended")
 	}
 
 	unfollowed := f
@@ -154,7 +154,7 @@ func TestBuildFactsEligibilityGates(t *testing.T) {
 		wantDue     time.Time
 	}{
 		{
-			name:        "ready open PR with linked issue",
+			name:        "ready open pull request with linked issue",
 			mut:         func(*Facts) {},
 			wantOutcome: FactsReady,
 		},
@@ -213,7 +213,7 @@ func TestBuildFactsEligibilityGates(t *testing.T) {
 			wantReason:  "waiting for current GitHub poll",
 		},
 		{
-			name:        "unknown PR state waits",
+			name:        "unknown pull request state waits",
 			mut:         func(p *Facts) { p.State = "" },
 			wantOutcome: FactsWait,
 			wantReason:  "state is unknown",
@@ -236,13 +236,13 @@ func TestBuildFactsEligibilityGates(t *testing.T) {
 			wantReason:  "no .zhongkui/config.toml",
 		},
 		{
-			name:        "truncated main rules blocks PR",
+			name:        "truncated main rules blocks pull request",
 			mut:         func(p *Facts) { p.RulesTruncated = true },
 			wantOutcome: FactsBlocked,
 			wantReason:  "truncated main rules",
 		},
 		{
-			name: "truncated PR lists block PR and name lists",
+			name: "truncated pull request lists block and name lists",
 			mut: func(p *Facts) {
 				p.TruncatedLists = []string{"checks", "reviews"}
 			},

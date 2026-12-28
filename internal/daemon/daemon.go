@@ -1,25 +1,10 @@
 // Package daemon is the flow behind zk dashboard run, the background service:
-// it asks Linear for the issues of the projects that zk follows, and GitHub for
-// the pull requests of its repositories, and keeps what they answer in zk's
-// database, internal/store, which zk dashboard reads. Alongside the two poll
-// loops, a single worker evaluates open pull requests and saves their review
-// decisions. The service only reads from both APIs, and it does not start or
-// stop itself: zk dashboard does, through launchd.
-//
-// Linear is asked every 2 minutes and GitHub every minute, each by a loop of
-// its own, so that one that gives no answer does not hold up the other. A loop
-// looks again at once when the last look was made by an earlier service, or was
-// for another list of what zk follows. What an outside service answered and the
-// look itself are written in one transaction, and no transaction is under way
-// while zk waits. When there is no answer, the look says why, and nothing else
-// of it changes. A redirect, which the clients do not follow, is no answer
-// either, and the look says that it was one, since zk dashboard stops at it. A
-// look that is cut off as the service stops writes nothing.
-//
-// A server that says when it may be asked again is not asked before then. After
-// a 429 or a 5xx without such a time, a loop waits twice as long each time, up
-// to half an hour, until it gets an answer. The log, on standard error, says
-// when an outside service stops answering and when it answers again.
+// it holds the service lock, manages the service log, and runs the Linear and
+// GitHub polling loops (internal/daemon/poll) alongside the pull request
+// review worker (internal/daemon/pullrequest) against zk's database,
+// internal/store. It also evaluates the per-step tool gate for review runs.
+// It only reads from outside APIs, and it does not start or stop itself: zk
+// dashboard does, through launchd.
 package daemon
 
 import (
@@ -31,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/spacelions/zhongkui/internal/daemon/poll"
 	"github.com/spacelions/zhongkui/internal/daemon/pullrequest"
 	"github.com/spacelions/zhongkui/internal/github"
 	"github.com/spacelions/zhongkui/internal/linear"
@@ -39,22 +25,8 @@ import (
 
 // How often the service asks each outside service.
 const (
-	LinearInterval = 2 * time.Minute
-	GitHubInterval = time.Minute
-)
-
-const (
-	// pause is how long a loop rests before it looks at what there is to do.
-	pause = time.Second
-	// longestWait is as far as the wait between refused looks grows.
-	longestWait = 30 * time.Minute
-)
-
-// The statuses of a server that is asked too often, and the lowest of one that
-// is broken. They are HTTP's, and only the outside-world packages import that.
-const (
-	tooManyRequests = 429
-	serverError     = 500
+	LinearInterval = poll.LinearInterval
+	GitHubInterval = poll.GitHubInterval
 )
 
 // Flow runs the service. Use New; the zero value can do nothing.
@@ -113,16 +85,13 @@ func (f Flow) Run(ctx context.Context, stderr io.Writer) (err error) {
 	})
 	if err == nil {
 		wake := make(chan struct{}, 1)
-		lin := &loop{
-			side: f.linearSide(), store: s, log: log,
-			started: started, wake: wake,
+		pollOpts := poll.Options{
+			Store: s, Log: log, Started: started, Wake: wake,
 		}
-		hub := &loop{
-			side: f.githubSide(), store: s, log: log,
-			started: started, wake: wake,
-		}
+		lin := poll.NewLinear(f.linear, pollOpts)
+		hub := poll.NewGitHub(f.github, pollOpts)
 		worker := pullrequest.NewWorker(s, f.home, log, wake)
-		err = run(ctx, lin.run, hub.run, worker.Run)
+		err = run(ctx, lin.Run, hub.Run, worker.Run)
 	}
 	if err != nil && ctx.Err() == nil {
 		log.Error("zk's database failed", "error", err)

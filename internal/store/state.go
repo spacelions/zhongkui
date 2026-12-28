@@ -75,7 +75,6 @@ type ReviewDecision struct {
 	HasInput      bool                 `json:"hasInput,omitempty"`
 	Path          string               `json:"path,omitempty"`
 	Vendor        string               `json:"vendor,omitempty"`
-	Model         string               `json:"model,omitempty"`
 	Skipped       bool                 `json:"skipped,omitempty"`
 	WaitReason    string               `json:"waitReason,omitempty"`
 	WaitDue       time.Time            `json:"waitDue,omitzero"`
@@ -126,12 +125,14 @@ func ReadPullRequestSnapshot[I, P any](
 		if err := snap.State.read(ctx, tx); err != nil {
 			return err
 		}
-		return readSnapshotPR(ctx, tx, repository, number, identifierOf, &snap)
+		return readSnapshotPullRequest(
+			ctx, tx, repository, number, identifierOf, &snap,
+		)
 	})
 	return snap, err
 }
 
-func readSnapshotPR[I, P any](
+func readSnapshotPullRequest[I, P any](
 	ctx context.Context, tx bun.Tx, repository string, number int,
 	identifierOf func(P) string, snap *PullRequestSnapshot[I, P],
 ) error {

@@ -20,7 +20,7 @@ import (
 	"time"
 
 	"github.com/spacelions/zhongkui/internal/assemble"
-	assemblepr "github.com/spacelions/zhongkui/internal/assemble/pullrequest"
+	assemblepullrequest "github.com/spacelions/zhongkui/internal/assemble/pullrequest"
 	"github.com/spacelions/zhongkui/internal/github"
 	"github.com/spacelions/zhongkui/internal/linear"
 	"github.com/spacelions/zhongkui/internal/store"
@@ -47,7 +47,7 @@ type examined struct {
 func NewWorker(
 	s store.Store, home string, log *slog.Logger, wake <-chan struct{},
 ) *Worker {
-	root := filepath.Join(home, "Library", "Application Support", "zk", "repos")
+	root := filepath.Join(home, "Library", "Caches", "zk", "repositories")
 	return &Worker{store: s, log: log, wake: wake, diffs: newDiffCache(root)}
 }
 
@@ -111,7 +111,7 @@ func (w *Worker) sweep(ctx context.Context) (time.Time, error) {
 	var earliest time.Time
 	for _, p := range pulls {
 		key := p.Key()
-		res, err := w.examinePR(
+		res, err := w.examinePullRequest(
 			ctx, p.Repository.NameWithOwner, p.Number, merged[key],
 		)
 		if err != nil {
@@ -130,7 +130,7 @@ func (w *Worker) sweep(ctx context.Context) (time.Time, error) {
 	return earliest, w.persist(ctx, view.Reviews, merged)
 }
 
-func (w *Worker) examinePR(
+func (w *Worker) examinePullRequest(
 	ctx context.Context, repo string, number int, prev store.ReviewDecision,
 ) (examined, error) {
 	fetched := false
@@ -142,17 +142,17 @@ func (w *Worker) examinePR(
 			return examined{}, err
 		}
 		now := time.Now().UTC().Round(0)
-		absent := assemblepr.DiffFact{Presence: assemble.Absent}
+		absent := assemblepullrequest.DiffFact{Presence: assemble.Absent}
 		facts, err := buildFacts(snap, repo, number, absent)
 		if err != nil {
 			return examined{}, err
 		}
 		target := diffTarget{
-			prKey(facts.Repository, number), facts.Repository,
+			pullRequestKey(facts.Repository, number), facts.Repository,
 			facts.MainSHA, facts.HeadSHA,
 		}
 		facts.Diff = w.diffs.lookup(now, target)
-		dec := assemblepr.Decide(now, facts)
+		dec := assemblepullrequest.Decide(now, facts)
 		if needsDiff(dec) {
 			if err := w.fetchDiff(ctx, target); err != nil {
 				return examined{}, err
@@ -177,7 +177,8 @@ func (w *Worker) fetchDiff(ctx context.Context, target diffTarget) error {
 	}
 	if err != nil {
 		w.log.Warn(
-			"git diff fetch failed", "pull_request", target.prKey, "error", err,
+			"git diff fetch failed",
+			"pull_request", target.pullRequestKey, "error", err,
 		)
 	}
 	return nil
@@ -208,25 +209,25 @@ func activeDecisions(
 	return out, open
 }
 
-func linkedIdentifier(pr github.PullRequest) string {
-	ref := assemblepr.ExtractIssueID(pr.Title)
-	if ref.Kind != assemblepr.IssueFound {
+func linkedIdentifier(p github.PullRequest) string {
+	ref := assemblepullrequest.ExtractIssueID(p.Title)
+	if ref.Kind != assemblepullrequest.IssueFound {
 		return ""
 	}
 	return ref.Identifier
 }
 
-func prKey(repo string, number int) string {
+func pullRequestKey(repo string, number int) string {
 	return strings.ToLower(repo) + "#" + strconv.Itoa(number)
 }
 
-func needsDiff(dec assemblepr.Decision) bool {
+func needsDiff(dec assemblepullrequest.Decision) bool {
 	return slices.ContainsFunc(dec.Actions, func(a workflow.Action) bool {
 		return a.Kind == workflow.ActionNeed
 	})
 }
 
-func workerDue(now time.Time, dec assemblepr.Decision) time.Time {
+func workerDue(now time.Time, dec assemblepullrequest.Decision) time.Time {
 	if !dec.HasInput {
 		return time.Time{}
 	}

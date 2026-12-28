@@ -45,11 +45,11 @@ func newGateFixture(t *testing.T) gateFixture {
 		}
 	}
 	for path, body := range map[string]string{
-		filepath.Join(f.checkout, "main.go"): "package main\n",
-		filepath.Join(f.material, "pr.md"):   "PR 1\n",
-		filepath.Join(f.output, "long.txt"):  "long output\n",
-		filepath.Join(f.convDir, "step.txt"): "conv output\n",
-		filepath.Join(dir, "secret.txt"):     "top-secret-token\n",
+		filepath.Join(f.checkout, "main.go"):        "package main\n",
+		filepath.Join(f.material, "pullrequest.md"): "Pull request 1\n",
+		filepath.Join(f.output, "long.txt"):         "long output\n",
+		filepath.Join(f.convDir, "step.txt"):        "conv output\n",
+		filepath.Join(dir, "secret.txt"):            "top-secret-token\n",
 	} {
 		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 			t.Fatal(err)
@@ -149,7 +149,7 @@ func TestGateReadsAndSymlinkEscapes(t *testing.T) {
 		{"checkout", filepath.Join(f.checkout, "main.go"), "conv-1", ""},
 		{"real path", filepath.Join(realCheckout, "main.go"), "conv-1", ""},
 		{"internal symlink", internalLink, "conv-1", ""},
-		{"material", filepath.Join(f.material, "pr.md"), "conv-1", ""},
+		{"material", filepath.Join(f.material, "pullrequest.md"), "conv-1", ""},
 		{"output dir", filepath.Join(f.output, "long.txt"), "conv-1", ""},
 		{
 			"conv output", filepath.Join(f.convDir, "step.txt"),

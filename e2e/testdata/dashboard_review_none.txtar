@@ -15,7 +15,7 @@ env FAKE_GIT_ROOT=$WORK/remotes
 exec sh setup_git.sh
 
 # Follow five repositories covering every non-qualifying case plus a healthy
-# sibling PR and a legacy repository without main/rules metadata.
+# sibling pull request and a legacy repository without main/rules metadata.
 linear answers projects.json projects.json projects.json projects.json projects.json
 exitcode 0 zk dashboard add zhongkui --project zhongkui
 exitcode 0 zk dashboard add forkrepo --project zhongkui
@@ -50,14 +50,16 @@ store wait '"spacelions/zhongkui#3":\{.*"waitReason":"GitHub truncated reviews"'
 store wait '"spacelions/zhongkui#4":\{.*"waitReason":"Linear truncated state history for SPA-20"'
 store wait '"spacelions/zhongkui#5":\{"headSha":"[0-9a-f]{40}","criteria":"## Acceptance criteria\\n\\n- \*\*AC1:\*\* sibling works\.","hasInput":true,"path":"full",.*"kind":"start","step":"review"'
 
-# Verify fork, opt-out, invalid role and legacy NEVER triggered git fetch.
-! exists 'home/Library/Application Support/zk/repos/spacelions/forkrepo.git'
-! exists 'home/Library/Application Support/zk/repos/spacelions/noconfig.git'
-! exists 'home/Library/Application Support/zk/repos/spacelions/badrole.git'
-! exists 'home/Library/Application Support/zk/repos/spacelions/legacy.git'
+# Verify zhongkui DID populate Library/Caches/zk/repositories while fork,
+# opt-out, invalid role and legacy NEVER triggered git fetch.
+exists 'home/Library/Caches/zk/repositories/spacelions/zhongkui.git/HEAD'
+! exists 'home/Library/Caches/zk/repositories/spacelions/forkrepo.git'
+! exists 'home/Library/Caches/zk/repositories/spacelions/noconfig.git'
+! exists 'home/Library/Caches/zk/repositories/spacelions/badrole.git'
+! exists 'home/Library/Caches/zk/repositories/spacelions/legacy.git'
 
 # Verify legacy row is stored in pull_requests yet has no entry in reviews, and
-# none of the non-qualifying PRs received a start action.
+# none of the non-qualifying pull requests received a start action.
 store
 cp stdout store.txt
 stdout '^pull_requests: spacelions/legacy\|1\|\|'
@@ -135,21 +137,21 @@ printf '{"data":{"repository":{"open":{"pageInfo":{"hasNextPage":false},"nodes":
 
 pass='{"totalCount":1,"nodes":[{"name":"Lint","status":"COMPLETED","conclusion":"SUCCESS","databaseId":1,"completedAt":"2026-12-27T10:00:00Z","checkSuite":{"app":{"databaseId":15368}}}]}'
 
-mkpr() {
+mkpull() {
   id=$1; repo=$2; num=$3; title=$4; sha=$5; fork=$6; extra=$7
   printf '{"id":"%s","number":%s,"title":"%s","state":"OPEN","createdAt":"2026-12-27T09:0%s:00Z","updatedAt":"2026-12-27T10:0%s:00Z","headRefOid":"%s","isCrossRepository":%s,"repository":{"nameWithOwner":"spacelions/%s"},"author":{"login":"ada"},"commits":{"nodes":[{"commit":{"oid":"%s","statusCheckRollup":{"contexts":%s}}}]}%s}' \
     "$id" "$num" "$title" "$num" "$num" "$sha" "$fork" "$repo" "$sha" "$pass" "$extra"
 }
 
-legacy_pr='{"id":"l1","number":1,"title":"feat[SPA-0]: legacy row","state":"OPEN","updatedAt":"2026-12-27T10:00:00Z","repository":{"nameWithOwner":"spacelions/legacy"},"author":{"login":"ada"}}'
+legacy_pull='{"id":"l1","number":1,"title":"feat[SPA-0]: legacy row","state":"OPEN","updatedAt":"2026-12-27T10:00:00Z","repository":{"nameWithOwner":"spacelions/legacy"},"author":{"login":"ada"}}'
 
 printf '{"data":{"nodes":[%s,%s,%s,%s,%s,%s,%s,%s,%s]}}\n' \
-  "$(mkpr z1 zhongkui 1 'docs[SPA-0]: plain readme' "$docs_sha" false '')" \
-  "$(mkpr z2 zhongkui 2 'feat[SPA-999]: missing issue' "$ok_sha" false '')" \
-  "$(mkpr z3 zhongkui 3 'feat[SPA-0]: truncated reviews' "$ok_sha" false ',"reviews":{"totalCount":101,"pageInfo":{"hasPreviousPage":true},"nodes":[]}')" \
-  "$(mkpr z4 zhongkui 4 'feat[SPA-20]: truncated linear' "$ok_sha" false '')" \
-  "$(mkpr z5 zhongkui 5 'feat[SPA-10]: healthy sibling' "$ok_sha" false '')" \
-  "$(mkpr f1 forkrepo 1 'feat[SPA-0]: from fork' "$ok_sha" true '')" \
-  "$(mkpr n1 noconfig 1 'feat[SPA-0]: missing config' "$ok_sha" false '')" \
-  "$(mkpr b1 badrole 1 'feat[SPA-0]: bad role' "$ok_sha" false '')" \
-  "$legacy_pr" > full.json
+  "$(mkpull z1 zhongkui 1 'docs[SPA-0]: plain readme' "$docs_sha" false '')" \
+  "$(mkpull z2 zhongkui 2 'feat[SPA-999]: missing issue' "$ok_sha" false '')" \
+  "$(mkpull z3 zhongkui 3 'feat[SPA-0]: truncated reviews' "$ok_sha" false ',"reviews":{"totalCount":101,"pageInfo":{"hasPreviousPage":true},"nodes":[]}')" \
+  "$(mkpull z4 zhongkui 4 'feat[SPA-20]: truncated linear' "$ok_sha" false '')" \
+  "$(mkpull z5 zhongkui 5 'feat[SPA-10]: healthy sibling' "$ok_sha" false '')" \
+  "$(mkpull f1 forkrepo 1 'feat[SPA-0]: from fork' "$ok_sha" true '')" \
+  "$(mkpull n1 noconfig 1 'feat[SPA-0]: missing config' "$ok_sha" false '')" \
+  "$(mkpull b1 badrole 1 'feat[SPA-0]: bad role' "$ok_sha" false '')" \
+  "$legacy_pull" > full.json

@@ -29,7 +29,7 @@ type SubmittedReview struct {
 	ViewerDidAuthor                 bool
 }
 
-// ManualHeading is the parsed opening line of a manually posted PR review.
+// ManualHeading is the parsed opening line of a manually posted review.
 type ManualHeading struct {
 	Role, Reviewer string
 	Round          int

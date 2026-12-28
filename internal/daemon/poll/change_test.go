@@ -1,8 +1,7 @@
-package daemon
+package poll
 
 import (
 	"io"
-	"net/http"
 	"slices"
 	"strings"
 	"testing"
@@ -162,16 +161,16 @@ func TestFirstLookAfterUpdate(t *testing.T) {
 		`{"createdAt":"2099-01-01T00:00:00Z","comments":{"nodes":[`+
 			`{"id":"c","createdAt":"2099-01-01T00:00:00Z"}]},`, 1)
 	api := &hub{marks: []string{`{"id":"P1"}`}, pulls: []string{whole}}
-	f := served(t, home, api, api)
+	_, gh := served(t, api, api)
 	s := opened(t, home)
-	marks, err := f.github.PullRequestMarks(t.Context(), "o/r", time.Time{})
+	marks, err := gh.PullRequestMarks(t.Context(), "o/r", time.Time{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	last := store.Look{
 		Answered: time.Now(), Seen: map[string]string{"P1": marks["P1"]},
 	}
-	answer, err := f.askGitHub(t.Context(), s, followed, last)
+	answer, err := askGitHub(t.Context(), gh, s, followed, last)
 	if err == nil && answer.failure == nil {
 		err = s.KeepLook(t.Context(), store.GitHub, last, answer.answers...)
 	}
@@ -196,16 +195,18 @@ func TestBrokenStoredRows(t *testing.T) {
 	apply(t, home,
 		`insert into issues values ('a', 'SPA-1', 'p', 'finished', 'no JSON')`,
 		`insert into pull_requests values ('o/r', 1, 'merged', 'no JSON')`)
-	lin := testutil.NewFakeAPI(200, titled)
+	linAPI := testutil.NewFakeAPI(200, titled)
 	api := &hub{
 		marks: []string{`{"id":"P1"}`}, pulls: []string{pull("1", "OPEN")},
 	}
-	f := served(t, home, lin, api)
+	lin, gh := served(t, linAPI, api)
 	s := opened(t, home)
-	if _, err := f.askLinear(t.Context(), s, followed, store.Look{}); err == nil {
+	if _, err := askLinear(t.Context(), lin, s, followed, store.Look{}); err ==
+		nil {
 		t.Error("read a broken issue")
 	}
-	if _, err := f.askGitHub(t.Context(), s, followed, store.Look{}); err == nil {
+	if _, err := askGitHub(t.Context(), gh, s, followed, store.Look{}); err ==
+		nil {
 		t.Error("read a broken pull request")
 	}
 }
@@ -213,10 +214,6 @@ func TestBrokenStoredRows(t *testing.T) {
 // titled is an answer with the stored issue a, renamed.
 const titled = `{"data":{"list":{"pageInfo":{},"nodes":[{"id":"a",` +
 	`"title":"new","project":{"id":"p","name":"one"}}]}}}`
-
-// silent is the history of that issue, with nothing in it.
-const silent = `{"data":{"list":{"pageInfo":{},"nodes":[{"id":"a",` +
-	`"history":{"nodes":[]}}]}}}`
 
 // stored makes a home with that issue under its old title, and returns the look
 // that follows it.
@@ -237,9 +234,9 @@ func TestHistory(t *testing.T) {
 	home, look := stored(t)
 	api := testutil.NewFakeAPI(200, titled)
 	api.On("history(", 500, "{}")
-	f := served(t, home, api, api)
+	lin, _ := served(t, api, api)
 	s := opened(t, home)
-	answer, err := f.askLinear(t.Context(), s, look, store.Look{})
+	answer, err := askLinear(t.Context(), lin, s, look, store.Look{})
 	if err != nil || answer.failure == nil || answer.answers != nil ||
 		!strings.HasPrefix(answer.failure.Error(),
 			"asking Linear for the history of issues: ") {
@@ -249,7 +246,7 @@ func TestHistory(t *testing.T) {
 	api.Respond(200, `{"data":{"list":{"pageInfo":{},"nodes":[{"id":"a",`+
 		`"title":"old","project":{"id":"p"},"comments":{"nodes":[{"id":"c",`+
 		`"createdAt":"2099-01-01T00:00:00Z"}]}}]}}}`)
-	answer, err = f.askLinear(t.Context(), s, look, store.Look{})
+	answer, err = askLinear(t.Context(), lin, s, look, store.Look{})
 	if err == nil && answer.failure == nil {
 		err = s.KeepLook(t.Context(), store.Linear, look, answer.answers...)
 	}
@@ -257,63 +254,5 @@ func TestHistory(t *testing.T) {
 	if requests := api.Take(); err != nil || len(requests) != 1 ||
 		!slices.Equal(changes, []string{"comment"}) {
 		t.Error(err, answer.failure, requests, changes)
-	}
-}
-
-// TestStoppedAtHistory checks that a service that stops while the history
-// question waits for its answer writes nothing, and that the next one notes the
-// change once.
-func TestStoppedAtHistory(t *testing.T) {
-	home, _ := stored(t)
-	apply(t, home, following, `insert into state values ('linear', `+
-		`'{"followedSince":{"p":"2026-01-01T00:00:00Z"}}')`)
-	asked := make(chan struct{}, 1)
-	hang := true
-	lin := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, err := io.ReadAll(r.Body)
-		switch {
-		case err != nil:
-			t.Error(err)
-		case !strings.Contains(string(body), "history("):
-			_, _ = io.WriteString(w, titled)
-		case hang:
-			asked <- struct{}{}
-			<-r.Context().Done()
-		default:
-			_, _ = io.WriteString(w, silent)
-		}
-	})
-	f := served(t, home, lin, testutil.NewFakeAPI(200, noMarks))
-	r := start(t, f)
-	<-asked
-	err := r.ends()
-	if got := column(t, home, `select kind from changes`); err != nil ||
-		len(got) != 0 || !slices.Equal(column(t, home,
-		`select json_extract(issue, '$.title') from issues`), []string{"old"}) {
-		t.Fatal("written:", got, err)
-	}
-	hang = false
-	s := opened(t, home)
-	for range 2 {
-		began := time.Now().Round(0)
-		r = start(t, f)
-		// Until this service has written a look of its own.
-		for deadline := began.Add(20 * time.Second); ; {
-			state, err := store.ReadState(t.Context(), s)
-			if err != nil || time.Now().After(deadline) {
-				t.Fatal("no look:", err)
-			}
-			if state.Linear.Service.After(began) {
-				break
-			}
-			<-time.After(10 * time.Millisecond)
-		}
-		if err := r.ends(); err != nil {
-			t.Fatal(err)
-		}
-	}
-	got := column(t, home, `select kind || ' ' || new_value from changes`)
-	if !slices.Equal(got, []string{"title new"}) {
-		t.Error(got)
 	}
 }

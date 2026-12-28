@@ -187,10 +187,10 @@ func TestCopyFetchAndCompare(t *testing.T) {
 	remote, work := setupRemote(t, "owner", "repo")
 	mergeBase := revParse(t, work, "main")
 
-	// Create PR branch with binary attribute, -diff attribute, NUL bytes,
-	// rename, deletion, symlink, unusual filename, and lines starting with
-	// diff markers (+++, @@, diff --git).
-	runGit(t, work, "checkout", "-q", "-b", "pr1")
+	// Create pull request branch with binary attribute, -diff attribute, NUL
+	// bytes, rename, deletion, symlink, unusual filename, and lines starting
+	// with diff markers (+++, @@, diff --git).
+	runGit(t, work, "checkout", "-q", "-b", "feature1")
 	writeFile(t, work, "secret.bin", "a\x00os/exec\n")
 	writeFile(t, work, "hidden.nodiff", "net/http\n")
 	writeFile(t, work, "my file 中文.go",
@@ -202,7 +202,7 @@ func TestCopyFetchAndCompare(t *testing.T) {
 		t.Fatal(err)
 	}
 	runGit(t, work, "add", ".")
-	runGit(t, work, "commit", "-q", "-m", "pr changes")
+	runGit(t, work, "commit", "-q", "-m", "pull request changes")
 	headSHA := revParse(t, work, "HEAD")
 
 	// Advance main after the fork so mergeBase != mainPin.
@@ -212,8 +212,8 @@ func TestCopyFetchAndCompare(t *testing.T) {
 	runGit(t, work, "commit", "-q", "-m", "main commit")
 	mainPin := revParse(t, work, "main")
 
-	// Push both main and pr1 to the bare remote fixture.
-	runGit(t, work, "push", "-q", remote.remoteDir, "main", "pr1")
+	// Push both main and feature1 to the bare remote fixture.
+	runGit(t, work, "push", "-q", remote.remoteDir, "main", "feature1")
 
 	cp, err := OpenCopy(t.Context(), t.TempDir(), "owner/repo")
 	if err != nil {

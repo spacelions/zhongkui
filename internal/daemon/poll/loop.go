@@ -1,9 +1,8 @@
-// This file runs the two polling loops that keep zk's database up to date with
-// Linear and GitHub. Each loop sleeps between polls, backs off when a server
-// asks it to wait or fails, writes each look in one transaction, and wakes the
-// pull request worker whenever new state is saved.
-
-package daemon
+// Package poll periodically polls Linear and GitHub for the projects and
+// repositories that zk follows, stores their raw observations and detected
+// changes in zk's database, and wakes downstream workers whenever a look
+// commits. It only reads from both APIs and never runs reviews or git.
+package poll
 
 import (
 	"context"
@@ -16,6 +15,35 @@ import (
 	"github.com/spacelions/zhongkui/internal/linear"
 	"github.com/spacelions/zhongkui/internal/store"
 )
+
+// How often the service asks each outside service.
+const (
+	LinearInterval = 2 * time.Minute
+	GitHubInterval = time.Minute
+)
+
+const (
+	// pause is how long a loop rests before it looks at what there is to do.
+	pause = time.Second
+	// longestWait is as far as the wait between refused looks grows.
+	longestWait = 30 * time.Minute
+)
+
+// The statuses of a server that is asked too often, and the lowest of one that
+// is broken. They are HTTP's, and only the outside-world packages import that.
+const (
+	tooManyRequests = 429
+	serverError     = 500
+)
+
+// Options is the shared state a polling loop needs to write looks and wake
+// downstream workers.
+type Options struct {
+	Store   store.Store
+	Log     *slog.Logger
+	Started time.Time
+	Wake    chan<- struct{}
+}
 
 // side is one outside service, as a loop asks it.
 type side struct {
@@ -41,8 +69,8 @@ type got struct {
 	failure error
 }
 
-// loop asks one outside service, time after time.
-type loop struct {
+// Loop asks one outside service, time after time.
+type Loop struct {
 	side
 	store store.Store
 	log   *slog.Logger
@@ -50,12 +78,18 @@ type loop struct {
 	started time.Time
 	// wait is how long to leave between looks, when that is longer than usual.
 	wait time.Duration
-	// wake signals the pull request worker after a look commits.
+	// wake signals downstream workers after a look commits.
 	wake chan<- struct{}
 }
 
-// run takes turns until ctx is done or the database fails.
-func (l *loop) run(ctx context.Context) error {
+func newLoop(s side, o Options) *Loop {
+	return &Loop{
+		side: s, store: o.Store, log: o.Log, started: o.Started, wake: o.Wake,
+	}
+}
+
+// Run takes turns until ctx is done or the database fails.
+func (l *Loop) Run(ctx context.Context) error {
 	for {
 		// What fails as the service stops is not a failure.
 		if err := l.turn(ctx); err != nil && ctx.Err() == nil {
@@ -69,9 +103,8 @@ func (l *loop) run(ctx context.Context) error {
 	}
 }
 
-// notify wakes the pull request worker without blocking if a signal is already
-// pending.
-func (l *loop) notify() {
+// notify wakes downstream workers without blocking if a signal is pending.
+func (l *Loop) notify() {
 	if l.wake == nil {
 		return
 	}
@@ -82,7 +115,7 @@ func (l *loop) notify() {
 }
 
 // turn looks at what is to be done, and does it.
-func (l *loop) turn(ctx context.Context) error {
+func (l *Loop) turn(ctx context.Context) error {
 	state, err := store.ReadState(ctx, l.store)
 	if err != nil {
 		return err
@@ -131,7 +164,7 @@ func (l *loop) turn(ctx context.Context) error {
 
 // look asks the outside service, and keeps what came of it. look is what is
 // written when it answers, but for what the answer holds.
-func (l *loop) look(ctx context.Context, last, look store.Look) error {
+func (l *Loop) look(ctx context.Context, last, look store.Look) error {
 	answer, err := l.ask(ctx, l.store, look, last)
 	// A look that was cut off writes and logs nothing.
 	if err != nil || ctx.Err() != nil {
@@ -174,7 +207,7 @@ type refusal interface {
 
 // after returns when failure says to ask again, or the zero time, and then
 // makes the wait longer for a server that is asked too often or is broken.
-func (l *loop) after(failure error) time.Time {
+func (l *Loop) after(failure error) time.Time {
 	refused, ok := errors.AsType[refusal](failure)
 	if !ok {
 		return time.Time{}

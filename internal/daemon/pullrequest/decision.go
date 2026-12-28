@@ -7,13 +7,13 @@ package pullrequest
 import (
 	"time"
 
-	assemblepr "github.com/spacelions/zhongkui/internal/assemble/pullrequest"
+	assemblepullrequest "github.com/spacelions/zhongkui/internal/assemble/pullrequest"
 	"github.com/spacelions/zhongkui/internal/store"
 	"github.com/spacelions/zhongkui/internal/workflow"
 )
 
 func toStoredDecision(
-	now time.Time, dec assemblepr.Decision, prev store.ReviewDecision,
+	now time.Time, dec assemblepullrequest.Decision, prev store.ReviewDecision,
 ) store.ReviewDecision {
 	actions := make([]store.ReviewAction, len(dec.Actions))
 	for i, a := range dec.Actions {
@@ -24,10 +24,10 @@ func toStoredDecision(
 	stored := store.ReviewDecision{
 		HeadSHA: dec.Input.Head, Criteria: dec.Input.Detail,
 		HasInput: dec.HasInput, Path: string(dec.Path),
-		Vendor: dec.Vendor, Model: dec.Model, Skipped: dec.Skipped,
+		Vendor: dec.Vendor, Skipped: dec.Skipped,
 		WaitReason: dec.WaitReason, WaitDue: dec.WaitDue,
-		PrimaryRound:  dec.Rounds.NextRound[assemblepr.StepReview],
-		SecurityRound: dec.Rounds.NextRound[assemblepr.StepSecurityReview],
+		PrimaryRound:  dec.Rounds.NextRound[assemblepullrequest.StepReview],
+		SecurityRound: dec.Rounds.NextRound[assemblepullrequest.StepSecurityReview],
 		Actions:       actions,
 	}
 	stored.WaitSince = preserveWaitSince(now, stored, prev)
@@ -71,7 +71,8 @@ func stepWaitSince(
 	sameStep := sameInput && prev.HasInput && prev.Path != ""
 	out := map[string]time.Time{}
 	for _, role := range []string{
-		assemblepr.StepReview, assemblepr.StepSecurityReview,
+		assemblepullrequest.StepReview,
+		assemblepullrequest.StepSecurityReview,
 	} {
 		act, ok := findAction(cur.Actions, role)
 		if !ok || skipRoleWait(role, act.Kind) {
@@ -87,7 +88,7 @@ func stepWaitSince(
 
 func skipRoleWait(role, kind string) bool {
 	return kind == string(workflow.ActionDone) ||
-		(role == assemblepr.StepSecurityReview &&
+		(role == assemblepullrequest.StepSecurityReview &&
 			kind == string(workflow.ActionWait))
 }
 

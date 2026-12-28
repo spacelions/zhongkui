@@ -31,7 +31,7 @@ type RootKind string
 const (
 	// RootNone means the path did not resolve inside any permitted root.
 	RootNone RootKind = ""
-	// RootCheckout is the run's isolated PR checkout.
+	// RootCheckout is the run's isolated pull request checkout.
 	RootCheckout RootKind = "checkout"
 	// RootMaterial is the run's supplied review material.
 	RootMaterial RootKind = "material"

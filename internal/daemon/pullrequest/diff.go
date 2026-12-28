@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/spacelions/zhongkui/internal/assemble"
-	assemblepr "github.com/spacelions/zhongkui/internal/assemble/pullrequest"
+	assemblepullrequest "github.com/spacelions/zhongkui/internal/assemble/pullrequest"
 	"github.com/spacelions/zhongkui/internal/git"
 )
 
@@ -19,7 +19,7 @@ import (
 const diffRetryDelay = 5 * time.Minute
 
 type (
-	diffTarget  struct{ prKey, repo, mainSHA, headSHA string }
+	diffTarget  struct{ pullRequestKey, repo, mainSHA, headSHA string }
 	diffKey     struct{ repo, mainSHA, headSHA string }
 	baseKey     struct{ repo, mergeBase, headSHA string }
 	diffValue   struct{ changedFiles, addedLines []string }
@@ -30,7 +30,8 @@ type (
 )
 
 // diffCache caches git diffs by (repo, mainSHA, headSHA) ->
-// (repo, mergeBase, headSHA) and isolates fetch failure backoff per PR.
+// (repo, mergeBase, headSHA) and isolates fetch failure backoff per pull
+// request.
 type diffCache struct {
 	root     string
 	byInput  map[diffKey]baseKey
@@ -47,26 +48,26 @@ func newDiffCache(root string) *diffCache {
 
 func (c *diffCache) lookup(
 	now time.Time, t diffTarget,
-) assemblepr.DiffFact {
+) assemblepullrequest.DiffFact {
 	if t.mainSHA == "" || t.headSHA == "" {
-		return assemblepr.DiffFact{Presence: assemble.Absent}
+		return assemblepullrequest.DiffFact{Presence: assemble.Absent}
 	}
 	key := diffKey{strings.ToLower(t.repo), t.mainSHA, t.headSHA}
 	if base, ok := c.byInput[key]; ok {
 		val := c.byBase[base]
-		return assemblepr.DiffFact{
+		return assemblepullrequest.DiffFact{
 			Presence: assemble.Known, MainSHA: t.mainSHA, HeadSHA: t.headSHA,
 			ChangedFiles: val.changedFiles, AddedLines: val.addedLines,
 		}
 	}
-	if f, ok := c.failures[t.prKey]; ok && f.mainSHA == t.mainSHA &&
+	if f, ok := c.failures[t.pullRequestKey]; ok && f.mainSHA == t.mainSHA &&
 		f.headSHA == t.headSHA && now.Before(f.due) {
-		return assemblepr.DiffFact{
+		return assemblepullrequest.DiffFact{
 			Presence: assemble.Unavailable, MainSHA: t.mainSHA,
 			HeadSHA: t.headSHA, Reason: f.reason, Due: f.due,
 		}
 	}
-	return assemblepr.DiffFact{Presence: assemble.Absent}
+	return assemblepullrequest.DiffFact{Presence: assemble.Absent}
 }
 
 func (c *diffCache) acquire(ctx context.Context, t diffTarget) error {
@@ -80,14 +81,14 @@ func (c *diffCache) acquire(ctx context.Context, t diffTarget) error {
 	}
 	if err != nil {
 		if ctx.Err() == nil {
-			c.failures[t.prKey] = diffFailure{
+			c.failures[t.pullRequestKey] = diffFailure{
 				mainSHA: t.mainSHA, headSHA: t.headSHA, reason: err.Error(),
 				due: time.Now().UTC().Round(0).Add(diffRetryDelay),
 			}
 		}
 		return err
 	}
-	delete(c.failures, t.prKey)
+	delete(c.failures, t.pullRequestKey)
 	repoKey := strings.ToLower(t.repo)
 	base := baseKey{repoKey, comparison.MergeBase, t.headSHA}
 	c.byInput[diffKey{repoKey, t.mainSHA, t.headSHA}] = base

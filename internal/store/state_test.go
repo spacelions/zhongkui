@@ -35,7 +35,7 @@ func TestStateComesBack(t *testing.T) {
 		Reviews: map[string]ReviewDecision{
 			"o/r#1": {
 				HeadSHA: "abc", Criteria: "## Acceptance criteria\n- AC1",
-				HasInput: true, Path: "full", Vendor: "gemini", Model: "neon",
+				HasInput: true, Path: "full", Vendor: "gemini",
 				PrimaryRound: 1, SecurityRound: 1,
 				Actions: []ReviewAction{{
 					Kind: "start", Step: "review", Due: started,
@@ -312,7 +312,8 @@ func TestKeepLookErrors(t *testing.T) {
 }
 
 // TestReadPullRequestSnapshot checks consistent snapshot reads for missing,
-// open, closed, linked, unlinked, ambiguous and corrupt pull request rows.
+// open, closed, linked, unlinked, case-insensitive, unfollowed, multi-repo
+// shared project, ambiguous and corrupt pull request rows.
 func TestReadPullRequestSnapshot(t *testing.T) {
 	ctx := t.Context()
 	s := opened(t, t.TempDir())
@@ -320,23 +321,38 @@ func TestReadPullRequestSnapshot(t *testing.T) {
 		{Repository: "o/r", Project: "p1", Name: "one"},
 		{Repository: "o/r", Project: "p2", Name: "two"},
 	}
-	pr1 := answer{Title: "SPA-1"}
-	pr2 := answer{Title: "SPA-2"}
-	prClosed := answer{Title: "SPA-3"}
+	pull1 := answer{Title: "spa-1"}
+	pull2 := answer{Title: "SPA-2"}
+	pullClosed := answer{Title: "SPA-3"}
+	pullMissing := answer{Title: "SPA-404"}
+	pullUnfollowed := answer{Title: "SPA-9"}
+	pullEmpty := answer{Title: ""}
 	i1 := answer{Title: "Issue 1"}
 	i2a, i2b := answer{Title: "Issue 2a"}, answer{Title: "Issue 2b"}
+	iClosed := answer{Title: "Issue 3 closed"}
+	iUnfollowed := answer{Title: "Issue 9 unfollowed"}
 	err := errors.Join(
 		s.Follow(ctx, "o/r", following),
+		s.Follow(ctx, "o/r2", []Followed{
+			{Repository: "o/r2", Project: "p1", Name: "one"},
+		}),
 		s.KeepLook(ctx, Linear, Look{}, IssueAnswer([]Issue{
 			{ID: "a1", Identifier: "SPA-1", Project: "p1", Answer: i1},
 			{ID: "a2", Identifier: "SPA-2", Project: "p1", Answer: i2a},
 			{ID: "a3", Identifier: "SPA-2", Project: "p2", Answer: i2b},
-			{ID: "a4", Identifier: "SPA-1", Project: "p9", Answer: prClosed},
+			{
+				ID: "a4", Identifier: "SPA-3", Project: "p1",
+				Closed: "finished", Answer: iClosed,
+			},
+			{ID: "a5", Identifier: "SPA-9", Project: "p9", Answer: iUnfollowed},
 		})),
 		s.KeepLook(ctx, GitHub, Look{}, PullRequestAnswer([]PullRequest{
-			{Repository: "o/r", Number: 1, Answer: pr1},
-			{Repository: "o/r", Number: 2, Answer: pr2},
-			{Repository: "o/r", Number: 3, Closed: "merged", Answer: prClosed},
+			{Repository: "o/r", Number: 1, Answer: pull1},
+			{Repository: "o/r", Number: 2, Answer: pull2},
+			{Repository: "o/r", Number: 3, Closed: "merged", Answer: pullClosed},
+			{Repository: "o/r", Number: 4, Answer: pullMissing},
+			{Repository: "o/r", Number: 5, Answer: pullUnfollowed},
+			{Repository: "o/r", Number: 6, Answer: pullEmpty},
 		})),
 	)
 	if err != nil {
@@ -344,14 +360,14 @@ func TestReadPullRequestSnapshot(t *testing.T) {
 	}
 	idOf := func(a answer) string { return a.Title }
 	miss, err := ReadPullRequestSnapshot[answer, answer](ctx, s, "o/r", 9, idOf)
-	if err != nil || miss.Found || len(miss.State.Following) != 2 {
+	if err != nil || miss.Found || len(miss.State.Following) != 3 {
 		t.Fatalf("missing snapshot = %+v, %v", miss, err)
 	}
 	snap1, err := ReadPullRequestSnapshot[answer, answer](
 		ctx, s, "O/R", 1, idOf,
 	)
 	if err != nil || !snap1.Found ||
-		snap1.PullRequest != pr1 || !slices.Equal(snap1.Issues, []answer{i1}) {
+		snap1.PullRequest != pull1 || !slices.Equal(snap1.Issues, []answer{i1}) {
 		t.Fatalf("snap1 = %+v, %v", snap1, err)
 	}
 	snap2, err := ReadPullRequestSnapshot[answer, answer](
@@ -360,10 +376,25 @@ func TestReadPullRequestSnapshot(t *testing.T) {
 	if err != nil || !slices.Equal(snap2.Issues, []answer{i2a, i2b}) {
 		t.Fatalf("snap2 = %+v, %v", snap2, err)
 	}
+	snapClosed, err := ReadPullRequestSnapshot[answer, answer](
+		ctx, s, "o/r", 3, idOf,
+	)
+	if err != nil || !snapClosed.Found ||
+		!slices.Equal(snapClosed.Issues, []answer{iClosed}) {
+		t.Fatalf("snapClosed = %+v, %v", snapClosed, err)
+	}
+	for _, num := range []int{4, 5, 6} {
+		snap, err := ReadPullRequestSnapshot[answer, answer](
+			ctx, s, "o/r", num, idOf,
+		)
+		if err != nil || !snap.Found || len(snap.Issues) != 0 {
+			t.Fatalf("snap %d = %+v, %v", num, snap, err)
+		}
+	}
 	snapNil, err := ReadPullRequestSnapshot[answer, answer](
 		ctx, s, "o/r", 3, nil,
 	)
-	if err != nil || !snapNil.Found || snapNil.PullRequest != prClosed ||
+	if err != nil || !snapNil.Found || snapNil.PullRequest != pullClosed ||
 		snapNil.Issues != nil {
 		t.Fatalf("snapNil = %+v, %v", snapNil, err)
 	}
@@ -393,7 +424,7 @@ func checkSnapshotErrors(t *testing.T, idOf func(answer) string) {
 	if _, err := ReadPullRequestSnapshot[answer, answer](
 		ctx, s2, "o/r", 1, idOf,
 	); err == nil || !strings.Contains(err.Error(), "a stored JSON text") {
-		t.Errorf("corrupt PR = %v", err)
+		t.Errorf("corrupt pull request = %v", err)
 	}
 	// Corrupt linked issue JSON.
 	s3 := opened(t, t.TempDir())

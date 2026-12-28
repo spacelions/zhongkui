@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/spacelions/zhongkui/internal/assemble"
-	assemblepr "github.com/spacelions/zhongkui/internal/assemble/pullrequest"
+	assemblepullrequest "github.com/spacelions/zhongkui/internal/assemble/pullrequest"
 	"github.com/spacelions/zhongkui/internal/github"
 	"github.com/spacelions/zhongkui/internal/linear"
 	"github.com/spacelions/zhongkui/internal/store"
@@ -23,31 +23,31 @@ import (
 // diff into the pure facts evaluated by internal/assemble/pullrequest.
 func buildFacts(
 	snap store.PullRequestSnapshot[linear.Issue, github.PullRequest],
-	repo string, number int, diff assemblepr.DiffFact,
-) (assemblepr.Facts, error) {
-	pr := snap.PullRequest
-	name := cmp.Or(pr.Repository.NameWithOwner, repo)
+	repo string, number int, diff assemblepullrequest.DiffFact,
+) (assemblepullrequest.Facts, error) {
+	p := snap.PullRequest
+	name := cmp.Or(p.Repository.NameWithOwner, repo)
 	started := snap.State.Service.Started
-	facts := assemblepr.Facts{
+	facts := assemblepullrequest.Facts{
 		Repository: name, Number: number,
 		Followed:   followsRepository(snap.State.Following, name),
-		Removed:    !snap.Found || pr.State == "GONE",
+		Removed:    !snap.Found || p.State == "GONE",
 		GitHubLook: lookHealth(snap.State.GitHub, snap.State.Following, started),
 		LinearLook: lookHealth(snap.State.Linear, snap.State.Following, started),
 		Diff:       diff,
 	}
 	if snap.Found {
-		facts.State, facts.Title = pr.State, pr.Title
-		facts.HeadSHA, facts.CreatedAt = pr.HeadRefOID, pr.CreatedAt
-		facts.Fork = forkFact(pr.IsCrossRepository)
-		facts.TruncatedLists = pr.TruncatedLists()
-		facts.CheckAttempts = buildAttempts(pr)
-		facts.Reviews = buildReviews(pr)
-		facts.Issue = buildLinkedIssue(pr.Title, snap.Issues)
+		facts.State, facts.Title = p.State, p.Title
+		facts.HeadSHA, facts.CreatedAt = p.HeadRefOID, p.CreatedAt
+		facts.Fork = forkFact(p.IsCrossRepository)
+		facts.TruncatedLists = p.TruncatedLists()
+		facts.CheckAttempts = buildAttempts(p)
+		facts.Reviews = buildReviews(p)
+		facts.Issue = buildLinkedIssue(p.Title, snap.Issues)
 	}
 	raw := snap.State.GitHub.Main[strings.ToLower(name)]
 	if err := applyMain(&facts, raw); err != nil {
-		return assemblepr.Facts{}, err
+		return assemblepullrequest.Facts{}, err
 	}
 	return facts, nil
 }
@@ -60,11 +60,11 @@ func followsRepository(following []store.Followed, repository string) bool {
 
 func lookHealth(
 	look store.Look, following []store.Followed, started time.Time,
-) assemblepr.LookHealth {
+) assemblepullrequest.LookHealth {
 	current := !started.IsZero() && look.Service.Equal(started) &&
 		look.Failure == "" && !look.Answered.IsZero() &&
 		slices.Equal(look.Following, following)
-	return assemblepr.LookHealth{
+	return assemblepullrequest.LookHealth{
 		Current: current, Failure: look.Failure, Until: look.Until,
 	}
 }
@@ -76,7 +76,7 @@ func forkFact(cross *bool) assemble.Fact[bool] {
 	return assemble.Fact[bool]{Presence: assemble.Known, Value: *cross}
 }
 
-func applyMain(facts *assemblepr.Facts, raw json.RawMessage) error {
+func applyMain(facts *assemblepullrequest.Facts, raw json.RawMessage) error {
 	if len(raw) == 0 {
 		return nil
 	}
@@ -95,36 +95,38 @@ func applyMain(facts *assemblepr.Facts, raw json.RawMessage) error {
 	return nil
 }
 
-func settingsFact(main github.RepositoryMain) assemblepr.SettingsFact {
+func settingsFact(
+	main github.RepositoryMain,
+) assemblepullrequest.SettingsFact {
 	switch main.SettingsStatus {
 	case github.SettingsPresent:
-		return assemblepr.SettingsFact{
+		return assemblepullrequest.SettingsFact{
 			Presence: assemble.Known, Content: main.SettingsText,
 		}
 	case github.SettingsMissing:
-		return assemblepr.SettingsFact{Presence: assemble.Absent}
+		return assemblepullrequest.SettingsFact{Presence: assemble.Absent}
 	case github.SettingsUnreadable:
-		return assemblepr.SettingsFact{
+		return assemblepullrequest.SettingsFact{
 			Presence: assemble.Unavailable,
 			Reason:   ".zhongkui/config.toml on main is unreadable",
 		}
 	default:
-		return assemblepr.SettingsFact{
+		return assemblepullrequest.SettingsFact{
 			Presence: assemble.Unavailable,
 			Reason:   ".zhongkui/config.toml on main is unknown",
 		}
 	}
 }
 
-func applyRules(facts *assemblepr.Facts, main github.RepositoryMain) {
+func applyRules(facts *assemblepullrequest.Facts, main github.RepositoryMain) {
 	switch main.RulesStatus {
 	case github.RulesKnown:
 		facts.Rules = assemble.Known
 		facts.RequiredChecks = make(
-			[]assemblepr.RequiredCheck, len(main.RequiredChecks),
+			[]assemblepullrequest.RequiredCheck, len(main.RequiredChecks),
 		)
 		for i, rc := range main.RequiredChecks {
-			facts.RequiredChecks[i] = assemblepr.RequiredCheck{
+			facts.RequiredChecks[i] = assemblepullrequest.RequiredCheck{
 				Name: rc.Name, AppID: rc.AppID,
 			}
 		}
@@ -136,29 +138,29 @@ func applyRules(facts *assemblepr.Facts, main github.RepositoryMain) {
 	}
 }
 
-func buildAttempts(pr github.PullRequest) []assemblepr.Attempt {
-	if len(pr.Commits.Nodes) == 0 {
+func buildAttempts(p github.PullRequest) []assemblepullrequest.Attempt {
+	if len(p.Commits.Nodes) == 0 {
 		return nil
 	}
-	commit := pr.Commits.Nodes[len(pr.Commits.Nodes)-1].Commit
+	commit := p.Commits.Nodes[len(p.Commits.Nodes)-1].Commit
 	if commit.StatusCheckRollup == nil ||
-		(commit.OID != "" && pr.HeadRefOID != "" && commit.OID != pr.HeadRefOID) {
+		(commit.OID != "" && p.HeadRefOID != "" && commit.OID != p.HeadRefOID) {
 		return nil
 	}
 	nodes := commit.StatusCheckRollup.Contexts.Nodes
-	out := make([]assemblepr.Attempt, 0, len(nodes))
+	out := make([]assemblepullrequest.Attempt, 0, len(nodes))
 	for _, c := range nodes {
 		if c.Name != "" {
-			out = append(out, assemblepr.Attempt{
-				Kind: assemblepr.CheckRun, Name: c.Name,
+			out = append(out, assemblepullrequest.Attempt{
+				Kind: assemblepullrequest.CheckRun, Name: c.Name,
 				AppID: c.CheckSuite.App.DatabaseID, Status: c.Status,
 				Conclusion: c.Conclusion, StartedAt: c.StartedAt,
 				CompletedAt: c.CompletedAt, CreatedAt: c.CreatedAt,
 				DatabaseID: c.DatabaseID,
 			})
 		} else if c.Context != "" {
-			out = append(out, assemblepr.Attempt{
-				Kind: assemblepr.CheckStatus, Name: c.Context,
+			out = append(out, assemblepullrequest.Attempt{
+				Kind: assemblepullrequest.CheckStatus, Name: c.Context,
 				State: c.State, CreatedAt: c.CreatedAt,
 			})
 		}
@@ -166,14 +168,14 @@ func buildAttempts(pr github.PullRequest) []assemblepr.Attempt {
 	return out
 }
 
-func buildReviews(pr github.PullRequest) []assemblepr.SubmittedReview {
-	out := make([]assemblepr.SubmittedReview, 0, len(pr.Reviews.Nodes))
-	for _, r := range pr.Reviews.Nodes {
+func buildReviews(p github.PullRequest) []assemblepullrequest.SubmittedReview {
+	out := make([]assemblepullrequest.SubmittedReview, 0, len(p.Reviews.Nodes))
+	for _, r := range p.Reviews.Nodes {
 		oid := ""
 		if r.Commit != nil {
 			oid = r.Commit.OID
 		}
-		out = append(out, assemblepr.SubmittedReview{
+		out = append(out, assemblepullrequest.SubmittedReview{
 			ID: r.ID, State: r.State, Body: r.Body,
 			CommitOID: oid, URL: r.URL, ViewerDidAuthor: r.ViewerDidAuthor,
 		})
@@ -183,20 +185,21 @@ func buildReviews(pr github.PullRequest) []assemblepr.SubmittedReview {
 
 func buildLinkedIssue(
 	title string, issues []linear.Issue,
-) assemblepr.LinkedIssueFact {
-	if assemblepr.ExtractIssueID(title).Kind != assemblepr.IssueFound {
-		return assemblepr.LinkedIssueFact{}
+) assemblepullrequest.LinkedIssueFact {
+	ref := assemblepullrequest.ExtractIssueID(title)
+	if ref.Kind != assemblepullrequest.IssueFound {
+		return assemblepullrequest.LinkedIssueFact{}
 	}
 	switch len(issues) {
 	case 0:
-		return assemblepr.LinkedIssueFact{Presence: assemble.Absent}
+		return assemblepullrequest.LinkedIssueFact{Presence: assemble.Absent}
 	case 1:
-		return assemblepr.LinkedIssueFact{
+		return assemblepullrequest.LinkedIssueFact{
 			Presence: assemble.Known, Description: issues[0].Description,
 			TruncatedLists: issueTruncatedLists(issues[0]),
 		}
 	default:
-		return assemblepr.LinkedIssueFact{
+		return assemblepullrequest.LinkedIssueFact{
 			Presence: assemble.Known, Ambiguous: true,
 		}
 	}

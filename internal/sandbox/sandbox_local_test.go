@@ -278,12 +278,12 @@ func TestLocalRealNixBuildTestLintAndSecurity(t *testing.T) {
 	verifyControlFilesIntact(t, runDir, controls)
 }
 
-// TestLocalPRFlakeToolAndNixBuildIsolation verifies that a PR checkout whose
-// flake selects a newer tool runs that tool inside confinement, while main's
-// control files remain outside and inaccessible, and a real Nix derivation
-// build runs as a separate unprivileged build user unable to read host secrets,
-// other runs or control files.
-func TestLocalPRFlakeToolAndNixBuildIsolation(t *testing.T) {
+// TestLocalPullRequestFlakeToolAndNixBuildIsolation verifies that a pull
+// request checkout whose flake selects a newer tool runs that tool inside
+// confinement, while main's control files remain outside and inaccessible, and
+// a real Nix derivation build runs as a separate unprivileged build user unable
+// to read host secrets, other runs or control files.
+func TestLocalPullRequestFlakeToolAndNixBuildIsolation(t *testing.T) {
 	sys := nixSystem(t)
 	src := repoRoot(t)
 	hostHome, err := os.UserHomeDir()
@@ -318,7 +318,7 @@ func TestLocalPRFlakeToolAndNixBuildIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	runDir := filepath.Join(t.TempDir(), "run-pr-flake")
+	runDir := filepath.Join(t.TempDir(), "run-pull-request-flake")
 	checkoutDir := filepath.Join(runDir, "checkout")
 	scratchDir := filepath.Join(runDir, "tmp")
 	for _, dir := range []string{runDir, checkoutDir, scratchDir} {
@@ -333,9 +333,10 @@ func TestLocalPRFlakeToolAndNixBuildIsolation(t *testing.T) {
 	})
 	controls := writeControlFiles(t, runDir)
 
-	// Copy main's flake.lock so the PR fixture resolves nixpkgs cleanly, and
-	// author a PR flake selecting a distinct newer tool plus a derivation
-	// builder that actively probes isolation from inside the Nix build.
+	// Copy main's flake.lock so the pull request fixture resolves nixpkgs
+	// cleanly, and author a pull request flake selecting a distinct newer tool
+	// plus a derivation builder that actively probes isolation from inside the
+	// Nix build.
 	lockData, err := os.ReadFile(filepath.Join(src, "flake.lock"))
 	if err != nil {
 		t.Fatal(err)
@@ -362,13 +363,13 @@ func TestLocalPRFlakeToolAndNixBuildIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 	flakeNix := fmt.Sprintf(`{
-  description = "PR fixture selecting a newer tool than main";
+  description = "Pull request fixture selecting a newer tool than main";
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
   inputs.nixpkgs-go.url = "github:NixOS/nixpkgs/nixos-26.05";
   outputs = { nixpkgs, ... }:
     let
       pkgs = nixpkgs.legacyPackages.%q;
-      newerTool = pkgs.runCommand "pr-newer-tool-99.0" {} ''
+      newerTool = pkgs.runCommand "pull-request-newer-tool-99.0" {} ''
         mkdir -p "$out/bin"
         {
           echo "builder=$(id -un)"
@@ -380,11 +381,11 @@ func TestLocalPRFlakeToolAndNixBuildIsolation(t *testing.T) {
             fi
           done
         } > "$out/probe.txt"
-        cat > "$out/bin/pr-newer-tool" <<'EOF'
+        cat > "$out/bin/pull-request-newer-tool" <<'EOF'
 #!/bin/sh
-echo "pr-newer-tool 99.0"
+echo "pull-request-newer-tool 99.0"
 EOF
-        chmod +x "$out/bin/pr-newer-tool"
+        chmod +x "$out/bin/pull-request-newer-tool"
       '';
     in {
       packages.%q.probe = newerTool;
@@ -398,14 +399,14 @@ EOF
 		[]byte(flakeNix), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	runHost(t, checkoutDir, "git", "init", "-b", "pr")
+	runHost(t, checkoutDir, "git", "init", "-b", "feature")
 	runHost(t, checkoutDir, "git", "config", "user.name", "Fixture")
 	runHost(t, checkoutDir, "git", "config", "user.email", "fix@example.com")
 	runHost(t, checkoutDir, "git", "add", "flake.nix", "flake.lock")
-	runHost(t, checkoutDir, "git", "commit", "-m", "pr flake")
+	runHost(t, checkoutDir, "git", "commit", "-m", "pull request flake")
 
 	runner, err := Prepare(Options{
-		RunID:       "local-pr-flake",
+		RunID:       "local-pull-request-flake",
 		RunDir:      runDir,
 		CheckoutDir: checkoutDir,
 		ScratchDir:  scratchDir,
@@ -426,18 +427,22 @@ EOF
 		}
 	}
 
-	// Run the PR flake's newer tool and read the derivation build probe.
+	// Run the pull request flake's newer tool and read the derivation build
+	// probe.
 	probeCmd := "nix develop --no-update-lock-file -c sh -c " +
-		"'pr-newer-tool && " +
-		"cat \"$(dirname \"$(command -v pr-newer-tool)\")/../probe.txt\"'"
+		"'pull-request-newer-tool && " +
+		"cat \"$(dirname \"$(command -v pull-request-newer-tool)\")" +
+		"/../probe.txt\"'"
 	res, err := Run(t.Context(), runner, probeCmd)
 	if err != nil || res.ExitCode != 0 {
-		t.Fatalf("PR flake run failed: exit=%d err=%v\nstdout:\n%s\nstderr:\n%s",
-			res.ExitCode, err, res.Stdout, res.Stderr)
+		t.Fatalf(
+			"pull request flake run failed: exit=%d err=%v\nstdout:\n%s\nstderr:\n%s",
+			res.ExitCode, err, res.Stdout, res.Stderr,
+		)
 	}
 	out := string(res.Stdout)
-	if !strings.Contains(out, "pr-newer-tool 99.0") {
-		t.Errorf("PR flake newer tool did not run:\n%s", out)
+	if !strings.Contains(out, "pull-request-newer-tool 99.0") {
+		t.Errorf("pull request flake newer tool did not run:\n%s", out)
 	}
 	if strings.Contains(out, "LEAK:") ||
 		strings.Contains(out, "builder="+hostUser+"\n") {

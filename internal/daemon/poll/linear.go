@@ -1,4 +1,8 @@
-package daemon
+// This file polls Linear for open and recently updated issues across all
+// followed projects using the kept keychain key, and turns Linear's answers
+// and issue changes into rows for zk's database.
+
+package poll
 
 import (
 	"context"
@@ -14,12 +18,22 @@ import (
 // so that clocks that differ a little lose nothing.
 const overlap = time.Hour
 
+// NewLinear returns a polling loop that asks Linear through client.
+func NewLinear(client linear.Client, o Options) *Loop {
+	return newLoop(linearSide(client), o)
+}
+
 // linearSide is Linear, as a loop asks it.
-func (f Flow) linearSide() side {
+func linearSide(client linear.Client) side {
 	return side{
 		name: store.Linear, title: "Linear", interval: LinearInterval,
 		last: func(s store.State) store.Look { return s.Linear },
-		keys: projects, ask: f.askLinear,
+		keys: projects,
+		ask: func(
+			ctx context.Context, s store.Store, look, last store.Look,
+		) (got, error) {
+			return askLinear(ctx, client, s, look, last)
+		},
 	}
 }
 
@@ -34,8 +48,9 @@ func since(last store.Look) time.Time {
 
 // askLinear asks Linear about the projects that look follows, with the key that
 // zk uses. Its error is one of the database.
-func (f Flow) askLinear(
-	ctx context.Context, s store.Store, look, last store.Look,
+func askLinear(
+	ctx context.Context, client linear.Client,
+	s store.Store, look, last store.Look,
 ) (got, error) {
 	ids := projects(look.Following)
 	open, err := store.ReadOpenIssues[linear.Issue](ctx, s, ids)
@@ -49,7 +64,7 @@ func (f Flow) askLinear(
 	}
 	w := watching(look, last)
 	var broken error
-	answer, err := f.linear.Query(ctx, key, linear.Look{
+	answer, err := client.Query(ctx, key, linear.Look{
 		Projects: ids, From: w.froms(), ChangedSince: since(last), Open: open,
 		Stored: func(came []string) ([]linear.Issue, error) {
 			var stored []linear.Issue

@@ -177,8 +177,8 @@ func (c Client) changed(
 	return all, nil
 }
 
-// needsRefresh reports whether a cached open PR lacks fields required for
-// review decisions when GitHub supplied main's current pin.
+// needsRefresh reports whether a cached open pull request lacks fields
+// required for review decisions when GitHub supplied main's current pin.
 func needsRefresh(p PullRequest, main map[string]RepositoryMain) bool {
 	if main[strings.ToLower(p.Repository.NameWithOwner)].SHA == "" {
 		return false

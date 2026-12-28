@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/spacelions/zhongkui/internal/assemble"
-	assemblepr "github.com/spacelions/zhongkui/internal/assemble/pullrequest"
+	assemblepullrequest "github.com/spacelions/zhongkui/internal/assemble/pullrequest"
 	"github.com/spacelions/zhongkui/internal/github"
 	"github.com/spacelions/zhongkui/internal/linear"
 	"github.com/spacelions/zhongkui/internal/store"
@@ -35,28 +35,30 @@ func TestBuildFactsAllStates(t *testing.T) {
 	baseSnap := func() store.PullRequestSnapshot[
 		linear.Issue, github.PullRequest,
 	] {
-		var pr github.PullRequest
-		pr.Number, pr.State = 1, "OPEN"
-		pr.Title = "feat[SPA-10]: ok"
-		pr.HeadRefOID = strings.Repeat("b", 40)
-		pr.CreatedAt = t0
-		pr.IsCrossRepository = new(false)
-		pr.Repository.NameWithOwner = "o/r"
-		pr.Reviews.Nodes = []github.Review{
+		var pullRequest github.PullRequest
+		pullRequest.Number, pullRequest.State = 1, "OPEN"
+		pullRequest.Title = "feat[SPA-10]: ok"
+		pullRequest.HeadRefOID = strings.Repeat("b", 40)
+		pullRequest.CreatedAt = t0
+		pullRequest.IsCrossRepository = new(false)
+		pullRequest.Repository.NameWithOwner = "o/r"
+		pullRequest.Reviews.Nodes = []github.Review{
 			{
 				ID: "r1", State: "COMMENTED", Body: "ok", URL: "https://x/1",
-				Commit: &github.ReviewCommit{OID: pr.HeadRefOID},
+				Commit: &github.ReviewCommit{OID: pullRequest.HeadRefOID},
 			},
 			{ID: "r2", State: "APPROVED", Body: "lgtm", ViewerDidAuthor: true},
 		}
 		// Two commits: buildAttempts must inspect the last (head) commit.
 		commitsJSON := `{"nodes":[` +
 			`{"commit":{"oid":"` + strings.Repeat("0", 40) + `"}},` +
-			`{"commit":{"oid":"` + pr.HeadRefOID +
+			`{"commit":{"oid":"` + pullRequest.HeadRefOID +
 			`","statusCheckRollup":{"contexts":{"nodes":[` +
 			`{"name":"Lint","status":"COMPLETED","conclusion":"SUCCESS"},` +
 			`{"context":"legacy","state":"SUCCESS"},{}]}}}}]}`
-		if err := json.Unmarshal([]byte(commitsJSON), &pr.Commits); err != nil {
+		if err := json.Unmarshal(
+			[]byte(commitsJSON), &pullRequest.Commits,
+		); err != nil {
 			t.Fatal(err)
 		}
 		return store.PullRequestSnapshot[linear.Issue, github.PullRequest]{
@@ -69,7 +71,7 @@ func TestBuildFactsAllStates(t *testing.T) {
 				},
 				Linear: store.Look{Service: t0, Following: followed, Answered: t0},
 			},
-			PullRequest: pr, Found: true,
+			PullRequest: pullRequest, Found: true,
 			Issues: []linear.Issue{{
 				Identifier:  "SPA-10",
 				Description: "## Acceptance criteria\n- AC1: ok",
@@ -78,7 +80,9 @@ func TestBuildFactsAllStates(t *testing.T) {
 	}
 
 	// Happy path: attempts, reviews, linked issue, rules and settings.
-	facts, err := buildFacts(baseSnap(), "o/r", 1, assemblepr.DiffFact{})
+	facts, err := buildFacts(
+		baseSnap(), "o/r", 1, assemblepullrequest.DiffFact{},
+	)
 	if err != nil || !facts.Followed || !facts.GitHubLook.Current ||
 		!facts.LinearLook.Current || facts.Fork.Presence != assemble.Known ||
 		facts.Fork.Value || len(facts.CheckAttempts) != 2 ||
@@ -92,26 +96,29 @@ func TestBuildFactsAllStates(t *testing.T) {
 	// Look from an earlier daemon run is NOT current after restart.
 	restarted := baseSnap()
 	restarted.State.Service.Started = t0.Add(time.Minute)
-	facts, err = buildFacts(restarted, "o/r", 1, assemblepr.DiffFact{})
+	facts, err = buildFacts(
+		restarted, "o/r", 1, assemblepullrequest.DiffFact{},
+	)
 	if err != nil || facts.GitHubLook.Current || facts.LinearLook.Current {
 		t.Fatalf("stale service looks treated as current: %+v, %v", facts, err)
 	}
 
-	// Missing PR, legacy fork nil, empty/missing/corrupt main, stale commit.
+	// Missing pull request, legacy fork nil, empty/corrupt main, stale commit.
 	miss := baseSnap()
 	miss.Found = false
 	miss.PullRequest = github.PullRequest{}
-	facts, err = buildFacts(miss, "o/r", 2, assemblepr.DiffFact{})
+	facts, err = buildFacts(miss, "o/r", 2, assemblepullrequest.DiffFact{})
 	if err != nil || !facts.Removed || facts.Repository != "o/r" {
-		t.Fatalf("missing PR = %+v, %v", facts, err)
+		t.Fatalf("missing pull request = %+v, %v", facts, err)
 	}
 
 	legacy := baseSnap()
 	legacy.PullRequest.IsCrossRepository = nil
 	legacy.PullRequest.Commits.Nodes = nil
 	legacy.State.GitHub.Main = nil
-	facts, err = buildFacts(legacy, "o/r", 1, assemblepr.DiffFact{})
-	if err != nil || !assemblepr.IsLegacy(facts) || facts.CheckAttempts != nil {
+	facts, err = buildFacts(legacy, "o/r", 1, assemblepullrequest.DiffFact{})
+	if err != nil || !assemblepullrequest.IsLegacy(facts) ||
+		facts.CheckAttempts != nil {
 		t.Fatalf("legacy = %+v, %v", facts, err)
 	}
 
@@ -119,7 +126,9 @@ func TestBuildFactsAllStates(t *testing.T) {
 	emptyMain.State.GitHub.Main = map[string]json.RawMessage{
 		"o/r": json.RawMessage(`{}`),
 	}
-	facts, err = buildFacts(emptyMain, "o/r", 1, assemblepr.DiffFact{})
+	facts, err = buildFacts(
+		emptyMain, "o/r", 1, assemblepullrequest.DiffFact{},
+	)
 	if err != nil || facts.MainSHA != "" {
 		t.Fatalf("empty main = %+v, %v", facts, err)
 	}
@@ -129,7 +138,7 @@ func TestBuildFactsAllStates(t *testing.T) {
 		"o/r": json.RawMessage(`"bad"`),
 	}
 	if _, err := buildFacts(
-		corruptMain, "o/r", 1, assemblepr.DiffFact{},
+		corruptMain, "o/r", 1, assemblepullrequest.DiffFact{},
 	); err == nil {
 		t.Error("expected error on corrupt stored main JSON")
 	}
@@ -137,7 +146,9 @@ func TestBuildFactsAllStates(t *testing.T) {
 	staleCommit := baseSnap()
 	nodes := staleCommit.PullRequest.Commits.Nodes
 	nodes[len(nodes)-1].Commit.OID = strings.Repeat("c", 40)
-	facts, err = buildFacts(staleCommit, "o/r", 1, assemblepr.DiffFact{})
+	facts, err = buildFacts(
+		staleCommit, "o/r", 1, assemblepullrequest.DiffFact{},
+	)
 	if err != nil || facts.CheckAttempts != nil {
 		t.Fatalf("stale commit checks = %+v, %v", facts.CheckAttempts, err)
 	}
@@ -190,7 +201,7 @@ func TestBuildFactsSettingsRulesAndIssues(t *testing.T) {
 				Repository: github.Repository{NameWithOwner: "o/r"},
 			},
 		}
-		facts, err := buildFacts(snap, "o/r", 1, assemblepr.DiffFact{})
+		facts, err := buildFacts(snap, "o/r", 1, assemblepullrequest.DiffFact{})
 		if err != nil || facts.Settings.Presence != tc.wantSet ||
 			facts.Rules != tc.wantRule || facts.RulesTruncated != tc.wantCut {
 			t.Errorf("%s: got %+v, %v", tc.name, facts, err)
@@ -281,8 +292,8 @@ func setupBareRemote(
 		runGit(src, "commit", "-q", "-m", branch)
 		return runGit(src, "rev-parse", "HEAD")
 	}
-	head1 = commitBranch("pr1", "a.go", "package a // one\n")
-	head2 = commitBranch("pr2", "b.go", "package a // os/exec\n")
+	head1 = commitBranch("branch1", "a.go", "package a // one\n")
+	head2 = commitBranch("branch2", "b.go", "package a // os/exec\n")
 	runGit(src, "checkout", "-q", "main")
 	runGit(work, "clone", "-q", "--bare", src, bare)
 
@@ -315,21 +326,26 @@ func setupBareRemote(
 
 func TestDiffCacheLookupAcquireAndBackoff(t *testing.T) {
 	mainSHA, head1, _, callsPath, _ := setupBareRemote(t)
-	cache := newDiffCache(filepath.Join(t.TempDir(), "repos"))
+	cache := newDiffCache(filepath.Join(t.TempDir(), "repositories"))
 	now := time.Now().UTC().Round(0)
 
 	// Missing SHAs never hit cache.
-	if got := cache.lookup(now, diffTarget{prKey: "o/r#1", repo: "o/r"}); got.
-		Presence != assemble.Absent {
+	if got := cache.lookup(now, diffTarget{
+		pullRequestKey: "o/r#1", repo: "o/r",
+	}); got.Presence != assemble.Absent {
 		t.Fatalf("empty SHA lookup = %+v", got)
 	}
 
-	// Acquire succeeds and caches by (repo, mainSHA, headSHA).
-	t1 := diffTarget{prKey: "o/r#1", repo: "O/R", mainSHA: mainSHA, headSHA: head1}
+	// Acquire succeeds against o/r and lookup matches case-insensitively on O/R.
+	t1 := diffTarget{
+		pullRequestKey: "o/r#1", repo: "o/r", mainSHA: mainSHA, headSHA: head1,
+	}
 	if err := cache.acquire(t.Context(), t1); err != nil {
 		t.Fatal(err)
 	}
-	got := cache.lookup(now, t1)
+	t1Upper := t1
+	t1Upper.repo = "O/R"
+	got := cache.lookup(now, t1Upper)
 	if got.Presence != assemble.Known || got.MainSHA != mainSHA ||
 		got.HeadSHA != head1 || !slices.Equal(got.ChangedFiles, []string{"a.go"}) {
 		t.Fatalf("cached lookup = %+v", got)
@@ -338,7 +354,7 @@ func TestDiffCacheLookupAcquireAndBackoff(t *testing.T) {
 	// Genuine fetch error records 5-minute backoff with MainSHA and HeadSHA.
 	badHead := strings.Repeat("f", 40)
 	tBad := diffTarget{
-		prKey: "o/r#2", repo: "o/r", mainSHA: mainSHA, headSHA: badHead,
+		pullRequestKey: "o/r#2", repo: "o/r", mainSHA: mainSHA, headSHA: badHead,
 	}
 	if err := cache.acquire(t.Context(), tBad); err == nil {
 		t.Fatal("expected fetch error for nonexistent commit")
@@ -359,7 +375,7 @@ func TestDiffCacheLookupAcquireAndBackoff(t *testing.T) {
 	canceled, cancel := context.WithCancel(t.Context())
 	cancel()
 	t3 := diffTarget{
-		prKey: "o/r#3", repo: "o/r", mainSHA: mainSHA, headSHA: badHead,
+		pullRequestKey: "o/r#3", repo: "o/r", mainSHA: mainSHA, headSHA: badHead,
 	}
 	if err := cache.acquire(canceled, t3); err == nil {
 		t.Fatal("expected error on canceled context")

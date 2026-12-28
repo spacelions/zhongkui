@@ -15,7 +15,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	assemblepr "github.com/spacelions/zhongkui/internal/assemble/pullrequest"
+	assemblepullrequest "github.com/spacelions/zhongkui/internal/assemble/pullrequest"
 	"github.com/spacelions/zhongkui/internal/github"
 	"github.com/spacelions/zhongkui/internal/store"
 	"github.com/spacelions/zhongkui/internal/workflow"
@@ -69,30 +69,30 @@ func execSQL(t *testing.T, home string, statements ...string) {
 	}
 }
 
-func makePR(
+func makePullRequest(
 	t *testing.T, number int, title, headSHA string,
 	created time.Time, fork bool,
 ) github.PullRequest {
 	t.Helper()
-	var pr github.PullRequest
-	pr.ID = "P" + string(rune('0'+number))
-	pr.Number, pr.Title, pr.State = number, title, "OPEN"
-	pr.HeadRefOID, pr.CreatedAt = headSHA, created
-	pr.IsCrossRepository = new(fork)
-	pr.Repository.NameWithOwner = "o/r"
+	var p github.PullRequest
+	p.ID = "P" + string(rune('0'+number))
+	p.Number, p.Title, p.State = number, title, "OPEN"
+	p.HeadRefOID, p.CreatedAt = headSHA, created
+	p.IsCrossRepository = new(fork)
+	p.Repository.NameWithOwner = "o/r"
 	commitsJSON := `{"nodes":[{"commit":{"oid":"` + headSHA +
 		`","statusCheckRollup":{"contexts":{"nodes":[` +
 		`{"name":"Lint","status":"COMPLETED","conclusion":"SUCCESS",` +
 		`"completedAt":"` + created.Format(time.RFC3339) + `","databaseId":1,` +
 		`"checkSuite":{"app":{"databaseId":15}}}]}}}}]}`
-	if err := json.Unmarshal([]byte(commitsJSON), &pr.Commits); err != nil {
+	if err := json.Unmarshal([]byte(commitsJSON), &p.Commits); err != nil {
 		t.Fatal(err)
 	}
-	return pr
+	return p
 }
 
 func seedRepo(
-	t *testing.T, s store.Store, mainSHA string, prs ...github.PullRequest,
+	t *testing.T, s store.Store, mainSHA string, pulls ...github.PullRequest,
 ) {
 	t.Helper()
 	ctx := t.Context()
@@ -108,8 +108,8 @@ func seedRepo(
 	if err != nil {
 		t.Fatal(err)
 	}
-	rows := make([]store.PullRequest, 0, len(prs))
-	for _, p := range prs {
+	rows := make([]store.PullRequest, 0, len(pulls))
+	for _, p := range pulls {
 		rows = append(rows, store.PullRequest{
 			Repository: p.Repository.NameWithOwner, Number: p.Number, Answer: p,
 		})
@@ -142,21 +142,21 @@ func TestWorkerOldestFirstAndStableWaitSince(t *testing.T) {
 	s := openTestStore(t, home)
 	t1 := time.Date(2026, 12, 27, 9, 0, 0, 0, time.UTC)
 	t2 := t1.Add(time.Hour)
-	// Insert PR #2 (newer) and PR #1 (older) plus a legacy row without fork.
-	prOld := makePR(t, 1, "feat[SPA-0]: older", head1, t1, false)
-	prNew := makePR(t, 2, "feat[SPA-0]: newer", head2, t2, false)
+	// Insert #2 (newer) and #1 (older) plus a legacy row without fork.
+	older := makePullRequest(t, 1, "feat[SPA-0]: older", head1, t1, false)
+	newer := makePullRequest(t, 2, "feat[SPA-0]: newer", head2, t2, false)
 	legacy := github.PullRequest{
 		ID: "P3", Number: 3, Title: "feat[SPA-0]: legacy", State: "OPEN",
 		Repository: github.Repository{NameWithOwner: "o/r"},
 	}
-	seedRepo(t, s, mainSHA, prNew, prOld, legacy)
-	// Record a fetch failure for a closed PR #99 so pruneFailures runs.
+	seedRepo(t, s, mainSHA, newer, older, legacy)
+	// Record a fetch failure for closed #99 so failure pruning runs.
 	var logBuf bytes.Buffer
 	wake := make(chan struct{}, 1)
 	w := NewWorker(s, home, slog.New(slog.NewTextHandler(&logBuf, nil)), wake)
 	w.diffs.failures["o/r#99"] = diffFailure{mainSHA: mainSHA, headSHA: head1}
 
-	// First sweep visits PR #1 before PR #2 and drops legacy PR #3.
+	// First sweep visits #1 before #2 and drops legacy #3.
 	if _, err := w.sweep(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -176,7 +176,8 @@ func TestWorkerOldestFirstAndStableWaitSince(t *testing.T) {
 		len(st1.Reviews["o/r#2"].WaitSince) != 2 {
 		t.Fatalf("decisions = %+v", st1.Reviews)
 	}
-	since1 := st1.Reviews["o/r#1"].WaitSince[assemblepr.StepReview]
+	step := assemblepullrequest.StepReview
+	since1 := st1.Reviews["o/r#1"].WaitSince[step]
 	if since1.IsZero() {
 		t.Fatal("missing WaitSince on first sweep")
 	}
@@ -186,51 +187,79 @@ func TestWorkerOldestFirstAndStableWaitSince(t *testing.T) {
 		t.Fatal(err)
 	}
 	st2, err := store.ReadState(t.Context(), s)
-	if err != nil ||
-		!st2.Reviews["o/r#1"].WaitSince[assemblepr.StepReview].Equal(since1) {
+	if err != nil || !st2.Reviews["o/r#1"].WaitSince[step].Equal(since1) {
 		t.Fatalf("WaitSince changed: %+v vs %v", st2.Reviews["o/r#1"], since1)
 	}
 }
 
 func TestWorkerPreemptAndRereadDuringFetch(t *testing.T) {
+	// Part 1: update #1 in SQLite WHILE fake git holds head1 fetch (without
+	// sending a wake), proving a single sweep re-reads #1 instead of keeping
+	// its pre-fetch snapshot.
+	t1 := time.Date(2026, 12, 27, 9, 0, 0, 0, time.UTC)
+	ready := filepath.Join(t.TempDir(), "ready")
+	release := filepath.Join(t.TempDir(), "release")
+	mainSHA, head1, head2, _, hookPath := setupBareRemote(t)
+	hook := `case "$*" in *"+` + head1 + `:"*) : > "` + ready + `"; ` +
+		`while [ ! -f "` + release + `" ]; do :; done ;; esac` + "\n"
+	if err := os.WriteFile(hookPath, []byte(hook), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	home := t.TempDir()
 	s := openTestStore(t, home)
-	mainSHA, head1, head2, _, _ := setupBareRemote(t)
-	t1 := time.Date(2026, 12, 27, 9, 0, 0, 0, time.UTC)
-	pr1 := makePR(t, 1, "feat[SPA-0]: one", head1, t1, false)
-	pr2 := makePR(t, 2, "feat[SPA-0]: two", head2, t1.Add(time.Minute), false)
-	seedRepo(t, s, mainSHA, pr1, pr2)
+	first := makePullRequest(t, 1, "feat[SPA-0]: one", head1, t1, false)
+	second := makePullRequest(
+		t, 2, "feat[SPA-0]: two", head2, t1.Add(time.Minute), false,
+	)
+	seedRepo(t, s, mainSHA, first, second)
 
-	// Run Worker.Run under -race; when wake arrives while sweeping, verify the
-	// worker re-sweeps without losing the signal.
+	updated := makePullRequest(t, 1, "feat[SPA-0]: one", head2, t1, false)
+	updateErr := make(chan error, 1)
+	go func() {
+		for {
+			if _, err := os.Stat(ready); err == nil {
+				cur, err := store.ReadState(t.Context(), s)
+				if err == nil {
+					err = s.KeepLook(t.Context(), store.GitHub, store.Look{
+						Service:   cur.Service.Started,
+						Following: cur.Following,
+						Answered:  time.Now().UTC().Round(0),
+						Main:      cur.GitHub.Main,
+					}, store.PullRequestAnswer([]store.PullRequest{{
+						Repository: "o/r", Number: 1, Answer: updated,
+					}}))
+				}
+				updateErr <- err
+				_ = os.WriteFile(release, []byte("go"), 0o600)
+				return
+			}
+			<-time.After(5 * time.Millisecond)
+		}
+	}()
+
 	wake := make(chan struct{}, 1)
 	var logBuf bytes.Buffer
 	w := NewWorker(s, home, slog.New(slog.NewTextHandler(&logBuf, nil)), wake)
+	if _, err := w.sweep(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-updateErr; err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.ReadState(t.Context(), s)
+	if err != nil || st.Reviews["o/r#1"].HeadSHA != head2 ||
+		st.Reviews["o/r#2"].HeadSHA != head2 {
+		t.Fatalf("expected immediate re-read to head2, got %+v, %v",
+			st.Reviews, err)
+	}
 
+	// Part 2: run Worker.Run under -race with coalesced wake signals.
+	_ = os.Remove(hookPath)
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() { done <- w.Run(ctx) }()
 
-	waitFor := func(check func(store.State) bool) {
-		t.Helper()
-		deadline := time.Now().Add(10 * time.Second)
-		for time.Now().Before(deadline) {
-			st, err := store.ReadState(t.Context(), s)
-			if err == nil && check(st) {
-				return
-			}
-			<-time.After(10 * time.Millisecond)
-		}
-		t.Fatal("timed out waiting for worker state")
-	}
-
-	waitFor(func(st store.State) bool {
-		return st.Reviews["o/r#1"].HeadSHA == head1 &&
-			st.Reviews["o/r#2"].HeadSHA == head2
-	})
-
-	// Update PR #1 to head2 and send coalesced wakes while worker is active.
-	updated := makePR(t, 1, "feat[SPA-0]: one", head2, t1, false)
+	reverted := makePullRequest(t, 1, "feat[SPA-0]: one", head1, t1, false)
 	curState, err := store.ReadState(t.Context(), s)
 	if err != nil {
 		t.Fatal(err)
@@ -241,7 +270,7 @@ func TestWorkerPreemptAndRereadDuringFetch(t *testing.T) {
 		Answered:  time.Now().UTC().Round(0),
 		Main:      curState.GitHub.Main,
 	}, store.PullRequestAnswer([]store.PullRequest{{
-		Repository: "o/r", Number: 1, Answer: updated,
+		Repository: "o/r", Number: 1, Answer: reverted,
 	}}))
 	if err != nil {
 		t.Fatal(err)
@@ -252,9 +281,19 @@ func TestWorkerPreemptAndRereadDuringFetch(t *testing.T) {
 		default:
 		}
 	}
-	waitFor(func(st store.State) bool {
-		return st.Reviews["o/r#1"].HeadSHA == head2
-	})
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		cur, err := store.ReadState(t.Context(), s)
+		if err == nil && cur.Reviews["o/r#1"].HeadSHA == head1 {
+			break
+		}
+		<-time.After(10 * time.Millisecond)
+	}
+	cur, err := store.ReadState(t.Context(), s)
+	if err != nil || cur.Reviews["o/r#1"].HeadSHA != head1 {
+		t.Fatalf("Run did not pick up coalesced wake: %+v, %v",
+			cur.Reviews, err)
+	}
 	cancel()
 	if err := <-done; err != nil {
 		t.Fatalf("Run returned %v", err)
@@ -273,9 +312,11 @@ func TestWorkerEarlyBreakOnWakeAfterFetch(t *testing.T) {
 	}
 	home := t.TempDir()
 	s := openTestStore(t, home)
-	pr1 := makePR(t, 1, "feat[SPA-0]: one", head1, t1, false)
-	pr2 := makePR(t, 2, "feat[SPA-0]: two", head2, t1.Add(time.Minute), false)
-	seedRepo(t, s, mainSHA, pr1, pr2)
+	first := makePullRequest(t, 1, "feat[SPA-0]: one", head1, t1, false)
+	second := makePullRequest(
+		t, 2, "feat[SPA-0]: two", head2, t1.Add(time.Minute), false,
+	)
+	seedRepo(t, s, mainSHA, first, second)
 
 	wake := make(chan struct{}, 1)
 	var logBuf bytes.Buffer
@@ -297,7 +338,7 @@ func TestWorkerEarlyBreakOnWakeAfterFetch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Early break stopped after PR #1 fetched while wake was pending.
+	// Early break stopped after #1 fetched while wake was pending.
 	if st.Reviews["o/r#1"].HeadSHA != head1 || st.Reviews["o/r#2"].HasInput {
 		t.Fatalf("expected early break after #1, got %+v", st.Reviews)
 	}
@@ -309,11 +350,11 @@ func TestWorkerBackoffRetryWithSynctest(t *testing.T) {
 	home := t.TempDir()
 	s := openTestStore(t, home)
 	t1 := time.Date(2026, 12, 27, 9, 0, 0, 0, time.UTC)
-	prBad := makePR(t, 1, "feat[SPA-0]: bad commit", badHead, t1, false)
-	prGood := makePR(
+	badPull := makePullRequest(t, 1, "feat[SPA-0]: bad commit", badHead, t1, false)
+	goodPull := makePullRequest(
 		t, 2, "feat[SPA-0]: good sibling", head1, t1.Add(time.Minute), false,
 	)
-	seedRepo(t, s, mainSHA, prBad, prGood)
+	seedRepo(t, s, mainSHA, badPull, goodPull)
 
 	// Verify 5-minute backoff for #1 does not block sibling #2.
 	wake := make(chan struct{}, 1)
@@ -388,7 +429,7 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 	canceled, cancel := context.WithCancel(t.Context())
 	cancel()
 	if err := w.fetchDiff(canceled, diffTarget{
-		prKey: "o/r#1", repo: "o/r",
+		pullRequestKey: "o/r#1", repo: "o/r",
 		mainSHA: strings.Repeat("a", 40), headSHA: strings.Repeat("b", 40),
 	}); !errors.Is(err, context.Canceled) {
 		t.Errorf("canceled fetchDiff = %v", err)
@@ -398,7 +439,7 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 		t.Errorf("Run on canceled ctx = %v", err)
 	}
 
-	// Canceled context during fetchDiff inside examinePR returns ctx error.
+	// Canceled context during fetchDiff inside examinePullRequest returns ctx err.
 	readyCancel := filepath.Join(t.TempDir(), "ready_cancel")
 	mainC, headC, _, _, hookC := setupBareRemote(t)
 	cancelHook := `case "$*" in *"+` + headC + `:"*) : > "` + readyCancel +
@@ -408,8 +449,10 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 	}
 	homeC := t.TempDir()
 	sC := openTestStore(t, homeC)
-	prHang := makePR(t, 1, "feat[SPA-0]: hang", headC, time.Now(), false)
-	seedRepo(t, sC, mainC, prHang)
+	hangingPull := makePullRequest(
+		t, 1, "feat[SPA-0]: hang", headC, time.Now(), false,
+	)
+	seedRepo(t, sC, mainC, hangingPull)
 	wC := NewWorker(sC, homeC, slog.New(slog.NewTextHandler(&logBuf, nil)), wake)
 	cctx, ccancel := context.WithCancel(t.Context())
 	go func() {
@@ -421,18 +464,18 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 			<-time.After(5 * time.Millisecond)
 		}
 	}()
-	if _, err := wC.examinePR(
+	if _, err := wC.examinePullRequest(
 		cctx, "o/r", 1, store.ReviewDecision{},
 	); !errors.Is(err, context.Canceled) {
-		t.Errorf("canceled examinePR = %v", err)
+		t.Errorf("canceled examinePullRequest = %v", err)
 	}
 
 	// Corrupt main metadata propagates error from Run.
 	mainSHA := strings.Repeat("a", 40)
-	pr := makePR(
+	linkedPull := makePullRequest(
 		t, 1, "feat[SPA-10]: linked", strings.Repeat("b", 40), time.Now(), false,
 	)
-	seedRepo(t, s, mainSHA, pr)
+	seedRepo(t, s, mainSHA, linkedPull)
 	execSQL(t, home,
 		`update state set value = `+
 			`json_set(value, '$.main', json('{"o/r":"bad"}')) `+
@@ -454,12 +497,12 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 		t.Error("expected ReadList error")
 	}
 
-	// Snapshot read failure inside examinePR (dropped pull_requests table).
+	// Snapshot read failure inside examinePullRequest (dropped pull_requests).
 	home3 := t.TempDir()
 	s3 := openTestStore(t, home3)
 	execSQL(t, home3, `drop table pull_requests`)
 	w3 := NewWorker(s3, home3, slog.New(slog.NewTextHandler(&logBuf, nil)), wake)
-	if _, err := w3.examinePR(
+	if _, err := w3.examinePullRequest(
 		t.Context(), "o/r", 1, store.ReviewDecision{},
 	); err == nil {
 		t.Error("expected snapshot error")
@@ -477,15 +520,13 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 	}
 	now := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
 	d1, d2 := now.Add(time.Minute), now.Add(2*time.Minute)
-	if got := workerDue(now, assemblepr.Decision{
+	if got := workerDue(now, assemblepullrequest.Decision{
 		HasInput: true,
-		Actions: []workflow.Action{
-			{Due: d2}, {Due: d1},
-		},
+		Actions:  []workflow.Action{{Due: d2}, {Due: d1}},
 	}); !got.Equal(d1) {
 		t.Errorf("workerDue = %v, want %v", got, d1)
 	}
-	if got := workerDue(now, assemblepr.Decision{
+	if got := workerDue(now, assemblepullrequest.Decision{
 		HasInput: false, Actions: []workflow.Action{{Due: d1}},
 	}); !got.IsZero() {
 		t.Errorf("workerDue without input = %v", got)
@@ -499,20 +540,20 @@ func testDecisionWaitSince(t *testing.T, now time.Time) {
 	earlier := now.Add(-time.Hour)
 	// Skipped produces nil WaitSince.
 	sk := toStoredDecision(
-		now, assemblepr.Decision{Skipped: true}, store.ReviewDecision{},
+		now, assemblepullrequest.Decision{Skipped: true}, store.ReviewDecision{},
 	)
 	if sk.WaitSince != nil {
 		t.Errorf("skipped WaitSince = %v", sk.WaitSince)
 	}
 	// Pre-step empty WaitReason -> nil; ActionAsk vs ActionWait preservation.
 	emptyPre := toStoredDecision(
-		now, assemblepr.Decision{}, store.ReviewDecision{},
+		now, assemblepullrequest.Decision{}, store.ReviewDecision{},
 	)
 	if emptyPre.WaitSince != nil || preStepKind(nil) != "" {
 		t.Errorf("empty pre-step = %+v", emptyPre)
 	}
-	askDec := assemblepr.Decision{
-		Input:      assemblepr.Input{Head: "h1"},
+	askDec := assemblepullrequest.Decision{
+		Input:      assemblepullrequest.Input{Head: "h1"},
 		WaitReason: "missing criteria",
 		Actions:    []workflow.Action{{Kind: workflow.ActionAsk, Step: "review"}},
 	}
@@ -521,8 +562,8 @@ func testDecisionWaitSince(t *testing.T, now time.Time) {
 	if !againAsk.WaitSince[""].Equal(earlier) {
 		t.Errorf("pre-step WaitSince not preserved: %+v", againAsk.WaitSince)
 	}
-	waitDec := assemblepr.Decision{
-		Input:      assemblepr.Input{Head: "h1"},
+	waitDec := assemblepullrequest.Decision{
+		Input:      assemblepullrequest.Input{Head: "h1"},
 		WaitReason: "waiting for check",
 		Actions:    []workflow.Action{{Kind: workflow.ActionWait, Step: "review"}},
 	}
@@ -532,15 +573,18 @@ func testDecisionWaitSince(t *testing.T, now time.Time) {
 		t.Errorf("pre-step wait WaitSince not preserved: %+v", againWait.WaitSince)
 	}
 	// Step-level: ActionDone only -> nil WaitSince.
-	doneDec := assemblepr.Decision{
-		Input: assemblepr.Input{Head: "h1"}, HasInput: true,
-		Path: assemblepr.ScopeFull,
-		Rounds: assemblepr.RoundPlan{
-			NextRound: map[string]int{assemblepr.StepReview: 2},
+	doneDec := assemblepullrequest.Decision{
+		Input: assemblepullrequest.Input{Head: "h1"}, HasInput: true,
+		Path: assemblepullrequest.ScopeFull,
+		Rounds: assemblepullrequest.RoundPlan{
+			NextRound: map[string]int{assemblepullrequest.StepReview: 2},
 		},
 		Actions: []workflow.Action{
-			{Kind: workflow.ActionDone, Step: assemblepr.StepReview},
-			{Kind: workflow.ActionWait, Step: assemblepr.StepSecurityReview},
+			{Kind: workflow.ActionDone, Step: assemblepullrequest.StepReview},
+			{
+				Kind: workflow.ActionWait,
+				Step: assemblepullrequest.StepSecurityReview,
+			},
 		},
 	}
 	storedDone := toStoredDecision(now, doneDec, store.ReviewDecision{})

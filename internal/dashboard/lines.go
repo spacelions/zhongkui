@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/spacelions/zhongkui/internal/assemble/issue"
-	assemblepr "github.com/spacelions/zhongkui/internal/assemble/pullrequest"
+	assemblepullrequest "github.com/spacelions/zhongkui/internal/assemble/pullrequest"
 	"github.com/spacelions/zhongkui/internal/linear"
 	"github.com/spacelions/zhongkui/internal/store"
 	"github.com/spacelions/zhongkui/internal/workflow"
@@ -41,8 +41,8 @@ type ReviewLine struct {
 }
 
 // projectReviewLines projects current display lines for open pull requests
-// from stored review decisions, hiding stale lines immediately when a PR head
-// or unambiguously resolved criteria have changed.
+// from stored review decisions, hiding stale lines immediately when a pull
+// request head or unambiguously resolved criteria have changed.
 func projectReviewLines(
 	now time.Time,
 	reviews map[string]store.ReviewDecision,
@@ -54,13 +54,13 @@ func projectReviewLines(
 	}
 	issuesByID := indexIssues(issues)
 	var out map[string][]ReviewLine
-	for _, pr := range pullRequests {
-		key := pr.Key()
+	for _, pullRequest := range pullRequests {
+		key := pullRequest.Key()
 		dec, ok := reviews[key]
 		if !ok {
 			continue
 		}
-		lines := projectPRLines(now, dec, pr, issuesByID)
+		lines := projectPullRequestLines(now, dec, pullRequest, issuesByID)
 		if len(lines) == 0 {
 			continue
 		}
@@ -81,20 +81,21 @@ func indexIssues(issues []linear.Issue) map[string][]linear.Issue {
 	return byID
 }
 
-func projectPRLines(
+func projectPullRequestLines(
 	now time.Time,
 	dec store.ReviewDecision,
-	pr PullRequest,
+	pullRequest PullRequest,
 	issuesByID map[string][]linear.Issue,
 ) []ReviewLine {
 	if dec.Skipped {
 		return nil
 	}
-	if dec.HeadSHA != "" && pr.HeadRefOID != "" && dec.HeadSHA != pr.HeadRefOID {
+	if dec.HeadSHA != "" && pullRequest.HeadRefOID != "" &&
+		dec.HeadSHA != pullRequest.HeadRefOID {
 		return nil
 	}
 	if dec.HasInput {
-		if criteria, ok := currentCriteria(pr.Title, issuesByID); ok &&
+		if criteria, ok := currentCriteria(pullRequest.Title, issuesByID); ok &&
 			dec.Criteria != criteria {
 			return nil
 		}
@@ -108,11 +109,11 @@ func projectPRLines(
 func currentCriteria(
 	title string, issuesByID map[string][]linear.Issue,
 ) (string, bool) {
-	ref := assemblepr.ExtractIssueID(title)
+	ref := assemblepullrequest.ExtractIssueID(title)
 	switch ref.Kind {
-	case assemblepr.IssueNone, assemblepr.IssueSkip:
+	case assemblepullrequest.IssueNone, assemblepullrequest.IssueSkip:
 		return "", true
-	case assemblepr.IssueFound:
+	case assemblepullrequest.IssueFound:
 	}
 	matched := issuesByID[strings.ToUpper(ref.Identifier)]
 	if len(matched) != 1 {
@@ -130,13 +131,15 @@ func preStepLines(now time.Time, dec store.ReviewDecision) []ReviewLine {
 		return nil
 	}
 	status := LineWaiting
-	if hasAskAction(dec.Actions) || (!dec.HasInput && dec.WaitDue.IsZero()) {
+	if hasAskAction(dec.Actions) ||
+		(!dec.HasInput && dec.WaitDue.IsZero() &&
+			!strings.HasPrefix(dec.WaitReason, "waiting for ")) {
 		status = LineBlocked
 	}
 	return []ReviewLine{{
 		HeadSHA:  dec.HeadSHA,
 		Criteria: dec.Criteria,
-		Role:     assemblepr.StepReview,
+		Role:     assemblepullrequest.StepReview,
 		Vendor:   dec.Vendor,
 		Status:   status,
 		Reason:   dec.WaitReason,
@@ -152,18 +155,19 @@ func roleLines(now time.Time, dec store.ReviewDecision) []ReviewLine {
 	}
 	var lines []ReviewLine
 	for _, role := range []string{
-		assemblepr.StepReview, assemblepr.StepSecurityReview,
+		assemblepullrequest.StepReview,
+		assemblepullrequest.StepSecurityReview,
 	} {
 		act := actionByStep[role]
 		if act.Kind == "" || act.Kind == string(workflow.ActionDone) {
 			continue
 		}
-		if role == assemblepr.StepSecurityReview &&
+		if role == assemblepullrequest.StepSecurityReview &&
 			act.Kind == string(workflow.ActionWait) {
 			continue
 		}
 		round := dec.PrimaryRound
-		if role == assemblepr.StepSecurityReview {
+		if role == assemblepullrequest.StepSecurityReview {
 			round = dec.SecurityRound
 		}
 		status, reason := LineWaiting, act.Reason

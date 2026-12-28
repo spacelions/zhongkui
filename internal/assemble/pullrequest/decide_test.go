@@ -154,14 +154,14 @@ func TestDecideWorkflowEndToEnd(t *testing.T) {
 		dec.Actions[1].Step != StepReview ||
 		dec.Actions[2].Kind != workflow.ActionStart ||
 		dec.Actions[2].Step != StepSecurityReview {
-		t.Fatalf("auth PR = %+v", dec)
+		t.Fatalf("auth pull request = %+v", dec)
 	}
 
-	docsPR := f
-	docsPR.Diff.ChangedFiles = []string{"README.md"}
-	if d := Decide(now, docsPR); !d.Skipped ||
+	docsPull := f
+	docsPull.Diff.ChangedFiles = []string{"README.md"}
+	if d := Decide(now, docsPull); !d.Skipped ||
 		d.Path != ScopeSkip || d.Actions[0].Kind != workflow.ActionDone {
-		t.Fatalf("docs PR = %+v, want Skipped", d)
+		t.Fatalf("docs pull request = %+v, want Skipped", d)
 	}
 
 	ciFail := f
@@ -214,28 +214,28 @@ func TestDecideWorkflowEndToEnd(t *testing.T) {
 	if d := Decide(now, merged); !d.Ended || len(d.Actions) != 1 ||
 		d.Actions[0].Kind != workflow.ActionStop ||
 		d.Actions[0].Reason != "pull request is merged" {
-		t.Fatalf("merged PR = %+v", d)
+		t.Fatalf("merged pull request = %+v", d)
 	}
 
-	reconcilePR := f
-	reconcilePR.Diff.ChangedFiles = []string{"internal/plain/a.go"}
-	reconcilePR.Runs = []ReviewRun{{
+	reconcilePull := f
+	reconcilePull.Diff.ChangedFiles = []string{"internal/plain/a.go"}
+	reconcilePull.Runs = []ReviewRun{{
 		ID: "post-1", Role: StepReview, Round: 1, Input: dec.Input,
 		State: ReviewPosting, Marker: "mk1",
 		SecuritySignal: SignalYes, SecurityReason: "sensitive",
 	}}
-	reconcilePR.Reviews = []SubmittedReview{{
+	reconcilePull.Reviews = []SubmittedReview{{
 		ID: "gh1", ViewerDidAuthor: true, State: "COMMENTED",
 		CommitOID: f.HeadSHA, URL: "https://gh/1",
 		Body: "**Round 1 review (Gemini)**\n" +
 			form.ReceiptMarkerPrefix + "mk1 -->",
 	}}
-	if d := Decide(now, reconcilePR); d.Actions[1].Kind != workflow.ActionDone ||
+	if d := Decide(now, reconcilePull); d.Actions[1].Kind != workflow.ActionDone ||
 		d.Actions[2].Kind != workflow.ActionStart {
 		t.Fatalf("reconciled posting = %+v", d)
 	}
 
-	forgedReceipt := reconcilePR
+	forgedReceipt := reconcilePull
 	forgedReceipt.Reviews = []SubmittedReview{{
 		ID: "gh-other", ViewerDidAuthor: false, State: "COMMENTED",
 		CommitOID: f.HeadSHA, URL: "https://gh/other",
@@ -249,7 +249,7 @@ func TestDecideWorkflowEndToEnd(t *testing.T) {
 		t.Fatalf("non-author receipt must not reconcile = %+v", d)
 	}
 
-	pendingReceipt := reconcilePR
+	pendingReceipt := reconcilePull
 	pendingReceipt.Reviews = []SubmittedReview{{
 		ID: "gh-pending", ViewerDidAuthor: true, State: "PENDING",
 		CommitOID: f.HeadSHA, URL: "https://gh/pending",
@@ -275,20 +275,20 @@ func TestDecideWorkflowEndToEnd(t *testing.T) {
 		t.Fatalf("PENDING manual review must be ignored = %+v", d)
 	}
 
-	askPR := f
-	askPR.Issue.Description = "no criteria"
-	if d := Decide(now, askPR); d.Actions[0].Kind != workflow.ActionAsk {
-		t.Fatalf("ask PR = %+v, want ActionAsk", d)
+	askPull := f
+	askPull.Issue.Description = "no criteria"
+	if d := Decide(now, askPull); d.Actions[0].Kind != workflow.ActionAsk {
+		t.Fatalf("ask pull request = %+v, want ActionAsk", d)
 	}
-	forkPR := f
-	forkPR.Fork.Value = true
-	if d := Decide(now, forkPR); d.Actions[0].Kind != workflow.ActionWait {
-		t.Fatalf("fork PR = %+v, want ActionWait", d)
+	forkPull := f
+	forkPull.Fork.Value = true
+	if d := Decide(now, forkPull); d.Actions[0].Kind != workflow.ActionWait {
+		t.Fatalf("fork pull request = %+v, want ActionWait", d)
 	}
-	legacyPR := f
-	legacyPR.Legacy = true
-	if d := Decide(now, legacyPR); !d.Legacy || len(d.Actions) != 0 {
-		t.Fatalf("legacy PR = %+v, want Legacy with no actions", d)
+	legacyPull := f
+	legacyPull.Legacy = true
+	if d := Decide(now, legacyPull); !d.Legacy || len(d.Actions) != 0 {
+		t.Fatalf("legacy pull request = %+v, want Legacy with no actions", d)
 	}
 }
 
