@@ -117,51 +117,54 @@ func ReadState(ctx context.Context, s Store) (State, error) {
 	return state, err
 }
 
+// PullRequestReads are the reads of one pull request's snapshot: PullRequest
+// reads the pull request, IdentifierOf finds the identifier of the issue
+// that it names, or "", and Issues reads the issues with that identifier.
+type PullRequestReads[I, P any] struct {
+	PullRequest  OnePullRequest[P]
+	IdentifierOf func(P) string
+	Issues       NamedIssues[I]
+}
+
 // ReadPullRequestSnapshot reads State, the pull request (open or not) for
-// repository and number through read, and any stored issues in followed
-// projects whose identifier matches identifierOf(pullRequest), all in one
-// read transaction.
+// repository and number, and the issues of followed projects that it names,
+// through reads, all in one read transaction.
 func ReadPullRequestSnapshot[I, P any](
 	ctx context.Context, s Store, repository string, number int,
-	read OnePullRequest[P], identifierOf func(P) string,
+	reads PullRequestReads[I, P],
 ) (PullRequestSnapshot[I, P], error) {
 	var snap PullRequestSnapshot[I, P]
 	err := s.reading(ctx, func(ctx context.Context, tx bun.Tx) error {
 		if err := snap.State.read(ctx, tx); err != nil {
 			return err
 		}
-		pull, found, err := read(ctx, tx, repository, number)
+		pull, found, err := reads.PullRequest(ctx, tx, repository, number)
 		if err != nil || !found {
 			return err
 		}
 		snap.Found, snap.PullRequest = true, pull
-		return readLinkedIssues(ctx, tx, identifierOf, &snap)
+		return readLinkedIssues(ctx, tx, reads, &snap)
 	})
 	return snap, err
 }
 
-// readLinkedIssues reads, inside tx, the stored issues of followed projects
-// that snap's pull request names through identifierOf.
+// readLinkedIssues reads, inside tx, through reads the issues of followed
+// projects that snap's pull request names.
 func readLinkedIssues[I, P any](
-	ctx context.Context, tx bun.Tx, identifierOf func(P) string,
+	ctx context.Context, tx bun.Tx, reads PullRequestReads[I, P],
 	snap *PullRequestSnapshot[I, P],
 ) error {
 	var id string
-	if identifierOf != nil {
-		id = identifierOf(snap.PullRequest)
+	if reads.IdentifierOf != nil {
+		id = reads.IdentifierOf(snap.PullRequest)
 	}
-	if id == "" {
+	projects := snap.State.projects()
+	if id == "" || len(projects) == 0 {
 		return nil
 	}
-	var issueTexts []string
-	err := tx.NewSelect().Model((*issueRow)(nil)).Column("issue").
-		Where("identifier = ?", id).
-		Where("project in (?)", followedProjects(tx)).
-		Order("id").
-		Scan(ctx, &issueTexts)
-	var broken error
-	snap.Issues, broken = decoded[I](issueTexts)
-	return errors.Join(err, broken)
+	var err error
+	snap.Issues, err = reads.Issues(ctx, tx, projects, id)
+	return err
 }
 
 // read reads the state inside tx.

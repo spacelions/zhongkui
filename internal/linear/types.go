@@ -1,7 +1,136 @@
+// Package linear is zk's one front door to Linear, an anti-corruption layer:
+// behind it, internal/linear/internal/ speaks only Linear's words (client,
+// storage); in front of it, zk sees only this file's shapes, in zk's words.
+// Each command_ and query_ file is one piece that translates; cmd/zk hands
+// each piece only to the part that needs it. It only reads Linear.
+//
+// No piece reads the keychain or the environment. UserQuery, zk auth's piece,
+// is handed the key that it checks; PollCommand and ProjectsQuery get the key
+// each time they ask, with the Key that cmd/zk made them with. The key goes
+// into the Authorization header and nowhere else.
 package linear
 
-import "context"
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/spacelions/zhongkui/internal/httpapi"
+)
 
 // Key is how a piece gets Linear's key when a question to Linear needs it:
 // cmd/zk hands each piece the one that its user gets the key with.
 type Key func(context.Context) (string, error)
+
+// ErrRefused means that Linear refused the key as unauthorized.
+var ErrRefused = errors.New("the key was refused by Linear")
+
+// ErrRedirect is wrapped by the error for a redirect from Linear, which no
+// piece follows. It is the same error as GitHub's.
+var ErrRedirect = httpapi.ErrRedirect
+
+// User is the user that a key belongs to. It holds the name only: zk auth
+// login's output goes on public pull requests.
+type User struct {
+	Name string
+}
+
+// Project is a Linear project.
+type Project struct {
+	ID   string
+	Name string
+}
+
+// Poll is what one poll of Linear asks with.
+type Poll struct {
+	// Projects are the IDs of the projects followed, each once.
+	Projects []string
+	// From has, by its ID, the time from which a change in each project
+	// counts; a project that it does not have gives no change.
+	From map[string]time.Time
+	// ChangedSince is from when to ask for changed issues, or zero; Asked is
+	// when the poll began.
+	ChangedSince time.Time
+	Asked        time.Time
+}
+
+// Issue is an issue as Linear last answered for it, in zk's words.
+type Issue struct {
+	// Identifier is the ID that people use, such as SPA-1.
+	Identifier  string
+	Title       string
+	URL         string
+	Description string
+	// Priority is its name, such as High.
+	Priority string
+	State    State
+	// Project is zero for an issue that is in none.
+	Project Project
+	// Milestone and Creator are names, or "".
+	Milestone string
+	Creator   string
+	CreatedAt time.Time
+	// History is its recent status changes.
+	History []StateChange
+	// Relations link it to other issues, and InverseRelations other issues
+	// to it.
+	Relations        []Relation
+	InverseRelations []Relation
+	Attachments      []Attachment
+	Comments         []Comment
+	// CutShort names the lists that Linear cut short: "state history",
+	// "relations", "inverse relations", "attachments" or "comments".
+	CutShort []string
+}
+
+// Since returns when the issue got its newest status, or the zero time when
+// Linear did not say.
+func (i Issue) Since() time.Time {
+	var newest time.Time
+	for _, s := range i.History {
+		if s.StartedAt.After(newest) {
+			newest = s.StartedAt
+		}
+	}
+	return newest
+}
+
+// State is a workflow state: its name, and its type, such as started.
+type State struct {
+	Name string
+	Type string
+}
+
+// StateChange is one entry of an issue's status history.
+type StateChange struct {
+	// EndedAt is zero for the status that it has.
+	StartedAt time.Time
+	EndedAt   time.Time
+	State     State
+}
+
+// Relation links one issue to another, by the other's identifier.
+type Relation struct {
+	Type       string
+	Identifier string
+}
+
+// Attachment is a link on an issue.
+type Attachment struct {
+	ID  string
+	URL string
+}
+
+// Comment is one comment on an issue.
+type Comment struct {
+	ID string
+	// Parent is the ID of the comment that it replies to, or "".
+	Parent string
+	// Author is who wrote it, or "" when Linear names nobody.
+	Author    string
+	Body      string
+	URL       string
+	CreatedAt time.Time
+	// EditedAt is when its author last edited it, or zero.
+	EditedAt time.Time
+}

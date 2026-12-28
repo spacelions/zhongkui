@@ -1,17 +1,17 @@
-package linear
+package client
 
 import (
 	"context"
 	"time"
 )
 
-// Look is what a look at Linear is made with: what to ask about, and what was
+// Poll is what a poll of Linear is made with: what to ask about, and what was
 // known before.
-type Look struct {
+type Poll struct {
 	// Projects are the IDs of the projects followed, each once.
 	Projects []string
 	// From has, by its ID, the time from which a change in each project counts.
-	// A project that it does not have is looked at for the first time, and
+	// A project that it does not have is polled for the first time, and
 	// gives no change.
 	From map[string]time.Time
 	// ChangedSince is from when to ask for the issues that changed, or the zero
@@ -23,7 +23,7 @@ type Look struct {
 	Stored func(ids []string) ([]Issue, error)
 }
 
-// Answer is what a look at Linear brings.
+// Answer is what a poll of Linear brings.
 type Answer struct {
 	// Issues are those to keep, and Changes what changed in them.
 	Issues  []Issue
@@ -35,9 +35,9 @@ type Answer struct {
 // compares them with what is stored. It asks Linear who made the changes, when
 // there is one to ask about. An error of Stored is returned as it is.
 func (c Client) Query(
-	ctx context.Context, key string, look Look,
+	ctx context.Context, key string, poll Poll,
 ) (Answer, error) {
-	issues, err := c.current(ctx, key, look)
+	issues, err := c.current(ctx, key, poll)
 	if err != nil {
 		return Answer{}, err
 	}
@@ -45,12 +45,12 @@ func (c Client) Query(
 	for _, i := range issues {
 		came = append(came, i.ID)
 	}
-	stored, err := look.Stored(came)
+	stored, err := poll.Stored(came)
 	if err != nil {
 		return Answer{}, err
 	}
 	var history map[string][]Entry
-	if ask := historyNeeded(stored, issues, look.From); len(ask) > 0 {
+	if ask := historyNeeded(stored, issues, poll.From); len(ask) > 0 {
 		history, err = c.Histories(ctx, key, ask)
 		if err != nil {
 			return Answer{}, err
@@ -58,20 +58,20 @@ func (c Client) Query(
 	}
 	return Answer{
 		Issues:  issues,
-		Changes: changesOf(stored, issues, history, look.From),
+		Changes: changesOf(stored, issues, history, poll.From),
 	}, nil
 }
 
-// current returns the issues that look asks for, and by ID those of its stored
+// current returns the issues that poll asks for, and by ID those of its stored
 // open ones that are not among them.
 func (c Client) current(
-	ctx context.Context, key string, look Look,
+	ctx context.Context, key string, poll Poll,
 ) ([]Issue, error) {
-	issues, err := c.OpenIssues(ctx, key, look.Projects, look.ChangedSince)
+	issues, err := c.OpenIssues(ctx, key, poll.Projects, poll.ChangedSince)
 	if err != nil {
 		return nil, err
 	}
-	left := without(look.Open, issues)
+	left := without(poll.Open, issues)
 	if len(left) == 0 {
 		return issues, nil
 	}

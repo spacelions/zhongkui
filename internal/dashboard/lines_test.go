@@ -69,15 +69,15 @@ func TestProjectReviewLinesStaleHeadAndCriteria(t *testing.T) {
 		}},
 	}
 	issueOld := linear.Issue{
-		ID: "1", Identifier: "SPA-10",
+		Identifier:  "SPA-10",
 		Description: "## Acceptance criteria\n- AC1: old",
 	}
 	issueNew := linear.Issue{
-		ID: "1", Identifier: "SPA-10",
+		Identifier:  "SPA-10",
 		Description: "## Acceptance criteria\n- AC1: new",
 	}
 	issueBad := linear.Issue{
-		ID: "1", Identifier: "SPA-10", Description: "no criteria section",
+		Identifier: "SPA-10", Description: "no criteria section",
 	}
 
 	// Matching head and matching criteria -> shown.
@@ -123,7 +123,7 @@ func TestProjectReviewLinesStaleHeadAndCriteria(t *testing.T) {
 	// Missing, ambiguous or unparseable open issue -> cannot resolve, keep shown.
 	for name, issues := range map[string][]linear.Issue{
 		"missing":     nil,
-		"ambiguous":   {issueOld, {ID: "2", Identifier: "spa-10"}},
+		"ambiguous":   {issueOld, {Identifier: "spa-10"}},
 		"unparseable": {issueBad},
 	} {
 		got := projectReviewLines(

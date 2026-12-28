@@ -25,21 +25,24 @@ import (
 type Worker struct {
 	store        store.Store
 	pullRequests github.PullRequestsQuery
+	issues       linear.IssuesQuery
 	log          *slog.Logger
 	wake         <-chan struct{}
 	diffs        *diffCache
 }
 
 // NewWorker returns a pull request decision worker reading and writing s,
-// reading the kept pull requests through pullRequests, with isolated bare git
-// copies kept below home.
+// reading the kept pull requests through pullRequests and the kept issues
+// through issues, with isolated bare git copies kept below home.
 func NewWorker(
-	s store.Store, pullRequests github.PullRequestsQuery, home string,
-	log *slog.Logger, wake <-chan struct{},
+	s store.Store, pullRequests github.PullRequestsQuery,
+	issues linear.IssuesQuery, home string, log *slog.Logger,
+	wake <-chan struct{},
 ) *Worker {
 	root := filepath.Join(home, "Library", "Caches", "zk", "repositories")
 	return &Worker{
-		store: s, pullRequests: pullRequests, log: log, wake: wake,
+		store: s, pullRequests: pullRequests, issues: issues, log: log,
+		wake:  wake,
 		diffs: newDiffCache(root),
 	}
 }
@@ -112,8 +115,12 @@ func (w *Worker) acquireDiff(ctx context.Context, c Candidate) error {
 	branches := github.MainBranches{}
 	snap, err := store.ReadPullRequestSnapshot[
 		linear.Issue, github.PullRequest,
-	](ctx, w.store, c.Repository, c.Number,
-		w.pullRequests.OneWithMainBranch(branches), linkedIdentifier)
+	](ctx, w.store, c.Repository, c.Number, store.PullRequestReads[
+		linear.Issue, github.PullRequest,
+	]{
+		PullRequest:  w.pullRequests.OneWithMainBranch(branches),
+		IdentifierOf: linkedIdentifier, Issues: w.issues.Named,
+	})
 	branch := branches.Of(c.Repository)
 	if err != nil || !snap.Found || branch.SHA == "" ||
 		snap.PullRequest.Head == "" {

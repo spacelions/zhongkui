@@ -30,7 +30,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 
 	"github.com/uptrace/bun"
@@ -176,17 +175,6 @@ func (s Store) reading(
 		return s.failed(ended(ctx, err))
 	}
 	return nil
-}
-
-// decoded returns the values that texts hold, one JSON text each.
-func decoded[T any](texts []string) ([]T, error) {
-	var values []T
-	list := "[" + strings.Join(texts, ",") + "]"
-	err := json.Unmarshal([]byte(list), &values)
-	if err != nil {
-		err = fmt.Errorf("a stored JSON text: %w", err)
-	}
-	return values, err
 }
 
 // write runs all statements, or none.

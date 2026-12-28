@@ -4,10 +4,10 @@ text is blockquote-prefixed via quote so it cannot forge headings. */ -}}
 
 - URL: {{.Issue.URL}}
 - State: {{.Issue.State.Name}} ({{.Issue.State.Type}})
-- Priority: {{.Issue.PriorityLabel}}
+- Priority: {{.Issue.Priority}}
 - Project: {{.Issue.Project.Name}}
-- Milestone: {{.Issue.ProjectMilestone.Name}}
-- Creator: {{.Issue.Creator.Name}}
+- Milestone: {{.Issue.Milestone}}
+- Creator: {{.Issue.Creator}}
 - Created: {{formatTime .Issue.CreatedAt}}
 
 ## Description
@@ -22,9 +22,9 @@ None.
 {{end}}{{end}}{{if .HasLinks}}
 ## Links and attachments
 
-{{range .Issue.Relations.Nodes}}- Relation {{.Type}} -> {{.RelatedIssue.Identifier}}
-{{end}}{{range .Issue.InverseRelations.Nodes}}- Inverse relation {{.Type}} <- {{.Issue.Identifier}}
-{{end}}{{range .Issue.Attachments.Nodes}}- Attachment {{.ID}}: {{.URL}}
+{{range .Issue.Relations}}- Relation {{.Type}} -> {{.Identifier}}
+{{end}}{{range .Issue.InverseRelations}}- Inverse relation {{.Type}} <- {{.Identifier}}
+{{end}}{{range .Issue.Attachments}}- Attachment {{.ID}}: {{.URL}}
 {{end}}{{end}}
 ## Threaded comments
 {{if not .Threads}}

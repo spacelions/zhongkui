@@ -37,11 +37,13 @@ type answer struct {
 
 // readView returns the state and the open issues that ReadList gives.
 func readView(ctx context.Context, s Store) (View[answer], error) {
-	view, _, err := ReadList[answer, answer](ctx, s, openPulls[answer])
+	view, _, err := ReadList[answer, answer](ctx, s, openIssues[answer],
+		openPulls[answer])
 	return view, err
 }
 
-// TestAnswerComesBack checks that each read gives back a kept answer whole.
+// TestAnswerComesBack checks that the list read gives back a kept answer
+// whole.
 func TestAnswerComesBack(t *testing.T) {
 	ctx := t.Context()
 	s := opened(t, t.TempDir())
@@ -60,9 +62,67 @@ func TestAnswerComesBack(t *testing.T) {
 	if err != nil || !slices.Equal(view.Issues, []answer{want}) {
 		t.Error("ReadList:", view.Issues, err)
 	}
-	open, err := ReadOpenIssues[answer](ctx, s, []string{"p"})
-	if err != nil || !slices.Equal(open, []answer{want}) {
-		t.Error("ReadOpenIssues:", open, err)
+}
+
+// TestIssuesOfFollowedProjects checks that each read hands the issue read the
+// followed projects, each once, and reads no issue when none is followed.
+func TestIssuesOfFollowedProjects(t *testing.T) {
+	ctx := t.Context()
+	s := opened(t, t.TempDir())
+	var handed [][]string
+	issues := func(
+		_ context.Context, _ bun.IDB, projects []string,
+	) ([]answer, error) {
+		handed = append(handed, projects)
+		return nil, nil
+	}
+	named := func(
+		_ context.Context, _ bun.IDB, projects []string, _ string,
+	) ([]answer, error) {
+		handed = append(handed, projects)
+		return nil, nil
+	}
+	read := func() {
+		t.Helper()
+		_, _, err := ReadList[answer, answer](ctx, s, issues, openPulls[answer])
+		_, snapErr := ReadSnapshot[answer, answer](ctx, s, issues,
+			openPulls[answer])
+		_, oneErr := ReadPullRequestSnapshot[answer, answer](ctx, s, "o/r", 1,
+			PullRequestReads[answer, answer]{
+				PullRequest: onePull[answer], Issues: named,
+				IdentifierOf: func(answer) string { return "SPA-1" },
+			})
+		if err = errors.Join(err, snapErr, oneErr); err != nil {
+			t.Fatal(err)
+		}
+	}
+	err := s.KeepPoll(ctx, GitHub, Poll{}, PullRequestWrite([]PullRequest{
+		{Repository: "o/r", Number: 1, Answer: answer{Title: "SPA-1"}},
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	read()
+	if len(handed) != 0 {
+		t.Error("read issues with nothing followed:", handed)
+	}
+	err = errors.Join(
+		s.Follow(ctx, "o/r", []Followed{
+			{Repository: "o/r", Project: "q", Name: "two"},
+			{Repository: "o/r", Project: "p", Name: "one"},
+		}),
+		s.Follow(ctx, "o/s", []Followed{
+			{Repository: "o/s", Project: "p", Name: "one"},
+		}),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	read()
+	want := []string{"p", "q"}
+	if len(handed) != 3 || !slices.Equal(handed[0], want) ||
+		!slices.Equal(handed[1], want) || !slices.Equal(handed[2], want) {
+		t.Error("handed:", handed)
 	}
 }
 
@@ -91,10 +151,11 @@ func TestWriteAllOrNothing(t *testing.T) {
 	for name, last := range map[string]statement{
 		"not SQL":         {text: "nonsense"},
 		"not JSON":        {`select ?`, []any{document{func() {}}}},
-		"an empty ID":     kept([]Issue{{}})[0],
+		"an empty ID":     IssueWrite([]Issue{{}}).statements[0],
 		"a missing value": {`insert into state values ('x', null)`, nil},
 	} {
-		all := append(kept([]Issue{good}), rowStatement(Linear, Poll{}), last)
+		all := IssueWrite([]Issue{good}).statements
+		all = append(all, rowStatement(Linear, Poll{}), last)
 		if err := s.write(ctx, all...); err == nil {
 			t.Error(name, "went through")
 		}
@@ -107,7 +168,8 @@ func TestWriteAllOrNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	all := append(kept([]Issue{good}), rowStatement(Linear, Poll{}),
+	all := IssueWrite([]Issue{good}).statements
+	all = append(all, rowStatement(Linear, Poll{}),
 		statement{text: `insert into c values (1)`})
 	err = s.write(ctx, all...)
 	if err == nil || !strings.Contains(err.Error(), s.path) {

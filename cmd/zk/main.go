@@ -85,10 +85,14 @@ func main() {
 			Home:         home,
 			Version:      info.Main.Version,
 			Program:      program,
+			Issues:       linear.NewIssuesQuery(),
 			PullRequests: github.NewPullRequestsQuery(),
 		}),
 		Daemon: daemon.New(daemon.Options{
-			Linear:       linear.New(linearURL),
+			// The service has no LINEAR_API_KEY: launchd passes on nothing.
+			Linear: linear.NewPollCommand(linearURL,
+				keychain.Keychain{}.KeptLinearKey),
+			Issues:       linear.NewIssuesQuery(),
 			Poll:         github.NewPollCommand(githubURL),
 			PullRequests: github.NewPullRequestsQuery(),
 			Version:      info.Main.Version,

@@ -24,7 +24,7 @@ func turned(
 	apply(t, home, following)
 	var log bytes.Buffer
 	asked := new(int)
-	s := linearSide(linear.Client{})
+	s := linearSide(linear.PollCommand{})
 	s.ask = func(
 		context.Context, store.Store, store.Poll, store.Poll,
 	) (got, error) {
@@ -284,7 +284,7 @@ func TestLoopNoRequestKeepPollError(t *testing.T) {
 			`begin select raise(abort, 'no'); end`)
 	var log bytes.Buffer
 	wake := make(chan struct{}, 1)
-	l := NewLinear(linear.Client{}, Options{
+	l := NewLinear(linear.PollCommand{}, Options{
 		Store:   opened(t, home),
 		Log:     slog.New(slog.NewTextHandler(&log, nil)),
 		Started: time.Now().Round(0),

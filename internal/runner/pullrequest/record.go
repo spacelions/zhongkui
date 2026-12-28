@@ -27,7 +27,8 @@ func (w *Worker) refreshDecisions(
 ) ([]Candidate, time.Time, error) {
 	branches := github.MainBranches{}
 	snap, err := store.ReadSnapshot[linear.Issue, github.PullRequest](
-		ctx, w.store, w.pullRequests.OpenWithMainBranches(branches),
+		ctx, w.store, w.issues.All,
+		w.pullRequests.OpenWithMainBranches(branches),
 	)
 	if err != nil {
 		return nil, time.Time{}, err

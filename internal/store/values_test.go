@@ -38,7 +38,8 @@ func TestOddValues(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	view, pullRequests, err := ReadList[answer, answer](ctx, s, openPulls[answer])
+	view, pullRequests, err := ReadList[answer, answer](ctx, s,
+		openIssues[answer], openPulls[answer])
 	if err != nil || !slices.Equal(view.Following, following) ||
 		!slices.Equal(view.Issues, []answer{want}) ||
 		!slices.Equal(pullRequests, []answer{want}) {
@@ -54,20 +55,12 @@ func TestOddValues(t *testing.T) {
 			t.Errorf("%s: %q", query, got)
 		}
 	}
-	issues, err := ReadOpenIssues[answer](ctx, s, []string{project})
-	if err != nil || !slices.Equal(issues, []answer{want}) {
-		t.Error("ReadOpenIssues:", issues, err)
-	}
 	open, err := ReadOpenPullRequests[answer](ctx, s, []string{repository})
 	if err != nil || !slices.Equal(open, []answer{want}) {
 		t.Error("ReadOpenPullRequests:", open, err)
 	}
 	// Those with these keys, open or not.
 	both := []answer{want, want}
-	byID, err := ReadIssues[answer](ctx, s, []string{"a" + odd, "b"})
-	if err != nil || !slices.Equal(byID, both) {
-		t.Error("ReadIssues:", byID, err)
-	}
 	byNumber, err := ReadPullRequests[answer](ctx, s, []PullRequest{
 		{Repository: repository, Number: 1},
 		{Repository: repository, Number: 2},
@@ -76,7 +69,7 @@ func TestOddValues(t *testing.T) {
 		t.Error("ReadPullRequests:", byNumber, err)
 	}
 	checkOddChange(t, s)
-	checkNoNUL(t, s, project, repository)
+	checkNoNUL(t, s, repository)
 }
 
 // checkOddChange checks that a change keeps the odd text, without its NUL bytes
@@ -100,35 +93,29 @@ func checkOddChange(t *testing.T, s Store) {
 // checkNoNUL checks that a NUL byte in a value that the database polls a row up
 // by is refused, not cut off: nothing is written, and a lookup does not find
 // the row whose value ends where the NUL is.
-func checkNoNUL(t *testing.T, s Store, project, repository string) {
+func checkNoNUL(t *testing.T, s Store, repository string) {
 	t.Helper()
 	ctx := t.Context()
 	const rows = `select id from issues
 		union all select repository from pull_requests
 		union all select item from changes`
 	before := column(t, s.db, rows)
-	_, lookedUp := ReadOpenIssues[answer](ctx, s, []string{project + "\x00"})
 	_, asked := ReadOpenPullRequests[answer](ctx, s, []string{repository + "\x00"})
-	_, byID := ReadIssues[answer](ctx, s, []string{"b\x00"})
 	_, byNumber := ReadPullRequests[answer](ctx, s,
 		[]PullRequest{{Repository: repository + "\x00", Number: 1}})
 	_, bySnapRepo := ReadPullRequestSnapshot[answer, answer](
-		ctx, s, repository+"\x00", 1, onePull[answer], nil,
+		ctx, s, repository+"\x00", 1, reads(nil),
 	)
 	_, bySnapIdent := ReadPullRequestSnapshot[answer, answer](
-		ctx, s, repository, 1, onePull[answer],
-		func(answer) string { return "SPA-1\x00" },
+		ctx, s, repository, 1,
+		reads(func(answer) string { return "SPA-1\x00" }),
 	)
 	for name, err := range map[string]error{
-		"an issue": s.KeepPoll(ctx, Linear, Poll{},
-			IssueWrite([]Issue{{ID: "c\x00"}})),
 		"a pull request": s.KeepPoll(ctx, GitHub, Poll{},
 			PullRequestWrite([]PullRequest{{Repository: "o/r\x00", Number: 3}})),
 		"a change's item": s.KeepPoll(ctx, Linear, Poll{},
 			ChangeWrite([]Change{{Service: Linear, Item: "c\x00"}})),
-		"a project polled up":    lookedUp,
 		"a repository polled up": asked,
-		"an issue's ID":          byID,
 		"a pull request's key":   byNumber,
 		"a snapshot repository":  bySnapRepo,
 		"a snapshot identifier":  bySnapIdent,

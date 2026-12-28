@@ -50,6 +50,7 @@ var ErrNothingAdded = errors.New(
 // Flow runs zk dashboard. Use New; the zero value can do nothing.
 type Flow struct {
 	projects     linear.ProjectsQuery
+	issues       linear.IssuesQuery
 	pullRequests github.PullRequestsQuery
 	// home is the value of HOME.
 	home    string
@@ -67,15 +68,17 @@ type Options struct {
 	// Program the path of the zk to run it, which must not be empty.
 	Version string
 	Program string
-	// PullRequests reads the pull requests that the GitHub part keeps.
+	// Issues reads the issues that the Linear part keeps, and PullRequests
+	// the pull requests that the GitHub part keeps.
+	Issues       linear.IssuesQuery
 	PullRequests github.PullRequestsQuery
 }
 
 // New returns a flow that works as o says.
 func New(o Options) Flow {
 	return Flow{
-		projects: o.Projects, pullRequests: o.PullRequests, home: o.Home,
-		version: o.Version, program: o.Program,
+		projects: o.Projects, issues: o.Issues, pullRequests: o.PullRequests,
+		home: o.Home, version: o.Version, program: o.Program,
 	}
 }
 
@@ -115,7 +118,7 @@ func (f Flow) Show(ctx context.Context) (view View, err error) {
 	if err := f.serve(ctx, s); err != nil {
 		return View{}, err
 	}
-	view, err = shown(ctx, s, f.pullRequests)
+	view, err = shown(ctx, s, f.issues, f.pullRequests)
 	return view, cmp.Or(err, redirected(view.State))
 }
 
@@ -193,12 +196,14 @@ func (f Flow) service(
 	return running, polled, err
 }
 
-// shown reads from s what Show returns, the pull requests through query.
+// shown reads from s what Show returns, the issues through issues and the
+// pull requests through query.
 func shown(
-	ctx context.Context, s store.Store, query github.PullRequestsQuery,
+	ctx context.Context, s store.Store, issues linear.IssuesQuery,
+	query github.PullRequestsQuery,
 ) (View, error) {
 	view, pullRequests, err := store.ReadList[linear.Issue, PullRequest](
-		ctx, s, query.Open,
+		ctx, s, issues.Open, query.Open,
 	)
 	slices.SortFunc(view.Issues, func(a, b linear.Issue) int {
 		return cmp.Or(

@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/spacelions/zhongkui/internal/linear"
 	"github.com/spacelions/zhongkui/internal/store"
 	"github.com/spacelions/zhongkui/internal/testutil"
 )
@@ -69,10 +68,10 @@ func TestLongText(t *testing.T) {
 		},
 		{Service: store.GitHub, Item: "i", Kind: "comment", Text: text},
 	}
-	rows = append(rows, linearRows([]linear.Change{
-		{Item: "i", Kind: "title", Old: whole, New: whole},
-		{Item: "i", Kind: "comment", Text: text},
-	}, time.Time{})...)
+	rows = append(rows, []store.Change{
+		{Service: store.Linear, Item: "i", Kind: "title", Old: whole, New: whole},
+		{Service: store.Linear, Item: "i", Kind: "comment", Text: text},
+	}...)
 	err := s.KeepPoll(t.Context(), store.GitHub, store.Poll{},
 		store.ChangeWrite(rows))
 	got := column(t, home, `select old_value || '|' || new_value from changes
@@ -198,45 +197,3 @@ func TestBrokenStoredRows(t *testing.T) {
 // titled is an answer with the stored issue a, renamed.
 const titled = `{"data":{"list":{"pageInfo":{},"nodes":[{"id":"a",` +
 	`"title":"new","project":{"id":"p","name":"one"}}]}}}`
-
-// stored makes a home with that issue under its old title, and returns the poll
-// that follows it.
-func stored(t *testing.T) (string, store.Poll) {
-	t.Helper()
-	home := t.TempDir()
-	apply(t, home, `insert into issues values ('a', 'SPA-1', 'p', '', `+
-		`'{"id":"a","title":"old","project":{"id":"p"}}')`)
-	poll := followed
-	poll.Asked = time.Now()
-	poll.FollowedSince = map[string]time.Time{"p": {}}
-	return home, poll
-}
-
-// TestHistory checks that a change asks for the history, that a poll without
-// an answer to it keeps nothing, and that a comment asks for none.
-func TestHistory(t *testing.T) {
-	home, poll := stored(t)
-	api := testutil.NewFakeAPI(200, titled)
-	api.On("history(", 500, "{}")
-	lin, _ := served(t, api, api)
-	s := opened(t, home)
-	answer, err := askLinear(t.Context(), lin, s, poll, store.Poll{})
-	if err != nil || answer.failure == nil || answer.writes != nil ||
-		!strings.HasPrefix(answer.failure.Error(),
-			"asking Linear for the history of issues: ") {
-		t.Error(answer, err)
-	}
-	api.Take()
-	api.Respond(200, `{"data":{"list":{"pageInfo":{},"nodes":[{"id":"a",`+
-		`"title":"old","project":{"id":"p"},"comments":{"nodes":[{"id":"c",`+
-		`"createdAt":"2099-01-01T00:00:00Z"}]}}]}}}`)
-	answer, err = askLinear(t.Context(), lin, s, poll, store.Poll{})
-	if err == nil && answer.failure == nil {
-		err = s.KeepPoll(t.Context(), store.Linear, poll, answer.writes...)
-	}
-	changes := column(t, home, `select kind from changes`)
-	if requests := api.Take(); err != nil || len(requests) != 1 ||
-		!slices.Equal(changes, []string{"comment"}) {
-		t.Error(err, answer.failure, requests, changes)
-	}
-}

@@ -1,4 +1,4 @@
-package linear
+package client
 
 import (
 	"encoding/json"
@@ -119,7 +119,7 @@ func TestIssueRules(t *testing.T) {
 			inP(""), inP(comment("AT", "")), "",
 			[]string{"comment||b||" + from},
 		},
-		"written and edited between two looks": {
+		"written and edited between two polls": {
 			inP(""), inP(comment("AFTER", `,"editedAt":"LATER"`)), "",
 			[]string{"comment||b||" + after},
 		},
