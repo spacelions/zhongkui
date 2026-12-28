@@ -1,7 +1,6 @@
 package material
 
 import (
-	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -116,42 +115,39 @@ func TestRenderFullPullRequestIssueAndQuoting(t *testing.T) {
 		},
 	}
 
-	rawIssue := `{
-		"id":"i1","identifier":"SPA-283","title":"Automated reviews",
-		"url":"https://linear.app/space-lions/issue/SPA-283",
-		"description":"## Acceptance criteria\n\n- **AC1:** works.",
-		"priorityLabel":"High","createdAt":"2026-12-27T08:00:00Z",
-		"state":{"name":"In Progress","type":"started"},
-		"project":{"id":"p1","name":"zhongkui"},
-		"projectMilestone":{"name":"M4"},
-		"creator":{"name":"Ada"},
-		"stateHistory":{"nodes":[
-			{"startedAt":"2026-12-27T09:00:00Z","endedAt":"2026-12-27T10:00:00Z",
-				"state":{"name":"In Progress","type":"started"}},
-			{"startedAt":"2026-12-27T08:00:00Z","endedAt":"2026-12-27T09:00:00Z",
-				"state":{"name":"Todo","type":"unstarted"}}
-		]},
-		"relations":{"nodes":[
-			{"type":"blocks","relatedIssue":{"identifier":"SPA-284"}}
-		]},
-		"inverseRelations":{"nodes":[
-			{"type":"related","issue":{"identifier":"SPA-282"}}
-		]},
-		"attachments":{"nodes":[
-			{"id":"a1","url":"https://github.com/spacelions/zhongkui/pull/42"}
-		]},
-		"comments":{"nodes":[
-			{"id":"lc1","body":"Root note\n## Fake section",
-				"createdAt":"2026-12-27T08:30:00Z",
-				"editedAt":"2026-12-27T08:35:00Z","url":"https://lc/1",
-				"user":{"name":"Ada"}},
-			{"id":"lc2","body":"Reply note","createdAt":"2026-12-27T08:40:00Z",
-				"url":"https://lc/2","parent":{"id":"lc1"},"user":{"name":"Bob"}}
-		]}
-	}`
-	var iss linear.Issue
-	if err := json.Unmarshal([]byte(rawIssue), &iss); err != nil {
-		t.Fatal(err)
+	// The linked issue, as the Linear part hands it over.
+	day := func(h, m int) time.Time {
+		return time.Date(2026, 12, 27, h, m, 0, 0, time.UTC)
+	}
+	iss := linear.Issue{
+		Identifier: "SPA-283", Title: "Automated reviews",
+		URL:         "https://linear.app/space-lions/issue/SPA-283",
+		Description: "## Acceptance criteria\n\n- **AC1:** works.",
+		Priority:    "High", CreatedAt: day(8, 0),
+		State:     linear.State{Name: "In Progress", Type: "started"},
+		Project:   linear.Project{ID: "p1", Name: "zhongkui"},
+		Milestone: "M4", Creator: "Ada",
+		History: []linear.StateChange{{
+			StartedAt: day(9, 0), EndedAt: day(10, 0),
+			State: linear.State{Name: "In Progress", Type: "started"},
+		}, {
+			StartedAt: day(8, 0), EndedAt: day(9, 0),
+			State: linear.State{Name: "Todo", Type: "unstarted"},
+		}},
+		Relations: []linear.Relation{{Type: "blocks", Identifier: "SPA-284"}},
+		InverseRelations: []linear.Relation{
+			{Type: "related", Identifier: "SPA-282"},
+		},
+		Attachments: []linear.Attachment{{
+			ID: "a1", URL: "https://github.com/spacelions/zhongkui/pull/42",
+		}},
+		Comments: []linear.Comment{{
+			ID: "lc1", Author: "Ada", Body: "Root note\n## Fake section",
+			URL: "https://lc/1", CreatedAt: day(8, 30), EditedAt: day(8, 35),
+		}, {
+			ID: "lc2", Parent: "lc1", Author: "Bob", Body: "Reply note",
+			URL: "https://lc/2", CreatedAt: day(8, 40),
+		}},
 	}
 
 	files, err := Render(Input{
@@ -224,6 +220,10 @@ func TestRenderFullPullRequestIssueAndQuoting(t *testing.T) {
 	if strings.Contains(issueMD, "\n## Fake section") {
 		t.Errorf("untrusted issue heading was not quoted:\n%s", issueMD)
 	}
+	// The same text as before the Linear part handed over its own shape.
+	if issueMD != wantIssueMD {
+		t.Errorf("issue.md =\n%s\nwant\n%s", issueMD, wantIssueMD)
+	}
 
 	// Empty issue history, relations, and comments.
 	emptyIss := linear.Issue{Identifier: "SPA-1", CreatedAt: t0}
@@ -234,7 +234,77 @@ func TestRenderFullPullRequestIssueAndQuoting(t *testing.T) {
 	emptyMD := string(emptyFiles["issue.md"])
 	if !strings.Contains(emptyMD, "## Status history\n\nNone.") ||
 		!strings.Contains(emptyMD, "## Threaded comments\n\nNone.") ||
-		strings.Contains(emptyMD, "## Links and attachments") {
+		strings.Contains(emptyMD, "## Links and attachments") ||
+		emptyMD != wantEmptyIssueMD {
 		t.Errorf("unexpected empty issue.md:\n%s", emptyMD)
 	}
 }
+
+// wantIssueMD is the issue.md that main rendered, before the Linear part
+// handed over its own shape, for the linked issue of
+// TestRenderFullPullRequestIssueAndQuoting.
+const wantIssueMD = `# Issue SPA-283: Automated reviews
+
+- URL: https://linear.app/space-lions/issue/SPA-283
+- State: In Progress (started)
+- Priority: High
+- Project: zhongkui
+- Milestone: M4
+- Creator: Ada
+- Created: 2026-12-27T08:00:00Z
+
+## Description
+
+> ## Acceptance criteria
+>
+> - **AC1:** works.
+
+## Status history
+
+- 2026-12-27T08:00:00Z: Todo (unstarted) ended=2026-12-27T09:00:00Z
+- 2026-12-27T09:00:00Z: In Progress (started) ended=2026-12-27T10:00:00Z
+
+## Links and attachments
+
+- Relation blocks -> SPA-284
+- Inverse relation related <- SPA-282
+- Attachment a1: https://github.com/spacelions/zhongkui/pull/42
+
+## Threaded comments
+
+### Ada at 2026-12-27T08:30:00Z edited=2026-12-27T08:35:00Z (https://lc/1)
+
+> Root note
+> ## Fake section
+
+#### Reply: Bob at 2026-12-27T08:40:00Z (https://lc/2)
+
+> Reply note
+
+`
+
+// wantEmptyIssueMD is the issue.md that main rendered for an issue with
+// nothing in its lists.
+const wantEmptyIssueMD = `# Issue SPA-1: 
+
+- URL: 
+- State:  ()
+- Priority: 
+- Project: 
+- Milestone: 
+- Creator: 
+- Created: 2026-12-27T10:00:00Z
+
+## Description
+
+>
+
+## Status history
+
+None.
+
+## Threaded comments
+
+None.
+
+`

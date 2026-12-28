@@ -188,30 +188,11 @@ func buildLinkedIssue(
 	case 1:
 		return assemblepullrequest.LinkedIssueFact{
 			Presence: assemble.Known, Description: issues[0].Description,
-			TruncatedLists: issueTruncatedLists(issues[0]),
+			TruncatedLists: issues[0].CutShort,
 		}
 	default:
 		return assemblepullrequest.LinkedIssueFact{
 			Presence: assemble.Known, Ambiguous: true,
 		}
 	}
-}
-
-func issueTruncatedLists(i linear.Issue) []string {
-	var cut []string
-	for _, check := range []struct {
-		truncated bool
-		name      string
-	}{
-		{i.StateHistory.PageInfo.HasPreviousPage, "state history"},
-		{i.Relations.PageInfo.HasNextPage, "relations"},
-		{i.InverseRelations.PageInfo.HasNextPage, "inverse relations"},
-		{i.Attachments.PageInfo.HasNextPage, "attachments"},
-		{i.Comments.PageInfo.HasNextPage, "comments"},
-	} {
-		if check.truncated {
-			cut = append(cut, check.name)
-		}
-	}
-	return cut
 }

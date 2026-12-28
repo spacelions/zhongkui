@@ -3,13 +3,29 @@ package linear
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http/httptest"
+	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/uptrace/bun"
+
+	"github.com/spacelions/zhongkui/internal/store"
 	"github.com/spacelions/zhongkui/internal/testutil"
 )
+
+// list is an answer with a page of nodes, and what follows the list.
+func list(nodes, pageInfo string) string {
+	return `{"data":{"list":{"pageInfo":` + pageInfo +
+		`,"nodes":[` + nodes + `]}}}`
+}
+
+// last is the page info of a list that does not go on.
+const last = `{"hasNextPage":false}`
 
 // TestUserQuery checks that Of sends the key it is handed and returns whose
 // it is, and that a refused key gives ErrRefused.
@@ -86,5 +102,375 @@ func TestProjectsQueryWithoutKey(t *testing.T) {
 	}
 	if requests := api.Take(); len(requests) != 0 {
 		t.Errorf("requests without a key: %v", requests)
+	}
+}
+
+// opened returns a store in a home of its own, that keeps these rows of the
+// table issues, each as id, identifier, project, closed and the kept text.
+func opened(t *testing.T, rows ...[5]string) store.Store {
+	t.Helper()
+	s, err := store.Open(t.Context(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	for _, r := range rows {
+		err = errors.Join(err, s.KeepPoll(t.Context(), store.Linear,
+			store.Poll{}, store.Does(store.Queries().NewRaw(
+				"insert into issues values (?, ?, ?, ?, ?)",
+				r[0], r[1], r[2], r[3], r[4],
+			))))
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+// served returns a PollCommand that asks api with the key "a-key".
+func served(t *testing.T, api *testutil.FakeAPI) PollCommand {
+	t.Helper()
+	server := httptest.NewServer(api)
+	t.Cleanup(server.Close)
+	return NewPollCommand(server.URL, func(context.Context) (string, error) {
+		return "a-key", nil
+	})
+}
+
+// polled runs command on s with poll and keeps what it brought.
+func polled(t *testing.T, command PollCommand, s store.Store, poll Poll) {
+	t.Helper()
+	writes, failure, err := command.Run(t.Context(), s, poll)
+	if err == nil {
+		err = failure
+	}
+	if err == nil {
+		err = s.KeepPoll(t.Context(), store.Linear, store.Poll{}, writes...)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// column returns the one column of what query selects from s.
+func column(t *testing.T, s store.Store, query string) []string {
+	t.Helper()
+	var all []string
+	err := s.Read(t.Context(), func(ctx context.Context, db bun.IDB) error {
+		return db.NewRaw(query).Scan(ctx, &all)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return all
+}
+
+// following is the poll of these tests: project p, followed and counted.
+var following = Poll{Projects: []string{"p"}}
+
+// TestPollCommand checks what a poll brings: changes since the time it is
+// given, and by ID the kept open issues that are no longer listed, one that
+// Linear does not return counting as deleted, all asked with the key.
+func TestPollCommand(t *testing.T) {
+	s := opened(t,
+		[5]string{"a", "SPA-1", "p", "", `{"id":"a"}`},
+		[5]string{
+			"b", "SPA-2", "p", "",
+			`{"id":"b","identifier":"SPA-2","project":{"id":"p"}}`,
+		},
+		[5]string{"c", "SPA-3", "p", "", `{"id":"c"}`})
+	api := testutil.NewFakeAPI(500, "{}")
+	api.RespondOnce(200, list(`{"id":"c","identifier":"SPA-3",`+
+		`"project":{"id":"p","name":"one"}}`, last))
+	api.RespondOnce(200, list(`{"id":"a","identifier":"SPA-1",`+
+		`"project":{"id":"p"},"state":{"type":"completed"}}`, last))
+	poll := following
+	poll.ChangedSince = time.Date(2026, 1, 2, 2, 4, 5, 0, time.UTC)
+	polled(t, served(t, api), s, poll)
+	requests := api.Take()
+	if len(requests) != 2 ||
+		!strings.Contains(requests[0].String(), "2026-01-02T02:04:05Z") ||
+		requests[0].Header.Get("Authorization") != "a-key" ||
+		!strings.Contains(requests[1].String(), `"archived": true`) {
+		t.Error("requests:", requests)
+	}
+	closed := column(t, s, `select id || ' ' || closed from issues
+		where closed <> '' order by id`)
+	if want := []string{"a finished", "b archived or deleted"}; !slices.Equal(
+		closed, want,
+	) {
+		t.Error(closed)
+	}
+}
+
+// TestPollCommandFails checks that without a key, or an answer to either
+// question, a poll has its reason and nothing to keep.
+func TestPollCommandFails(t *testing.T) {
+	s := opened(t, [5]string{"a", "SPA-1", "p", "", `{"id":"a"}`})
+	api := testutil.NewFakeAPI(500, "{}")
+	command := served(t, api)
+	for _, first := range []string{"", list("", last)} {
+		if first != "" {
+			api.RespondOnce(200, first)
+		}
+		writes, failure, err := command.Run(t.Context(), s, following)
+		if err != nil || failure == nil || writes != nil ||
+			!strings.Contains(failure.Error(), "500") {
+			t.Error(writes, failure, err)
+		}
+	}
+	// An answer that is not whole gives nothing to keep, not even its good
+	// issue, and is no failure of the database.
+	api.RespondOnce(200, list(`{"id":"b"},null`, last))
+	writes, failure, err := command.Run(t.Context(), s, following)
+	if err != nil || failure == nil || writes != nil ||
+		!strings.Contains(failure.Error(), "without an ID") {
+		t.Error(writes, failure, err)
+	}
+	api.Take()
+	none := errors.New("no Linear key")
+	command.key = func(context.Context) (string, error) { return "", none }
+	writes, failure, err = command.Run(t.Context(), s, following)
+	if err != nil || !errors.Is(failure, none) || writes != nil {
+		t.Error(writes, failure, err)
+	}
+	if requests := api.Take(); len(requests) != 0 {
+		t.Error("asked without a key:", requests)
+	}
+}
+
+// titled is an answer with the kept issue a, renamed.
+var titled = list(`{"id":"a","title":"new","project":{"id":"p",`+
+	`"name":"one"}}`, last)
+
+// TestPollCommandHistory checks that a change asks for the history, that a
+// poll without an answer to it keeps nothing, and that a comment asks for
+// none.
+func TestPollCommandHistory(t *testing.T) {
+	s := opened(t, [5]string{
+		"a", "SPA-1", "p", "",
+		`{"id":"a","title":"old","project":{"id":"p"}}`,
+	})
+	poll := following
+	poll.From, poll.Asked = map[string]time.Time{"p": {}}, time.Now()
+	api := testutil.NewFakeAPI(200, titled)
+	api.On("history(", 500, "{}")
+	command := served(t, api)
+	writes, failure, err := command.Run(t.Context(), s, poll)
+	if err != nil || failure == nil || writes != nil ||
+		!strings.HasPrefix(failure.Error(),
+			"asking Linear for the history of issues: ") {
+		t.Error(writes, failure, err)
+	}
+	api.Take()
+	api.Respond(200, list(`{"id":"a","title":"old","project":{"id":"p"},`+
+		`"comments":{"nodes":[{"id":"c","createdAt":"2099-01-01T00:00:00Z"}]}}`,
+		last))
+	polled(t, command, s, poll)
+	changes := column(t, s, `select kind from changes`)
+	if requests := api.Take(); len(requests) != 1 ||
+		!slices.Equal(changes, []string{"comment"}) {
+		t.Error(requests, changes)
+	}
+}
+
+// TestPollCommandBrokenRows checks that a kept row that cannot be read, of an
+// open issue or of one that came, open or not, is a failure of the database.
+func TestPollCommandBrokenRows(t *testing.T) {
+	for name, row := range map[string][5]string{
+		"open": {"b", "SPA-2", "p", "", "no JSON"},
+		"came": {"a", "SPA-1", "p", "finished", "no JSON"},
+	} {
+		s := opened(t, row)
+		command := served(t, testutil.NewFakeAPI(200, titled))
+		_, failure, err := command.Run(t.Context(), s, following)
+		if err == nil || failure != nil {
+			t.Error(name, "read a broken issue:", failure, err)
+		}
+	}
+}
+
+const keptByMain = `{"id":"I1","identifier":"SPA-7","title":"Title",` +
+	`"url":"https:/` +
+	`/linear.app/i/SPA-7","description":"Description","priorityLabe` +
+	`l":"High","archivedAt":"","state":{"name":"In Progress","type"` +
+	`:"started"},"project":{"id":"p","name":"one"},"projectMileston` +
+	`e":{"name":"M3","id":"m"},"stateHistory":{"nodes":[{"startedAt` +
+	`":"2026-01-02T00:00:00Z","endedAt":"2026-01-03T00:00:00Z","sta` +
+	`te":{"name":"Todo","type":"unstarted"}}],"pageInfo":{"hasPrevi` +
+	`ousPage":true}},"relations":{"pageInfo":{"hasNextPage":true,"e` +
+	`ndCursor":""},"nodes":[{"type":"blocks","issue":{"identifier":` +
+	`""},"relatedIssue":{"identifier":"SPA-8"}}]},"inverseRelations` +
+	`":{"pageInfo":{"hasNextPage":true,"endCursor":""},"nodes":[{"t` +
+	`ype":"related","issue":{"identifier":"SPA-6"},"relatedIssue":{` +
+	`"identifier":""}}]},"attachments":{"pageInfo":{"hasNextPage":t` +
+	`rue,"endCursor":""},"nodes":[{"url":"https://github.com/o/r/pu` +
+	`ll/1","id":"a"}]},"comments":{"pageInfo":{"hasNextPage":true,"` +
+	`endCursor":"c"},"nodes":[{"body":"Root","createdAt":"2026-01-0` +
+	`4T00:00:00Z","user":{"name":"Bob"},"botActor":{"name":""},"ext` +
+	`ernalUser":{"name":""},"id":"c1","url":"https://c/1","editedAt` +
+	`":"2026-01-05T00:00:00Z","sourceActor":null},{"body":"Reply","` +
+	`createdAt":"2026-01-06T00:00:00Z","user":{"name":""},"botActor` +
+	`":{"name":"bot"},"externalUser":{"name":""},"id":"c2","url":"h` +
+	`ttps://c/2","editedAt":"0001-01-01T00:00:00Z","sourceActor":{"` +
+	`name":"api"},"parent":{"id":"c1"}}]},"createdAt":"2026-01-01T0` +
+	`0:00:00Z","addedToProjectAt":"2026-01-01T00:00:00Z","creator":` +
+	`{"name":"Ada"}}`
+
+// TestIssuesQuery checks that an issue kept by main's code, before the front
+// door, is read back by each read in zk's words with nothing lost.
+func TestIssuesQuery(t *testing.T) {
+	s := opened(t, [5]string{"I1", "SPA-7", "p", "", keptByMain})
+	query := NewIssuesQuery()
+	err := s.Read(t.Context(), func(ctx context.Context, db bun.IDB) error {
+		open, err := query.Open(ctx, db, []string{"p"})
+		all, allErr := query.All(ctx, db, []string{"p"})
+		named, namedErr := query.Named(ctx, db, []string{"p"}, "spa-7")
+		if err = errors.Join(err, allErr, namedErr); err != nil ||
+			len(open) != 1 {
+			t.Fatal(open, err)
+		}
+		filled(t, "Issue", reflect.ValueOf(open[0]))
+		if !reflect.DeepEqual(open[0], wantIssue()) ||
+			!reflect.DeepEqual(all, open) || !reflect.DeepEqual(named, open) {
+			t.Errorf("got\n%+v\nwant\n%+v", open[0], wantIssue())
+		}
+		if since := open[0].Since(); !since.Equal(day(2)) {
+			t.Error("since:", since)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// cutText is a kept issue whose lists Linear cut short as goesOn says, in
+// the order state history, relations, inverse relations, attachments and
+// comments.
+func cutText(goesOn [5]bool) string {
+	return fmt.Sprintf(`{"id":"I1","identifier":"SPA-1",`+
+		`"stateHistory":{"pageInfo":{"hasPreviousPage":%t}},`+
+		`"relations":{"pageInfo":{"hasNextPage":%t}},`+
+		`"inverseRelations":{"pageInfo":{"hasNextPage":%t}},`+
+		`"attachments":{"pageInfo":{"hasNextPage":%t}},`+
+		`"comments":{"pageInfo":{"hasNextPage":%t}}}`,
+		goesOn[0], goesOn[1], goesOn[2], goesOn[3], goesOn[4])
+}
+
+// TestIssuesQueryCutShort checks that an issue names exactly the one list
+// that Linear cut short, each in turn, and none when Linear cut none.
+func TestIssuesQueryCutShort(t *testing.T) {
+	names := []string{
+		"state history", "relations", "inverse relations", "attachments",
+		"comments",
+	}
+	for i := -1; i < len(names); i++ {
+		var goesOn [5]bool
+		var want []string
+		if i >= 0 {
+			goesOn[i], want = true, []string{names[i]}
+		}
+		s := opened(t, [5]string{"I1", "SPA-1", "p", "", cutText(goesOn)})
+		err := s.Read(t.Context(), func(ctx context.Context, db bun.IDB) error {
+			issues, err := NewIssuesQuery().All(ctx, db, []string{"p"})
+			if err != nil || len(issues) != 1 ||
+				!slices.Equal(issues[0].CutShort, want) {
+				t.Errorf("%v: got %v, %v; want %v", goesOn, issues, err, want)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// TestIssuesQueryBroken checks that a kept issue that does not decode fails
+// each read.
+func TestIssuesQueryBroken(t *testing.T) {
+	s := opened(t, [5]string{"b", "SPA-2", "p", "", "no JSON"})
+	query := NewIssuesQuery()
+	err := s.Read(t.Context(), func(ctx context.Context, db bun.IDB) error {
+		_, openErr := query.Open(ctx, db, []string{"p"})
+		_, allErr := query.All(ctx, db, []string{"p"})
+		_, namedErr := query.Named(ctx, db, []string{"p"}, "SPA-2")
+		if openErr == nil || allErr == nil || namedErr == nil {
+			t.Error("no error:", openErr, allErr, namedErr)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// day returns midnight of that day of January 2026, in UTC.
+func day(d int) time.Time {
+	return time.Date(2026, 1, d, 0, 0, 0, 0, time.UTC)
+}
+
+// wantIssue is the kept issue in zk's words.
+func wantIssue() Issue {
+	return Issue{
+		Identifier: "SPA-7", Title: "Title", URL: "https://linear.app/i/SPA-7",
+		Description: "Description", Priority: "High",
+		State:   State{Name: "In Progress", Type: "started"},
+		Project: Project{ID: "p", Name: "one"}, Milestone: "M3",
+		Creator: "Ada", CreatedAt: day(1),
+		History: []StateChange{{
+			StartedAt: day(2), EndedAt: day(3),
+			State: State{Name: "Todo", Type: "unstarted"},
+		}},
+		Relations:        []Relation{{Type: "blocks", Identifier: "SPA-8"}},
+		InverseRelations: []Relation{{Type: "related", Identifier: "SPA-6"}},
+		Attachments: []Attachment{
+			{ID: "a", URL: "https://github.com/o/r/pull/1"},
+		},
+		Comments: []Comment{{
+			ID: "c1", Author: "Bob", Body: "Root", URL: "https://c/1",
+			CreatedAt: day(4), EditedAt: day(5),
+		}, {
+			ID: "c2", Parent: "c1", Author: "bot", Body: "Reply",
+			URL: "https://c/2", CreatedAt: day(6),
+		}},
+		CutShort: []string{
+			"state history", "relations", "inverse relations", "attachments",
+			"comments",
+		},
+	}
+}
+
+// filled fails for each field of vs that is zero in all of them, looking
+// into every element of each list, so that a field that zk's words gain is
+// read too.
+func filled(t *testing.T, path string, vs ...reflect.Value) {
+	t.Helper()
+	var flat []reflect.Value
+	for _, v := range vs {
+		if v.Kind() == reflect.Slice {
+			for i := range v.Len() {
+				flat = append(flat, v.Index(i))
+			}
+		} else {
+			flat = append(flat, v)
+		}
+	}
+	if !slices.ContainsFunc(flat, func(v reflect.Value) bool {
+		return !v.IsZero()
+	}) {
+		t.Errorf("%s is not read", path)
+		return
+	}
+	if flat[0].Kind() != reflect.Struct ||
+		flat[0].Type() == reflect.TypeFor[time.Time]() {
+		return
+	}
+	for i := range flat[0].NumField() {
+		fields := make([]reflect.Value, 0, len(flat))
+		for _, v := range flat {
+			fields = append(fields, v.Field(i))
+		}
+		filled(t, path+"."+flat[0].Type().Field(i).Name, fields...)
 	}
 }

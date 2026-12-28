@@ -78,15 +78,17 @@ type PostAttempt struct {
 	SentAt, NextPostAt      time.Time
 }
 
-// ReadSnapshot reads following, state, all issues of followed projects (open
-// or closed), open pull requests of followed repositories, and runs together.
+// ReadSnapshot reads following, state, through issues all issues of followed
+// projects (open or closed), open pull requests of followed repositories, and
+// runs together.
 func ReadSnapshot[I, P any](
-	ctx context.Context, s Store, read OpenPullRequests[P],
+	ctx context.Context, s Store, issues ProjectIssues[I],
+	read OpenPullRequests[P],
 ) (Snapshot[I, P], error) {
 	var snap Snapshot[I, P]
 	err := s.reading(ctx, func(ctx context.Context, tx bun.Tx) error {
 		var rErr error
-		snap, rErr = readSnapshot[I](ctx, tx, read)
+		snap, rErr = readSnapshot(ctx, tx, issues, read)
 		return rErr
 	})
 	return snap, err
@@ -95,14 +97,14 @@ func ReadSnapshot[I, P any](
 // ReserveRun reads the full snapshot in one immediate transaction, calls
 // decide, and when ok is true inserts the chosen run in state running.
 func ReserveRun[I, P any](
-	ctx context.Context, s Store, read OpenPullRequests[P],
-	decide func(Snapshot[I, P]) (Run, bool, error),
+	ctx context.Context, s Store, issues ProjectIssues[I],
+	read OpenPullRequests[P], decide func(Snapshot[I, P]) (Run, bool, error),
 ) (bool, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return false, s.failed(err)
 	}
-	snap, err := readSnapshot[I](ctx, tx, read)
+	snap, err := readSnapshot(ctx, tx, issues, read)
 	if err != nil {
 		return false, s.failed(ended(ctx, errors.Join(err, tx.Rollback())))
 	}
@@ -132,24 +134,17 @@ func ReserveRun[I, P any](
 }
 
 func readSnapshot[I, P any](
-	ctx context.Context, tx bun.Tx, read OpenPullRequests[P],
+	ctx context.Context, tx bun.Tx, issues ProjectIssues[I],
+	read OpenPullRequests[P],
 ) (Snapshot[I, P], error) {
 	var snap Snapshot[I, P]
-	var issueTexts []string
-	issueErr := tx.NewSelect().Model((*issueRow)(nil)).Column("issue").
-		Where("project in (?)", followedProjects(tx)).
-		Order("id").Scan(ctx, &issueTexts)
-	issues, brokenIssues := decoded[I](issueTexts)
 	names, pullErr := followedRepositories(ctx, tx)
-	var pullRequests []P
 	if pullErr == nil && len(names) > 0 {
-		pullRequests, pullErr = read(ctx, tx, names)
+		snap.PullRequests, pullErr = read(ctx, tx, names)
 	}
-	runs, runsErr := selectRuns(ctx, tx, "")
-	snap.Issues, snap.PullRequests, snap.Runs = issues, pullRequests, runs
-	return snap, errors.Join(
-		snap.read(ctx, tx), issueErr, brokenIssues, pullErr, runsErr,
-	)
+	var runsErr error
+	snap.Runs, runsErr = selectRuns(ctx, tx, "")
+	return snap, errors.Join(snap.readWith(ctx, tx, issues), pullErr, runsErr)
 }
 
 func (s Store) failedIf(ctx context.Context, err error) error {

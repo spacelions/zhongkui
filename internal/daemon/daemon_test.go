@@ -58,7 +58,7 @@ var (
 )
 
 // TestMain puts the fake security, gh and launchctl first on PATH, sets up a
-// shared fake keychain and token, logs the fake gh in to every host, and
+// shared work folder and token, logs the fake gh in to every host, and
 // installs a single thread-safe host router on http.DefaultTransport so tests
 // can run in parallel.
 func TestMain(m *testing.M) {
@@ -73,15 +73,7 @@ func TestMain(m *testing.M) {
 				_, _ = fmt.Fprintln(os.Stderr, "cleaning up daemon tests:", err)
 			}
 		}()
-		keychain := filepath.Join(work, "keychain")
-		err = os.Mkdir(keychain, 0o700)
-		if err == nil {
-			err = os.WriteFile(filepath.Join(keychain, "zk:linear"),
-				[]byte("lin_api_fake_unit\n"), 0o600)
-		}
-		if err == nil {
-			err = os.Setenv("WORK", work)
-		}
+		err = os.Setenv("WORK", work)
 		if err == nil {
 			err = os.Setenv("GITHUB_TOKEN", "token-for-tests")
 		}
@@ -159,6 +151,11 @@ func apply(t *testing.T, home string, statements ...string) {
 	}
 }
 
+// unitKey is the Linear key of these tests.
+func unitKey(context.Context) (string, error) {
+	return "lin_api_fake_unit", nil
+}
+
 // served returns a flow on home whose Linear and GitHub are these handlers.
 func served(
 	t *testing.T, home string, onLinear, onGitHub http.Handler,
@@ -169,7 +166,8 @@ func served(
 	hub := httptest.NewServer(onGitHub)
 	t.Cleanup(hub.Close)
 	return New(Options{
-		Linear: linear.New(lin.URL), Poll: github.NewPollCommand(hub.URL),
+		Linear: linear.NewPollCommand(lin.URL, unitKey),
+		Issues: linear.NewIssuesQuery(), Poll: github.NewPollCommand(hub.URL),
 		PullRequests: github.NewPullRequestsQuery(),
 		Version:      "v1", Home: home,
 	})
@@ -348,7 +346,8 @@ func simulated(t *testing.T, w web) (Flow, string) {
 	home := t.TempDir()
 	apply(t, home, following)
 	return New(Options{
-		Linear:       linear.New("http://" + linHost),
+		Linear:       linear.NewPollCommand("http://"+linHost, unitKey),
+		Issues:       linear.NewIssuesQuery(),
 		Poll:         github.NewPollCommand("http://" + hubHost),
 		PullRequests: github.NewPullRequestsQuery(),
 		Version:      "v1", Home: home,

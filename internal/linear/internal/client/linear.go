@@ -1,4 +1,4 @@
-// Package linear talks to Linear over its GraphQL API. It asks whose a key is,
+// Package client talks to Linear over its GraphQL API. It asks whose a key is,
 // what projects there are, which issues link a repository's pull requests, and
 // for issues, and it only reads: there is no code for a mutation. It decides
 // nothing beyond telling a refused key from other failures, and an answer that
@@ -8,9 +8,7 @@
 // LINEAR_API_URL. An empty address means Linear's own,
 // https://api.linear.app, and trailing slashes are dropped. Unlike other API
 // clients, it does not get its token itself: each call is handed the key,
-// since zk auth checks keys from more than one place. So is UserQuery's, zk
-// auth's piece, while ProjectsQuery, zk dashboard add's, gets the key each
-// time it asks, with the Key that cmd/zk made it with. Each call checks its
+// since zk auth checks keys from more than one place. Each call checks its
 // settings before the key is sent anywhere: the client was made with New, the
 // key is not empty, and the address is one that internal/httpapi takes.
 //
@@ -20,7 +18,7 @@
 // log or an error. Where Linear repeats it, in an error or in an answer,
 // internal/httpapi puts *** in its place before this package reads it. A
 // request gives up after 30 seconds.
-package linear
+package client
 
 import (
 	"context"

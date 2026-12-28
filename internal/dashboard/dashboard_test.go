@@ -108,6 +108,7 @@ func flow(t *testing.T, home string) (Flow, string) {
 	f := New(Options{
 		Projects: linear.NewProjectsQuery("http://127.0.0.1:9", unitKey),
 		Home:     home, Version: testVersion, Program: program,
+		Issues:       linear.NewIssuesQuery(),
 		PullRequests: github.NewPullRequestsQuery(),
 	})
 	t.Cleanup(func() {

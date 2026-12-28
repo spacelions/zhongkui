@@ -3,7 +3,7 @@
 // match Linear's JSON so zk can store each answer whole, find when an issue
 // last changed status, keep reply links, and tell when a list was cut short.
 
-package linear
+package client
 
 import (
 	"cmp"

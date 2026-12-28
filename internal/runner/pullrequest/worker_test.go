@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"log/slog"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -170,7 +171,8 @@ func TestWorkerOldestFirstAndStableWaitSince(t *testing.T) {
 	var logBuf bytes.Buffer
 	wake := make(chan struct{}, 1)
 	w := NewWorker(
-		s, github.NewPullRequestsQuery(), home,
+		s, github.NewPullRequestsQuery(), linear.NewIssuesQuery(),
+		home,
 		slog.New(slog.NewTextHandler(&logBuf, nil)), wake,
 	)
 	w.diffs.failures["o/r#99"] = diffFailure{mainSHA: mainSHA, headSHA: head1}
@@ -214,7 +216,8 @@ func TestWorkerOldestFirstAndStableWaitSince(t *testing.T) {
 	// restart) preserves WaitSince verbatim instead of overwriting it with an
 	// interim "need diff" record.
 	restarted := NewWorker(
-		s, github.NewPullRequestsQuery(), home,
+		s, github.NewPullRequestsQuery(), linear.NewIssuesQuery(),
+		home,
 		slog.New(slog.NewTextHandler(&logBuf, nil)), wake,
 	)
 	if _, err := restarted.sweep(t.Context()); err != nil {
@@ -273,7 +276,8 @@ func TestWorkerPreemptAndRereadDuringFetch(t *testing.T) {
 	wake := make(chan struct{}, 1)
 	var logBuf bytes.Buffer
 	w := NewWorker(
-		s, github.NewPullRequestsQuery(), home,
+		s, github.NewPullRequestsQuery(), linear.NewIssuesQuery(),
+		home,
 		slog.New(slog.NewTextHandler(&logBuf, nil)), wake,
 	)
 	if _, err := w.sweep(t.Context()); err != nil {
@@ -354,7 +358,8 @@ func TestWorkerEarlyBreakOnWakeAfterFetch(t *testing.T) {
 	wake := make(chan struct{}, 1)
 	var logBuf bytes.Buffer
 	w := NewWorker(
-		s, github.NewPullRequestsQuery(), home,
+		s, github.NewPullRequestsQuery(), linear.NewIssuesQuery(),
+		home,
 		slog.New(slog.NewTextHandler(&logBuf, nil)), wake,
 	)
 	go func() {
@@ -396,7 +401,8 @@ func TestWorkerBackoffRetryWithSynctest(t *testing.T) {
 	wake := make(chan struct{}, 1)
 	var logBuf bytes.Buffer
 	w := NewWorker(
-		s, github.NewPullRequestsQuery(), home,
+		s, github.NewPullRequestsQuery(), linear.NewIssuesQuery(),
+		home,
 		slog.New(slog.NewTextHandler(&logBuf, nil)), wake,
 	)
 	due, err := w.sweep(t.Context())
@@ -458,7 +464,8 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 	var logBuf bytes.Buffer
 	wake := make(chan struct{}, 1)
 	w := NewWorker(
-		s, github.NewPullRequestsQuery(), home,
+		s, github.NewPullRequestsQuery(), linear.NewIssuesQuery(),
+		home,
 		slog.New(slog.NewTextHandler(&logBuf, nil)), wake,
 	)
 
@@ -496,7 +503,8 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 	)
 	hubC := seedRepo(t, sC, mainC, hangingPull)
 	wC := NewWorker(
-		sC, github.NewPullRequestsQuery(), homeC,
+		sC, github.NewPullRequestsQuery(), linear.NewIssuesQuery(),
+		homeC,
 		slog.New(slog.NewTextHandler(&logBuf, nil)), wake,
 	)
 	cctx, ccancel := context.WithCancel(t.Context())
@@ -545,23 +553,32 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 		1, "feat[SPA-42]: linked closed issue", headC, nowU, false,
 	)
 	seedRepo(t, sU, mainC, closedPull)
-	closedIssue := linear.Issue{
-		ID: "iss-42", Identifier: "SPA-42",
-		Description: "## Acceptance criteria\n- AC1: works",
+	// Linear has SPA-42 of p1 finished, which a poll keeps.
+	linAPI := testutil.NewFakeAPI(200, `{"data":{"list":{"pageInfo":{},`+
+		`"nodes":[{"id":"iss-42","identifier":"SPA-42",`+
+		`"description":"## Acceptance criteria\n- AC1: works",`+
+		`"state":{"type":"completed"},"project":{"id":"p1"}}]}}}`)
+	linServer := httptest.NewServer(linAPI)
+	t.Cleanup(linServer.Close)
+	writes, failure, err := linear.NewPollCommand(linServer.URL,
+		func(context.Context) (string, error) { return "a-key", nil },
+	).Run(t.Context(), sU, linear.Poll{Projects: []string{"p1"}, Asked: nowU})
+	if err == nil {
+		err = failure
 	}
-	closedIssue.State.Type = "completed"
-	if err := sU.KeepPoll(t.Context(), store.Linear, store.Poll{
-		Service:   nowU,
-		Following: []store.Followed{{Repository: "o/r", Project: "p1", Name: "one"}},
-		Asked:     nowU, Answered: nowU,
-	}, store.IssueWrite([]store.Issue{{
-		ID: "iss-42", Identifier: "SPA-42", Project: "p1",
-		Closed: "completed", Answer: closedIssue,
-	}})); err != nil {
+	if err == nil {
+		err = sU.KeepPoll(t.Context(), store.Linear, store.Poll{
+			Service:   nowU,
+			Following: []store.Followed{{Repository: "o/r", Project: "p1", Name: "one"}},
+			Asked:     nowU, Answered: nowU,
+		}, writes...)
+	}
+	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.ReserveRun[linear.Issue, github.PullRequest](
-		t.Context(), sU, github.NewPullRequestsQuery().Open,
+		t.Context(), sU, linear.NewIssuesQuery().All,
+		github.NewPullRequestsQuery().Open,
 		func(store.Snapshot[linear.Issue, github.PullRequest]) (
 			store.Run, bool, error,
 		) {
@@ -577,7 +594,8 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 		t.Fatal(err)
 	}
 	wU := NewWorker(
-		sU, github.NewPullRequestsQuery(), homeU,
+		sU, github.NewPullRequestsQuery(), linear.NewIssuesQuery(),
+		homeU,
 		slog.New(slog.NewTextHandler(&logBuf, nil)), wake,
 	)
 	candsU, _, err := wU.refreshDecisions(t.Context())
@@ -628,7 +646,8 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 	})
 	execSQL(t, home2, `drop table runs`)
 	w2 := NewWorker(
-		s2, github.NewPullRequestsQuery(), home2,
+		s2, github.NewPullRequestsQuery(), linear.NewIssuesQuery(),
+		home2,
 		slog.New(slog.NewTextHandler(&logBuf, nil)), wake,
 	)
 	if _, err := w2.sweep(t.Context()); err == nil {
@@ -640,7 +659,8 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 	s3 := openTestStore(t, home3)
 	execSQL(t, home3, `drop table state`)
 	w3 := NewWorker(
-		s3, github.NewPullRequestsQuery(), home3,
+		s3, github.NewPullRequestsQuery(), linear.NewIssuesQuery(),
+		home3,
 		slog.New(slog.NewTextHandler(&logBuf, nil)), wake,
 	)
 	if err := w3.acquireDiff(t.Context(), Candidate{

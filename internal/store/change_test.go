@@ -108,19 +108,14 @@ func TestChangesTogether(t *testing.T) {
 	}
 }
 
-// TestReadBack checks which stored issues and pull requests are read: those
-// asked for, open or not, whatever the case of a repository's name, and none
-// without asking the database.
+// TestReadBack checks which stored pull requests are read: those asked for,
+// open or not, whatever the case of a repository's name, and none without
+// asking the database.
 func TestReadBack(t *testing.T) {
 	ctx := t.Context()
 	s := opened(t, t.TempDir())
 	kept := func(title string) answer { return answer{Title: title} }
-	err := s.KeepPoll(ctx, Linear, Poll{},
-		IssueWrite([]Issue{
-			{ID: "a", Answer: kept("a")},
-			{ID: "b", Closed: "finished", Answer: kept("b")},
-			{ID: "c", Answer: kept("c")},
-		}),
+	err := s.KeepPoll(ctx, GitHub, Poll{},
 		PullRequestWrite([]PullRequest{
 			{Repository: "o/r", Number: 1, Answer: kept("r1")},
 			{Repository: "o/r", Number: 2, Closed: "merged", Answer: kept("r2")},
@@ -138,10 +133,6 @@ func TestReadBack(t *testing.T) {
 		slices.Sort(titles)
 		return titles
 	}
-	issues, err := ReadIssues[answer](ctx, s, []string{"a", "b", "none"})
-	if err != nil || !slices.Equal(titles(issues), []string{"a", "b"}) {
-		t.Error("ReadIssues:", issues, err)
-	}
 	pullRequests, err := ReadPullRequests[answer](ctx, s, []PullRequest{
 		{Repository: "O/R", Number: 2},
 		{Repository: "o/s", Number: 1},
@@ -154,16 +145,13 @@ func TestReadBack(t *testing.T) {
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
-	issues, err = ReadIssues[answer](ctx, s, nil)
-	pullRequests, pullRequestsErr := ReadPullRequests[answer](ctx, s, nil)
-	if issues != nil || pullRequests != nil || err != nil ||
-		pullRequestsErr != nil {
-		t.Error("with none:", issues, pullRequests, err, pullRequestsErr)
+	pullRequests, err = ReadPullRequests[answer](ctx, s, nil)
+	if pullRequests != nil || err != nil {
+		t.Error("with none:", pullRequests, err)
 	}
-	_, err = ReadIssues[answer](ctx, s, []string{"a"})
-	_, pullRequestsErr = ReadPullRequests[answer](ctx, s,
+	_, err = ReadPullRequests[answer](ctx, s,
 		[]PullRequest{{Repository: "o/r", Number: 1}})
-	if err == nil || pullRequestsErr == nil {
+	if err == nil {
 		t.Error("read a closed database")
 	}
 }

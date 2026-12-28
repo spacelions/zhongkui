@@ -211,31 +211,28 @@ func TestBuildFactsSettingsRulesAndIssues(t *testing.T) {
 		t.Errorf("missing = %+v", got)
 	}
 	if got := buildLinkedIssue(
-		"feat[SPA-9]: dup", []linear.Issue{{ID: "1"}, {ID: "2"}},
+		"feat[SPA-9]: dup",
+		[]linear.Issue{{Identifier: "SPA-9"}, {Identifier: "spa-9"}},
 	); !got.Ambiguous {
 		t.Errorf("ambiguous = %+v", got)
 	}
-	var trunc linear.Issue
-	trunc.StateHistory.PageInfo.HasPreviousPage = true
-	trunc.Relations.PageInfo.HasNextPage = true
-	trunc.InverseRelations.PageInfo.HasNextPage = true
-	trunc.Attachments.PageInfo.HasNextPage = true
-	trunc.Comments.PageInfo.HasNextPage = true
-	got := buildLinkedIssue("feat[SPA-9]: cut", []linear.Issue{trunc})
+	// The Linear part names the lists that Linear cut short.
 	wantCut := []string{
 		"state history", "relations", "inverse relations",
 		"attachments", "comments",
 	}
+	got := buildLinkedIssue("feat[SPA-9]: cut",
+		[]linear.Issue{{CutShort: wantCut}})
 	if !slices.Equal(got.TruncatedLists, wantCut) {
 		t.Errorf("truncated = %v, want %v", got.TruncatedLists, wantCut)
 	}
 	// matchSnapIssues matches case-insensitively and ignores [SPA-0].
 	allIssues := []linear.Issue{
-		{ID: "1", Identifier: "SPA-9"},
-		{ID: "2", Identifier: "SPA-10"},
+		{Identifier: "SPA-9"},
+		{Identifier: "SPA-10"},
 	}
 	if m := matchSnapIssues("feat[spa-9]: ok", allIssues); len(m) != 1 ||
-		m[0].ID != "1" {
+		m[0].Identifier != "SPA-9" {
 		t.Errorf("matchSnapIssues(spa-9) = %+v", m)
 	}
 	if m := matchSnapIssues("feat[SPA-0]: none", allIssues); m != nil {

@@ -104,17 +104,17 @@ func executeTemplate(t *template.Template, data any) ([]byte, error) {
 }
 
 func buildIssueView(issue linear.Issue) issueView {
-	history := slices.Clone(issue.StateHistory.Nodes)
+	history := slices.Clone(issue.History)
 	slices.SortFunc(history, func(a, b linear.StateChange) int {
 		return a.StartedAt.Compare(b.StartedAt)
 	})
 	return issueView{
 		Issue:   issue,
 		History: history,
-		HasLinks: len(issue.Relations.Nodes) > 0 ||
-			len(issue.InverseRelations.Nodes) > 0 ||
-			len(issue.Attachments.Nodes) > 0,
-		Threads: buildThreads(issue.Comments.Nodes),
+		HasLinks: len(issue.Relations) > 0 ||
+			len(issue.InverseRelations) > 0 ||
+			len(issue.Attachments) > 0,
+		Threads: buildThreads(issue.Comments),
 	}
 }
 
@@ -126,8 +126,8 @@ func buildThreads(comments []linear.Comment) []issueThread {
 	replies := map[string][]linear.Comment{}
 	var roots []linear.Comment
 	for _, c := range comments {
-		if c.Parent != nil && byID[c.Parent.ID] {
-			replies[c.Parent.ID] = append(replies[c.Parent.ID], c)
+		if c.Parent != "" && byID[c.Parent] {
+			replies[c.Parent] = append(replies[c.Parent], c)
 		} else {
 			roots = append(roots, c)
 		}

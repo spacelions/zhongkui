@@ -1,4 +1,4 @@
-package linear
+package client
 
 import (
 	"cmp"
@@ -63,7 +63,7 @@ func diffs(stored, issues []Issue, from map[string]time.Time) []*diff {
 
 // historyNeeded returns the IDs of those of issues whose history is needed to
 // say who made the changes: one that is not stored, and one with a change of
-// anything but a comment. from is as in Look.
+// anything but a comment. from is as in Poll.
 func historyNeeded(
 	stored, issues []Issue, from map[string]time.Time,
 ) []string {
@@ -78,7 +78,7 @@ func historyNeeded(
 
 // changesOf returns what changed in issues since they were stored as stored,
 // with who and when from history, the entries of each issue's history by its
-// ID, newest first. from is as in Look.
+// ID, newest first. from is as in Poll.
 func changesOf(
 	stored, issues []Issue, history map[string][]Entry,
 	from map[string]time.Time,

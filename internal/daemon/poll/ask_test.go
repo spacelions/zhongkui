@@ -1,6 +1,7 @@
 package poll
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -112,37 +113,33 @@ func column(t *testing.T, home, query string) []string {
 	return all
 }
 
-// keyed gives the fake keychain a Linear key, and the fake gh a login to every
-// host for the service's GitHub client, which never reads GITHUB_TOKEN.
+// keyed gives the fake gh a login to every host for the service's GitHub
+// client, which never reads GITHUB_TOKEN.
 func keyed(t *testing.T) {
 	t.Helper()
-	work := t.TempDir()
-	t.Setenv("WORK", work)
+	t.Setenv("WORK", t.TempDir())
 	t.Setenv("FAKE_GH_HOSTS", "*")
 	t.Setenv("FAKE_GH_TOKEN", "token-for-tests")
-	keychain := filepath.Join(work, "keychain")
-	err := os.Mkdir(keychain, 0o700)
-	if err == nil {
-		err = os.WriteFile(filepath.Join(keychain, "zk:linear"),
-			[]byte("lin_api_fake_unit\n"), 0o600)
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
 }
 
-// served returns a Linear client and the GitHub part's poll backed by these
-// handlers.
+// unitKey is the Linear key of these tests.
+func unitKey(context.Context) (string, error) {
+	return "lin_api_fake_unit", nil
+}
+
+// served returns the Linear part's and the GitHub part's polls backed by
+// these handlers.
 func served(
 	t *testing.T, onLinear, onGitHub http.Handler,
-) (linear.Client, github.PollCommand) {
+) (linear.PollCommand, github.PollCommand) {
 	t.Helper()
 	keyed(t)
 	lin := httptest.NewServer(onLinear)
 	t.Cleanup(lin.Close)
 	hub := httptest.NewServer(onGitHub)
 	t.Cleanup(hub.Close)
-	return linear.New(lin.URL), github.NewPollCommand(hub.URL)
+	return linear.NewPollCommand(lin.URL, unitKey),
+		github.NewPollCommand(hub.URL)
 }
 
 // polledOnce polls GitHub through gh once, as the first poll, on a database
@@ -187,9 +184,10 @@ func seenRow(t *testing.T, seen map[string]string) string {
 	return `insert into github_polls values ('seen', '` + string(text) + `')`
 }
 
-// TestAskLinear checks what a poll of Linear brings: changes since an hour
-// before the last answer, and by ID the stored open issues that are no longer
-// listed, one that Linear does not return counting as deleted.
+// TestAskLinear checks that a poll of Linear asks for the changes since an
+// hour before the last answer, about the followed projects, and brings what
+// to keep, and that without an answer it has its reason and nothing to keep.
+// What the Linear part's PollCommand brings is tested with it.
 func TestAskLinear(t *testing.T) {
 	home := t.TempDir()
 	apply(t, home,
@@ -219,17 +217,15 @@ func TestAskLinear(t *testing.T) {
 		!strings.Contains(requests[0].String(), "2026-01-02T02:04:05Z") {
 		t.Error("requests:", requests)
 	}
-	// Followed or not, only the open ones are read.
-	open, err := store.ReadOpenIssues[linear.Issue](
-		t.Context(), s, []string{"p"},
-	)
-	if err != nil || len(open) != 1 || open[0].ID != "c" {
-		t.Error(open, err)
-	}
 	gone := closedIssues(t, home)
 	want := []string{"a finished", "b archived or deleted"}
 	if !slices.Equal(gone, want) {
 		t.Error(gone)
+	}
+	answer, err = askLinear(t.Context(), lin, s, followed, last)
+	if err != nil || answer.failure == nil || answer.writes != nil ||
+		!strings.Contains(answer.failure.Error(), "500") {
+		t.Error(answer, err)
 	}
 }
 
@@ -238,42 +234,6 @@ func closedIssues(t *testing.T, home string) []string {
 	t.Helper()
 	return column(t, home, `select id || ' ' || closed from issues
 		where closed <> '' order by id`)
-}
-
-// TestAskLinearFails checks that without a key, or an answer to either
-// question, a poll has its reason and nothing to keep.
-func TestAskLinearFails(t *testing.T) {
-	home := t.TempDir()
-	apply(t, home,
-		`insert into issues values ('a', 'SPA-1', 'p', '', '{"id":"a"}')`)
-	api := testutil.NewFakeAPI(500, "{}")
-	lin, _ := served(t, api, api)
-	s := opened(t, home)
-	for _, first := range []string{"", noIssues} {
-		if first != "" {
-			api.RespondOnce(200, first)
-		}
-		answer, err := askLinear(t.Context(), lin, s, followed, store.Poll{})
-		if err != nil || answer.failure == nil || answer.writes != nil ||
-			!strings.Contains(answer.failure.Error(), "500") {
-			t.Error(answer, err)
-		}
-	}
-	// An answer that is not whole gives nothing to keep, not even its good
-	// issue, and is no failure of the database.
-	api.RespondOnce(200, `{"data":{"list":{"pageInfo":{},`+
-		`"nodes":[{"id":"b"},null]}}}`)
-	broken, err := askLinear(t.Context(), lin, s, followed, store.Poll{})
-	if err != nil || broken.failure == nil || broken.writes != nil ||
-		!strings.Contains(broken.failure.Error(), "without an ID") {
-		t.Error(broken, err)
-	}
-	t.Setenv("WORK", t.TempDir())
-	answer, err := askLinear(t.Context(), lin, s, followed, store.Poll{})
-	if err != nil || answer.failure == nil ||
-		!strings.HasPrefix(answer.failure.Error(), "no Linear key") {
-		t.Error(answer, err)
-	}
 }
 
 // pull is a pull request of GitHub's in the state given, whose ID ends in its
