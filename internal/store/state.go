@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/uptrace/bun"
@@ -25,6 +26,14 @@ type stateRow struct {
 
 	Name  string `bun:",pk"`
 	Value document
+}
+
+// stateText is a row of the table state, with its JSON value kept as text.
+type stateText struct {
+	bun.BaseModel `bun:"table:state"`
+
+	Name  string
+	Value string
 }
 
 // Service is the service that runs, or that ran last.
@@ -171,26 +180,41 @@ func readSnapshotPullRequest[I, P any](
 func (v *State) read(ctx context.Context, tx bun.Tx) error {
 	err := tx.NewSelect().Model(&v.Following).
 		Order("repository", "name", "project").Scan(ctx)
-	return errors.Join(err,
-		readRow(ctx, tx, serviceRow, &v.Service),
-		readRow(ctx, tx, Linear, &v.Linear),
-		readRow(ctx, tx, GitHub, &v.GitHub),
-		readRow(ctx, tx, Reviews, &v.Reviews))
+	var rows []stateText
+	err = errors.Join(err, tx.NewSelect().Model(&rows).Scan(ctx))
+	for _, row := range rows {
+		switch row.Name {
+		case serviceRow:
+			err = errors.Join(err, decodeRow(row.Value, &v.Service))
+		case Linear:
+			err = errors.Join(err, decodeRow(row.Value, &v.Linear))
+		case GitHub:
+			err = errors.Join(err, decodeRow(row.Value, &v.GitHub))
+		case Reviews:
+			err = errors.Join(err, decodeRow(row.Value, &v.Reviews))
+		}
+	}
+	return err
+}
+
+// decodeRow decodes one stored JSON text into value.
+func decodeRow(text string, value any) error {
+	if err := json.Unmarshal([]byte(text), value); err != nil {
+		return fmt.Errorf("a stored JSON text: %w", err)
+	}
+	return nil
 }
 
 // readRow reads into value what the row name of the table state holds, and
 // leaves it as it is when there is no such row.
-func readRow[T any](
-	ctx context.Context, tx bun.Tx, name string, value *T,
-) error {
+func readRow(ctx context.Context, tx bun.Tx, name string, value any) error {
 	var texts []string
 	err := tx.NewSelect().Model((*stateRow)(nil)).Column("value").
 		Where("name = ?", name).Scan(ctx, &texts)
-	values, broken := decoded[T](texts)
-	for _, v := range values {
-		*value = v
+	for _, text := range texts {
+		err = errors.Join(err, decodeRow(text, value))
 	}
-	return errors.Join(err, broken)
+	return err
 }
 
 // rowStatement is the statement that makes value the row name of the table
