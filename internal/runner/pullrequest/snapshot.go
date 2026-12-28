@@ -26,11 +26,11 @@ import (
 // optional cached diff into the pure facts evaluated by
 // internal/assemble/pullrequest.
 func buildFacts(
-	pullRequests github.PullRequestsQuery,
+	main mains,
 	snap store.PullRequestSnapshot[linear.Issue, github.PullRequest],
 	repo string, number int, runs []store.Run,
 	diff assemblepullrequest.DiffFact,
-) (assemblepullrequest.Facts, error) {
+) assemblepullrequest.Facts {
 	p := snap.PullRequest
 	name := cmp.Or(p.Repository, repo)
 	started := snap.State.Service.Started
@@ -38,8 +38,8 @@ func buildFacts(
 		Repository: name, Number: number,
 		Followed:   followsRepository(snap.State.Following, name),
 		Removed:    !snap.Found || p.State == "GONE",
-		GitHubLook: lookHealth(snap.State.GitHub, snap.State.Following, started),
-		LinearLook: lookHealth(snap.State.Linear, snap.State.Following, started),
+		GitHubPoll: pollHealth(snap.State.GitHub, snap.State.Following, started),
+		LinearPoll: pollHealth(snap.State.Linear, snap.State.Following, started),
 		Diff:       diff,
 		Runs:       toAssembleRuns(runs),
 	}
@@ -52,16 +52,12 @@ func buildFacts(
 		facts.Reviews = buildReviews(p)
 		facts.Issue = buildLinkedIssue(p.Title, snap.Issues)
 	}
-	mainMeta, ok, err := pullRequests.Main(snap.State.GitHub, name)
-	if err != nil {
-		return assemblepullrequest.Facts{}, err
-	}
-	if ok && mainMeta.SHA != "" {
+	if mainMeta, ok := main[strings.ToLower(name)]; ok && mainMeta.SHA != "" {
 		facts.MainSHA = mainMeta.SHA
 		facts.Settings = settingsFact(mainMeta)
 		applyRules(&facts, mainMeta)
 	}
-	return facts, nil
+	return facts
 }
 
 func toAssembleRuns(runs []store.Run) []assemblepullrequest.ReviewRun {
@@ -125,14 +121,14 @@ func followsRepository(following []store.Followed, repository string) bool {
 	})
 }
 
-func lookHealth(
-	look store.Look, following []store.Followed, started time.Time,
-) assemblepullrequest.LookHealth {
-	current := !started.IsZero() && look.Service.Equal(started) &&
-		look.Failure == "" && !look.Answered.IsZero() &&
-		slices.Equal(look.Following, following)
-	return assemblepullrequest.LookHealth{
-		Current: current, Failure: look.Failure, Until: look.Until,
+func pollHealth(
+	poll store.Poll, following []store.Followed, started time.Time,
+) assemblepullrequest.PollHealth {
+	current := !started.IsZero() && poll.Service.Equal(started) &&
+		poll.Failure == "" && !poll.Answered.IsZero() &&
+		slices.Equal(poll.Following, following)
+	return assemblepullrequest.PollHealth{
+		Current: current, Failure: poll.Failure, Until: poll.Until,
 	}
 }
 

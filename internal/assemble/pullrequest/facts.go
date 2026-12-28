@@ -30,9 +30,9 @@ func (i Input) Key() string {
 	return strconv.Itoa(len(i.Head)) + ":" + i.Head + ":" + i.Detail
 }
 
-// LookHealth summarizes whether a service poll holds a current successful
+// PollHealth summarizes whether a service poll holds a current successful
 // answer or a failure with an optional wait deadline.
-type LookHealth struct {
+type PollHealth struct {
 	Current bool
 	Failure string
 	Until   time.Time
@@ -67,7 +67,7 @@ type Facts struct {
 	Number                                                  int
 	CreatedAt                                               time.Time
 	Followed, Removed, Legacy, RulesTruncated               bool
-	GitHubLook, LinearLook                                  LookHealth
+	GitHubPoll, LinearPoll                                  PollHealth
 	Fork                                                    assemble.Fact[bool]
 	Settings                                                SettingsFact
 	Rules                                                   assemble.Presence
@@ -121,13 +121,13 @@ func IsLegacy(f Facts) bool {
 }
 
 // CheckEnded reports whether work on the pull request has ended because the
-// repository is unfollowed or a current GitHub look confirmed closure, merge
+// repository is unfollowed or a current GitHub poll confirmed closure, merge
 // or removal.
 func CheckEnded(f Facts) (bool, string) {
 	if !f.Followed {
 		return true, "repository is no longer followed"
 	}
-	if !f.GitHubLook.Current {
+	if !f.GitHubPoll.Current {
 		return false, ""
 	}
 	switch {
@@ -162,10 +162,10 @@ func BuildFacts(f Facts) FactsEvaluation {
 }
 
 func evaluateOpenFacts(f Facts) FactsEvaluation {
-	if !f.GitHubLook.Current {
+	if !f.GitHubPoll.Current {
 		return FactsEvaluation{
-			Outcome: FactsWait, Due: f.GitHubLook.Until,
-			Reason: cmp.Or(f.GitHubLook.Failure, "waiting for current GitHub poll"),
+			Outcome: FactsWait, Due: f.GitHubPoll.Until,
+			Reason: cmp.Or(f.GitHubPoll.Failure, "waiting for current GitHub poll"),
 		}
 	}
 	if f.State != "OPEN" {
@@ -181,7 +181,7 @@ func evaluateOpenFacts(f Facts) FactsEvaluation {
 	if f.HeadSHA == "" {
 		return factsResult(FactsWait, "pull request head commit is unknown")
 	}
-	ref, crit, outcome := ResolveCriteria(f.Title, f.LinearLook, f.Issue)
+	ref, crit, outcome := ResolveCriteria(f.Title, f.LinearPoll, f.Issue)
 	if outcome != FactsReady {
 		return FactsEvaluation{
 			Outcome: outcome, Reason: crit.Reason, Due: crit.Due,

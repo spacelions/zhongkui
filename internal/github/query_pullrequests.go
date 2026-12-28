@@ -7,7 +7,6 @@ import (
 
 	"github.com/spacelions/zhongkui/internal/github/internal/client"
 	"github.com/spacelions/zhongkui/internal/github/internal/storage"
-	"github.com/spacelions/zhongkui/internal/store"
 )
 
 // PullRequestsQuery reads the kept pull requests and main metadata, in zk's
@@ -44,12 +43,12 @@ func (PullRequestsQuery) One(
 	return translated(kept), true, nil
 }
 
-// Main returns what the record of the last look at GitHub keeps of
-// repository's main branch, and whether it keeps anything.
+// Main returns, inside db, what the last poll of GitHub kept of
+// repository's main branch, and whether it kept anything.
 func (PullRequestsQuery) Main(
-	look store.Look, repository string,
+	ctx context.Context, db bun.IDB, repository string,
 ) (Main, bool, error) {
-	kept, ok, err := storage.Main(look, repository)
+	kept, ok, err := storage.Main(ctx, db, repository)
 	if !ok || err != nil {
 		return Main{}, ok, err
 	}

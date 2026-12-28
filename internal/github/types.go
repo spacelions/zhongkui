@@ -6,12 +6,9 @@
 package github
 
 import (
-	"encoding/json"
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/spacelions/zhongkui/internal/store"
 )
 
 // Watch says since when a followed repository's changes count: Followed is
@@ -27,18 +24,9 @@ type Poll struct {
 	Repositories []string
 	Watched      map[string]Watch
 	// ChangedSince is from when to ask for changed pull requests, or zero;
-	// Asked when the poll began; Last the record of the last look.
+	// Asked when the poll began.
 	ChangedSince time.Time
 	Asked        time.Time
-	Last         store.Look
-}
-
-// Polled is what a poll brings: the answers to keep with the look, and the
-// marks of what was seen and main metadata, as the look record keeps them.
-type Polled struct {
-	Answers []store.Answer
-	Seen    map[string]string
-	Main    map[string]json.RawMessage
 }
 
 // PullRequest is a pull request as GitHub last answered for it, in zk's words.

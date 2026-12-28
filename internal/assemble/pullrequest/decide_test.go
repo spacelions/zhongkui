@@ -309,7 +309,7 @@ func TestDecideEarlyExitsAndAsk(t *testing.T) {
 
 	ghFailC2 := f
 	ghFailC2.HeadSHA = c2SHA
-	ghFailC2.GitHubLook = LookHealth{
+	ghFailC2.GitHubPoll = PollHealth{
 		Current: false, Failure: "GitHub 503", Until: t1.Add(time.Minute),
 	}
 	ghFailC2.Runs = completedC1
@@ -343,7 +343,7 @@ func TestDecideEarlyExitsAndAsk(t *testing.T) {
 	}
 
 	ghFailC1 := f
-	ghFailC1.GitHubLook = LookHealth{
+	ghFailC1.GitHubPoll = PollHealth{
 		Current: false, Failure: "GitHub 503", Until: t1.Add(time.Minute),
 	}
 	ghFailC1.Runs = completedC1
@@ -355,7 +355,7 @@ func TestDecideEarlyExitsAndAsk(t *testing.T) {
 
 	staleLinearDown := f
 	staleLinearDown.HeadSHA = c2SHA
-	staleLinearDown.LinearLook = LookHealth{Current: false, Failure: "502"}
+	staleLinearDown.LinearPoll = PollHealth{Current: false, Failure: "502"}
 	staleLinearDown.Runs = []ReviewRun{{
 		ID: "r2", Role: StepReview, Round: 2, Vendor: "gemini",
 		Input: c1, State: ReviewRunning, Started: t0,

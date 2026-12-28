@@ -25,7 +25,7 @@ type Change struct {
 	// ThroughProgram is whether the service says that it came through one.
 	ThroughProgram bool
 	// Happened is when, or zero when the service gives no time, and Noticed
-	// when the look began that noticed it.
+	// when the poll began that noticed it.
 	Happened, Noticed time.Time
 	Link              string
 }
@@ -49,7 +49,7 @@ type changeRow struct {
 
 // ChangeAnswer is what an answer changed. NUL bytes are left out of the values,
 // the name and the link, which hold text by others: the database refuses them,
-// and every look would fail. In Item they stay refused: without them it could
+// and every poll would fail. In Item they stay refused: without them it could
 // name something else.
 func ChangeAnswer(changes []Change) Answer {
 	statements := make([]statement, 0, len(changes))

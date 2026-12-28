@@ -112,20 +112,18 @@ func TestPullRequestsQuery(t *testing.T) {
 	if err := json.Unmarshal([]byte(stored), &kept); err != nil {
 		t.Fatal(err)
 	}
-	answers, err := storage.Keep([]client.PullRequest{kept}, nil, time.Now())
-	main, mainErr := storage.EncodeMain(map[string]client.RepositoryMain{
-		"o/r": {
+	answers, err := storage.Keep([]client.PullRequest{kept}, nil, time.Now(),
+		nil, map[string]client.RepositoryMain{"o/r": {
 			SHA: "main", SettingsStatus: "present", SettingsText: "text",
 			RulesStatus:    "known",
 			RequiredChecks: []client.RequiredCheck{{Name: "Tests", AppID: 15}},
-		},
-	})
+		}})
 	s, openErr := store.Open(ctx, t.TempDir())
-	if err = errors.Join(err, mainErr, openErr); err != nil {
+	if err = errors.Join(err, openErr); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = s.Close() })
-	if err := s.KeepLook(ctx, store.GitHub, store.Look{Main: main},
+	if err := s.KeepPoll(ctx, store.GitHub, store.Poll{},
 		answers...); err != nil {
 		t.Fatal(err)
 	}
@@ -142,20 +140,16 @@ func TestPullRequestsQuery(t *testing.T) {
 			!reflect.DeepEqual(one, open[0]) {
 			t.Errorf("got\n%+v\nwant\n%+v", open[0], wantPullRequest())
 		}
+		gotMain, ok, err := query.Main(ctx, db, "o/r")
+		if err != nil || !ok {
+			t.Fatal(ok, err)
+		}
+		filled(t, "Main", reflect.ValueOf(gotMain))
 		return nil
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	state, err := store.ReadState(ctx, s)
-	if err != nil {
-		t.Fatal(err)
-	}
-	gotMain, ok, err := query.Main(state.GitHub, "o/r")
-	if err != nil || !ok {
-		t.Fatal(ok, err)
-	}
-	filled(t, "Main", reflect.ValueOf(gotMain))
 }
 
 // wantPullRequest is the stored pull request in zk's words.

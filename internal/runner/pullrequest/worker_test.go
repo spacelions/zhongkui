@@ -143,13 +143,12 @@ func seedRepo(
 	err = errors.Join(
 		s.Started(ctx, store.Service{PID: 1, Version: "v1", Started: now}),
 		s.Follow(ctx, "o/r", followed),
-		s.KeepLook(ctx, store.Linear, store.Look{
+		s.KeepPoll(ctx, store.Linear, store.Poll{
 			Service: now, Following: followed, Asked: now, Answered: now,
 		}),
-		s.KeepLook(ctx, store.GitHub, store.Look{
+		s.KeepPoll(ctx, store.GitHub, store.Poll{
 			Service: now, Following: followed, Asked: now, Answered: now,
-			Main: keptMain(string(rawMain)),
-		}, keptPulls(t, pullRequests...)),
+		}, keptPulls(t, pullRequests...), keptMain(string(rawMain))),
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -265,11 +264,10 @@ func TestWorkerPreemptAndRereadDuringFetch(t *testing.T) {
 			if _, err := os.Stat(ready); err == nil {
 				cur, err := store.ReadState(t.Context(), s)
 				if err == nil {
-					err = s.KeepLook(t.Context(), store.GitHub, store.Look{
+					err = s.KeepPoll(t.Context(), store.GitHub, store.Poll{
 						Service:   cur.Service.Started,
 						Following: cur.Following,
 						Answered:  time.Now().UTC().Round(0),
-						Main:      cur.GitHub.Main,
 					}, keptPulls(t, updated))
 				}
 				updateErr <- err
@@ -310,11 +308,10 @@ func TestWorkerPreemptAndRereadDuringFetch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = s.KeepLook(t.Context(), store.GitHub, store.Look{
+	err = s.KeepPoll(t.Context(), store.GitHub, store.Poll{
 		Service:   curState.Service.Started,
 		Following: curState.Following,
 		Answered:  time.Now().UTC().Round(0),
-		Main:      curState.GitHub.Main,
 	}, keptPulls(t, reverted))
 	if err != nil {
 		t.Fatal(err)
@@ -531,9 +528,7 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 	}); err != nil {
 		t.Errorf("acquireDiff(missing pull request) = %v", err)
 	}
-	execSQL(t, homeC,
-		`update state set value = json_set(value, '$.main', json('{}')) `+
-			`where name = 'github'`)
+	execSQL(t, homeC, `update github_poll set value = '{}' where name = 'main'`)
 	if err := wC.acquireDiff(t.Context(), Candidate{
 		Repository: "o/r", Number: 1, Key: "o/r#1",
 	}); err != nil {
@@ -555,7 +550,7 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 		Description: "## Acceptance criteria\n- AC1: works",
 	}
 	closedIssue.State.Type = "completed"
-	if err := sU.KeepLook(t.Context(), store.Linear, store.Look{
+	if err := sU.KeepPoll(t.Context(), store.Linear, store.Poll{
 		Service:   nowU,
 		Following: []store.Followed{{Repository: "o/r", Project: "p1", Name: "one"}},
 		Asked:     nowU, Answered: nowU,
@@ -619,9 +614,7 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 	)
 	seedRepo(t, s, mainSHA, linkedPull)
 	execSQL(t, home,
-		`update state set value = `+
-			`json_set(value, '$.main', json('{"o/r":"bad"}')) `+
-			`where name = 'github'`)
+		`update github_poll set value = '{"o/r":"bad"}' where name = 'main'`)
 	if err := w.Run(t.Context()); err == nil {
 		t.Error("expected error on corrupt main metadata")
 	}

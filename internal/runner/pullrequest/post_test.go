@@ -12,7 +12,7 @@ func basePostInput(t0 time.Time) PostInput {
 		Now:             t0,
 		Input:           assemblepullrequest.Input{Head: "head-1", Detail: "crit-1"},
 		Marker:          "marker-1",
-		GitHubLook:      assemblepullrequest.LookHealth{Current: true},
+		GitHubPoll:      assemblepullrequest.PollHealth{Current: true},
 		GitHubAnswered:  t0,
 		HeadKnown:       true,
 		CurrentHead:     "head-1",
@@ -176,7 +176,7 @@ func TestDecidePostUnsentStates(t *testing.T) {
 
 	// Stale GitHub poll waits with failure or default reason.
 	stalePoll := basePostInput(t0)
-	stalePoll.GitHubLook = assemblepullrequest.LookHealth{Current: false}
+	stalePoll.GitHubPoll = assemblepullrequest.PollHealth{Current: false}
 	if got := DecidePost(stalePoll); got.Action != PostWait ||
 		got.Reason != "waiting for current GitHub poll" {
 		t.Fatalf("stale poll = %+v", got)

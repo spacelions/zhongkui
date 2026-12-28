@@ -22,7 +22,7 @@ func TestOddValues(t *testing.T) {
 	}
 	err := s.Follow(ctx, repository, following)
 	if err == nil {
-		err = s.KeepLook(ctx, Linear, Look{Following: following, Failure: odd},
+		err = s.KeepPoll(ctx, Linear, Poll{Following: following, Failure: odd},
 			IssueAnswer([]Issue{
 				{
 					ID: "a" + odd, Identifier: identifier, Project: project,
@@ -84,7 +84,7 @@ func TestOddValues(t *testing.T) {
 func checkOddChange(t *testing.T, s Store) {
 	t.Helper()
 	text := odd + "\x00 after"
-	err := s.KeepLook(t.Context(), Linear, Look{}, ChangeAnswer([]Change{{
+	err := s.KeepPoll(t.Context(), Linear, Poll{}, ChangeAnswer([]Change{{
 		Service: Linear, Item: "a" + odd, Kind: "title",
 		Old: text, New: text, Who: text, Link: text,
 	}}))
@@ -97,7 +97,7 @@ func checkOddChange(t *testing.T, s Store) {
 	}
 }
 
-// checkNoNUL checks that a NUL byte in a value that the database looks a row up
+// checkNoNUL checks that a NUL byte in a value that the database polls a row up
 // by is refused, not cut off: nothing is written, and a lookup does not find
 // the row whose value ends where the NUL is.
 func checkNoNUL(t *testing.T, s Store, project, repository string) {
@@ -120,14 +120,14 @@ func checkNoNUL(t *testing.T, s Store, project, repository string) {
 		func(answer) string { return "SPA-1\x00" },
 	)
 	for name, err := range map[string]error{
-		"an issue": s.KeepLook(ctx, Linear, Look{},
+		"an issue": s.KeepPoll(ctx, Linear, Poll{},
 			IssueAnswer([]Issue{{ID: "c\x00"}})),
-		"a pull request": s.KeepLook(ctx, GitHub, Look{},
+		"a pull request": s.KeepPoll(ctx, GitHub, Poll{},
 			PullRequestAnswer([]PullRequest{{Repository: "o/r\x00", Number: 3}})),
-		"a change's item": s.KeepLook(ctx, Linear, Look{},
+		"a change's item": s.KeepPoll(ctx, Linear, Poll{},
 			ChangeAnswer([]Change{{Service: Linear, Item: "c\x00"}})),
-		"a project looked up":    lookedUp,
-		"a repository looked up": asked,
+		"a project polled up":    lookedUp,
+		"a repository polled up": asked,
 		"an issue's ID":          byID,
 		"a pull request's key":   byNumber,
 		"a snapshot repository":  bySnapRepo,

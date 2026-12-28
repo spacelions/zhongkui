@@ -53,8 +53,8 @@ func baseFacts() Facts {
 		State:      "OPEN",
 		Title:      "feat(workflow)[SPA-283]: add pure rules",
 		HeadSHA:    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-		GitHubLook: LookHealth{Current: true},
-		LinearLook: LookHealth{Current: true},
+		GitHubPoll: PollHealth{Current: true},
+		LinearPoll: PollHealth{Current: true},
 		Fork:       assemble.Fact[bool]{Presence: assemble.Known, Value: false},
 		MainSHA:    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
 		Settings: SettingsFact{
@@ -108,7 +108,7 @@ func TestInputKeyAndCheckEnded(t *testing.T) {
 
 	unfollowed := f
 	unfollowed.Followed = false
-	unfollowed.GitHubLook = LookHealth{Current: false, Failure: "timeout"}
+	unfollowed.GitHubPoll = PollHealth{Current: false, Failure: "timeout"}
 	if ended, reason := CheckEnded(unfollowed); !ended ||
 		!strings.Contains(reason, "no longer followed") {
 		t.Fatalf("unfollowed = (%v, %q), want ended", ended, reason)
@@ -116,7 +116,7 @@ func TestInputKeyAndCheckEnded(t *testing.T) {
 
 	failedMerged := f
 	failedMerged.State = "MERGED"
-	failedMerged.GitHubLook = LookHealth{Current: false, Failure: "503"}
+	failedMerged.GitHubPoll = PollHealth{Current: false, Failure: "503"}
 	if ended, _ := CheckEnded(failedMerged); ended {
 		t.Fatal("failed GitHub read must not prove closure")
 	}
@@ -162,7 +162,7 @@ func TestBuildFactsEligibilityGates(t *testing.T) {
 			name: "SPA-0 succeeds even when Linear poll failed",
 			mut: func(p *Facts) {
 				p.Title = "docs(readme)[SPA-0]: clarify note"
-				p.LinearLook = LookHealth{Current: false, Failure: "Linear 502"}
+				p.LinearPoll = PollHealth{Current: false, Failure: "Linear 502"}
 				p.Issue = LinkedIssueFact{Presence: assemble.Absent}
 			},
 			wantOutcome: FactsReady,
@@ -196,7 +196,7 @@ func TestBuildFactsEligibilityGates(t *testing.T) {
 		{
 			name: "GitHub poll failed waits with server deadline",
 			mut: func(p *Facts) {
-				p.GitHubLook = LookHealth{
+				p.GitHubPoll = PollHealth{
 					Current: false, Failure: "rate limited", Until: due,
 				}
 			},
@@ -207,7 +207,7 @@ func TestBuildFactsEligibilityGates(t *testing.T) {
 		{
 			name: "GitHub poll not current default message",
 			mut: func(p *Facts) {
-				p.GitHubLook = LookHealth{Current: false}
+				p.GitHubPoll = PollHealth{Current: false}
 			},
 			wantOutcome: FactsWait,
 			wantReason:  "waiting for current GitHub poll",
@@ -354,7 +354,7 @@ func TestResolveCriteriaPresenceDistinction(t *testing.T) {
 
 	ref, fact, out := ResolveCriteria(
 		"chore(nix)[SPA-0]: bump",
-		LookHealth{Current: false, Failure: "Linear down"},
+		PollHealth{Current: false, Failure: "Linear down"},
 		LinkedIssueFact{Presence: assemble.Absent},
 	)
 	if ref.Kind != IssueSkip || fact.Presence != assemble.Known ||
@@ -365,7 +365,7 @@ func TestResolveCriteriaPresenceDistinction(t *testing.T) {
 
 	ref, fact, out = ResolveCriteria(
 		"feat(x)[SPA-283]: test",
-		LookHealth{Current: false, Failure: "Linear 500", Until: due},
+		PollHealth{Current: false, Failure: "Linear 500", Until: due},
 		LinkedIssueFact{},
 	)
 	if ref.Identifier != "SPA-283" || fact.Presence != assemble.Unavailable ||
@@ -375,7 +375,7 @@ func TestResolveCriteriaPresenceDistinction(t *testing.T) {
 
 	_, fact, out = ResolveCriteria(
 		"feat(x)[SPA-283]: test",
-		LookHealth{Current: true},
+		PollHealth{Current: true},
 		LinkedIssueFact{Presence: assemble.Absent},
 	)
 	if fact.Presence != assemble.Absent || out != FactsBlocked ||
@@ -385,7 +385,7 @@ func TestResolveCriteriaPresenceDistinction(t *testing.T) {
 
 	_, fact, out = ResolveCriteria(
 		"feat(x)[SPA-283]: test",
-		LookHealth{Current: true},
+		PollHealth{Current: true},
 		LinkedIssueFact{Presence: assemble.Unavailable},
 	)
 	if fact.Presence != assemble.Unavailable || out != FactsWait ||
@@ -395,7 +395,7 @@ func TestResolveCriteriaPresenceDistinction(t *testing.T) {
 
 	_, fact, out = ResolveCriteria(
 		"feat(x)[SPA-283]: test",
-		LookHealth{Current: true},
+		PollHealth{Current: true},
 		LinkedIssueFact{Presence: assemble.Known, Ambiguous: true},
 	)
 	if out != FactsBlocked || !strings.Contains(fact.Reason, "multiple issues") {
@@ -404,7 +404,7 @@ func TestResolveCriteriaPresenceDistinction(t *testing.T) {
 
 	_, fact, out = ResolveCriteria(
 		"feat(x)[SPA-283]: test",
-		LookHealth{Current: true},
+		PollHealth{Current: true},
 		LinkedIssueFact{
 			Presence:       assemble.Known,
 			TruncatedLists: []string{"stateHistory"},

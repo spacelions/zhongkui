@@ -29,7 +29,7 @@ type issueRow struct {
 	Issue      document
 }
 
-// Issue is an issue to keep: what the database looks it up by, and beside that
+// Issue is an issue to keep: what the database polls it up by, and beside that
 // what the service answered, whole.
 type Issue struct {
 	// ID is the service's own ID, and Identifier the one that people use.

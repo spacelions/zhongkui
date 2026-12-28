@@ -1,12 +1,11 @@
 // Package poll periodically polls Linear and GitHub for the projects and
 // repositories that zk follows, stores their raw observations and detected
-// changes in zk's database, and wakes downstream workers whenever a look
+// changes in zk's database, and wakes downstream workers whenever a poll
 // commits. It only reads from both APIs and never runs reviews or git.
 package poll
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"log/slog"
 	"slices"
@@ -23,9 +22,9 @@ const (
 )
 
 const (
-	// pause is how long a loop rests before it looks at what there is to do.
+	// pause is how long a loop rests before it checks what there is to do.
 	pause = time.Second
-	// longestWait is as far as the wait between refused looks grows.
+	// longestWait is as far as the wait between refused polls grows.
 	longestWait = 30 * time.Minute
 )
 
@@ -36,7 +35,7 @@ const (
 	serverError     = 500
 )
 
-// Options is the shared state a polling loop needs to write looks and wake
+// Options is the shared state a polling loop needs to write polls and wake
 // downstream workers.
 type Options struct {
 	Store   store.Store
@@ -47,24 +46,22 @@ type Options struct {
 
 // side is one outside service, as a loop asks it.
 type side struct {
-	// name is that of the look's row, and title what people call the service.
+	// name is that of the poll's row, and title what people call the service.
 	name, title string
 	interval    time.Duration
-	// last picks the last look at it out of the state.
-	last func(store.State) store.Look
+	// last picks the last poll of it out of the state.
+	last func(store.State) store.Poll
 	// keys returns the key of each thing of the service's that is followed.
 	keys func([]store.Followed) []string
-	// ask asks it for the look that is being made, after the one before.
+	// ask asks it for the poll that is being made, after the one before.
 	ask func(
-		ctx context.Context, s store.Store, look, last store.Look,
+		ctx context.Context, s store.Store, poll, last store.Poll,
 	) (got, error)
 }
 
 // got is what came of asking an outside service.
 type got struct {
 	answers []store.Answer
-	seen    map[string]string
-	main    map[string]json.RawMessage
 	// failure is why it gave no answer, or nil.
 	failure error
 }
@@ -76,9 +73,9 @@ type Loop struct {
 	log   *slog.Logger
 	// started is when this service did.
 	started time.Time
-	// wait is how long to leave between looks, when that is longer than usual.
+	// wait is how long to leave between polls, when that is longer than usual.
 	wait time.Duration
-	// wake signals downstream workers after a look commits.
+	// wake signals downstream workers after a poll commits.
 	wake chan<- struct{}
 }
 
@@ -114,7 +111,7 @@ func (l *Loop) notify() {
 	}
 }
 
-// turn looks at what is to be done, and does it.
+// turn checks what is to be done, and does it.
 func (l *Loop) turn(ctx context.Context) error {
 	state, err := store.ReadState(ctx, l.store)
 	if err != nil {
@@ -124,13 +121,13 @@ func (l *Loop) turn(ctx context.Context) error {
 	now := time.Now().Round(0)
 	changed := !last.Service.Equal(l.started) ||
 		!slices.Equal(last.Following, state.Following)
-	// A last look in the future means that the clock was set back.
+	// A last poll in the future means that the clock was set back.
 	due := last.Asked.After(now) ||
 		now.Sub(last.Asked) >= max(l.wait, l.interval)
-	look := store.Look{
+	poll := store.Poll{
 		Service: l.started, Following: state.Following,
 		Answered: last.Answered, Until: last.Until,
-		// One that is followed again is looked at for the first time.
+		// One that is followed again is polled for the first time.
 		FollowedSince: stillFollowed(last.FollowedSince, l.keys(state.Following)),
 	}
 	switch {
@@ -138,60 +135,58 @@ func (l *Loop) turn(ctx context.Context) error {
 		if !changed && !due {
 			return nil
 		}
-		look.Asked = now
+		poll.Asked = now
 		// While a wait lasts, why stays for what is followed next.
 		if now.Before(last.Until) {
-			look.Failure, look.Redirected = last.Failure, last.Redirected
+			poll.Failure, poll.Redirected = last.Failure, last.Redirected
 		}
 	case now.Before(last.Until):
 		if !changed {
 			return nil
 		}
-		look.Failure, look.Redirected = last.Failure, last.Redirected
-		look.Seen, look.Main = last.Seen, last.Main
+		poll.Failure, poll.Redirected = last.Failure, last.Redirected
 	case changed || due:
-		look.Asked, look.Until = now, time.Time{}
-		return l.look(ctx, last, look)
+		poll.Asked, poll.Until = now, time.Time{}
+		return l.poll(ctx, last, poll)
 	default:
 		return nil
 	}
-	if err := l.store.KeepLook(ctx, l.name, look); err != nil {
+	if err := l.store.KeepPoll(ctx, l.name, poll); err != nil {
 		return err
 	}
 	l.notify()
 	return nil
 }
 
-// look asks the outside service, and keeps what came of it. look is what is
+// poll asks the outside service, and keeps what came of it. poll is what is
 // written when it answers, but for what the answer holds.
-func (l *Loop) look(ctx context.Context, last, look store.Look) error {
-	answer, err := l.ask(ctx, l.store, look, last)
-	// A look that was cut off writes and logs nothing.
+func (l *Loop) poll(ctx context.Context, last, poll store.Poll) error {
+	answer, err := l.ask(ctx, l.store, poll, last)
+	// A poll that was cut off writes and logs nothing.
 	if err != nil || ctx.Err() != nil {
 		return err
 	}
 	if answer.failure == nil {
-		look.Answered, look.Seen, look.Main = look.Asked, answer.seen, answer.main
+		poll.Answered = poll.Asked
 		l.wait = 0
-		look.FollowedSince = followedFrom(
-			look.FollowedSince, l.keys(look.Following), look.Asked,
+		poll.FollowedSince = followedFrom(
+			poll.FollowedSince, l.keys(poll.Following), poll.Asked,
 		)
 	} else {
-		look.Failure = answer.failure.Error()
-		look.Seen, look.Main = last.Seen, last.Main
+		poll.Failure = answer.failure.Error()
 		// github.ErrRedirect is the same error, so this finds GitHub's too.
-		look.Redirected = errors.Is(answer.failure, linear.ErrRedirect)
-		look.Until = l.after(answer.failure)
+		poll.Redirected = errors.Is(answer.failure, linear.ErrRedirect)
+		poll.Until = l.after(answer.failure)
 	}
-	err = l.store.KeepLook(ctx, l.name, look, answer.answers...)
+	err = l.store.KeepPoll(ctx, l.name, poll, answer.answers...)
 	if err != nil {
 		return err
 	}
 	l.notify()
 	switch {
-	case last.Failure == "" && look.Failure != "":
-		l.log.Warn(l.title+" gives no answer", "error", look.Failure)
-	case last.Failure != "" && look.Failure == "":
+	case last.Failure == "" && poll.Failure != "":
+		l.log.Warn(l.title+" gives no answer", "error", poll.Failure)
+	case last.Failure != "" && poll.Failure == "":
 		l.log.Info(l.title + " answers again")
 	}
 	return nil

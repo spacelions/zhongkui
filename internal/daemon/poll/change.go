@@ -11,21 +11,21 @@ import (
 	"github.com/spacelions/zhongkui/internal/store"
 )
 
-// watched is what the look that is being made writes down the changes of.
+// watched is what the poll that is being made writes down the changes of.
 type watched struct {
 	// since is when zk began to write down those of each thing that it
-	// follows, by the thing's key. One that is not there is looked at for the
+	// follows, by the thing's key. One that is not there is polled for the
 	// first time, and gives no change.
 	since map[string]time.Time
-	// asked is when the look began, and last where the last one's question
+	// asked is when the poll began, and last where the last one's question
 	// about changes began.
 	asked, last time.Time
 }
 
-// watching returns what the look look, after last, writes down.
-func watching(look, last store.Look) watched {
+// watching returns what poll, made after last, writes down.
+func watching(poll, last store.Poll) watched {
 	return watched{
-		since: look.FollowedSince, asked: look.Asked, last: since(last),
+		since: poll.FollowedSince, asked: poll.Asked, last: since(last),
 	}
 }
 

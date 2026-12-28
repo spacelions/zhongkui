@@ -49,7 +49,7 @@ type PostInput struct {
 	PostSentAt      time.Time
 	NextPostAt      time.Time
 	GitHubUntil     time.Time
-	GitHubLook      assemblepullrequest.LookHealth
+	GitHubPoll      assemblepullrequest.PollHealth
 	GitHubAnswered  time.Time
 	Ended           bool
 	EndReason       string
@@ -104,7 +104,7 @@ func DecidePost(in PostInput) PostDecision {
 }
 
 func decidePendingSend(in PostInput) PostDecision {
-	checked := in.GitHubLook.Current && in.ReviewsComplete &&
+	checked := in.GitHubPoll.Current && in.ReviewsComplete &&
 		!in.GitHubAnswered.Before(in.PostSentAt)
 	if !checked {
 		return PostDecision{
@@ -147,10 +147,10 @@ func decideUnsent(in PostInput, clearPending bool) PostDecision {
 			ClearPending: clearPending, Due: due,
 		}
 	}
-	if !in.GitHubLook.Current {
+	if !in.GitHubPoll.Current {
 		return PostDecision{
 			Action: PostWait, ClearPending: clearPending, Due: in.GitHubUntil,
-			Reason: cmp.Or(in.GitHubLook.Failure,
+			Reason: cmp.Or(in.GitHubPoll.Failure,
 				"waiting for current GitHub poll"),
 		}
 	}

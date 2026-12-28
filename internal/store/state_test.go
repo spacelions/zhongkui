@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -22,15 +21,13 @@ func TestStateComesBack(t *testing.T) {
 	want := State{
 		Following: following,
 		Service:   Service{PID: 7, Version: "v1", Started: started},
-		Linear: Look{
+		Linear: Poll{
 			Service: started, Following: following, Asked: started,
 			Answered: started, Failure: "no", Redirected: true, Until: started,
 		},
-		GitHub: Look{
-			Service: started, Seen: map[string]string{"a": "b"},
-			Main: map[string]json.RawMessage{
-				"o/r": json.RawMessage(`{"sha":"abc"}`),
-			},
+		GitHub: Poll{
+			Service:       started,
+			FollowedSince: map[string]time.Time{"o/r": started},
 		},
 		Reviews: map[string]ReviewDecision{
 			"o/r#1": {
@@ -47,8 +44,8 @@ func TestStateComesBack(t *testing.T) {
 	err := s.Follow(ctx, "o/r", following)
 	for _, write := range []func() error{
 		func() error { return s.Started(ctx, want.Service) },
-		func() error { return s.KeepLook(ctx, Linear, want.Linear) },
-		func() error { return s.KeepLook(ctx, GitHub, want.GitHub) },
+		func() error { return s.KeepPoll(ctx, Linear, want.Linear) },
+		func() error { return s.KeepPoll(ctx, GitHub, want.GitHub) },
 		func() error { return s.KeepReviews(ctx, want.Reviews) },
 	} {
 		if err == nil {
@@ -58,6 +55,31 @@ func TestStateComesBack(t *testing.T) {
 	got, readErr := ReadState(ctx, s)
 	if err != nil || readErr != nil || !reflect.DeepEqual(got, want) {
 		t.Error(got, err, readErr)
+	}
+}
+
+// TestPollRowOfMain checks that a GitHub poll row that main at aeaddc1
+// wrote, with the keys seen and main that the GitHub part keeps elsewhere
+// now, is read without them, and written again.
+func TestPollRowOfMain(t *testing.T) {
+	ctx := t.Context()
+	s := opened(t, t.TempDir())
+	_, err := s.db.ExecContext(ctx, `insert into state values ('github',
+		'{"service":"2026-01-02T03:04:05Z","following":null,`+
+		`"asked":"2026-01-02T03:04:05Z","answered":"2026-01-02T03:04:05Z",`+
+		`"failure":"","until":"0001-01-01T00:00:00Z",`+
+		`"seen":{"PR_1":"m1"},"main":{"o/r":{"sha":"abc"}}}')`)
+	answered := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	got, readErr := ReadState(ctx, s)
+	if err != nil || readErr != nil || !got.GitHub.Answered.Equal(answered) {
+		t.Fatal(got.GitHub, err, readErr)
+	}
+	if err := s.KeepPoll(ctx, GitHub, Poll{Failure: "down"}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := ReadState(ctx, s); err != nil ||
+		got.GitHub.Failure != "down" {
+		t.Error(got.GitHub, err)
 	}
 }
 
@@ -123,7 +145,7 @@ func TestSameRowsStay(t *testing.T) {
 	pull := PullRequest{Repository: "o/r", Number: 1, Answer: "one"}
 	keep := func() int {
 		t.Helper()
-		err := s.KeepLook(ctx, Linear, Look{},
+		err := s.KeepPoll(ctx, Linear, Poll{},
 			IssueAnswer([]Issue{issue}),
 			PullRequestAnswer([]PullRequest{pull}))
 		// The count is that of the one connection, since it was opened.
@@ -154,7 +176,7 @@ func TestSameRowsStay(t *testing.T) {
 		written = append(written, after-before)
 		before = after
 	}
-	// Each time the look's own row is written, and the row that changed.
+	// Each time the poll's own row is written, and the row that changed.
 	want := []int{1, 2, 2, 2, 2, 2, 2, 1}
 	if !slices.Equal(written, want) {
 		t.Error(written)
@@ -254,18 +276,18 @@ func TestKeepReviewsDelete(t *testing.T) {
 	}
 }
 
-// TestKeepLookPreservesLaterUntil checks that a stored server wait deadline
-// later than a new look is preserved, and cleared once Asked passes it.
-func TestKeepLookPreservesLaterUntil(t *testing.T) {
+// TestKeepPollPreservesLaterUntil checks that a stored server wait deadline
+// later than a new poll is preserved, and cleared once Asked passes it.
+func TestKeepPollPreservesLaterUntil(t *testing.T) {
 	ctx := t.Context()
 	s := opened(t, t.TempDir())
 	t0 := time.Date(2026, 12, 27, 10, 0, 0, 0, time.UTC)
 	later := t0.Add(30 * time.Minute)
-	if err := s.KeepLook(ctx, GitHub, Look{Until: later}); err != nil {
+	if err := s.KeepPoll(ctx, GitHub, Poll{Until: later}); err != nil {
 		t.Fatal(err)
 	}
 	// Zero Asked (for example, follow-list update) keeps later Until.
-	if err := s.KeepLook(ctx, GitHub, Look{Failure: "wait"}); err != nil {
+	if err := s.KeepPoll(ctx, GitHub, Poll{Failure: "wait"}); err != nil {
 		t.Fatal(err)
 	}
 	got, err := ReadState(ctx, s)
@@ -273,7 +295,7 @@ func TestKeepLookPreservesLaterUntil(t *testing.T) {
 		t.Fatalf("zero Asked dropped Until: %v, %v", got.GitHub, err)
 	}
 	// Earlier Asked with shorter Until still keeps later Until.
-	err = s.KeepLook(ctx, GitHub, Look{
+	err = s.KeepPoll(ctx, GitHub, Poll{
 		Asked: t0.Add(10 * time.Minute), Until: t0.Add(20 * time.Minute),
 	})
 	if err != nil {
@@ -283,8 +305,8 @@ func TestKeepLookPreservesLaterUntil(t *testing.T) {
 	if err != nil || !got.GitHub.Until.Equal(later) {
 		t.Fatalf("earlier Asked dropped Until: %v, %v", got.GitHub, err)
 	}
-	// Asked at or after stored Until lets a fresh look clear Until.
-	err = s.KeepLook(ctx, GitHub, Look{Asked: later, Answered: later})
+	// Asked at or after stored Until lets a fresh poll clear Until.
+	err = s.KeepPoll(ctx, GitHub, Poll{Asked: later, Answered: later})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -294,24 +316,24 @@ func TestKeepLookPreservesLaterUntil(t *testing.T) {
 	}
 }
 
-// TestKeepLookErrors checks BeginTx, corrupt row read, exec and commit errors.
-func TestKeepLookErrors(t *testing.T) {
+// TestKeepPollErrors checks BeginTx, corrupt row read, exec and commit errors.
+func TestKeepPollErrors(t *testing.T) {
 	ctx := t.Context()
 	s := opened(t, t.TempDir())
 	canceled, cancel := context.WithCancel(ctx)
 	cancel()
-	if err := s.KeepLook(canceled, GitHub, Look{}); err == nil {
+	if err := s.KeepPoll(canceled, GitHub, Poll{}); err == nil {
 		t.Error("expected BeginTx error on canceled context")
 	}
 	if _, err := s.db.ExecContext(ctx,
 		`insert into state values ('github', 'not JSON')`); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.KeepLook(ctx, GitHub, Look{}); err == nil {
-		t.Error("expected corrupt existing look error")
+	if err := s.KeepPoll(ctx, GitHub, Poll{}); err == nil {
+		t.Error("expected corrupt existing poll error")
 	}
 	s2 := opened(t, t.TempDir())
-	err := s2.KeepLook(ctx, GitHub, Look{}, IssueAnswer([]Issue{{}}))
+	err := s2.KeepPoll(ctx, GitHub, Poll{}, IssueAnswer([]Issue{{}}))
 	if err == nil {
 		t.Error("expected exec error on empty issue ID")
 	}
@@ -327,7 +349,7 @@ func TestKeepLookErrors(t *testing.T) {
 			t.Error(cerr)
 		}
 	}})
-	wantCancelled(t, s3, s3.KeepLook(cctx, GitHub, Look{}))
+	wantCancelled(t, s3, s3.KeepPoll(cctx, GitHub, Poll{}))
 }
 
 // TestReadPullRequestSnapshot checks consistent snapshot reads for missing,
@@ -355,7 +377,7 @@ func TestReadPullRequestSnapshot(t *testing.T) {
 		s.Follow(ctx, "o/r2", []Followed{
 			{Repository: "o/r2", Project: "p1", Name: "one"},
 		}),
-		s.KeepLook(ctx, Linear, Look{}, IssueAnswer([]Issue{
+		s.KeepPoll(ctx, Linear, Poll{}, IssueAnswer([]Issue{
 			{ID: "a1", Identifier: "SPA-1", Project: "p1", Answer: i1},
 			{ID: "a2", Identifier: "SPA-2", Project: "p1", Answer: i2a},
 			{ID: "a3", Identifier: "SPA-2", Project: "p2", Answer: i2b},
@@ -365,7 +387,7 @@ func TestReadPullRequestSnapshot(t *testing.T) {
 			},
 			{ID: "a5", Identifier: "SPA-9", Project: "p9", Answer: iUnfollowed},
 		})),
-		s.KeepLook(ctx, GitHub, Look{}, PullRequestAnswer([]PullRequest{
+		s.KeepPoll(ctx, GitHub, Poll{}, PullRequestAnswer([]PullRequest{
 			{Repository: "o/r", Number: 1, Answer: pull1},
 			{Repository: "o/r", Number: 2, Answer: pull2},
 			{Repository: "o/r", Number: 3, Closed: "merged", Answer: pullClosed},
@@ -453,7 +475,7 @@ func checkSnapshotErrors(t *testing.T, idOf func(answer) string) {
 		s3.Follow(ctx, "o/r", []Followed{
 			{Repository: "o/r", Project: "p1", Name: "one"},
 		}),
-		s3.KeepLook(ctx, GitHub, Look{}, PullRequestAnswer([]PullRequest{
+		s3.KeepPoll(ctx, GitHub, Poll{}, PullRequestAnswer([]PullRequest{
 			{Repository: "o/r", Number: 1, Answer: answer{Title: "SPA-1"}},
 		})),
 	)

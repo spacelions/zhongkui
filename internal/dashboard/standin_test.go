@@ -69,7 +69,7 @@ func look(
 	state, err := store.ReadState(ctx, s)
 	for _, name := range names {
 		if err == nil {
-			err = s.KeepLook(ctx, name, store.Look{
+			err = s.KeepPoll(ctx, name, store.Poll{
 				Service: started, Following: state.Following,
 				Asked: started, Answered: started,
 			})

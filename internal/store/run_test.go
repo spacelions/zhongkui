@@ -153,7 +153,7 @@ func TestReserveRunSnapshotAndConcurrentRemoval(t *testing.T) {
 	if err := s.Follow(ctx, "o/r", following); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.KeepLook(ctx, Linear, Look{},
+	if err := s.KeepPoll(ctx, Linear, Poll{},
 		IssueAnswer([]Issue{
 			{
 				ID: "i1", Identifier: "SPA-1", Project: "p",

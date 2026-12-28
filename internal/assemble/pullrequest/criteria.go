@@ -48,7 +48,7 @@ func ExtractIssueID(title string) IssueRef {
 
 // ResolveCriteria resolves the title's issue ref and extracts its criteria.
 func ResolveCriteria(
-	title string, linearLook LookHealth, linked LinkedIssueFact,
+	title string, linearPoll PollHealth, linked LinkedIssueFact,
 ) (IssueRef, assemble.Fact[issue.CriteriaResult], FactsOutcome) {
 	ref := ExtractIssueID(title)
 	if ref.Kind != IssueFound {
@@ -60,9 +60,9 @@ func ResolveCriteria(
 		Presence: assemble.Unavailable,
 		Value:    issue.CriteriaResult{HasIssue: true},
 	}
-	if !linearLook.Current {
-		fact.Reason = cmp.Or(linearLook.Failure, "waiting for current Linear poll")
-		fact.Due = linearLook.Until
+	if !linearPoll.Current {
+		fact.Reason = cmp.Or(linearPoll.Failure, "waiting for current Linear poll")
+		fact.Due = linearPoll.Until
 		return ref, fact, FactsWait
 	}
 	if out, stop := checkIssueFact(ref.Identifier, linked, &fact); stop {

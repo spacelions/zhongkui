@@ -2,7 +2,6 @@ package storage
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -40,12 +39,20 @@ func read(
 	}
 }
 
-// TestKeepAndRead checks that what Keep returns keeps the pull requests and
-// the changes in one write, that Open, One and These read the pull requests
-// back, and that main metadata with a known SHA is kept and read.
+// TestKeepAndRead checks that what Keep returns keeps the pull requests, the
+// changes, the marks of what was seen and main metadata with a known SHA in
+// one write, and that Open, One, These, Seen and Main read them back.
 func TestKeepAndRead(t *testing.T) {
 	ctx := t.Context()
 	s := opened(t)
+	read(t, s, func(ctx context.Context, db bun.IDB) error {
+		seen, err := Seen(ctx, db)
+		_, ok, mainErr := Main(ctx, db, "o/r")
+		if err != nil || mainErr != nil || seen != nil || ok {
+			t.Errorf("before a poll: %v, %v, %v, %v", seen, err, ok, mainErr)
+		}
+		return nil
+	})
 	open := client.PullRequest{ID: "P1", Number: 1, State: "OPEN"}
 	open.Repository.NameWithOwner = "o/r"
 	merged := client.PullRequest{ID: "P2", Number: 2, State: "MERGED"}
@@ -54,26 +61,25 @@ func TestKeepAndRead(t *testing.T) {
 		[]client.PullRequest{open, merged},
 		[]client.Change{{Item: "P1", Kind: "comment", Text: "hello"}},
 		time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC),
+		map[string]string{"P1": "m1"},
+		map[string]client.RepositoryMain{"o/r": {SHA: "abc"}, "o/s": {}},
 	)
-	main, mainErr := EncodeMain(map[string]client.RepositoryMain{
-		"o/r": {SHA: "abc"}, "o/s": {},
-	})
 	if err == nil {
-		err = errors.Join(mainErr, s.KeepLook(ctx, store.GitHub,
-			store.Look{Main: main}, answers...))
+		err = s.KeepPoll(ctx, store.GitHub, store.Poll{}, answers...)
 	}
 	if err != nil {
 		t.Fatal(err)
 	}
-	state, err := store.ReadState(ctx, s)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, ok, err := Main(state.GitHub, "O/R")
-	_, okS, _ := Main(state.GitHub, "o/s")
-	if err != nil || !ok || got.SHA != "abc" || okS {
-		t.Errorf("main %+v %v %v, o/s %v", got, ok, err, okS)
-	}
+	read(t, s, func(ctx context.Context, db bun.IDB) error {
+		got, ok, err := Main(ctx, db, "O/R")
+		_, okS, errS := Main(ctx, db, "o/s")
+		seen, seenErr := Seen(ctx, db)
+		if err = errors.Join(err, errS, seenErr); err != nil || !ok ||
+			got.SHA != "abc" || okS || seen["P1"] != "m1" {
+			t.Errorf("main %+v %v, o/s %v, seen %v: %v", got, ok, okS, seen, err)
+		}
+		return nil
+	})
 	read(t, s, func(ctx context.Context, db bun.IDB) error {
 		got, err := Open(ctx, db, []string{"o/r"})
 		if err != nil || len(got) != 1 || got[0].ID != "P1" {
@@ -105,14 +111,37 @@ func TestKeepAndRead(t *testing.T) {
 	})
 }
 
-// TestBrokenMain checks that main metadata that does not decode fails.
-func TestBrokenMain(t *testing.T) {
-	look := store.Look{Main: map[string]json.RawMessage{
-		"o/r": json.RawMessage(`"x"`),
-	}}
-	if _, _, err := Main(look, "o/r"); err == nil {
-		t.Error("Main: no error")
+// TestBrokenPollRows checks that marks and main metadata that do not decode
+// fail their reads.
+func TestBrokenPollRows(t *testing.T) {
+	ctx := t.Context()
+	s := opened(t)
+	rows := []pollRow{
+		{Name: seenRow, Value: "x"}, {Name: mainRow, Value: `{"o/r":"x"}`},
 	}
+	err := s.KeepPoll(ctx, store.GitHub, store.Poll{},
+		store.Does(store.Queries().NewInsert().Model(&rows)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	read(t, s, func(ctx context.Context, db bun.IDB) error {
+		_, seenErr := Seen(ctx, db)
+		_, _, mainErr := Main(ctx, db, "o/r")
+		if seenErr == nil || mainErr == nil {
+			t.Error("no error:", seenErr, mainErr)
+		}
+		return nil
+	})
+	rows[1].Value = "x"
+	err = s.KeepPoll(ctx, store.GitHub, store.Poll{},
+		store.Does(store.Queries().NewInsert().Model(&rows[1]).
+			On("CONFLICT (name) DO UPDATE").Set("value = excluded.value")))
+	read(t, s, func(ctx context.Context, db bun.IDB) error {
+		if _, _, mainErr := Main(ctx, db, "o/r"); err != nil || mainErr == nil {
+			t.Error("no error for the whole row:", err, mainErr)
+		}
+		return nil
+	})
 }
 
 // TestBrokenRows checks that a stored pull request that does not decode
@@ -123,7 +152,7 @@ func TestBrokenRows(t *testing.T) {
 	row := map[string]any{
 		"repository": "o/r", "number": 1, "closed": "", "pull_request": "no JSON",
 	}
-	err := s.KeepLook(ctx, store.GitHub, store.Look{}, store.Does(
+	err := s.KeepPoll(ctx, store.GitHub, store.Poll{}, store.Does(
 		store.Queries().NewInsert().Model(&row).TableExpr("pull_requests"),
 	))
 	if err != nil {
@@ -160,9 +189,9 @@ func TestOddValues(t *testing.T) {
 		p.Repository.NameWithOwner = name
 		kept = append(kept, p)
 	}
-	answers, err := Keep(kept, nil, time.Now())
+	answers, err := Keep(kept, nil, time.Now(), nil, nil)
 	if err == nil {
-		err = s.KeepLook(ctx, store.GitHub, store.Look{}, answers...)
+		err = s.KeepPoll(ctx, store.GitHub, store.Poll{}, answers...)
 	}
 	if err != nil {
 		t.Fatal(err)
@@ -187,9 +216,9 @@ func TestOddValues(t *testing.T) {
 		}
 		return nil
 	})
-	answers, err = Keep([]client.PullRequest{cut}, nil, time.Now())
+	answers, err = Keep([]client.PullRequest{cut}, nil, time.Now(), nil, nil)
 	if err != nil ||
-		s.KeepLook(ctx, store.GitHub, store.Look{}, answers...) == nil {
+		s.KeepPoll(ctx, store.GitHub, store.Poll{}, answers...) == nil {
 		t.Error("a NUL was kept:", err)
 	}
 }

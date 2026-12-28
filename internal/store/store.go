@@ -1,7 +1,7 @@
 // Package store is zk's own database, which the flows share: what zk follows,
 // the issues and pull requests that it has seen and each change of them, which
 // background service runs
-// and how its last look at each outside service went. Beside the database lies
+// and how its last poll of each outside service went. Beside the database lies
 // the lock that the service holds as long as it runs. All of zk's SQL is here.
 // It asks no service and does not choose what to ask one: a flow
 // does that, and hands the answers to this package, which imports nothing else

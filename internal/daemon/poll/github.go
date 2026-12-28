@@ -22,12 +22,12 @@ func NewGitHub(command github.PollCommand, o Options) *Loop {
 func githubSide(command github.PollCommand) side {
 	return side{
 		name: store.GitHub, title: "GitHub", interval: GitHubInterval,
-		last: func(s store.State) store.Look { return s.GitHub },
+		last: func(s store.State) store.Poll { return s.GitHub },
 		keys: repositoryKeys,
 		ask: func(
-			ctx context.Context, s store.Store, look, last store.Look,
+			ctx context.Context, s store.Store, poll, last store.Poll,
 		) (got, error) {
-			return askGitHub(ctx, command, s, look, last)
+			return askGitHub(ctx, command, s, poll, last)
 		},
 	}
 }
@@ -41,17 +41,17 @@ func repositoryKeys(following []store.Followed) []string {
 	return keys
 }
 
-// askGitHub polls GitHub about the repositories that look follows. Its error
+// askGitHub polls GitHub about the repositories that poll follows. Its error
 // is one of reading or writing what is kept; that GitHub gave no answer is a
 // failure.
 func askGitHub(
 	ctx context.Context, command github.PollCommand,
-	s store.Store, look, last store.Look,
+	s store.Store, poll, last store.Poll,
 ) (got, error) {
-	w := watching(look, last)
-	polled, failure, err := command.Run(ctx, s, github.Poll{
-		Repositories: repositories(look.Following), Watched: w.counted(),
-		ChangedSince: since(last), Asked: w.asked, Last: last,
+	w := watching(poll, last)
+	answers, failure, err := command.Run(ctx, s, github.Poll{
+		Repositories: repositories(poll.Following), Watched: w.counted(),
+		ChangedSince: since(last), Asked: w.asked,
 	})
 	if err != nil {
 		return got{}, err
@@ -59,7 +59,7 @@ func askGitHub(
 	if failure != nil {
 		return failed(failure)
 	}
-	return got{answers: polled.Answers, seen: polled.Seen, main: polled.Main}, nil
+	return got{answers: answers}, nil
 }
 
 // repositories returns the repositories in following, each once, whatever

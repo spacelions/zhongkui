@@ -27,32 +27,32 @@ func NewLinear(client linear.Client, o Options) *Loop {
 func linearSide(client linear.Client) side {
 	return side{
 		name: store.Linear, title: "Linear", interval: LinearInterval,
-		last: func(s store.State) store.Look { return s.Linear },
+		last: func(s store.State) store.Poll { return s.Linear },
 		keys: projects,
 		ask: func(
-			ctx context.Context, s store.Store, look, last store.Look,
+			ctx context.Context, s store.Store, poll, last store.Poll,
 		) (got, error) {
-			return askLinear(ctx, client, s, look, last)
+			return askLinear(ctx, client, s, poll, last)
 		},
 	}
 }
 
-// since returns from when to ask for changes after the last look, or the zero
+// since returns from when to ask for changes after the last poll, or the zero
 // time before the first answer.
-func since(last store.Look) time.Time {
+func since(last store.Poll) time.Time {
 	if last.Answered.IsZero() {
 		return time.Time{}
 	}
 	return last.Answered.Add(-overlap)
 }
 
-// askLinear asks Linear about the projects that look follows, with the key that
+// askLinear asks Linear about the projects that poll follows, with the key that
 // zk uses. Its error is one of the database.
 func askLinear(
 	ctx context.Context, client linear.Client,
-	s store.Store, look, last store.Look,
+	s store.Store, poll, last store.Poll,
 ) (got, error) {
-	ids := projects(look.Following)
+	ids := projects(poll.Following)
 	open, err := store.ReadOpenIssues[linear.Issue](ctx, s, ids)
 	if err != nil {
 		return got{}, err
@@ -62,7 +62,7 @@ func askLinear(
 	if err != nil {
 		return failed(err)
 	}
-	w := watching(look, last)
+	w := watching(poll, last)
 	var broken error
 	answer, err := client.Query(ctx, key, linear.Look{
 		Projects: ids, From: w.froms(), ChangedSince: since(last), Open: open,
@@ -84,7 +84,7 @@ func askLinear(
 	}}, nil
 }
 
-// failed is what a look comes to when an outside service gives no answer: no
+// failed is what a poll comes to when an outside service gives no answer: no
 // failure of the database.
 func failed(why error) (got, error) {
 	return got{failure: why}, nil
@@ -113,7 +113,7 @@ func toKeep(issues []linear.Issue) []store.Issue {
 }
 
 // linearRows returns the changes of issues as the database takes them, noticed
-// by the look that began at noticed.
+// by the poll that began at noticed.
 func linearRows(changes []linear.Change, noticed time.Time) []store.Change {
 	rows := make([]store.Change, 0, len(changes))
 	for _, c := range changes {

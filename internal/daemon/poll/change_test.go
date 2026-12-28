@@ -29,20 +29,20 @@ func at(t *testing.T, text string) time.Time {
 	return when
 }
 
-// TestFrom checks from when a change counts: the later of the first look and an
-// hour before the last answer, and not at all before a first look.
+// TestFrom checks from when a change counts: the later of the first poll and an
+// hour before the last answer, and not at all before a first poll.
 func TestFrom(t *testing.T) {
-	look := store.Look{
+	poll := store.Poll{
 		Asked:         at(t, later),
 		FollowedSince: map[string]time.Time{"p": at(t, from)},
 	}
 	for name, c := range map[string]struct {
 		answered, want string
 	}{
-		"just after the first look": {after, from},
+		"just after the first poll": {after, from},
 		"long after":                {"2026-12-27T10:00:00Z", "2026-12-27T09:00:00Z"},
 	} {
-		w := watching(look, store.Look{Answered: at(t, c.answered)})
+		w := watching(poll, store.Poll{Answered: at(t, c.answered)})
 		got, ok := w.from("p")
 		if _, other := w.from("q"); !ok || other || !got.Equal(at(t, c.want)) {
 			t.Error(name, got, ok, other)
@@ -73,7 +73,7 @@ func TestLongText(t *testing.T) {
 		{Item: "i", Kind: "title", Old: whole, New: whole},
 		{Item: "i", Kind: "comment", Text: text},
 	}, time.Time{})...)
-	err := s.KeepLook(t.Context(), store.GitHub, store.Look{},
+	err := s.KeepPoll(t.Context(), store.GitHub, store.Poll{},
 		store.ChangeAnswer(rows))
 	got := column(t, home, `select old_value || '|' || new_value from changes
 		order by id`)
@@ -86,9 +86,9 @@ func TestLongText(t *testing.T) {
 	}
 }
 
-// TestFollowedSince checks that a first look gives each thing its time, that a
+// TestFollowedSince checks that a first poll gives each thing its time, that a
 // later one and a failed one keep it, and that one that is removed and added
-// again, also while the service gives no answer, gets a first look.
+// again, also while the service gives no answer, gets a first poll.
 func TestFollowedSince(t *testing.T) {
 	var answer got
 	l, _, _ := turned(t, time.Now(), func() got { return answer })
@@ -97,9 +97,9 @@ func TestFollowedSince(t *testing.T) {
 		t.Helper()
 		state, err := store.ReadState(ctx, l.store)
 		if err == nil {
-			// A look is due again.
+			// A poll is due again.
 			state.Linear.Asked = time.Time{}
-			err = l.store.KeepLook(ctx, store.Linear, state.Linear)
+			err = l.store.KeepPoll(ctx, store.Linear, state.Linear)
 		}
 		if err == nil {
 			err = l.turn(ctx)
@@ -117,11 +117,11 @@ func TestFollowedSince(t *testing.T) {
 		t.Fatal(first)
 	}
 	if again := turn(); !again["p"].Equal(first["p"]) {
-		t.Error("a second look:", again)
+		t.Error("a second poll:", again)
 	}
 	answer = got{failure: io.ErrUnexpectedEOF}
 	if failed := turn(); !failed["p"].Equal(first["p"]) {
-		t.Error("a failed look:", failed)
+		t.Error("a failed poll:", failed)
 	}
 	err := l.store.Unfollow(ctx, "o/r")
 	if removed := turn(); err != nil || len(removed) != 0 {
@@ -137,10 +137,10 @@ func TestFollowedSince(t *testing.T) {
 	}
 }
 
-// TestFirstLookAfterUpdate checks that the first look of this zk, after one
+// TestFirstPollAfterUpdate checks that the first poll of this zk, after one
 // that kept marks and no times, asks for every pull request again, keeps their
 // IDs, and notes no change.
-func TestFirstLookAfterUpdate(t *testing.T) {
+func TestFirstPollAfterUpdate(t *testing.T) {
 	home := t.TempDir()
 	apply(t, home, `insert into pull_requests values ('o/r', 1, '', '`+
 		pull("1", "OPEN")+`')`)
@@ -151,13 +151,12 @@ func TestFirstLookAfterUpdate(t *testing.T) {
 	_, gh := served(t, api, api)
 	s := opened(t, home)
 	marks := polledOnce(t, gh)
+	apply(t, home, seenRow(t, map[string]string{"P1": marks["P1"]}))
 	api.asked = nil
-	last := store.Look{
-		Answered: time.Now(), Seen: map[string]string{"P1": marks["P1"]},
-	}
+	last := store.Poll{Answered: time.Now()}
 	answer, err := askGitHub(t.Context(), gh, s, followed, last)
 	if err == nil && answer.failure == nil {
-		err = s.KeepLook(t.Context(), store.GitHub, last, answer.answers...)
+		err = s.KeepPoll(t.Context(), store.GitHub, last, answer.answers...)
 	}
 	if err != nil || answer.failure != nil {
 		t.Fatal(err, answer.failure)
@@ -186,11 +185,11 @@ func TestBrokenStoredRows(t *testing.T) {
 	}
 	lin, gh := served(t, linAPI, api)
 	s := opened(t, home)
-	if _, err := askLinear(t.Context(), lin, s, followed, store.Look{}); err ==
+	if _, err := askLinear(t.Context(), lin, s, followed, store.Poll{}); err ==
 		nil {
 		t.Error("read a broken issue")
 	}
-	if _, err := askGitHub(t.Context(), gh, s, followed, store.Look{}); err ==
+	if _, err := askGitHub(t.Context(), gh, s, followed, store.Poll{}); err ==
 		nil {
 		t.Error("read a broken pull request")
 	}
@@ -200,28 +199,28 @@ func TestBrokenStoredRows(t *testing.T) {
 const titled = `{"data":{"list":{"pageInfo":{},"nodes":[{"id":"a",` +
 	`"title":"new","project":{"id":"p","name":"one"}}]}}}`
 
-// stored makes a home with that issue under its old title, and returns the look
+// stored makes a home with that issue under its old title, and returns the poll
 // that follows it.
-func stored(t *testing.T) (string, store.Look) {
+func stored(t *testing.T) (string, store.Poll) {
 	t.Helper()
 	home := t.TempDir()
 	apply(t, home, `insert into issues values ('a', 'SPA-1', 'p', '', `+
 		`'{"id":"a","title":"old","project":{"id":"p"}}')`)
-	look := followed
-	look.Asked = time.Now()
-	look.FollowedSince = map[string]time.Time{"p": {}}
-	return home, look
+	poll := followed
+	poll.Asked = time.Now()
+	poll.FollowedSince = map[string]time.Time{"p": {}}
+	return home, poll
 }
 
-// TestHistory checks that a change asks for the history, that a look without
+// TestHistory checks that a change asks for the history, that a poll without
 // an answer to it keeps nothing, and that a comment asks for none.
 func TestHistory(t *testing.T) {
-	home, look := stored(t)
+	home, poll := stored(t)
 	api := testutil.NewFakeAPI(200, titled)
 	api.On("history(", 500, "{}")
 	lin, _ := served(t, api, api)
 	s := opened(t, home)
-	answer, err := askLinear(t.Context(), lin, s, look, store.Look{})
+	answer, err := askLinear(t.Context(), lin, s, poll, store.Poll{})
 	if err != nil || answer.failure == nil || answer.answers != nil ||
 		!strings.HasPrefix(answer.failure.Error(),
 			"asking Linear for the history of issues: ") {
@@ -231,9 +230,9 @@ func TestHistory(t *testing.T) {
 	api.Respond(200, `{"data":{"list":{"pageInfo":{},"nodes":[{"id":"a",`+
 		`"title":"old","project":{"id":"p"},"comments":{"nodes":[{"id":"c",`+
 		`"createdAt":"2099-01-01T00:00:00Z"}]}}]}}}`)
-	answer, err = askLinear(t.Context(), lin, s, look, store.Look{})
+	answer, err = askLinear(t.Context(), lin, s, poll, store.Poll{})
 	if err == nil && answer.failure == nil {
-		err = s.KeepLook(t.Context(), store.Linear, look, answer.answers...)
+		err = s.KeepPoll(t.Context(), store.Linear, poll, answer.answers...)
 	}
 	changes := column(t, home, `select kind from changes`)
 	if requests := api.Take(); err != nil || len(requests) != 1 ||
