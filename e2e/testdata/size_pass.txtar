@@ -1,0 +1,100 @@
+# SPA-287 AC1: when added product lines stay at or below the base branch's
+# [size].max_added_lines limit, zk verify and zk verify --only size print
+# nothing and exit 0, even when excluded files add many lines, product files
+# are deleted, or a large product file is renamed with a small edit. Running
+# --only size never starts nix.
+
+fakenix
+
+exec git init -q -b main
+mkdir .zhongkui internal
+cp settings.toml .zhongkui/config.toml
+exec sh -c 'awk "BEGIN { for (i = 1; i <= 30; i++) print \"orig \" i }" > internal/orig.go'
+exec sh -c 'awk "BEGIN { for (i = 1; i <= 30; i++) print \"drop \" i }" > internal/drop.go'
+exec git add -A
+exec git commit -q -m 'seed base branch'
+
+# Exactly at limit (10 added product lines: 8 new + 2 on rename), alongside
+# large excluded test, e2e, testdata, docs, markdown and lockfile additions,
+# a binary file, and a 30-line product file deletion.
+exec git checkout -q -b within-limit main
+mkdir e2e internal/testdata docs
+exec sh -c 'awk "BEGIN { for (i = 1; i <= 8; i++) print \"prod \" i }" > internal/prod.go'
+exec git mv internal/orig.go internal/renamed.go
+exec sh -c 'printf "edit1\nedit2\n" >> internal/renamed.go'
+exec git rm -q internal/drop.go
+exec sh -c 'printf "\000\001\002\003\004\005" > internal/blob.bin'
+exec sh -c 'awk "BEGIN { for (i = 1; i <= 300; i++) print \"t \" i }" > root_test.go'
+exec sh -c 'awk "BEGIN { for (i = 1; i <= 300; i++) print \"t \" i }" > internal/foo_test.go'
+exec sh -c 'awk "BEGIN { for (i = 1; i <= 300; i++) print \"e \" i }" > e2e/case.txtar'
+exec sh -c 'awk "BEGIN { for (i = 1; i <= 300; i++) print \"d \" i }" > internal/testdata/big.go'
+exec sh -c 'awk "BEGIN { for (i = 1; i <= 300; i++) print \"m \" i }" > docs/guide.md'
+exec sh -c 'awk "BEGIN { for (i = 1; i <= 300; i++) print \"r \" i }" > README.md'
+exec sh -c 'awk "BEGIN { for (i = 1; i <= 300; i++) print \"s \" i }" > go.sum'
+exec sh -c 'awk "BEGIN { for (i = 1; i <= 300; i++) print \"f \" i }" > flake.lock'
+exec git add -A
+exec git commit -q -m 'within product line limit'
+
+# Changes committed on main after the fork do not count against the branch.
+exec git checkout -q main
+exec sh -c 'awk "BEGIN { for (i = 1; i <= 50; i++) print \"main \" i }" > internal/onmain.go'
+exec git add -A
+exec git commit -q -m 'add lines on main after fork'
+exec git checkout -q within-limit
+
+# --only size passes and never starts nix.
+exitcode 0 zk verify --base main --only size
+! stdout .
+! stderr .
+! exists nix.log
+
+# Full zk verify also passes and runs the declared build command.
+exitcode 0 zk verify --base main
+! stdout .
+! stderr .
+cmp nix.log want_build_nix.txt
+
+# Pure product deletion passes.
+exec git checkout -q -b pure-delete main
+exec git rm -q internal/drop.go
+exec git commit -q -m 'delete product file'
+rm nix.log
+exitcode 0 zk verify --base main --only size
+! stdout .
+! stderr .
+! exists nix.log
+
+# Without [size] on the base branch, --only size passes without starting nix.
+exec git checkout -q -b no-size main
+cp no_size.toml .zhongkui/config.toml
+exec git commit -q -am 'omit size section'
+exec git checkout -q -b large-when-disabled no-size
+exec sh -c 'awk "BEGIN { for (i = 1; i <= 50; i++) print \"x \" i }" > internal/big.go'
+exec git add -A
+exec git commit -q -m 'add 50 lines'
+exitcode 0 zk verify --base no-size --only size
+! stdout .
+! stderr .
+! exists nix.log
+
+-- settings.toml --
+[commands]
+build = "echo built"
+
+[size]
+max_added_lines = 10
+exclude = [
+  "**/*_test.go",
+  "e2e/**",
+  "**/testdata/**",
+  "docs/**",
+  "*.md",
+  "go.sum",
+  "flake.lock",
+]
+-- no_size.toml --
+[commands]
+build = "echo built"
+-- want_build_nix.txt --
+develop --no-update-lock-file -c true
+develop --no-update-lock-file -c sh -c -- echo built

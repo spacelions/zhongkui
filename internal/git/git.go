@@ -226,6 +226,12 @@ func (r Repo) resolve(
 // git runs git with args and returns its standard output and exit code.
 func (r Repo) git(ctx context.Context, args ...string) ([]byte, int, error) {
 	sub := args[0]
+	for _, a := range args {
+		if !strings.HasPrefix(a, "-") {
+			sub = a
+			break
+		}
+	}
 	if r.isolated {
 		args = append(slices.Clone(isolatedConfig), args...)
 	}
