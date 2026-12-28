@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/spacelions/zhongkui/internal/ai/agy"
 	"github.com/spacelions/zhongkui/internal/check/form"
 	"github.com/spacelions/zhongkui/internal/runner"
 )
@@ -27,6 +28,7 @@ func TestDashboardGateCommand(t *testing.T) {
 	}
 	policy := runner.GatePolicy{
 		RunID:       "r1",
+		Vendor:      agy.VendorName,
 		CheckoutDir: checkout,
 		MaterialDir: material,
 		TryScript:   filepath.Join(dir, "try.sh"),
@@ -51,10 +53,11 @@ func TestDashboardGateCommand(t *testing.T) {
 		`"args":{"Path":"` + file + `"}}}`
 	var stdout, stderr bytes.Buffer
 	err = Execute(t.Context(), Options{
-		Args:   []string{"dashboard", "gate", policyPath},
-		Stdin:  strings.NewReader(req),
-		Stdout: &stdout,
-		Stderr: &stderr,
+		Args:    []string{"dashboard", "gate", policyPath},
+		Stdin:   strings.NewReader(req),
+		Stdout:  &stdout,
+		Stderr:  &stderr,
+		Vendors: runner.NewVendors(agy.New()),
 	})
 	if err != nil || strings.TrimSpace(stdout.String()) != `{"decision":"allow"}` {
 		t.Fatalf("gate allow: stdout=%q err=%v", stdout.String(), err)

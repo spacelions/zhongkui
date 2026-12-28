@@ -3,20 +3,30 @@
 // service restarts leave it alive. Closing the release pipe without sending go
 // exits the wrapper cleanly without launching the reviewer.
 
-package agy
+package ai
 
 import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sync"
 	"syscall"
 )
+
+var runIDPattern = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
+
+// SessionSpec configures one independent waiting review session.
+type SessionSpec struct {
+	RunID, Program, Dir, OutputDir string
+	Args, Env                      []string
+}
 
 // wrapperScript waits for "go", runs the reviewer with stdin=/dev/null and fd
 // 3 closed, closes stdout/stderr, writes ended.part on fd 3, and renames it.
@@ -39,9 +49,9 @@ type PendingSession struct {
 	waitErr  error
 }
 
-// startSession starts the waiting wrapper with Setsid and returns its identity.
-func startSession(
-	ctx context.Context, spec sessionSpec,
+// StartSession starts the waiting wrapper with Setsid and returns its identity.
+func StartSession(
+	ctx context.Context, spec SessionSpec,
 ) (*PendingSession, error) {
 	if err := cmp.Or(ctx.Err(), validateSessionSpec(spec)); err != nil {
 		return nil, err
@@ -119,4 +129,51 @@ func verifiedSession(p processInfo, ok bool, pid int) (ProcessIdentity, error) {
 		return ProcessIdentity{}, errors.New("unverified session identity")
 	}
 	return ProcessIdentity{p.PID, p.SID, p.StartTime}, nil
+}
+
+func validateSessionSpec(spec SessionSpec) error {
+	if !runIDPattern.MatchString(spec.RunID) {
+		return fmt.Errorf("invalid run ID %q", spec.RunID)
+	}
+	for _, p := range [3]string{spec.Program, spec.Dir, spec.OutputDir} {
+		if !ValidAbsPath(p) {
+			return fmt.Errorf("session path %q must be an absolute path", p)
+		}
+	}
+	if spec.Env == nil {
+		return errors.New("session environment must be explicitly set")
+	}
+	return nil
+}
+
+func openRunFiles(outputDir string) (outF, errF, partF *os.File, err error) {
+	if err = os.MkdirAll(outputDir, 0o700); err != nil {
+		return nil, nil, nil, err
+	}
+	root, err := os.OpenRoot(outputDir)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	const flags = os.O_CREATE | os.O_EXCL | os.O_WRONLY
+	outF, err = root.OpenFile(OutFile, flags, 0o600)
+	if err == nil {
+		errF, err = root.OpenFile(ErrFile, flags, 0o600)
+	}
+	if err == nil {
+		partF, err = root.OpenFile(endedPartFile, flags, 0o600)
+	}
+	closeRoot := root.Close()
+	if err != nil {
+		return nil, nil, nil, errors.Join(
+			err, closeIf(outF), closeIf(errF), closeIf(partF), closeRoot,
+		)
+	}
+	return outF, errF, partF, closeRoot
+}
+
+func closeIf(f *os.File) error {
+	if f == nil {
+		return nil
+	}
+	return f.Close()
 }

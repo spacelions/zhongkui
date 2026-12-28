@@ -109,7 +109,8 @@ import (
 
 	"github.com/rogpeppe/go-internal/testscript"
 
-	"github.com/spacelions/zhongkui/internal/agy"
+	"github.com/spacelions/zhongkui/internal/ai"
+	"github.com/spacelions/zhongkui/internal/ai/agy"
 	"github.com/spacelions/zhongkui/internal/check/form"
 	"github.com/spacelions/zhongkui/internal/runner"
 	"github.com/spacelions/zhongkui/internal/testutil"
@@ -508,7 +509,7 @@ func gateHook(ts *testscript.TestScript, neg bool, args []string) {
 		if neg || len(args) != 4 {
 			ts.Fatalf("usage: gatehook render out-hook zk-path policy-path")
 		}
-		script, err := agy.RenderHook(agy.HookConfig{
+		script, err := agy.New().RenderHook(ai.HookConfig{
 			ZKPath:     ts.MkAbs(args[2]),
 			PolicyPath: ts.MkAbs(args[3]),
 		})

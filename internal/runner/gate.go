@@ -3,11 +3,12 @@
 // Domain-specific execution lives in subpackages such as
 // internal/runner/pullrequest.
 //
-// gate.go implements the hidden "zk dashboard gate" helper that agy's hook
-// calls on every reviewer tool request. It loads the run's fixed policy file
-// from outside the checkout, reads one bounded request from standard input,
-// checks any file paths on disk, asks the check rules for a decision, and
-// writes agy's JSON reply to standard output without opening the database.
+// gate.go implements the hidden "zk dashboard gate" helper that an AI
+// reviewer's hook calls on every tool request. It loads the run's fixed policy
+// file from outside the checkout, looks up the configured vendor, reads one
+// bounded request from standard input, checks any file paths on disk, asks the
+// check rules for a decision, and writes the vendor's JSON reply to standard
+// output without opening the database.
 package runner
 
 import (
@@ -23,7 +24,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/spacelions/zhongkui/internal/agy"
+	"github.com/spacelions/zhongkui/internal/ai"
 	"github.com/spacelions/zhongkui/internal/check"
 	"github.com/spacelions/zhongkui/internal/check/form"
 )
@@ -32,6 +33,7 @@ import (
 // outside the checkout and passed to the hidden gate helper.
 type GatePolicy struct {
 	RunID        string    `json:"run_id"`
+	Vendor       string    `json:"vendor"`
 	CheckoutDir  string    `json:"checkout_dir"`
 	MaterialDir  string    `json:"material_dir"`
 	OutputDir    string    `json:"output_dir,omitempty"`
@@ -43,11 +45,13 @@ type GatePolicy struct {
 	Form         form.Spec `json:"form"`
 }
 
-// Gate evaluates one bounded agy PreToolUse request from stdin against the
-// fixed run policy at policyPath and writes the JSON response to stdout. It
-// uses no database connection and fails closed if policy loading fails.
+// Gate evaluates one bounded AI PreToolUse request from stdin against the
+// fixed run policy at policyPath and writes the vendor's JSON response to
+// stdout. It uses no database connection and fails closed if policy loading or
+// vendor lookup fails.
 func Gate(
-	ctx context.Context, policyPath string, stdin io.Reader, stdout io.Writer,
+	ctx context.Context, vendors Vendors, policyPath string,
+	stdin io.Reader, stdout io.Writer,
 ) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -56,20 +60,24 @@ func Gate(
 	if err != nil {
 		return err
 	}
-	raw, err := readBounded(stdin, agy.MaxHookBytes)
+	vendor, err := vendors.Lookup(policy.Vendor)
 	if err != nil {
 		return err
 	}
-	req, err := agy.DecodeRequest(raw)
+	raw, err := readBounded(stdin, ai.MaxHookBytes)
 	if err != nil {
-		return emitDecision(policy, req, check.ToolOther,
+		return err
+	}
+	req, err := vendor.DecodeHookRequest(raw)
+	if err != nil {
+		return emitDecision(vendor, policy, req, check.ToolOther,
 			check.PermissionDecision{
 				Kind: check.PermissionDeny, Reason: err.Error(),
 			}, stdout)
 	}
 	scope, tool := buildGateRequest(policy, req)
 	decision := decideGate(scope, tool, policy.Form, []byte(req.Content))
-	return emitDecision(policy, req, tool.Kind, decision, stdout)
+	return emitDecision(vendor, policy, req, tool.Kind, decision, stdout)
 }
 
 func decideGate(
@@ -90,24 +98,24 @@ func decideGate(
 }
 
 func emitDecision(
-	policy GatePolicy, req agy.HookRequest, action check.ToolKind,
-	decision check.PermissionDecision, stdout io.Writer,
+	vendor ai.Vendor, policy GatePolicy, req ai.HookRequest,
+	action check.ToolKind, decision check.PermissionDecision, stdout io.Writer,
 ) error {
-	spec := agy.ResponseSpec{Kind: agy.ResponseDeny, Reason: decision.Reason}
+	spec := ai.ResponseSpec{Kind: ai.ResponseDeny, Reason: decision.Reason}
 	switch decision.Kind {
 	case check.PermissionAllow:
-		spec = agy.ResponseSpec{Kind: agy.ResponseAllow}
+		spec = ai.ResponseSpec{Kind: ai.ResponseAllow}
 	case check.PermissionRewrite:
-		spec = agy.ResponseSpec{
-			Kind: agy.ResponseRewrite, TryScript: decision.TryScript,
+		spec = ai.ResponseSpec{
+			Kind: ai.ResponseRewrite, TryScript: decision.TryScript,
 		}
 	case check.PermissionDeny:
 	}
-	resp, err := agy.BuildResponse(req, spec)
+	resp, err := vendor.BuildHookResponse(req, spec)
 	if err == nil {
 		slog.Debug("gate decision",
-			"run_id", policy.RunID, "tool", req.ToolName,
-			"action", action, "decision", decision.Kind)
+			"run_id", policy.RunID, "vendor", policy.Vendor,
+			"tool", req.ToolName, "action", action, "decision", decision.Kind)
 		_, err = stdout.Write(append(resp, '\n'))
 	}
 	return err
@@ -150,9 +158,9 @@ func readRegularFile(root *os.Root, name string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	data, err := readBounded(f, agy.MaxHookBytes)
+	data, err := readBounded(f, ai.MaxHookBytes)
 	err = errors.Join(err, f.Close())
-	if err == nil && len(data) > agy.MaxHookBytes {
+	if err == nil && len(data) > ai.MaxHookBytes {
 		err = errors.New("file exceeds 1 MiB limit")
 	}
 	return data, err
@@ -161,6 +169,9 @@ func readRegularFile(root *os.Root, name string) ([]byte, error) {
 func validateGatePolicy(p GatePolicy) error {
 	if strings.TrimSpace(p.RunID) == "" {
 		return errors.New("gate policy missing run_id")
+	}
+	if strings.TrimSpace(p.Vendor) == "" {
+		return errors.New("gate policy missing vendor")
 	}
 	for name, path := range map[string]string{
 		"checkout_dir": p.CheckoutDir, "material_dir": p.MaterialDir,
@@ -183,7 +194,7 @@ func validPolicyPath(path string) bool {
 }
 
 func buildGateRequest(
-	policy GatePolicy, req agy.HookRequest,
+	policy GatePolicy, req ai.HookRequest,
 ) (check.PermissionScope, check.ToolRequest) {
 	scope := check.PermissionScope{
 		TryScript:      policy.TryScript,
@@ -193,33 +204,35 @@ func buildGateRequest(
 		AllowHandIn:    true,
 	}
 	tool := check.ToolRequest{
+		Kind:     check.ToolOther,
 		ToolName: req.ToolName,
 		ConversationMismatch: policy.Conversation != "" &&
 			req.ConversationID != policy.Conversation,
 	}
-	switch req.ToolName {
-	case agy.ToolReadFile:
+	switch req.Tool {
+	case ai.HookToolRead:
 		tool.Kind = check.ToolRead
 		resolveReadTarget(policy, req, &tool)
-	case agy.ToolRunCommand:
+	case ai.HookToolCommand:
 		tool.Kind, tool.CommandLine = check.ToolCommand, req.CommandLine
 		tool.BypassSandbox, tool.IsDaemon = req.BypassSandbox, req.IsDaemon
-	case agy.ToolManageTask:
+	case ai.HookToolTask:
 		tool.Kind = check.ToolTask
 		tool.TaskAction = check.TaskAction(req.TaskAction)
 		tool.TaskID, tool.TaskOwned = req.TaskID, taskOwned(policy, req)
-	case agy.ToolWriteFile:
+	case ai.HookToolWrite:
 		tool.Kind = check.ToolHandIn
 		tool.HandInAppend = req.Append
 		tool.HandInArtifactMeta = req.HasArtifactMetadata
 		tool.HandInTargetMatch, tool.HandInDeniedReason = resolveHandInTarget(
 			policy.ResultFile, req.Path,
 		)
+	default:
 	}
 	return scope, tool
 }
 
-func taskOwned(policy GatePolicy, req agy.HookRequest) bool {
+func taskOwned(policy GatePolicy, req ai.HookRequest) bool {
 	if req.ConversationID == "" {
 		return false
 	}

@@ -1,6 +1,6 @@
 //go:build linux
 
-package agy
+package ai
 
 import (
 	"io/fs"
