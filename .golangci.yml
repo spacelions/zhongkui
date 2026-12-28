@@ -293,23 +293,35 @@ linters:
             - pkg: "github.com/spacelions/zhongkui/internal/check"
               desc: check uses language packs, not the other way
             - pkg: "github.com/spacelions/zhongkui/internal/workflow"
-              desc: workflow sits above language packs, not the other way
+              desc: language packs do not import workflow
             - pkg: "github.com/spacelions/zhongkui/internal/assemble"
               desc: assemble sits above language packs, not the other way
-        check-below-workflow:
+        check-below-assemble:
           list-mode: lax
           files: ["${base-path}/internal/check/**"]
           deny:
             - pkg: "github.com/spacelions/zhongkui/internal/workflow"
-              desc: workflow uses check, not the other way
+              desc: check and workflow are independent; assemble sits above both
             - pkg: "github.com/spacelions/zhongkui/internal/assemble"
               desc: assemble uses check, not the other way
-        workflow-below-assemble:
-          list-mode: lax
+        # workflow is the generic step-execution engine: it imports only the
+        # standard library (and itself), never assemble, check, config, report,
+        # lang, or third-party packages. testutil-only-in-tests keeps testutil
+        # to tests.
+        workflow-stdlib-only:
+          list-mode: strict
           files: ["${base-path}/internal/workflow/**"]
+          allow:
+            - $gostd
+            - "github.com/spacelions/zhongkui/internal/workflow$"
+            - "github.com/spacelions/zhongkui/internal/workflow/"
+            - "github.com/spacelions/zhongkui/internal/testutil$"
+            - "github.com/spacelions/zhongkui/internal/testutil/"
           deny:
-            - pkg: "github.com/spacelions/zhongkui/internal/assemble"
-              desc: assemble uses workflow, not the other way
+            - pkg: "github.com/spacelions/zhongkui$"
+              desc: workflow is generic and imports only the standard library
+            - pkg: "github.com/spacelions/zhongkui/"
+              desc: workflow is generic and imports only the standard library
 
         # Outside world: github, git, nix, keychain, linear, launchd, agy,
         # sandbox.
@@ -790,8 +802,8 @@ linters:
         #   zk, so it knows no service whose answers it keeps.
         # - Judging: internal/assemble, workflow, check, report, config and
         #   lang/<language>. It decides from what it is handed, and imports
-        #   no outside world. internal/workflow is generic; internal/assemble
-        #   sits above workflow and check.
+        #   no outside world. internal/workflow is generic and imports only the
+        #   standard library; internal/assemble sits above workflow and check.
         # - Outside world: one package per outside system, named after it,
         #   such as internal/git, github and nix. It holds what zk knows of
         #   that system: how to ask it, and what its answers mean, such as
