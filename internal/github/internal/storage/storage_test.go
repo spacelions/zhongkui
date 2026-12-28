@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -89,6 +91,12 @@ func TestKeepAndRead(t *testing.T) {
 		if err != nil || len(these) != 2 {
 			t.Errorf("These: %+v, %v", these, err)
 		}
+		var changes []string
+		err = db.NewSelect().Table("changes").
+			ColumnExpr("item || kind || new_value").Scan(ctx, &changes)
+		if err != nil || !slices.Equal(changes, []string{"P1commenthello"}) {
+			t.Errorf("changes: %q, %v", changes, err)
+		}
 		none, err := These(ctx, db, nil)
 		if err != nil || none != nil {
 			t.Errorf("These of none: %+v, %v", none, err)
@@ -135,4 +143,53 @@ func TestBrokenRows(t *testing.T) {
 		}
 		return nil
 	})
+}
+
+// odd would end a statement that took it as its own text, and start another.
+const odd = `'?0 ?'); drop table pull_requests; --`
+
+// TestOddValues checks that pull requests of repositories whose names have
+// quotes, ?, --, ; and other cases are kept and found whole, and that a NUL
+// byte in a repository's name is refused, not cut off.
+func TestOddValues(t *testing.T) {
+	ctx := t.Context()
+	s := opened(t)
+	var kept []client.PullRequest
+	for _, name := range []string{"o/r" + odd, "o/s"} {
+		p := client.PullRequest{ID: name, Number: 1, Title: odd + "\x00 after"}
+		p.Repository.NameWithOwner = name
+		kept = append(kept, p)
+	}
+	answers, err := Keep(kept, nil, time.Now())
+	if err == nil {
+		err = s.KeepLook(ctx, store.GitHub, store.Look{}, answers...)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	upper := strings.ToUpper("o/r" + odd)
+	cut := kept[0]
+	cut.Repository.NameWithOwner += "\x00"
+	read(t, s, func(ctx context.Context, db bun.IDB) error {
+		open, err := Open(ctx, db, []string{upper, "o/s"})
+		one, found, oneErr := One(ctx, db, "o/r"+odd, 1)
+		these, theseErr := These(ctx, db, kept)
+		if err = errors.Join(err, oneErr, theseErr); err != nil ||
+			len(open) != 2 || !found || one.Title != odd+"\x00 after" ||
+			len(these) != 2 {
+			t.Error(open, one, found, these, err)
+		}
+		_, openNUL := Open(ctx, db, []string{"o/r" + odd + "\x00"})
+		_, _, oneNUL := One(ctx, db, "o/r"+odd+"\x00", 1)
+		_, theseNUL := These(ctx, db, []client.PullRequest{cut})
+		if openNUL == nil || oneNUL == nil || theseNUL == nil {
+			t.Error("a NUL went through:", openNUL, oneNUL, theseNUL)
+		}
+		return nil
+	})
+	answers, err = Keep([]client.PullRequest{cut}, nil, time.Now())
+	if err != nil ||
+		s.KeepLook(ctx, store.GitHub, store.Look{}, answers...) == nil {
+		t.Error("a NUL was kept:", err)
+	}
 }

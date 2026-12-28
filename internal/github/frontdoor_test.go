@@ -47,14 +47,16 @@ func TestShapesLiveInTypes(t *testing.T) {
 }
 
 // pieceOf returns the one type that a front-door file may declare:
-// FooCommand for command_foo.go, FooQuery for query_foo.go, else none.
+// FooCommand for command_foo.go, FooQuery for query_foo.go, else none,
+// also for a file that pieces does not spell.
 func pieceOf(file string) string {
 	stem := strings.TrimSuffix(file, ".go")
 	for prefix, suffix := range map[string]string{
 		"command_": "Command", "query_": "Query",
 	} {
-		if rest, ok := strings.CutPrefix(stem, prefix); ok {
-			return pieces[rest] + suffix
+		if piece, ok := pieces[strings.TrimPrefix(stem, prefix)]; ok &&
+			strings.HasPrefix(stem, prefix) {
+			return piece + suffix
 		}
 	}
 	return ""
