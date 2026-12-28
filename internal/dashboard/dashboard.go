@@ -48,8 +48,8 @@ var ErrNothingAdded = errors.New(
 
 // Flow runs zk dashboard. Use New; the zero value can do nothing.
 type Flow struct {
-	linear linear.Client
-	pulls  github.PullRequestsQuery
+	linear       linear.Client
+	pullRequests github.PullRequestsQuery
 	// envKey is the value of LINEAR_API_KEY, and home that of HOME.
 	envKey  string
 	home    string
@@ -76,7 +76,7 @@ type Options struct {
 // New returns a flow that works as o says.
 func New(o Options) Flow {
 	return Flow{
-		linear: o.Linear, pulls: o.PullRequests, envKey: o.EnvKey,
+		linear: o.Linear, pullRequests: o.PullRequests, envKey: o.EnvKey,
 		home: o.Home, version: o.Version, program: o.Program,
 	}
 }
@@ -117,7 +117,7 @@ func (f Flow) Show(ctx context.Context) (view View, err error) {
 	if err := f.serve(ctx, s); err != nil {
 		return View{}, err
 	}
-	view, err = shown(ctx, s, f.pulls)
+	view, err = shown(ctx, s, f.pullRequests)
 	return view, cmp.Or(err, redirected(view.State))
 }
 
@@ -195,12 +195,12 @@ func (f Flow) service(
 	return running, looked, err
 }
 
-// shown reads from s what Show returns, the pull requests through pulls.
+// shown reads from s what Show returns, the pull requests through query.
 func shown(
-	ctx context.Context, s store.Store, pulls github.PullRequestsQuery,
+	ctx context.Context, s store.Store, query github.PullRequestsQuery,
 ) (View, error) {
 	view, pullRequests, err := store.ReadList[linear.Issue, PullRequest](
-		ctx, s, pulls.Open,
+		ctx, s, query.Open,
 	)
 	slices.SortFunc(view.Issues, func(a, b linear.Issue) int {
 		return cmp.Or(

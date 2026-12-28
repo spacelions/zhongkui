@@ -141,12 +141,12 @@ func readSnapshot[I, P any](
 		Order("id").Scan(ctx, &issueTexts)
 	issues, brokenIssues := decoded[I](issueTexts)
 	names, pullErr := followedRepositories(ctx, tx)
-	var pulls []P
+	var pullRequests []P
 	if pullErr == nil && len(names) > 0 {
-		pulls, pullErr = read(ctx, tx, names)
+		pullRequests, pullErr = read(ctx, tx, names)
 	}
 	runs, runsErr := selectRuns(ctx, tx, "")
-	snap.Issues, snap.PullRequests, snap.Runs = issues, pulls, runs
+	snap.Issues, snap.PullRequests, snap.Runs = issues, pullRequests, runs
 	return snap, errors.Join(
 		snap.read(ctx, tx), issueErr, brokenIssues, pullErr, runsErr,
 	)

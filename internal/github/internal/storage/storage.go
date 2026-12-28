@@ -18,10 +18,10 @@ import (
 // them that the look that began at asked noticed. With an error, nothing of
 // them is to be kept.
 func Keep(
-	pulls []client.PullRequest, changes []client.Change,
+	pullRequests []client.PullRequest, changes []client.Change,
 	asked time.Time,
 ) ([]store.Answer, error) {
-	answers, err := keptPullRequests(pulls)
+	answers, err := keptPullRequests(pullRequests)
 	return append(answers, store.ChangeAnswer(changeRows(changes, asked))), err
 }
 

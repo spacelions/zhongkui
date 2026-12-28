@@ -23,23 +23,23 @@ import (
 
 // Worker evaluates open pull requests and saves their review decisions.
 type Worker struct {
-	store store.Store
-	pulls github.PullRequestsQuery
-	log   *slog.Logger
-	wake  <-chan struct{}
-	diffs *diffCache
+	store        store.Store
+	pullRequests github.PullRequestsQuery
+	log          *slog.Logger
+	wake         <-chan struct{}
+	diffs        *diffCache
 }
 
 // NewWorker returns a pull request decision worker reading and writing s, and
-// reading the kept pull requests through pulls, with isolated bare git copies
+// reading the kept pull requests through pullRequests, with isolated bare git copies
 // kept below home.
 func NewWorker(
-	s store.Store, pulls github.PullRequestsQuery, home string,
+	s store.Store, pullRequests github.PullRequestsQuery, home string,
 	log *slog.Logger, wake <-chan struct{},
 ) *Worker {
 	root := filepath.Join(home, "Library", "Caches", "zk", "repositories")
 	return &Worker{
-		store: s, pulls: pulls, log: log, wake: wake,
+		store: s, pullRequests: pullRequests, log: log, wake: wake,
 		diffs: newDiffCache(root),
 	}
 }
@@ -111,11 +111,11 @@ func (w *Worker) sweep(ctx context.Context) (time.Time, error) {
 func (w *Worker) acquireDiff(ctx context.Context, c Candidate) error {
 	snap, err := store.ReadPullRequestSnapshot[
 		linear.Issue, github.PullRequest,
-	](ctx, w.store, c.Repository, c.Number, w.pulls.One, linkedIdentifier)
+	](ctx, w.store, c.Repository, c.Number, w.pullRequests.One, linkedIdentifier)
 	if err != nil || !snap.Found {
 		return err
 	}
-	mainMeta, ok, err := w.pulls.Main(snap.State.GitHub, c.Repository)
+	mainMeta, ok, err := w.pullRequests.Main(snap.State.GitHub, c.Repository)
 	if err != nil || !ok || mainMeta.SHA == "" ||
 		snap.PullRequest.Head == "" {
 		return err

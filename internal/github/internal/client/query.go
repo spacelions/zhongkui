@@ -71,33 +71,33 @@ func (c Client) Query(ctx context.Context, look Look) (Answer, error) {
 	for id := range first {
 		delete(before, id)
 	}
-	pulls, err := c.changed(ctx, seen, before, look.Open, main)
+	pullRequests, err := c.changed(ctx, seen, before, look.Open, main)
 	if err != nil {
 		return Answer{}, err
 	}
-	stored, err := look.Stored(pulls)
+	stored, err := look.Stored(pullRequests)
 	if err != nil {
 		return Answer{}, err
 	}
-	changes := changesOf(stored, pulls, look.Watched)
-	keepMergeable(pulls, stored)
+	changes := changesOf(stored, pullRequests, look.Watched)
+	keepMergeable(pullRequests, stored)
 	return Answer{
-		PullRequests: pulls, Changes: changes, Seen: seen, Main: main,
+		PullRequests: pullRequests, Changes: changes, Seen: seen, Main: main,
 	}, nil
 }
 
 // keepMergeable keeps what was stored of whether an open pull request can be
 // merged while GitHub does not know: it says so as it works it out, and the
 // same conflict would be noted again.
-func keepMergeable(pulls, stored []PullRequest) {
+func keepMergeable(pullRequests, stored []PullRequest) {
 	before := map[string]string{}
 	for _, p := range stored {
 		before[p.Key()] = p.Mergeable
 	}
-	for i, p := range pulls {
+	for i, p := range pullRequests {
 		known := before[p.Key()]
 		if p.State == "OPEN" && p.Mergeable == "UNKNOWN" && known != "" {
-			pulls[i].Mergeable = known
+			pullRequests[i].Mergeable = known
 		}
 	}
 }

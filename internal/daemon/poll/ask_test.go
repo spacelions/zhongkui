@@ -258,8 +258,8 @@ func pull(number, state string) string {
 // hub is a GitHub with these open marks, which answers a question by ID with
 // these pull requests, and notes the IDs that it was asked for.
 type hub struct {
-	marks, pulls []string
-	asked        [][]string
+	marks, pullRequests []string
+	asked               [][]string
 }
 
 func (h *hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -277,7 +277,7 @@ func (h *hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		`]},"recent":{"pageInfo":{},"nodes":[]}}}}`
 	if ids := sent.Variables.IDs; ids != nil {
 		h.asked = append(h.asked, ids)
-		answer = `{"data":{"nodes":[` + strings.Join(h.pulls, ",") + `]}}`
+		answer = `{"data":{"nodes":[` + strings.Join(h.pullRequests, ",") + `]}}`
 	}
 	_, _ = io.WriteString(w, answer)
 }
@@ -295,13 +295,13 @@ func TestAskGitHub(t *testing.T) {
 	}
 	apply(t, home, stored...)
 	api := &hub{
-		marks: []string{`{"id":"P1"}`, `{"id":"P2"}`, `{"id":"P3"}`},
-		pulls: []string{pull("2", "OPEN"), pull("5", "MERGED")},
+		marks:        []string{`{"id":"P1"}`, `{"id":"P2"}`, `{"id":"P3"}`},
+		pullRequests: []string{pull("2", "OPEN"), pull("5", "MERGED")},
 	}
 	_, gh := served(t, api, api)
 	s := opened(t, home)
 	// The same marks, kept by a poll that got every pull request in full.
-	full := &hub{marks: api.marks, pulls: []string{
+	full := &hub{marks: api.marks, pullRequests: []string{
 		pull("1", "OPEN"), pull("2", "OPEN"), pull("3", "OPEN"),
 	}}
 	_, ghFull := served(t, full, full)

@@ -36,11 +36,11 @@ func (q PullRequestsQuery) Open(
 		return nil, errZeroQuery
 	}
 	kept, err := storage.Open(ctx, db, repositories)
-	pulls := make([]PullRequest, 0, len(kept))
+	pullRequests := make([]PullRequest, 0, len(kept))
 	for _, p := range kept {
-		pulls = append(pulls, translated(p))
+		pullRequests = append(pullRequests, translated(p))
 	}
-	return pulls, err
+	return pullRequests, err
 }
 
 // One returns, inside db, the kept pull request of repository and number,

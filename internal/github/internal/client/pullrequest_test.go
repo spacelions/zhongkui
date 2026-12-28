@@ -668,7 +668,7 @@ func TestQueryMainPinAndIncompleteRefresh(t *testing.T) {
 	}
 	if ans.Main["o/r"].SHA != sha2 || len(ans.PullRequests) != 0 ||
 		len(api.Take()) != 1 {
-		t.Fatalf("cached reuse: main=%+v pulls=%d",
+		t.Fatalf("cached reuse: main=%+v pull requests=%d",
 			ans.Main["o/r"], len(ans.PullRequests))
 	}
 
@@ -717,11 +717,11 @@ func TestPullRequestOriginReviewsChecksAndTruncation(t *testing.T) {
 		`"databaseId":15368}}}]}}}}]}` +
 		`}]}}`
 	_, client := fakeGitHub(t, http.StatusOK, body)
-	pulls, err := client.PullRequestsByID(t.Context(), []string{"p1"})
-	if err != nil || len(pulls) != 1 {
-		t.Fatalf("PullRequestsByID = %v, %v", pulls, err)
+	pullRequests, err := client.PullRequestsByID(t.Context(), []string{"p1"})
+	if err != nil || len(pullRequests) != 1 {
+		t.Fatalf("PullRequestsByID = %v, %v", pullRequests, err)
 	}
-	p := pulls[0]
+	p := pullRequests[0]
 	if p.IsCrossRepository == nil || !*p.IsCrossRepository {
 		t.Errorf("IsCrossRepository = %v", p.IsCrossRepository)
 	}

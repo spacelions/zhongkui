@@ -28,7 +28,7 @@ func TestProjectReviewLinesEmptyAndHidden(t *testing.T) {
 	if got := projectReviewLines(now, map[string]store.ReviewDecision{
 		"o/r#1": {},
 	}, nil, nil); got != nil {
-		t.Fatalf("empty pulls = %+v", got)
+		t.Fatalf("empty pull requests = %+v", got)
 	}
 	if got := projectReviewLines(now, map[string]store.ReviewDecision{
 		"o/r#9": {HeadSHA: "h1", WaitReason: "wait"},

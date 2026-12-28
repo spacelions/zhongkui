@@ -60,8 +60,8 @@ func openPulls[P any](
 	err := db.NewSelect().Model((*pullRequestRow)(nil)).
 		Column("pull_request").Where("closed = ''").
 		Where("repository in (?)", bun.List(repositories)).Scan(ctx, &texts)
-	pulls, broken := decoded[P](texts)
-	return pulls, errors.Join(err, broken)
+	pullRequests, broken := decoded[P](texts)
+	return pullRequests, errors.Join(err, broken)
 }
 
 // onePull reads one pull request, as a OnePullRequest does.
@@ -77,11 +77,11 @@ func onePull[P any](
 	if err != nil || len(texts) == 0 {
 		return zero, false, err
 	}
-	pulls, err := decoded[P](texts)
+	pullRequests, err := decoded[P](texts)
 	if err != nil {
 		return zero, false, err
 	}
-	return pulls[0], true, nil
+	return pullRequests[0], true, nil
 }
 
 // ReadPullRequests returns the stored pull requests of these, open or not.

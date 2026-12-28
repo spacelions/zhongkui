@@ -102,12 +102,12 @@ func makePullRequest(
 	}
 }
 
-// keptPulls is the answer that keeps pulls in the table of the GitHub part,
+// keptPulls is the answer that keeps pull requests in the table of the GitHub part,
 // as it writes them.
-func keptPulls(t *testing.T, pulls ...keptPull) store.Answer {
+func keptPulls(t *testing.T, pullRequests ...keptPull) store.Answer {
 	t.Helper()
-	queries := make([]schema.QueryAppender, 0, len(pulls))
-	for _, p := range pulls {
+	queries := make([]schema.QueryAppender, 0, len(pullRequests))
+	for _, p := range pullRequests {
 		text, err := json.Marshal(p)
 		if err != nil {
 			t.Fatal(err)
@@ -126,7 +126,7 @@ func keptPulls(t *testing.T, pulls ...keptPull) store.Answer {
 }
 
 func seedRepo(
-	t *testing.T, s store.Store, mainSHA string, pulls ...keptPull,
+	t *testing.T, s store.Store, mainSHA string, pullRequests ...keptPull,
 ) {
 	t.Helper()
 	ctx := t.Context()
@@ -149,7 +149,7 @@ func seedRepo(
 		s.KeepLook(ctx, store.GitHub, store.Look{
 			Service: now, Following: followed, Asked: now, Answered: now,
 			Main: keptMain(string(rawMain)),
-		}, keptPulls(t, pulls...)),
+		}, keptPulls(t, pullRequests...)),
 	)
 	if err != nil {
 		t.Fatal(err)

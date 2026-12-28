@@ -26,7 +26,7 @@ import (
 // optional cached diff into the pure facts evaluated by
 // internal/assemble/pullrequest.
 func buildFacts(
-	pulls github.PullRequestsQuery,
+	pullRequests github.PullRequestsQuery,
 	snap store.PullRequestSnapshot[linear.Issue, github.PullRequest],
 	repo string, number int, runs []store.Run,
 	diff assemblepullrequest.DiffFact,
@@ -52,7 +52,7 @@ func buildFacts(
 		facts.Reviews = buildReviews(p)
 		facts.Issue = buildLinkedIssue(p.Title, snap.Issues)
 	}
-	mainMeta, ok, err := pulls.Main(snap.State.GitHub, name)
+	mainMeta, ok, err := pullRequests.Main(snap.State.GitHub, name)
 	if err != nil {
 		return assemblepullrequest.Facts{}, err
 	}

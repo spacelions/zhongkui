@@ -147,7 +147,7 @@ func TestFirstLookAfterUpdate(t *testing.T) {
 	whole := strings.Replace(pull("1", "OPEN"), `{`,
 		`{"createdAt":"2099-01-01T00:00:00Z","comments":{"nodes":[`+
 			`{"id":"c","createdAt":"2099-01-01T00:00:00Z"}]},`, 1)
-	api := &hub{marks: []string{`{"id":"P1"}`}, pulls: []string{whole}}
+	api := &hub{marks: []string{`{"id":"P1"}`}, pullRequests: []string{whole}}
 	_, gh := served(t, api, api)
 	s := opened(t, home)
 	marks := polledOnce(t, gh)
@@ -182,7 +182,7 @@ func TestBrokenStoredRows(t *testing.T) {
 		`insert into pull_requests values ('o/r', 1, 'merged', 'no JSON')`)
 	linAPI := testutil.NewFakeAPI(200, titled)
 	api := &hub{
-		marks: []string{`{"id":"P1"}`}, pulls: []string{pull("1", "OPEN")},
+		marks: []string{`{"id":"P1"}`}, pullRequests: []string{pull("1", "OPEN")},
 	}
 	lin, gh := served(t, linAPI, api)
 	s := opened(t, home)

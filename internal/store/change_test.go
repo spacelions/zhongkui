@@ -142,27 +142,27 @@ func TestReadBack(t *testing.T) {
 	if err != nil || !slices.Equal(titles(issues), []string{"a", "b"}) {
 		t.Error("ReadIssues:", issues, err)
 	}
-	pulls, err := ReadPullRequests[answer](ctx, s, []PullRequest{
+	pullRequests, err := ReadPullRequests[answer](ctx, s, []PullRequest{
 		{Repository: "O/R", Number: 2},
 		{Repository: "o/s", Number: 1},
 		{Repository: "o/r", Number: 9},
 	})
-	if err != nil || !slices.Equal(titles(pulls), []string{"r2", "s1"}) {
-		t.Error("ReadPullRequests:", pulls, err)
+	if err != nil || !slices.Equal(titles(pullRequests), []string{"r2", "s1"}) {
+		t.Error("ReadPullRequests:", pullRequests, err)
 	}
 	// A closed database fails each read that asks it.
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
 	issues, err = ReadIssues[answer](ctx, s, nil)
-	pulls, pullsErr := ReadPullRequests[answer](ctx, s, nil)
-	if issues != nil || pulls != nil || err != nil || pullsErr != nil {
-		t.Error("with none:", issues, pulls, err, pullsErr)
+	pullRequests, pullRequestsErr := ReadPullRequests[answer](ctx, s, nil)
+	if issues != nil || pullRequests != nil || err != nil || pullRequestsErr != nil {
+		t.Error("with none:", issues, pullRequests, err, pullRequestsErr)
 	}
 	_, err = ReadIssues[answer](ctx, s, []string{"a"})
-	_, pullsErr = ReadPullRequests[answer](ctx, s,
+	_, pullRequestsErr = ReadPullRequests[answer](ctx, s,
 		[]PullRequest{{Repository: "o/r", Number: 1}})
-	if err == nil || pullsErr == nil {
+	if err == nil || pullRequestsErr == nil {
 		t.Error("read a closed database")
 	}
 }
