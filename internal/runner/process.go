@@ -1,97 +1,112 @@
 // Run observation and settlement orchestration: inspects a running AI step's
 // process liveness, exit record, vendor output envelope, gate policy and
-// handed-in result file, settles outcomes through ClassifyEnd, and stops
-// verified sessions before freeing slots while preserving late outputs.
+// handed-in result file through internal/ai and the registered Vendors,
+// settles outcomes through ClassifyEnd, and stops verified sessions before
+// freeing slots while preserving late outputs.
 
 package runner
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
+	"io/fs"
 	"path/filepath"
 	"time"
 
-	"github.com/spacelions/zhongkui/internal/agy"
+	"github.com/spacelions/zhongkui/internal/ai"
 	"github.com/spacelions/zhongkui/internal/check/form"
 )
 
-const (
-	maxOutFileBytes   = (2 << 20) + 1
-	maxRunResultBytes = form.MaxBytes + 1
-)
+const maxRunResultBytes = form.MaxBytes + 1
 
-// Observation holds the vendor-agnostic process liveness and private files
-// read for one run.
+// Observation holds vendor-agnostic liveness, exit and file facts for one run.
 type Observation struct {
-	Alive          bool
-	ExitCode       int
-	EndedAt        time.Time
-	EndedPresent   bool
-	EndedValid     bool
-	EndedError     string
+	EndedInput
 	ConversationID string
-	OutputPresent  bool
-	OutputValid    bool
-	OutputError    string
-	VendorSuccess  bool
-	VendorStatus   string
-	VendorError    string
-	FormSpec       form.Spec
-	FormError      string
-	ResultPresent  bool
-	ResultBytes    []byte
 }
 
-// ReadObservation inspects the process liveness, exit record, vendor output
+// ReadObservation inspects process liveness, exit record, vendor output
 // envelope, saved gate form spec, and handed-in result file for one run.
 func ReadObservation(
-	runID, outputDir, runDir string, id ProcessIdentity,
+	vendors Vendors, vendor, runID, outputDir, runDir string,
+	id ProcessIdentity,
 ) (Observation, error) {
-	return readObservationWith(runID, outputDir, runDir, id, func(
-		pid ProcessIdentity,
-	) (bool, error) {
-		return agy.IsAlive(toAgyID(pid))
-	})
+	return readObservationWith(vendors, ObserveInput{
+		Vendor: vendor, RunID: runID, OutputDir: outputDir,
+		RunDir: runDir, Identity: id,
+	}, IsAlive)
 }
 
 func readObservationWith(
-	runID, outputDir, runDir string, id ProcessIdentity,
+	vendors Vendors, in ObserveInput,
 	isAlive func(ProcessIdentity) (bool, error),
 ) (Observation, error) {
-	alive, err := isAlive(id)
+	v, err := vendors.Lookup(in.Vendor)
+	if err != nil {
+		return Observation{}, err
+	}
+	alive, err := isAlive(in.Identity)
 	if err != nil {
 		return Observation{}, err
 	}
 	obs := Observation{Alive: alive}
-	ended, ok, eErr := agy.ReadEnded(outputDir, runID)
+	ended, ok, eErr := ai.ReadEnded(in.OutputDir, in.RunID)
 	obs.ExitCode, obs.EndedAt, obs.EndedPresent = ended.ExitCode, ended.EndedAt, ok
 	if ok && eErr == nil {
 		obs.EndedValid = true
 	} else if eErr != nil {
 		obs.EndedError = eErr.Error()
 	}
-	structured := readOutputArtifact(outputDir, &obs)
-	if runDir == "" {
-		obs.FormError = "run directory is empty"
-	} else {
-		gatePath := filepath.Join(runDir, "gate.json")
-		if pol, pErr := loadGatePolicy(gatePath); pErr == nil {
-			obs.FormSpec = pol.Form
-		} else {
-			obs.FormError = pErr.Error()
-		}
-		if raw, hasRes, rErr := readRootFileOptional(
-			runDir, "result.json", maxRunResultBytes,
-		); hasRes && rErr == nil {
-			obs.ResultPresent, obs.ResultBytes = true, raw
-		}
-	}
+	structured := readOutputArtifact(v, in.OutputDir, &obs)
+	readRunFiles(in.RunID, in.RunDir, &obs)
 	if !obs.ResultPresent && len(structured) > 0 {
 		obs.ResultPresent, obs.ResultBytes = true, structured
 	}
 	return obs, nil
+}
+
+func readOutputArtifact(
+	v ai.Vendor, outputDir string, obs *Observation,
+) []byte {
+	out, oErr := v.ReadOutput(outputDir)
+	if errors.Is(oErr, fs.ErrNotExist) {
+		return nil
+	}
+	obs.OutputPresent = true
+	if oErr != nil {
+		obs.OutputError = oErr.Error()
+		return nil
+	}
+	obs.OutputValid = true
+	obs.ConversationID = out.ConversationID
+	obs.VendorSucceeded = out.Succeeded()
+	obs.VendorStatus, obs.VendorError = out.Status, out.Error
+	return out.StructuredOutput
+}
+
+func readRunFiles(runID, runDir string, obs *Observation) {
+	if runDir == "" {
+		obs.FormError = "run directory is empty"
+		return
+	}
+	pol, pErr := loadGatePolicy(filepath.Join(runDir, "gate.json"))
+	switch {
+	case pErr != nil:
+		obs.FormError = pErr.Error()
+	case pol.RunID != runID:
+		obs.FormError = fmt.Sprintf(
+			"gate policy run_id %q does not match %q", pol.RunID, runID,
+		)
+	default:
+		obs.FormSpec = pol.Form
+	}
+	if raw, hasRes, rErr := readRootFileOptional(
+		runDir, "result.json", maxRunResultBytes,
+	); hasRes && rErr == nil {
+		obs.ResultPresent, obs.ResultBytes = true, raw
+	}
 }
 
 // Settle classifies an observed run through ClassifyEnd.
@@ -99,33 +114,16 @@ func Settle(
 	now, deadlineAt time.Time, obs Observation,
 	cancelled bool, cancelReason string,
 ) EndedDecision {
-	return ClassifyEnd(EndedInput{
-		Now:             now,
-		DeadlineAt:      deadlineAt,
-		Alive:           obs.Alive,
-		Cancelled:       cancelled,
-		CancelReason:    cancelReason,
-		EndedPresent:    obs.EndedPresent,
-		EndedValid:      obs.EndedValid,
-		EndedError:      obs.EndedError,
-		ExitCode:        obs.ExitCode,
-		EndedAt:         obs.EndedAt,
-		OutputPresent:   obs.OutputPresent,
-		OutputValid:     obs.OutputValid,
-		OutputError:     obs.OutputError,
-		VendorSucceeded: obs.VendorSuccess,
-		VendorStatus:    obs.VendorStatus,
-		VendorError:     obs.VendorError,
-		FormSpec:        obs.FormSpec,
-		FormError:       obs.FormError,
-		ResultPresent:   obs.ResultPresent,
-		ResultBytes:     obs.ResultBytes,
-	})
+	in := obs.EndedInput
+	in.Now, in.DeadlineAt = now, deadlineAt
+	in.Cancelled, in.CancelReason = cancelled, cancelReason
+	return ClassifyEnd(in)
 }
 
 // ObserveInput identifies one running step to observe, stop if needed, and
 // classify.
 type ObserveInput struct {
+	Vendor                   string
 	RunID, OutputDir, RunDir string
 	Identity                 ProcessIdentity
 	DeadlineAt               time.Time
@@ -137,17 +135,23 @@ type ObserveInput struct {
 // verified processes before freeing the slot, and re-observes on stop so late
 // outputs are preserved.
 func ObserveAndSettle(
-	ctx context.Context, in ObserveInput,
+	ctx context.Context, vendors Vendors, in ObserveInput,
 ) (Observation, EndedDecision, error) {
-	return observeAndSettleWith(ctx, in, ReadObservation, StopRun)
+	return observeAndSettleWith(ctx, vendors, in, func(
+		vs Vendors, oi ObserveInput,
+	) (Observation, error) {
+		return ReadObservation(
+			vs, oi.Vendor, oi.RunID, oi.OutputDir, oi.RunDir, oi.Identity,
+		)
+	}, StopRun)
 }
 
 func observeAndSettleWith(
-	ctx context.Context, in ObserveInput,
-	readObs func(string, string, string, ProcessIdentity) (Observation, error),
+	ctx context.Context, vendors Vendors, in ObserveInput,
+	readObs func(Vendors, ObserveInput) (Observation, error),
 	stopFn func(context.Context, ProcessIdentity) (StopResult, error),
 ) (Observation, EndedDecision, error) {
-	obs, err := readObs(in.RunID, in.OutputDir, in.RunDir, in.Identity)
+	obs, err := readObs(vendors, in)
 	if err != nil {
 		return Observation{}, EndedDecision{}, err
 	}
@@ -162,7 +166,7 @@ func observeAndSettleWith(
 			cmp.Or(stopErr, errors.New("run process survived stop"))
 	}
 	if dec.Outcome == EndStop {
-		obs, err = readObs(in.RunID, in.OutputDir, in.RunDir, in.Identity)
+		obs, err = readObs(vendors, in)
 		if err != nil {
 			return Observation{}, EndedDecision{}, err
 		}
@@ -173,31 +177,4 @@ func observeAndSettleWith(
 		)
 	}
 	return obs, dec, nil
-}
-
-func readOutputArtifact(outputDir string, obs *Observation) []byte {
-	rawOut, hasOut, oErr := readRootFileOptional(
-		outputDir, agy.OutFile, maxOutFileBytes,
-	)
-	if !hasOut {
-		return nil
-	}
-	if oErr != nil {
-		obs.OutputPresent, obs.OutputError = true, oErr.Error()
-		return nil
-	}
-	if len(bytes.TrimSpace(rawOut)) == 0 {
-		return nil
-	}
-	obs.OutputPresent = true
-	out, dErr := agy.DecodeOutput(rawOut)
-	if dErr != nil {
-		obs.OutputError = dErr.Error()
-		return nil
-	}
-	obs.OutputValid = true
-	obs.ConversationID = out.ConversationID
-	obs.VendorSuccess = out.Succeeded()
-	obs.VendorStatus, obs.VendorError = out.Status, out.Error
-	return out.StructuredOutput
 }

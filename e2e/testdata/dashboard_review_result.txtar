@@ -67,6 +67,7 @@ gatehook validate control/gate_security.json control/result_security.json
 -- gate_review.json --
 {
   "run_id": "run-review-2",
+  "vendor": "gemini",
   "checkout_dir": "__WORK__/checkout",
   "material_dir": "__WORK__/material",
   "try_script": "__WORK__/control/try.sh",
@@ -85,6 +86,7 @@ gatehook validate control/gate_security.json control/result_security.json
 -- gate_security.json --
 {
   "run_id": "run-sec-2",
+  "vendor": "gemini",
   "checkout_dir": "__WORK__/checkout",
   "material_dir": "__WORK__/material",
   "try_script": "__WORK__/control/try.sh",

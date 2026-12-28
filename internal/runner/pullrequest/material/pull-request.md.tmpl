@@ -1,0 +1,55 @@
+{{- /* Renders pull-request.md from stored GitHub facts. All untrusted body
+text is blockquote-prefixed via quote so it cannot forge headings. */ -}}
+# Pull Request {{.PullRequest.Repository.NameWithOwner}}#{{.PullRequest.Number}}
+
+- Title: {{.PullRequest.Title}}
+- URL: {{.PullRequest.URL}}
+- Author: {{or .PullRequest.Author.Login "unknown"}}
+- State: {{.PullRequest.State}} (draft: {{.PullRequest.IsDraft}})
+- Head commit: {{.PullRequest.HeadRefOID}}
+- Pinned main: {{.MainSHA}}
+- Created: {{formatTime .PullRequest.CreatedAt}}
+- Updated: {{formatTime .PullRequest.UpdatedAt}}
+- Changes: +{{.PullRequest.Additions}} -{{.PullRequest.Deletions}} across {{.PullRequest.ChangedFiles}} files
+
+## Description
+
+{{quote .PullRequest.Body}}
+
+## Head commit and checks
+{{if not .PullRequest.Commits.Nodes}}
+None.
+{{else}}{{range .PullRequest.Commits.Nodes}}
+### Commit {{.Commit.OID}}
+
+- Headline: {{.Commit.MessageHeadline}}
+- Author: {{commitAuthor .Commit}}
+- Date: {{formatTime .Commit.CommittedDate}}
+- URL: {{.Commit.URL}}
+{{if and .Commit.StatusCheckRollup .Commit.StatusCheckRollup.Contexts.Nodes}}
+#### Checks
+{{range .Commit.StatusCheckRollup.Contexts.Nodes}}{{if .Name}}
+- CheckRun {{printf "%q" .Name}} (app={{.CheckSuite.App.Slug}} id={{.CheckSuite.App.DatabaseID}}): status={{.Status}} conclusion={{.Conclusion}} completed={{formatTime .CompletedAt}} url={{.Permalink}}{{else}}
+- StatusContext {{printf "%q" .Context}}: state={{.State}} created={{formatTime .CreatedAt}} url={{.TargetURL}}{{end}}{{end}}
+{{else}}- Checks: none
+{{end}}{{end}}{{end}}
+## Discussion comments
+{{if not .PullRequest.Comments.Nodes}}
+None.
+{{else}}{{range .PullRequest.Comments.Nodes}}
+### Comment by {{or .Author.Login "unknown"}} at {{formatTime .CreatedAt}} ({{.URL}})
+
+{{quote .Body}}
+{{end}}{{end}}
+## Reviews
+{{if not .PullRequest.Reviews.Nodes}}
+None.
+{{else}}{{range .PullRequest.Reviews.Nodes}}
+### Review {{.ID}} by {{or .Author.Login "unknown"}} ({{.State}}, commit {{reviewCommit .}}, at {{formatTime .SubmittedAt}}, {{.URL}})
+
+{{quote .Body}}
+{{range .Comments.Nodes}}
+#### Inline comment on {{safePath .Path}}:{{lineNumber .Line}} by {{or .Author.Login "unknown"}} at {{formatTime .CreatedAt}} ({{.URL}})
+
+{{quote .Body}}
+{{end}}{{end}}{{end}}

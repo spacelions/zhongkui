@@ -13,12 +13,12 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/spacelions/zhongkui/internal/agy"
+	"github.com/spacelions/zhongkui/internal/ai"
 	"github.com/spacelions/zhongkui/internal/check"
 )
 
 func resolveReadTarget(
-	policy GatePolicy, req agy.HookRequest, tool *check.ToolRequest,
+	policy GatePolicy, req ai.HookRequest, tool *check.ToolRequest,
 ) {
 	if !filepath.IsAbs(req.Path) || filepath.Clean(req.Path) != req.Path {
 		tool.ReadDeniedReason = "read path must be a clean absolute path"
@@ -64,7 +64,7 @@ func resolveReadTarget(
 }
 
 func probeConvOutput(
-	policy GatePolicy, req agy.HookRequest,
+	policy GatePolicy, req ai.HookRequest,
 ) (string, bool, bool, string) {
 	realBase, err := filepath.EvalSymlinks(policy.ConvOutRoot)
 	if err != nil || !validSegment(req.ConversationID) {

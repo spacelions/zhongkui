@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/spacelions/zhongkui/internal/ai"
 )
 
 func makeFakeAgy(t *testing.T, script string) string {
@@ -19,7 +21,7 @@ func makeFakeAgy(t *testing.T, script string) string {
 	return path
 }
 
-func validInvocation(t *testing.T, program string) Invocation {
+func validInvocation(t *testing.T, program string) ai.Invocation {
 	t.Helper()
 	base := t.TempDir()
 	workspace := filepath.Join(base, "workspace")
@@ -30,7 +32,7 @@ func validInvocation(t *testing.T, program string) Invocation {
 			t.Fatal(err)
 		}
 	}
-	return Invocation{
+	return ai.Invocation{
 		Program:       program,
 		Model:         "gemini-4-neon-xhigh",
 		Workspace:     workspace,
@@ -43,31 +45,35 @@ func validInvocation(t *testing.T, program string) Invocation {
 	}
 }
 
-func TestFindProgram(t *testing.T) {
+func TestFindProgramAndName(t *testing.T) {
+	client := New()
+	if client.Name() != VendorName {
+		t.Fatalf("Name = %q, want %q", client.Name(), VendorName)
+	}
 	prog := makeFakeAgy(t, "#!/bin/sh\nexit 0\n")
 	t.Setenv("PATH", filepath.Dir(prog))
-	got, err := FindProgram()
+	got, err := client.FindProgram()
 	if err != nil || got != prog || !filepath.IsAbs(got) {
 		t.Fatalf("FindProgram = %q, %v; want %q", got, err, prog)
 	}
 
 	// Missing binary on PATH returns error.
 	t.Setenv("PATH", t.TempDir())
-	if _, err := FindProgram(); err == nil {
+	if _, err := client.FindProgram(); err == nil {
 		t.Error("FindProgram succeeded with empty PATH dir")
 	}
 
 	// Relative PATH entry is rejected (exec.ErrDot) and never wraps nil.
 	t.Chdir(filepath.Dir(prog))
 	t.Setenv("PATH", ".")
-	if _, err := FindProgram(); err == nil {
+	if _, err := client.FindProgram(); err == nil {
 		t.Error("FindProgram succeeded with relative PATH")
 	}
 }
 
 func TestInvocationValidate(t *testing.T) {
 	prog := makeFakeAgy(t, "#!/bin/sh\nexit 0\n")
-	if err := validInvocation(t, prog).Validate(); err != nil {
+	if err := ValidateInvocation(validInvocation(t, prog)); err != nil {
 		t.Fatalf("valid invocation rejected: %v", err)
 	}
 
@@ -77,27 +83,27 @@ func TestInvocationValidate(t *testing.T) {
 	}
 	missing := filepath.Join(t.TempDir(), "missing-agy")
 
-	cases := map[string]func(*Invocation){
-		"relative program":   func(i *Invocation) { i.Program = "agy" },
-		"relative workspace": func(i *Invocation) { i.Workspace = "ws" },
-		"relative settings":  func(i *Invocation) { i.SettingsFile = "s.json" },
-		"relative schema":    func(i *Invocation) { i.SchemaFile = "sc.json" },
-		"relative home":      func(i *Invocation) { i.Home = "home" },
-		"relative tmpdir":    func(i *Invocation) { i.TmpDir = "tmp" },
-		"newline home":       func(i *Invocation) { i.Home = "/tmp/h\n" },
-		"relative extra dir": func(i *Invocation) {
+	cases := map[string]func(*ai.Invocation){
+		"relative program":   func(i *ai.Invocation) { i.Program = "agy" },
+		"relative workspace": func(i *ai.Invocation) { i.Workspace = "ws" },
+		"relative settings":  func(i *ai.Invocation) { i.SettingsFile = "s.json" },
+		"relative schema":    func(i *ai.Invocation) { i.SchemaFile = "sc.json" },
+		"relative home":      func(i *ai.Invocation) { i.Home = "home" },
+		"relative tmpdir":    func(i *ai.Invocation) { i.TmpDir = "tmp" },
+		"newline home":       func(i *ai.Invocation) { i.Home = "/tmp/h\n" },
+		"relative extra dir": func(i *ai.Invocation) {
 			i.ExtraPathDirs = []string{"rel/bin"}
 		},
-		"empty model":   func(i *Invocation) { i.Model = "   " },
-		"empty prompt":  func(i *Invocation) { i.Prompt = "\n\t" },
-		"missing bin":   func(i *Invocation) { i.Program = missing },
-		"non-exec bin":  func(i *Invocation) { i.Program = nonExec },
-		"dir as binary": func(i *Invocation) { i.Program = t.TempDir() },
+		"empty model":   func(i *ai.Invocation) { i.Model = "   " },
+		"empty prompt":  func(i *ai.Invocation) { i.Prompt = "\n\t" },
+		"missing bin":   func(i *ai.Invocation) { i.Program = missing },
+		"non-exec bin":  func(i *ai.Invocation) { i.Program = nonExec },
+		"dir as binary": func(i *ai.Invocation) { i.Program = t.TempDir() },
 	}
 	for name, mutate := range cases {
 		inv := validInvocation(t, prog)
 		mutate(&inv)
-		if err := inv.Validate(); err == nil {
+		if err := ValidateInvocation(inv); err == nil {
 			t.Errorf("%s: expected validation error", name)
 		}
 	}
@@ -129,7 +135,8 @@ printf '"response":"ok","structured_output":{"form":"zk review","version":1}}\n'
 	inv := validInvocation(t, prog)
 	outputDir := filepath.Join(t.TempDir(), "logs", "run-42")
 
-	pending, err := Start(t.Context(), inv, "run-42", outputDir)
+	client := New()
+	pending, err := client.Start(t.Context(), inv, "run-42", outputDir)
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
@@ -141,10 +148,10 @@ printf '"response":"ok","structured_output":{"form":"zk review","version":1}}\n'
 
 	// Before Release: process is alive, ended does not exist, fake agy did not
 	// run yet.
-	if alive, err := IsAlive(pending.Identity); err != nil || !alive {
+	if alive, err := ai.IsAlive(pending.Identity); err != nil || !alive {
 		t.Fatalf("before release IsAlive: alive=%v err=%v", alive, err)
 	}
-	if _, ok, err := ReadEnded(outputDir, "run-42"); err != nil || ok {
+	if _, ok, err := ai.ReadEnded(outputDir, "run-42"); err != nil || ok {
 		t.Fatalf("ended before release: ok=%v err=%v", ok, err)
 	}
 	if _, err := os.Stat(filepath.Join(captureDir, "env.txt")); !os.IsNotExist(
@@ -167,7 +174,7 @@ printf '"response":"ok","structured_output":{"form":"zk review","version":1}}\n'
 	}
 
 	// Verify ended record.
-	ended, ok, err := ReadEnded(outputDir, "run-42")
+	ended, ok, err := ai.ReadEnded(outputDir, "run-42")
 	if err != nil || !ok {
 		t.Fatalf("ReadEnded: ok=%v err=%v", ok, err)
 	}
@@ -177,7 +184,7 @@ printf '"response":"ok","structured_output":{"form":"zk review","version":1}}\n'
 	}
 
 	// Verify decoded JSON output and separate stderr file.
-	out, err := ReadOutput(outputDir)
+	out, err := client.ReadOutput(outputDir)
 	if err != nil {
 		t.Fatalf("ReadOutput: %v", err)
 	}
@@ -185,14 +192,14 @@ printf '"response":"ok","structured_output":{"form":"zk review","version":1}}\n'
 		string(out.StructuredOutput) != `{"form":"zk review","version":1}` {
 		t.Errorf("unexpected output: %+v", out)
 	}
-	stderrData, err := os.ReadFile(filepath.Join(outputDir, ErrFile))
+	stderrData, err := os.ReadFile(filepath.Join(outputDir, ai.ErrFile))
 	if err != nil ||
 		strings.TrimSpace(string(stderrData)) != "diagnostic on stderr" {
 		t.Errorf("stderr file: %q err=%v", stderrData, err)
 	}
 
 	// Verify file permissions are private (0600).
-	for _, name := range []string{OutFile, ErrFile, EndedFile} {
+	for _, name := range []string{ai.OutFile, ai.ErrFile, ai.EndedFile} {
 		info, err := os.Stat(filepath.Join(outputDir, name))
 		if err != nil || info.Mode().Perm() != 0o600 {
 			t.Errorf("%s mode: %v err=%v", name, info, err)
@@ -214,8 +221,8 @@ printf '"response":"ok","structured_output":{"form":"zk review","version":1}}\n'
 		t.Fatal(err)
 	}
 	gotArgs := strings.Split(strings.TrimSuffix(string(argsBytes), "\n"), "\n")
-	if !slices.Equal(gotArgs, inv.Args()) {
-		t.Errorf("args:\ngot  %q\nwant %q", gotArgs, inv.Args())
+	if !slices.Equal(gotArgs, Args(inv)) {
+		t.Errorf("args:\ngot  %q\nwant %q", gotArgs, Args(inv))
 	}
 	envBytes, err := os.ReadFile(filepath.Join(captureDir, "env.txt"))
 	if err != nil {
@@ -232,10 +239,11 @@ printf '"response":"ok","structured_output":{"form":"zk review","version":1}}\n'
 				forbidden, envText)
 		}
 	}
+	wantPath := ai.BuildPath(filepath.Dir(prog), inv.ExtraPathDirs)
 	for _, required := range []string{
 		"HOME=" + inv.Home,
 		"TMPDIR=" + inv.TmpDir,
-		"PATH=" + filepath.Dir(prog) + ":/opt/extra/bin:" + systemPath,
+		"PATH=" + wantPath,
 	} {
 		if !strings.Contains(envText, required) {
 			t.Errorf("missing %q in child env:\n%s", required, envText)
@@ -245,16 +253,25 @@ printf '"response":"ok","structured_output":{"form":"zk review","version":1}}\n'
 	// Calling Start with invalid Invocation returns error without launching.
 	badInv := inv
 	badInv.Model = ""
-	if _, err := Start(t.Context(), badInv, "run-bad", t.TempDir()); err == nil {
+	if _, err := client.Start(
+		t.Context(), badInv, "run-bad", t.TempDir(),
+	); err == nil {
 		t.Error("Start accepted empty model")
 	}
 	wantBrain := filepath.Join(inv.Home, ".gemini", "antigravity-cli", "brain")
-	if got := BrainDir(inv.Home); got != wantBrain {
-		t.Errorf("BrainDir = %q, want %q", got, wantBrain)
+	if got := client.ConversationOutputRoot(inv.Home); got != wantBrain {
+		t.Errorf("ConversationOutputRoot = %q, want %q", got, wantBrain)
+	}
+	if got := client.ConversationOutputRoot(""); got != "" {
+		t.Errorf("ConversationOutputRoot('') = %q, want empty", got)
+	}
+	if err := client.ValidateInvocation(inv); err != nil {
+		t.Errorf("client.ValidateInvocation: %v", err)
 	}
 }
 
-func TestDecodeOutputAndReadEndedErrors(t *testing.T) {
+func TestDecodeOutputAndReadOutputErrors(t *testing.T) {
+	client := New()
 	// Structured output null becomes nil; vendor error sets Succeeded() false.
 	out, err := DecodeOutput([]byte(
 		`{"conversation_id":"c1","status":"ERROR","error":"quota",` +
@@ -267,7 +284,7 @@ func TestDecodeOutputAndReadEndedErrors(t *testing.T) {
 
 	for name, data := range map[string][]byte{
 		"empty":     []byte("   "),
-		"oversized": make([]byte, maxOutputBytes+1),
+		"oversized": make([]byte, ai.MaxOutputBytes+1),
 		"array":     []byte("[]"),
 		"null":      []byte("null"),
 		"bad json":  []byte("{broken"),
@@ -278,43 +295,11 @@ func TestDecodeOutputAndReadEndedErrors(t *testing.T) {
 		}
 	}
 
-	if _, err := ReadOutput(filepath.Join(t.TempDir(), "missing")); err == nil {
+	missingDir := filepath.Join(t.TempDir(), "missing")
+	if _, err := client.ReadOutput(missingDir); err == nil {
 		t.Error("ReadOutput on missing dir succeeded")
 	}
-	if _, err := ReadOutput(t.TempDir()); err == nil {
+	if _, err := client.ReadOutput(t.TempDir()); err == nil {
 		t.Error("ReadOutput on missing file succeeded")
-	}
-
-	// ReadEnded error cases: missing dir behaves as absent; regular file as
-	// outputDir returns ENOTDIR error.
-	missingDir := filepath.Join(t.TempDir(), "nope")
-	if _, ok, err := ReadEnded(missingDir, "r1"); err != nil || ok {
-		t.Errorf("ReadEnded missing dir: ok=%v err=%v", ok, err)
-	}
-	notDir := filepath.Join(t.TempDir(), "file")
-	if err := os.WriteFile(notDir, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, ok, err := ReadEnded(notDir, "r1"); err == nil || ok {
-		t.Errorf("ReadEnded file as dir: ok=%v err=%v", ok, err)
-	}
-	const validEnd = `"ended_at":"2026-12-27T00:00:00Z"`
-	for name, content := range map[string]string{
-		"oversized":     strings.Repeat("x", maxEndedBytes+1),
-		"bad json":      "{bad",
-		"unknown field": `{"run_id":"r1","exit_code":0,` + validEnd + `,"x":1}`,
-		"trailing":      `{"run_id":"r1","exit_code":0,` + validEnd + `}{}`,
-		"wrong run id":  `{"run_id":"other","exit_code":0,` + validEnd + `}`,
-		"zero ended_at": `{"run_id":"r1","exit_code":0}`,
-	} {
-		dir := t.TempDir()
-		if err := os.WriteFile(
-			filepath.Join(dir, EndedFile), []byte(content), 0o600,
-		); err != nil {
-			t.Fatal(err)
-		}
-		if _, ok, err := ReadEnded(dir, "r1"); err == nil || !ok {
-			t.Errorf("ReadEnded(%s): ok=%v err=%v", name, ok, err)
-		}
 	}
 }

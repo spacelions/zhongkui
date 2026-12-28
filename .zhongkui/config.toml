@@ -106,6 +106,23 @@ files = [
   "hk.pkl",
 ]
 
+# Product code size limit: counts added lines since the merge-base in every
+# file that is not listed under exclude. Tests, end-to-end scripts, test
+# helpers, testdata, documentation and lock files are left out so tests and
+# fixtures never push a change over the limit.
+[size]
+max_added_lines = 1000
+exclude = [
+  "**/*_test.go",
+  "e2e/**",
+  "internal/testutil/**",
+  "**/testdata/**",
+  "docs/**",
+  "*.md",
+  "go.sum",
+  "flake.lock",
+]
+
 # Which agent plays each role. vendor is claude (the `claude` command) or
 # gemini (Antigravity's `agy`), and every model a role names must belong to
 # that vendor. Claude models are aliases, so an upgrade needs no change here;

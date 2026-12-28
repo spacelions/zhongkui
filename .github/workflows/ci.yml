@@ -13,12 +13,13 @@
 # The first job, Build zk from main, gets zk from main's latest commit and
 # never touches the pull request's code: a pull request cannot change its
 # own judge. The Lint, Tests and coverage and Security jobs then each check
-# zk's fingerprint and run one part of .zhongkui/config.toml's commands
-# through it (zk verify --only <part>). zk reads those commands and the
-# lint rules from main, runs them inside the repository's Nix dev shell,
-# and exits with a code other than 0 when a check fails, which turns the
-# job red. Tests and coverage still runs go test with coverage directly
-# until zk checks coverage in M4.
+# zk's fingerprint and run parts of .zhongkui/config.toml through it
+# (zk verify --only <part>). On pull requests, Lint first runs
+# zk verify --only size before any cache or nix develop runs. zk reads its
+# settings and the lint rules from main, runs commands inside the
+# repository's Nix dev shell, and exits with a code other than 0 when a check
+# fails, which turns the job red. Tests and coverage still runs go test with
+# coverage directly until zk checks coverage in M4.
 name: CI
 
 on:
@@ -171,7 +172,9 @@ jobs:
         shell: nix develop -c bash -euo pipefail {0}
         run: |
           mkdir -p "$RUNNER_TEMP/built"
-          go build -o "$RUNNER_TEMP/built/zk" ./cmd/zk
+          # Build statically so zk does not depend on a matching /nix/store
+          # dynamic linker across jobs.
+          CGO_ENABLED=0 go build -o "$RUNNER_TEMP/built/zk" ./cmd/zk
       - name: Record where zk came from and its fingerprint
         id: hand-over
         shell: bash
@@ -249,6 +252,34 @@ jobs:
         with:
           persist-credentials: false
       - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+      # zk reads its settings from main: the same commit that zk was built
+      # from, so the two agree. On pull requests this unshallows the clone so
+      # both the product code size check and the title check have the full
+      # history and merge-base with origin/main. Values from other jobs reach
+      # the shell through env, never through ${{ }} inside run.
+      - name: Fetch main's commit
+        id: fetch
+        shell: bash
+        env:
+          MAIN_SHA: ${{ needs.zk.outputs.main-sha }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            git fetch --no-tags --no-recurse-submodules --unshallow \
+              origin "+$MAIN_SHA:refs/remotes/origin/main"
+          else
+            git fetch --no-tags --no-recurse-submodules --depth=1 \
+              origin "+$MAIN_SHA:refs/remotes/origin/main"
+          fi
+      # Product code size hard check: runs on pull requests before any cache
+      # or nix develop runs, so no pull request code has executed yet. The
+      # steps below still run when this step fails (guarded on
+      # steps.fetch.outcome == 'success') so lint and title findings appear
+      # in the same run.
+      - name: zk verify --only size
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: '"$RUNNER_TEMP/zk-bin/zk" verify --only size'
       # Go's build cache, its module cache and golangci-lint's own cache.
       # The action restores here and saves when the job succeeds.
       #
@@ -262,6 +293,7 @@ jobs:
       # one made with the same tools, modules and lint settings; a pull
       # request's run looks in its own caches first, then in main's.
       - name: Cache Go and golangci-lint
+        if: ${{ !cancelled() && steps.fetch.outcome == 'success' }}
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -275,35 +307,30 @@ jobs:
           restore-keys: >-
             go-lint-${{ runner.os }}-${{
             hashFiles('flake.lock', 'go.sum', '.golangci.yml') }}-
-      # zk reads its settings from main: the same commit that zk was built
-      # from, so the two agree. Values from other jobs reach the shell
-      # through env, never through ${{ }} inside run.
-      - name: Fetch main's commit, for zk's settings
-        shell: bash
-        env:
-          MAIN_SHA: ${{ needs.zk.outputs.main-sha }}
-        run: >-
-          git fetch --no-tags --no-recurse-submodules --depth=1
-          origin "+$MAIN_SHA:refs/remotes/origin/main"
       # zk runs golangci-lint with main's .golangci.yml, which also turns on
       # gofumpt, so this checks formatting too.
       - name: zk verify --only lint
+        if: ${{ !cancelled() && steps.fetch.outcome == 'success' }}
         shell: bash
         run: '"$RUNNER_TEMP/zk-bin/zk" verify --only lint'
       # The titles of the pull request and of its commits, checked here
-      # because Lint is already required. It runs even when lint failed, and
-      # comes last so that a bad title never keeps lint from running.
+      # because Lint is already required. It runs even when size or lint
+      # failed, and comes last so that a bad title never keeps lint from
+      # running.
       #
       # The pull request's title is read now, not taken from the event, so
       # that rerunning the job picks up a corrected one. A title edited after
       # the last run is not checked again. Titles reach the shell only
       # through variables, never through ${{ }} inside run. The head commit
-      # is the pull request's own, not the merge commit checked out here,
-      # and finding its new commits takes the whole history. The check is the
-      # titles step in hk.pkl. HK_FILE names that file, because hk would
-      # otherwise take an hk.local.pkl that a pull request added.
+      # is the pull request's own, not the merge commit checked out here; the
+      # fetch step above already unshallowed the clone and updated
+      # origin/main. The check is the titles step in hk.pkl. HK_FILE names
+      # that file, because hk would otherwise take an hk.local.pkl that a
+      # pull request added.
       - name: Check the titles
-        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        if: >-
+          ${{ !cancelled() && github.event_name == 'pull_request' &&
+          steps.fetch.outcome == 'success' }}
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -312,8 +339,6 @@ jobs:
           HK_FILE: hk.pkl
         run: |
           title=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$NUMBER" --jq .title)
-          git fetch --no-tags --no-recurse-submodules --unshallow origin \
-            +refs/heads/main:refs/remotes/origin/main
           PR_TITLE=$title nix develop -c hk run pre-push --step titles \
             --from-ref origin/main --to-ref "$HEAD_SHA"
 

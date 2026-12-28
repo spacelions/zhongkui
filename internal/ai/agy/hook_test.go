@@ -8,12 +8,11 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/spacelions/zhongkui/internal/ai"
 )
 
-func TestQuoteAndRewrite(t *testing.T) {
-	if got := quotePOSIX("echo 'hi' $(id)"); got != `'echo '\''hi'\'' $(id)'` {
-		t.Fatalf("quotePOSIX = %q", got)
-	}
+func TestRewriteCommand(t *testing.T) {
 	rewritten, err := rewriteCommand("/run/try.sh", "go test './...'")
 	want := `'/run/try.sh' -- 'go test '\''./...'\'''`
 	if err != nil || rewritten != want {
@@ -33,9 +32,10 @@ func TestQuoteAndRewrite(t *testing.T) {
 }
 
 func TestDecodeRequestValid(t *testing.T) {
+	client := New()
 	cases := map[string]struct {
 		raw   string
-		check func(*testing.T, HookRequest)
+		check func(*testing.T, ai.HookRequest)
 	}{
 		"read_file": {
 			raw: `{"conversationId":"c1","workspacePaths":["/w"],` +
@@ -45,10 +45,11 @@ func TestDecodeRequestValid(t *testing.T) {
 				`"toolCall":{"id":"id1","name":"read_file",` +
 				`"args":{"Path":"/w/a.go","StartLine":1,` +
 				`"EndLine":5,"ByteOffset":0}}}`,
-			check: func(t *testing.T, r HookRequest) {
+			check: func(t *testing.T, r ai.HookRequest) {
 				t.Helper()
-				if r.ToolName != ToolReadFile || r.Path != "/w/a.go" ||
-					r.ConversationID != "c1" || r.ArtifactDirectoryPath != "/a" {
+				if r.Tool != ai.HookToolRead || r.ToolName != ToolReadFile ||
+					r.Path != "/w/a.go" || r.ConversationID != "c1" ||
+					r.ArtifactDirectoryPath != "/a" {
 					t.Errorf("unexpected read request: %+v", r)
 				}
 			},
@@ -59,9 +60,10 @@ func TestDecodeRequestValid(t *testing.T) {
 				`"WaitMsBeforeAsync":5000,"toolSummary":"tests",` +
 				`"BypassSandbox":true,"IsDaemon":true,` +
 				`"NotificationTimeoutSeconds":30}}}`,
-			check: func(t *testing.T, r HookRequest) {
+			check: func(t *testing.T, r ai.HookRequest) {
 				t.Helper()
-				if r.ToolName != ToolRunCommand ||
+				if r.Tool != ai.HookToolCommand ||
+					r.ToolName != ToolRunCommand ||
 					r.CommandLine != "go test ./..." ||
 					!r.BypassSandbox || !r.IsDaemon {
 					t.Errorf("unexpected command request: %+v", r)
@@ -72,9 +74,9 @@ func TestDecodeRequestValid(t *testing.T) {
 			raw: `{"hookEventName":"PreToolUse","toolCall":{"name":` +
 				`"manage_task","args":{"Action":"status",` +
 				`"TaskId":"conv-1/task-1","Input":""}}}`,
-			check: func(t *testing.T, r HookRequest) {
+			check: func(t *testing.T, r ai.HookRequest) {
 				t.Helper()
-				if r.ToolName != ToolManageTask ||
+				if r.Tool != ai.HookToolTask || r.ToolName != ToolManageTask ||
 					r.TaskAction != "status" || r.TaskID != "conv-1/task-1" {
 					t.Errorf("unexpected task request: %+v", r)
 				}
@@ -85,9 +87,9 @@ func TestDecodeRequestValid(t *testing.T) {
 				`"write_file","args":{"Path":"/run/result.json",` +
 				`"Content":"{}","Overwrite":true,"Append":false,` +
 				`"ArtifactMetadata":{"UserFacing":true}}}}`,
-			check: func(t *testing.T, r HookRequest) {
+			check: func(t *testing.T, r ai.HookRequest) {
 				t.Helper()
-				if r.ToolName != ToolWriteFile ||
+				if r.Tool != ai.HookToolWrite || r.ToolName != ToolWriteFile ||
 					r.Path != "/run/result.json" || r.Content != "{}" ||
 					!r.HasArtifactMetadata {
 					t.Errorf("unexpected write request: %+v", r)
@@ -97,9 +99,9 @@ func TestDecodeRequestValid(t *testing.T) {
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			req, err := DecodeRequest([]byte(tc.raw))
+			req, err := client.DecodeHookRequest([]byte(tc.raw))
 			if err != nil {
-				t.Fatalf("DecodeRequest failed: %v", err)
+				t.Fatalf("DecodeHookRequest failed: %v", err)
 			}
 			tc.check(t, req)
 		})
@@ -107,12 +109,13 @@ func TestDecodeRequestValid(t *testing.T) {
 }
 
 func TestDecodeRequestInvalid(t *testing.T) {
+	client := New()
 	pre := `{"hookEventName":"PreToolUse","toolCall":`
 	cases := map[string]struct {
 		raw      string
 		wantTool string
 	}{
-		"oversized":     {raw: strings.Repeat("a", MaxHookBytes+1)},
+		"oversized":     {raw: strings.Repeat("a", ai.MaxHookBytes+1)},
 		"empty":         {raw: ``},
 		"non-object":    {raw: `[]`},
 		"truncated":     {raw: `{"hookEventName":`},
@@ -233,9 +236,12 @@ func TestDecodeRequestInvalid(t *testing.T) {
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			req, err := DecodeRequest([]byte(tc.raw))
+			req, err := client.DecodeHookRequest([]byte(tc.raw))
 			if err == nil {
 				t.Fatalf("case %s unexpectedly passed", name)
+			}
+			if req.Tool != ai.HookToolOther {
+				t.Errorf("Tool = %q, want HookToolOther", req.Tool)
 			}
 			if tc.wantTool != "" && req.ToolName != tc.wantTool {
 				t.Errorf("ToolName = %q, want %q", req.ToolName, tc.wantTool)
@@ -256,20 +262,24 @@ func TestDecodeRequestInvalid(t *testing.T) {
 }
 
 func TestBuildResponse(t *testing.T) {
-	cmdReq := HookRequest{
+	client := New()
+	cmdReq := ai.HookRequest{
+		Tool:        ai.HookToolCommand,
 		ToolName:    ToolRunCommand,
 		CommandLine: "go test ./... && go vet ./... > /dev/null",
 	}
-	rewriteSpec := ResponseSpec{Kind: ResponseRewrite, TryScript: "/run/try.sh"}
+	rewriteSpec := ai.ResponseSpec{
+		Kind: ai.ResponseRewrite, TryScript: "/run/try.sh",
+	}
 
-	validCmd, err := BuildResponse(cmdReq, rewriteSpec)
+	validCmd, err := client.BuildHookResponse(cmdReq, rewriteSpec)
 	if err != nil {
-		t.Fatalf("BuildResponse rewrite failed: %v", err)
+		t.Fatalf("BuildHookResponse rewrite failed: %v", err)
 	}
 	// SetEscapeHTML(false) keeps && and > literal in the wire JSON.
 	if strings.Contains(string(validCmd), `\u0026`) ||
 		strings.Contains(string(validCmd), `\u003e`) {
-		t.Errorf("BuildResponse escaped HTML characters: %s", validCmd)
+		t.Errorf("BuildHookResponse escaped HTML characters: %s", validCmd)
 	}
 	var parsed struct {
 		Decision  string `json:"decision"`
@@ -290,17 +300,26 @@ func TestBuildResponse(t *testing.T) {
 			validCmd, wantCmd)
 	}
 
-	for _, tool := range []string{ToolReadFile, ToolManageTask, ToolWriteFile} {
-		got, err := BuildResponse(
-			HookRequest{ToolName: tool}, ResponseSpec{Kind: ResponseAllow},
+	for _, tool := range []struct {
+		kind ai.HookTool
+		name string
+	}{
+		{ai.HookToolRead, ToolReadFile},
+		{ai.HookToolTask, ToolManageTask},
+		{ai.HookToolWrite, ToolWriteFile},
+	} {
+		got, err := client.BuildHookResponse(
+			ai.HookRequest{Tool: tool.kind, ToolName: tool.name},
+			ai.ResponseSpec{Kind: ai.ResponseAllow},
 		)
 		if err != nil || string(got) != `{"decision":"allow"}` {
-			t.Errorf("allow %s = %q, %v", tool, got, err)
+			t.Errorf("allow %s = %q, %v", tool.name, got, err)
 		}
 	}
 
-	denied, err := BuildResponse(
-		HookRequest{}, ResponseSpec{Kind: ResponseDeny, Reason: "forbidden"},
+	denied, err := client.BuildHookResponse(
+		ai.HookRequest{},
+		ai.ResponseSpec{Kind: ai.ResponseDeny, Reason: "forbidden"},
 	)
 	if err != nil ||
 		string(denied) != `{"decision":"deny","reason":"forbidden"}` {
@@ -308,50 +327,59 @@ func TestBuildResponse(t *testing.T) {
 	}
 
 	badCases := map[string]struct {
-		req  HookRequest
-		spec ResponseSpec
+		req  ai.HookRequest
+		spec ai.ResponseSpec
 	}{
 		"deny empty reason": {
-			spec: ResponseSpec{Kind: ResponseDeny, Reason: "   "},
+			spec: ai.ResponseSpec{Kind: ai.ResponseDeny, Reason: "   "},
 		},
 		"allow command": {
 			req:  cmdReq,
-			spec: ResponseSpec{Kind: ResponseAllow},
+			spec: ai.ResponseSpec{Kind: ai.ResponseAllow},
 		},
 		"allow unknown tool": {
-			req:  HookRequest{ToolName: "edit_file"},
-			spec: ResponseSpec{Kind: ResponseAllow},
+			req:  ai.HookRequest{ToolName: "edit_file"},
+			spec: ai.ResponseSpec{Kind: ai.ResponseAllow},
+		},
+		"allow mismatched tool name": {
+			req:  ai.HookRequest{Tool: ai.HookToolRead, ToolName: ToolRunCommand},
+			spec: ai.ResponseSpec{Kind: ai.ResponseAllow},
 		},
 		"rewrite non-command": {
-			req:  HookRequest{ToolName: ToolReadFile},
+			req:  ai.HookRequest{Tool: ai.HookToolRead, ToolName: ToolReadFile},
+			spec: rewriteSpec,
+		},
+		"rewrite mismatched name": {
+			req:  ai.HookRequest{Tool: ai.HookToolCommand, ToolName: ToolReadFile},
 			spec: rewriteSpec,
 		},
 		"rewrite relative script": {
 			req:  cmdReq,
-			spec: ResponseSpec{Kind: ResponseRewrite, TryScript: "rel"},
+			spec: ai.ResponseSpec{Kind: ai.ResponseRewrite, TryScript: "rel"},
 		},
 		"unknown kind": {
-			req:  HookRequest{ToolName: ToolReadFile},
-			spec: ResponseSpec{Kind: ResponseKind("ask")},
+			req:  ai.HookRequest{Tool: ai.HookToolRead, ToolName: ToolReadFile},
+			spec: ai.ResponseSpec{Kind: ai.ResponseKind("ask")},
 		},
 	}
 	for name, tc := range badCases {
 		t.Run(name, func(t *testing.T) {
-			if got, err := BuildResponse(tc.req, tc.spec); err == nil {
-				t.Errorf("BuildResponse(%s) unexpectedly returned %s", name, got)
+			if got, err := client.BuildHookResponse(tc.req, tc.spec); err == nil {
+				t.Errorf("BuildHookResponse(%s) unexpectedly returned %s", name, got)
 			}
 		})
 	}
 }
 
 func TestRenderHookAndWrapperBehavior(t *testing.T) {
-	if _, err := RenderHook(
-		HookConfig{ZKPath: "rel", PolicyPath: "/p"},
+	client := New()
+	if _, err := client.RenderHook(
+		ai.HookConfig{ZKPath: "rel", PolicyPath: "/p"},
 	); err == nil {
 		t.Error("expected error for relative zk path")
 	}
-	if _, err := RenderHook(
-		HookConfig{ZKPath: "/zk", PolicyPath: "rel"},
+	if _, err := client.RenderHook(
+		ai.HookConfig{ZKPath: "/zk", PolicyPath: "rel"},
 	); err == nil {
 		t.Error("expected error for relative policy path")
 	}
@@ -361,7 +389,7 @@ func TestRenderHookAndWrapperBehavior(t *testing.T) {
 
 	runHook := func(t *testing.T, helperPath, policyPath, stdin string) string {
 		t.Helper()
-		script, err := RenderHook(HookConfig{
+		script, err := client.RenderHook(ai.HookConfig{
 			ZKPath: helperPath, PolicyPath: policyPath,
 		})
 		if err != nil {
@@ -477,11 +505,12 @@ func TestRenderHookAndWrapperBehavior(t *testing.T) {
 }
 
 func TestRenderHooksConfig(t *testing.T) {
+	client := New()
 	for _, bad := range []string{
 		"", "/", "rel/hook.sh", "/run/hook\x00.sh",
 		"/run/hook\n.sh", "/run/hook\r.sh",
 	} {
-		if _, _, err := RenderHooksConfig(bad); err == nil {
+		if _, _, err := client.RenderHooksConfig(bad); err == nil {
 			t.Errorf("RenderHooksConfig(%q) unexpectedly succeeded", bad)
 		}
 	}
@@ -497,7 +526,7 @@ func TestRenderHooksConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	hooksJSON, settingsJSON, err := RenderHooksConfig(hookPath)
+	hooksJSON, settingsJSON, err := client.RenderHooksConfig(hookPath)
 	if err != nil {
 		t.Fatalf("RenderHooksConfig: %v", err)
 	}
@@ -532,7 +561,7 @@ func TestRenderHooksConfig(t *testing.T) {
 			t.Fatalf("%s unexpected matcher group: %+v", name, grp)
 		}
 		h := grp.Hooks[0]
-		if h.Type != "command" || h.Command != quotePOSIX(hookPath) ||
+		if h.Type != "command" || h.Command != ai.QuotePOSIX(hookPath) ||
 			h.Timeout <= 10 {
 			t.Fatalf("%s unexpected handler: %+v", name, h)
 		}

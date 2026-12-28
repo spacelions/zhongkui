@@ -26,7 +26,10 @@ func newVerify(flow verify.Flow) *cobra.Command {
 			"current branch, so a change cannot loosen the settings it is " +
 			"judged by. It fails, and lists the files, when the current " +
 			"commit changed protected files since it forked from the base " +
-			"branch.\n\n" +
+			"branch. When the base branch configures a [size] limit, it " +
+			"also counts added lines in non-excluded files since that fork " +
+			"and fails, listing the largest files, when the total exceeds " +
+			"the limit.\n\n" +
 			"It also runs the declared build, test and security commands, " +
 			"in that order, inside the Nix dev shell (nix develop) and from " +
 			"the repository's top directory, on the files in the working " +
@@ -40,14 +43,16 @@ func newVerify(flow verify.Flow) *cobra.Command {
 			"as file:line:column: linter: message, sorted by place. When " +
 			"golangci-lint cannot lint, or its results cannot be read, zk " +
 			"verify cannot finish.\n\n" +
-			"With --only, it runs one part alone: build, lint, test or " +
-			"security, the keys under which the settings declare the " +
-			"commands. It runs that part's commands as above, and nothing " +
-			"for a part with none declared. It skips the protected-files " +
-			"check and never looks for where the current commit forked " +
-			"from the base branch, so it runs even when the two share no " +
-			"commit, as in a shallow clone. Its output and exit code are " +
-			"that part's alone.",
+			"With --only, it runs one part alone: build, lint, test, " +
+			"security or size. Command parts (build, lint, test and " +
+			"security) run their commands as above, and nothing for a part " +
+			"with none declared; they skip the protected-files and size " +
+			"checks and never look for where the current commit forked " +
+			"from the base branch, so they run even in a shallow clone. " +
+			"The size part runs only the product code size check without " +
+			"starting Nix, skips protected files and commands, and needs " +
+			"the merge-base with the base branch. Each part's output and " +
+			"exit code are its own.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			report, err := flow.Run(cmd.Context(), base, string(only))

@@ -9,13 +9,15 @@
 // from the one commit it found.
 //
 // A run of every check then gets the files that the current commit changed
-// since it forked from the base branch, also through internal/git. Next it
-// runs the declared build and test commands and each security command, in
-// that order, then the lint command, through internal/nix, from the
-// repository's top directory, which internal/git finds. Before the first
-// command it checks once that nix can enter the dev shell; with no command
-// declared, it does not run nix at all. The commands work on the files in
-// the working tree, not on the commit.
+// since it forked from the base branch, also through internal/git, and when
+// the settings configure a [size] limit, gets per-file added line counts from
+// git diff-tree using base-commit attributes and excludes. Next it runs the
+// declared build and test commands and each security command, in that order,
+// then the lint command, through internal/nix, from the repository's top
+// directory, which internal/git finds. Before the first command it checks once
+// that nix can enter the dev shell; with no command declared, it does not run
+// nix at all. The commands work on the files in the working tree, not on the
+// commit.
 //
 // The lint command runs as declared, with the arguments that
 // internal/lang/golang gives for a temporary copy of the base branch's
@@ -23,19 +25,22 @@
 // turns what golangci-lint wrote, and its exit code, into findings; its
 // stderr shows only when it could not lint.
 //
-// internal/check runs the checks on what the flow gathered: so far, the
-// protected-files check and the declared-commands check. Lint findings need
-// no check yet: without a baseline, every finding fails. internal/report
-// writes up each check that failed, and the flow puts those sections in
-// that order, lint findings last, with a blank line between them. When the
-// flow cannot finish, its error says why, for people to read.
+// internal/check runs the checks on what the flow gathered: the
+// protected-files check, the product code size check and the
+// declared-commands check. Lint findings need no check yet: without a
+// baseline, every finding fails. internal/report writes up each check that
+// failed, and the flow puts those sections in that order, lint findings last,
+// with a blank line between them. When the flow cannot finish, its error says
+// why, for people to read.
 //
-// A run can also take one part alone, as CI's parallel jobs do: one of
-// Parts, the commands declared under that key of the settings' [commands]
-// table. It runs them as above and nothing else: it neither gets the
-// changed files nor runs the protected-files check, so it needs no commit
-// that the current commit shares with the base branch, which a shallow
-// clone lacks. Its report holds that part's section alone.
+// A run can also take one part alone, as CI's parallel jobs do: one of Parts,
+// either a key of the settings' [commands] table or "size". Command parts run
+// their commands as above and nothing else: they neither get the changed files
+// nor run the protected-files or size checks, so they need no commit that the
+// current commit shares with the base branch, which a shallow clone lacks. The
+// "size" part runs only the product code size check without starting nix, and
+// needs the merge-base with the base branch. Each part's report holds that
+// part's section alone.
 package verify
 
 import (
@@ -62,9 +67,10 @@ func New(repo git.Repo, shell nix.Shell) Flow {
 }
 
 // Parts returns the names of the parts that Run runs alone: the keys of
-// the settings' [commands] table, in the table's order.
+// the settings' [commands] table, in the table's order, plus size for the
+// product code size check.
 func Parts() []string {
-	return []string{"build", "lint", "test", "security"}
+	return []string{"build", "lint", "test", "security", "size"}
 }
 
 // Run checks the current commit against the settings on the latest commit
@@ -91,15 +97,19 @@ func (f Flow) Run(ctx context.Context, base, part string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	sizeRes, err := f.size(ctx, branch, part, settings.Size)
+	if err != nil {
+		return "", err
+	}
 	ran, findings, err := f.runCommands(ctx, declared(cmds), lint)
 	if err != nil {
 		return "", err
 	}
-	return result(touched, check.Commands(ran), findings), nil
+	return result(touched, sizeRes, check.Commands(ran), findings), nil
 }
 
-// pick returns the commands in cmds that part runs: for one of Parts, only
-// those under its key; for "", every one.
+// pick returns the commands in cmds that part runs: for a command part in
+// Parts, only those under its key; for "size", none; for "", every one.
 func pick(cmds config.Commands, part string) config.Commands {
 	switch part {
 	case "build":
@@ -110,6 +120,8 @@ func pick(cmds config.Commands, part string) config.Commands {
 		return config.Commands{Test: cmds.Test}
 	case "security":
 		return config.Commands{Security: cmds.Security}
+	case "size":
+		return config.Commands{}
 	}
 	return cmds
 }
@@ -131,16 +143,40 @@ func (f Flow) protected(
 	return check.Protected(lists, changed), nil
 }
 
+// size runs the product code size check when part is "" or "size" and the
+// settings configure a positive line limit. Other single-part runs skip it so
+// they need no merge-base with the base branch.
+func (f Flow) size(
+	ctx context.Context, base git.Branch, part string, cfg config.Size,
+) (report.SizeReport, error) {
+	if (part != "" && part != "size") || cfg.MaxAddedLines <= 0 {
+		return report.SizeReport{}, nil
+	}
+	stats, err := f.repo.DiffStats(ctx, base.SHA, "HEAD", cfg.Exclude)
+	if err != nil {
+		return report.SizeReport{}, err
+	}
+	files := make([]report.SizeFile, len(stats))
+	for i, s := range stats {
+		files[i] = report.SizeFile{Path: s.Path, Added: s.Added}
+	}
+	return check.Size(cfg.MaxAddedLines, files), nil
+}
+
 // result returns the report of the checks that failed, given touched, the
-// protected files changed, failed, the commands that failed, and findings,
-// lint's: a section for each check that failed, in that order, or "" when
-// none did.
+// protected files changed, sizeRes, the product code size check result,
+// failed, the commands that failed, and findings, lint's: a section for each
+// check that failed, in that order, or "" when none did.
 func result(
-	touched []string, failed []report.Command, findings []report.Finding,
+	touched []string, sizeRes report.SizeReport,
+	failed []report.Command, findings []report.Finding,
 ) string {
 	var sections []string
 	if len(touched) > 0 {
 		sections = append(sections, report.Protected(touched))
+	}
+	if sizeRes.Exceeded {
+		sections = append(sections, report.Size(sizeRes))
 	}
 	if len(failed) > 0 {
 		sections = append(sections, report.Commands(failed))

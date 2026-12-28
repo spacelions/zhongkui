@@ -15,7 +15,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/spacelions/zhongkui/internal/agy"
+	"github.com/spacelions/zhongkui/internal/ai"
 	"github.com/spacelions/zhongkui/internal/sandbox"
 )
 
@@ -244,13 +244,13 @@ func writeOpenedRootFile(
 }
 
 func writeControlFiles(
-	paths Paths, policy GatePolicy, schema, agentsMD []byte,
+	vendor ai.Vendor, paths Paths, policy GatePolicy, schema, agentsMD []byte,
 ) error {
 	gateBytes, gateErr := json.MarshalIndent(policy, "", "  ")
-	hookScript, hookErr := agy.RenderHook(agy.HookConfig{
+	hookScript, hookErr := vendor.RenderHook(ai.HookConfig{
 		ZKPath: paths.ZKPath, PolicyPath: paths.GatePath,
 	})
-	hooksJSON, settingsJSON, cfgErr := agy.RenderHooksConfig(paths.HookPath)
+	hooksJSON, settingsJSON, cfgErr := vendor.RenderHooksConfig(paths.HookPath)
 	if err := errors.Join(gateErr, hookErr, cfgErr); err != nil {
 		return err
 	}

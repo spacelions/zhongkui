@@ -109,6 +109,7 @@ exit 0
 -- gate.json --
 {
   "run_id": "run-gate-1",
+  "vendor": "gemini",
   "checkout_dir": "__WORK__/checkout",
   "material_dir": "__WORK__/material",
   "output_dir": "__WORK__/output",

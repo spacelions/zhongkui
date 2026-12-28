@@ -3,7 +3,7 @@
 // the wrapper PID already exited, it still cleans up any live children left in
 // the review's session, while never signalling a reused PID.
 
-package agy
+package ai
 
 import (
 	"context"

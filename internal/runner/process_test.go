@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/spacelions/zhongkui/internal/agy"
+	"github.com/spacelions/zhongkui/internal/ai"
 	"github.com/spacelions/zhongkui/internal/check/form"
 )
 
@@ -22,7 +22,7 @@ func TestLaunchObserveSettleAndStopRun(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	prog := filepath.Join(dir, "fake-agy")
+	prog := filepath.Join(dir, "fake-ai")
 	formJSON := string(validReviewFormJSON())
 	script := "#!/bin/sh\nprintf '%s' '" + formJSON + "' > '" +
 		filepath.Join(runDir, "result.json") + "'\n" +
@@ -42,9 +42,9 @@ func TestLaunchObserveSettleAndStopRun(t *testing.T) {
 		Form: form.Review, Version: form.Version, Reviewer: "Gemini", Round: 1,
 	}
 	pol := GatePolicy{
-		RunID: "run-proc", CheckoutDir: runDir, MaterialDir: runDir,
-		TryScript: prog, ResultFile: filepath.Join(runDir, "result.json"),
-		Form: spec,
+		RunID: "run-proc", Vendor: "alpha", CheckoutDir: runDir,
+		MaterialDir: runDir, TryScript: prog,
+		ResultFile: filepath.Join(runDir, "result.json"), Form: spec,
 	}
 	polBytes, err := json.Marshal(pol)
 	if err != nil {
@@ -56,10 +56,12 @@ func TestLaunchObserveSettleAndStopRun(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	fv := fakeVendor{name: "alpha", program: prog}
+	vendors := NewVendors(fv)
 	step := PreparedStep{
-		vendor: vendorGemini,
-		agyInv: agy.Invocation{
-			Program: prog, Model: "gemini-4", Workspace: runDir,
+		vendor: fv,
+		inv: ai.Invocation{
+			Program: prog, Model: "model-1", Workspace: runDir,
 			SettingsFile: settings, SchemaFile: schema, Prompt: "check",
 			Home: dir,
 		},
@@ -77,7 +79,7 @@ func TestLaunchObserveSettleAndStopRun(t *testing.T) {
 
 	// Launch error propagates cleanly.
 	badStep := step
-	badStep.agyInv.Program = "/nonexistent/agy"
+	badStep.inv.Program = "relative/prog"
 	if _, err := Launch(
 		t.Context(), badStep, "run-bad", filepath.Join(dir, "out-bad"),
 	); err == nil {
@@ -94,7 +96,9 @@ func TestLaunchObserveSettleAndStopRun(t *testing.T) {
 	}
 	<-pending.Done()
 
-	obs, err := ReadObservation("run-proc", outDir, runDir, pending.Identity)
+	obs, err := ReadObservation(
+		vendors, "alpha", "run-proc", outDir, runDir, pending.Identity,
+	)
 	if err != nil {
 		t.Fatalf("ReadObservation: %v", err)
 	}
@@ -115,43 +119,45 @@ func TestLaunchObserveSettleAndStopRun(t *testing.T) {
 		!res.Stopped {
 		t.Fatalf("StopRun(exited) = %+v, %v", res, err)
 	}
-	// Survivor mapping helper.
-	mapped := fromAgyStopResult(agy.StopResult{
-		Matched: true, Stopped: false,
-		Survivors: []agy.ProcessIdentity{{PID: 77, SessionID: 77, StartTime: "s"}},
-	})
-	if !mapped.Matched || mapped.Stopped || len(mapped.Survivors) != 1 ||
-		mapped.Survivors[0].PID != 77 {
-		t.Fatalf("fromAgyStopResult = %+v", mapped)
-	}
 }
 
 func TestReadObservationEdgeCasesAndMissingGatePolicy(t *testing.T) {
+	fv := fakeVendor{name: "alpha"}
+	vendors := NewVendors(fv)
+
+	// Unknown vendor returns an error immediately.
+	if _, err := ReadObservation(
+		vendors, "unknown", "run-1", t.TempDir(), t.TempDir(),
+		ProcessIdentity{},
+	); err == nil {
+		t.Fatal("ReadObservation(unknown vendor) succeeded")
+	}
+
 	// StructuredOutput fallback + missing gate.json sets FormError so exited
-	// run fails visibly instead of reaching posting!
+	// run fails visibly instead of reaching posting.
 	outDir := t.TempDir()
 	runDir := t.TempDir()
 	rawOut := `{"conversation_id":"c2","status":"SUCCESS","structured_output":` +
 		string(validReviewFormJSON()) + `}`
 	if err := os.WriteFile(
-		filepath.Join(outDir, agy.OutFile), []byte(rawOut), 0o600,
+		filepath.Join(outDir, ai.OutFile), []byte(rawOut), 0o600,
 	); err != nil {
 		t.Fatal(err)
 	}
 	endedAt := time.Now().UTC().Round(0)
-	rawEnd, err := json.Marshal(agy.EndedRecord{
+	rawEnd, err := json.Marshal(ai.EndedRecord{
 		RunID: "run-nogate", ExitCode: 0, EndedAt: endedAt,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(
-		filepath.Join(outDir, agy.EndedFile), rawEnd, 0o600,
+		filepath.Join(outDir, ai.EndedFile), rawEnd, 0o600,
 	); err != nil {
 		t.Fatal(err)
 	}
-	_, dec, err := ObserveAndSettle(t.Context(), ObserveInput{
-		RunID: "run-nogate", OutputDir: outDir, RunDir: runDir,
+	_, dec, err := ObserveAndSettle(t.Context(), vendors, ObserveInput{
+		Vendor: "alpha", RunID: "run-nogate", OutputDir: outDir, RunDir: runDir,
 		DeadlineAt: endedAt.Add(RunTimeout),
 	})
 	if err != nil || dec.Outcome != EndFailed ||
@@ -159,13 +165,40 @@ func TestReadObservationEdgeCasesAndMissingGatePolicy(t *testing.T) {
 		t.Fatalf("missing gate.json settle = %+v, %v", dec, err)
 	}
 
-	// Empty runDir sets FormError; corrupt ended file sets EndedError.
+	// Mismatched gate.json run_id fails visibly via FormError.
+	mismatchPol := GatePolicy{
+		RunID: "other-run", Vendor: "alpha", CheckoutDir: runDir,
+		MaterialDir: runDir, TryScript: filepath.Join(runDir, "try.sh"),
+		ResultFile: filepath.Join(runDir, "result.json"),
+		Form: form.Spec{
+			Form: form.Review, Version: form.Version, Reviewer: "Gemini", Round: 1,
+		},
+	}
+	polBytes, err := json.Marshal(mismatchPol)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(
-		filepath.Join(outDir, agy.EndedFile), []byte("{bad"), 0o600,
+		filepath.Join(runDir, "gate.json"), polBytes, 0o600,
 	); err != nil {
 		t.Fatal(err)
 	}
-	obs, err := ReadObservation("run-x", outDir, "", ProcessIdentity{})
+	mismatchObs, err := ReadObservation(
+		vendors, "alpha", "run-nogate", outDir, runDir, ProcessIdentity{},
+	)
+	if err != nil || !strings.Contains(mismatchObs.FormError, "does not match") {
+		t.Fatalf("mismatched run_id obs = %+v, err=%v", mismatchObs, err)
+	}
+
+	// Empty runDir sets FormError; corrupt ended file sets EndedError.
+	if err := os.WriteFile(
+		filepath.Join(outDir, ai.EndedFile), []byte("{bad"), 0o600,
+	); err != nil {
+		t.Fatal(err)
+	}
+	obs, err := ReadObservation(
+		vendors, "alpha", "run-x", outDir, "", ProcessIdentity{},
+	)
 	if err != nil {
 		t.Fatalf("ReadObservation(empty runDir): %v", err)
 	}
@@ -178,72 +211,52 @@ func TestReadObservationEdgeCasesAndMissingGatePolicy(t *testing.T) {
 	// readObservationWith propagates IsAlive errors.
 	aliveErr := errors.New("proc scan failed")
 	if _, err := readObservationWith(
-		"run-x", outDir, runDir, ProcessIdentity{},
+		vendors, ObserveInput{
+			Vendor: "alpha", RunID: "run-x", OutputDir: outDir, RunDir: runDir,
+		},
 		func(ProcessIdentity) (bool, error) { return false, aliveErr },
 	); !errors.Is(err, aliveErr) {
 		t.Fatalf("readObservationWith IsAlive error = %v", err)
 	}
 
-	// Empty out.json, corrupt out.json, non-regular out.json, missing dir.
-	emptyOut := t.TempDir()
+	// Corrupt out.json sets OutputError; missing outputDir leaves absent.
+	badOut := t.TempDir()
 	if err := os.WriteFile(
-		filepath.Join(emptyOut, agy.OutFile), []byte("   \n"), 0o600,
+		filepath.Join(badOut, ai.OutFile), []byte("not-json"), 0o600,
 	); err != nil {
 		t.Fatal(err)
 	}
 	var o1 Observation
-	readOutputArtifact(emptyOut, &o1)
-	if o1.OutputPresent {
-		t.Errorf("blank out.json marked present: %+v", o1)
-	}
-	badOut := t.TempDir()
-	if err := os.WriteFile(
-		filepath.Join(badOut, agy.OutFile), []byte("not-json"), 0o600,
-	); err != nil {
-		t.Fatal(err)
+	readOutputArtifact(fv, badOut, &o1)
+	if !o1.OutputPresent || o1.OutputValid || o1.OutputError == "" {
+		t.Errorf("corrupt out.json: %+v", o1)
 	}
 	var o2 Observation
-	readOutputArtifact(badOut, &o2)
-	if !o2.OutputPresent || o2.OutputValid || o2.OutputError == "" {
-		t.Errorf("corrupt out.json: %+v", o2)
-	}
-	symOut := t.TempDir()
-	if err := os.Symlink(
-		filepath.Join(t.TempDir(), "x"), filepath.Join(symOut, agy.OutFile),
-	); err != nil {
-		t.Fatal(err)
-	}
-	var o3 Observation
-	readOutputArtifact(symOut, &o3)
-	if !o3.OutputPresent || o3.OutputValid ||
-		!strings.Contains(o3.OutputError, "regular file") {
-		t.Errorf("symlink out.json: %+v", o3)
-	}
-	var o4 Observation
-	readOutputArtifact(filepath.Join(t.TempDir(), "absent"), &o4)
-	if o4.OutputPresent {
-		t.Errorf("absent outDir marked present: %+v", o4)
+	readOutputArtifact(fv, filepath.Join(t.TempDir(), "absent"), &o2)
+	if o2.OutputPresent {
+		t.Errorf("absent outDir marked present: %+v", o2)
 	}
 }
 
 func TestObserveAndSettleAllPaths(t *testing.T) {
 	now := time.Now().UTC().Round(0)
+	vendors := NewVendors(fakeVendor{name: "alpha"})
 	spec := form.Spec{
 		Form: form.Review, Version: form.Version, Reviewer: "Gemini", Round: 1,
 	}
 	in := ObserveInput{
-		RunID: "run-o", OutputDir: t.TempDir(), RunDir: t.TempDir(),
-		DeadlineAt: now.Add(RunTimeout),
+		Vendor: "alpha", RunID: "run-o", OutputDir: t.TempDir(),
+		RunDir: t.TempDir(), DeadlineAt: now.Add(RunTimeout),
 	}
-	if _, dec, err := ObserveAndSettle(t.Context(), in); err != nil ||
+	if _, dec, err := ObserveAndSettle(t.Context(), vendors, in); err != nil ||
 		dec.Outcome != EndFailed {
 		t.Fatalf("ObserveAndSettle(empty) = %+v, %v", dec, err)
 	}
 
 	readErr := errors.New("read failed")
 	if _, _, err := observeAndSettleWith(
-		t.Context(), in,
-		func(string, string, string, ProcessIdentity) (Observation, error) {
+		t.Context(), vendors, in,
+		func(Vendors, ObserveInput) (Observation, error) {
 			return Observation{}, readErr
 		},
 		StopRun,
@@ -254,8 +267,8 @@ func TestObserveAndSettleAllPaths(t *testing.T) {
 	// Alive within deadline -> EndWatch without calling StopRun.
 	stopCalls := 0
 	_, dec, err := observeAndSettleWith(
-		t.Context(), in,
-		func(string, string, string, ProcessIdentity) (Observation, error) {
+		t.Context(), vendors, in,
+		func(Vendors, ObserveInput) (Observation, error) {
 			return Observation{Alive: true, FormSpec: spec}, nil
 		},
 		func(context.Context, ProcessIdentity) (StopResult, error) {
@@ -271,8 +284,8 @@ func TestObserveAndSettleAllPaths(t *testing.T) {
 	expired := in
 	expired.DeadlineAt = now.Add(-time.Second)
 	_, _, err = observeAndSettleWith(
-		t.Context(), expired,
-		func(string, string, string, ProcessIdentity) (Observation, error) {
+		t.Context(), vendors, expired,
+		func(Vendors, ObserveInput) (Observation, error) {
 			return Observation{Alive: true, FormSpec: spec}, nil
 		},
 		func(context.Context, ProcessIdentity) (StopResult, error) {
@@ -289,8 +302,8 @@ func TestObserveAndSettleAllPaths(t *testing.T) {
 	// EndStop stops process then re-observes; error on 2nd read propagates.
 	calls := 0
 	_, _, err = observeAndSettleWith(
-		t.Context(), expired,
-		func(string, string, string, ProcessIdentity) (Observation, error) {
+		t.Context(), vendors, expired,
+		func(Vendors, ObserveInput) (Observation, error) {
 			calls++
 			if calls == 1 {
 				return Observation{Alive: true, FormSpec: spec}, nil
@@ -308,8 +321,8 @@ func TestObserveAndSettleAllPaths(t *testing.T) {
 	// EndStop re-observes timely output written just before stop -> EndPosting.
 	calls = 0
 	obs, dec, err := observeAndSettleWith(
-		t.Context(), expired,
-		func(string, string, string, ProcessIdentity) (Observation, error) {
+		t.Context(), vendors, expired,
+		func(Vendors, ObserveInput) (Observation, error) {
 			calls++
 			if calls == 1 {
 				return Observation{Alive: true, FormSpec: spec}, nil
@@ -319,8 +332,9 @@ func TestObserveAndSettleAllPaths(t *testing.T) {
 				EndedPresent: true, EndedValid: true,
 				ExitCode: 0, EndedAt: expired.DeadlineAt.Add(-time.Second),
 				OutputPresent: true, OutputValid: true,
-				ConversationID: "conv-late", VendorSuccess: true,
-				ResultPresent: true, ResultBytes: validReviewFormJSON(),
+				VendorSucceeded: true,
+				ResultPresent:   true, ResultBytes: validReviewFormJSON(),
+				ConversationID: "conv-late",
 			}, nil
 		},
 		func(context.Context, ProcessIdentity) (StopResult, error) {

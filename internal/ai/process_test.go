@@ -1,4 +1,4 @@
-package agy
+package ai
 
 import (
 	"context"
@@ -16,7 +16,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-const helperEnv = "ZK_AGY_TEST_HELPER"
+const helperEnv = "ZK_AI_TEST_HELPER"
 
 // TestHelperProcess runs inside child subprocesses launched by process tests
 // to exercise graceful SIGTERM, SIGTERM-trapping SIGKILL escalation, setpgid
@@ -27,7 +27,7 @@ func TestHelperProcess(t *testing.T) {
 	if mode == "" {
 		return
 	}
-	readyPath := os.Getenv("ZK_AGY_READY_FILE")
+	readyPath := os.Getenv("ZK_AI_READY_FILE")
 	switch mode {
 	case "graceful":
 		ch := make(chan os.Signal, 1)
@@ -55,7 +55,7 @@ func TestHelperProcess(t *testing.T) {
 	case "late-child":
 		ch := make(chan os.Signal, 4)
 		signal.Notify(ch, unix.SIGTERM)
-		never := os.Getenv("ZK_AGY_NEVER_FIFO")
+		never := os.Getenv("ZK_AI_NEVER_FIFO")
 		writeReady(t, readyPath, strconv.Itoa(os.Getpid()))
 		<-ch
 		<-time.After(40 * time.Millisecond)
@@ -92,7 +92,7 @@ func startSameSessionHelper(t *testing.T, mode, readyPath string) {
 	)
 	cmd.Env = []string{
 		helperEnv + "=" + mode,
-		"ZK_AGY_READY_FILE=" + readyPath,
+		"ZK_AI_READY_FILE=" + readyPath,
 		"PATH=" + systemPath,
 	}
 	if err := cmd.Start(); err != nil {
@@ -162,14 +162,23 @@ func makeFifo(t *testing.T, name string) string {
 	return p
 }
 
+func makeFakeScript(t *testing.T, script string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "fake-reviewer")
+	if err := os.WriteFile(path, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
 // TestAbortBeforeReleaseNeverStartsProgram checks that closing the release
 // pipe (EOF before "go") exits cleanly without starting the reviewer or writing
 // ended, and that a second Release/Abort returns an error.
 func TestAbortBeforeReleaseNeverStartsProgram(t *testing.T) {
 	sentinel := filepath.Join(t.TempDir(), "ran")
-	prog := makeFakeAgy(t, "#!/bin/sh\n: > "+sentinel+"\n")
+	prog := makeFakeScript(t, "#!/bin/sh\n: > "+sentinel+"\n")
 	outDir := filepath.Join(t.TempDir(), "out")
-	p, err := startSession(t.Context(), sessionSpec{
+	p, err := StartSession(t.Context(), SessionSpec{
 		RunID: "abort-1", Program: prog, Dir: t.TempDir(),
 		OutputDir: outDir, Env: []string{"PATH=" + systemPath},
 	})
@@ -197,7 +206,7 @@ func TestAbortBeforeReleaseNeverStartsProgram(t *testing.T) {
 }
 
 func TestStartSessionValidationAndErrors(t *testing.T) {
-	valid := sessionSpec{
+	valid := SessionSpec{
 		RunID: "r1", Program: "/bin/true", Dir: t.TempDir(),
 		OutputDir: filepath.Join(t.TempDir(), "out"),
 		Env:       []string{"PATH=" + systemPath},
@@ -205,24 +214,24 @@ func TestStartSessionValidationAndErrors(t *testing.T) {
 
 	canceled, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := startSession(canceled, valid); err == nil {
+	if _, err := StartSession(canceled, valid); err == nil {
 		t.Error("canceled ctx succeeded")
 	}
 
-	cases := map[string]func(*sessionSpec){
-		"empty run id":   func(s *sessionSpec) { s.RunID = "" },
-		"slash run id":   func(s *sessionSpec) { s.RunID = "a/b" },
-		"quote run id":   func(s *sessionSpec) { s.RunID = `a"b` },
-		"rel program":    func(s *sessionSpec) { s.Program = "true" },
-		"rel dir":        func(s *sessionSpec) { s.Dir = "ws" },
-		"rel output dir": func(s *sessionSpec) { s.OutputDir = "out" },
-		"nil env":        func(s *sessionSpec) { s.Env = nil },
+	cases := map[string]func(*SessionSpec){
+		"empty run id":   func(s *SessionSpec) { s.RunID = "" },
+		"slash run id":   func(s *SessionSpec) { s.RunID = "a/b" },
+		"quote run id":   func(s *SessionSpec) { s.RunID = `a"b` },
+		"rel program":    func(s *SessionSpec) { s.Program = "true" },
+		"rel dir":        func(s *SessionSpec) { s.Dir = "ws" },
+		"rel output dir": func(s *SessionSpec) { s.OutputDir = "out" },
+		"nil env":        func(s *SessionSpec) { s.Env = nil },
 	}
 	for name, mutate := range cases {
 		spec := valid
 		spec.OutputDir = filepath.Join(t.TempDir(), "out")
 		mutate(&spec)
-		if _, err := startSession(t.Context(), spec); err == nil {
+		if _, err := StartSession(t.Context(), spec); err == nil {
 			t.Errorf("%s: expected error", name)
 		}
 	}
@@ -234,7 +243,7 @@ func TestStartSessionValidationAndErrors(t *testing.T) {
 	}
 	spec := valid
 	spec.OutputDir = filepath.Join(filePath, "child")
-	if _, err := startSession(t.Context(), spec); err == nil {
+	if _, err := StartSession(t.Context(), spec); err == nil {
 		t.Error("file parent for outputDir succeeded")
 	}
 
@@ -248,7 +257,7 @@ func TestStartSessionValidationAndErrors(t *testing.T) {
 	}
 	spec = valid
 	spec.OutputDir = reuseDir
-	if _, err := startSession(t.Context(), spec); err == nil {
+	if _, err := StartSession(t.Context(), spec); err == nil {
 		t.Error("reused outputDir succeeded")
 	}
 	noPermDir := t.TempDir()
@@ -258,7 +267,7 @@ func TestStartSessionValidationAndErrors(t *testing.T) {
 	t.Cleanup(func() { _ = os.Chmod(noPermDir, 0o700) })
 	spec = valid
 	spec.OutputDir = noPermDir
-	if _, err := startSession(t.Context(), spec); err == nil {
+	if _, err := StartSession(t.Context(), spec); err == nil {
 		t.Error("unreadable outputDir succeeded")
 	}
 
@@ -266,7 +275,7 @@ func TestStartSessionValidationAndErrors(t *testing.T) {
 	spec = valid
 	spec.Dir = filepath.Join(t.TempDir(), "no-such-dir")
 	spec.OutputDir = filepath.Join(t.TempDir(), "out-missing-dir")
-	if _, err := startSession(t.Context(), spec); err == nil {
+	if _, err := StartSession(t.Context(), spec); err == nil {
 		t.Error("missing working dir succeeded")
 	}
 
@@ -282,13 +291,13 @@ func TestStartSessionValidationAndErrors(t *testing.T) {
 }
 
 // TestSessionOutlivesParentContext checks that cancelling the context passed
-// to startSession does NOT terminate the independent session (service
+// to StartSession does NOT terminate the independent session (service
 // replacement leaves live runs alone).
 func TestSessionOutlivesParentContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	outDir := filepath.Join(t.TempDir(), "out")
-	prog := makeFakeAgy(t, "#!/bin/sh\necho '{\"status\":\"SUCCESS\"}'\n")
-	p, err := startSession(ctx, sessionSpec{
+	prog := makeFakeScript(t, "#!/bin/sh\necho '{\"status\":\"SUCCESS\"}'\n")
+	p, err := StartSession(ctx, SessionSpec{
 		RunID: "outlive-1", Program: prog, Dir: t.TempDir(),
 		OutputDir: outDir, Env: []string{"PATH=" + systemPath},
 	})
@@ -324,7 +333,7 @@ func TestStopGracefulStubbornDescendantsAndIsolation(t *testing.T) {
 	visitor.Dir = workspace
 	visitor.Env = []string{
 		helperEnv + "=unrelated",
-		"ZK_AGY_READY_FILE=" + visitorFifo,
+		"ZK_AI_READY_FILE=" + visitorFifo,
 		"PATH=" + systemPath,
 	}
 	visitor.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
@@ -386,14 +395,14 @@ func TestStopGracefulStubbornDescendantsAndIsolation(t *testing.T) {
 
 	// 1. Graceful SIGTERM stop.
 	graceFifo := makeFifo(t, "grace")
-	pGrace, err := startSession(t.Context(), sessionSpec{
+	pGrace, err := StartSession(t.Context(), SessionSpec{
 		RunID: "grace-1", Program: os.Args[0],
 		Args:      []string{"-test.run=^TestHelperProcess$"},
 		Dir:       workspace,
 		OutputDir: filepath.Join(t.TempDir(), "out-grace"),
 		Env: []string{
 			helperEnv + "=graceful",
-			"ZK_AGY_READY_FILE=" + graceFifo,
+			"ZK_AI_READY_FILE=" + graceFifo,
 			"PATH=" + systemPath,
 		},
 	})
@@ -417,14 +426,14 @@ func TestStopGracefulStubbornDescendantsAndIsolation(t *testing.T) {
 
 	// 2. Stubborn SIGTERM-ignoring tree (setpgid child + setsid grandchild).
 	treeFifo := makeFifo(t, "tree")
-	pTree, err := startSession(t.Context(), sessionSpec{
+	pTree, err := StartSession(t.Context(), SessionSpec{
 		RunID: "tree-1", Program: os.Args[0],
 		Args:      []string{"-test.run=^TestHelperProcess$"},
 		Dir:       workspace,
 		OutputDir: filepath.Join(t.TempDir(), "out-tree"),
 		Env: []string{
 			helperEnv + "=stubborn-tree",
-			"ZK_AGY_READY_FILE=" + treeFifo,
+			"ZK_AI_READY_FILE=" + treeFifo,
 			"PATH=" + systemPath,
 		},
 	})
@@ -491,15 +500,15 @@ func TestStopGracefulStubbornDescendantsAndIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = neverHold.Close() })
-	pLate, err := startSession(t.Context(), sessionSpec{
+	pLate, err := StartSession(t.Context(), SessionSpec{
 		RunID: "late-1", Program: os.Args[0],
 		Args:      []string{"-test.run=^TestHelperProcess$"},
 		Dir:       workspace,
 		OutputDir: filepath.Join(t.TempDir(), "out-late"),
 		Env: []string{
 			helperEnv + "=late-child",
-			"ZK_AGY_READY_FILE=" + lateFifo,
-			"ZK_AGY_NEVER_FIFO=" + neverFifo,
+			"ZK_AI_READY_FILE=" + lateFifo,
+			"ZK_AI_NEVER_FIFO=" + neverFifo,
 			"PATH=" + systemPath,
 		},
 	})
@@ -533,14 +542,14 @@ func TestStopAfterWrapperExitsAndRetry(t *testing.T) {
 
 	// (a) Program exits 0 while leaving a background child in the same session.
 	bgFifo := makeFifo(t, "bg-child")
-	pBg, err := startSession(t.Context(), sessionSpec{
+	pBg, err := StartSession(t.Context(), SessionSpec{
 		RunID: "bg-1", Program: os.Args[0],
 		Args:      []string{"-test.run=^TestHelperProcess$"},
 		Dir:       workspace,
 		OutputDir: filepath.Join(t.TempDir(), "out-bg"),
 		Env: []string{
 			helperEnv + "=exits-leaving-child",
-			"ZK_AGY_READY_FILE=" + bgFifo,
+			"ZK_AI_READY_FILE=" + bgFifo,
 			"PATH=" + systemPath,
 		},
 	})
@@ -575,14 +584,14 @@ func TestStopAfterWrapperExitsAndRetry(t *testing.T) {
 	// (b) Wrapper exits while a stubborn child ignores SIGTERM; first Stop is
 	// cancelled, then retry Stop finds the child via SessionID and SIGKILLs it.
 	stubFifo := makeFifo(t, "stub-orphan")
-	pStub, err := startSession(t.Context(), sessionSpec{
+	pStub, err := StartSession(t.Context(), SessionSpec{
 		RunID: "stub-orphan-1", Program: os.Args[0],
 		Args:      []string{"-test.run=^TestHelperProcess$"},
 		Dir:       workspace,
 		OutputDir: filepath.Join(t.TempDir(), "out-stub-orphan"),
 		Env: []string{
 			helperEnv + "=exits-leaving-stubborn",
-			"ZK_AGY_READY_FILE=" + stubFifo,
+			"ZK_AI_READY_FILE=" + stubFifo,
 			"PATH=" + systemPath,
 		},
 	})

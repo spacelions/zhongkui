@@ -12,7 +12,6 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/pelletier/go-toml/v2"
@@ -32,6 +31,7 @@ type Config struct {
 	Commands  Commands  `toml:"commands"`
 	Coverage  Coverage  `toml:"coverage"`
 	Protected Protected `toml:"protected"`
+	Size      Size      `toml:"size"`
 	Roles     Roles     `toml:"roles"`
 	Questions Questions `toml:"questions"`
 }
@@ -107,6 +107,7 @@ type rawConfig struct {
 	Commands  Commands  `toml:"commands"`
 	Coverage  Coverage  `toml:"coverage"`
 	Protected Protected `toml:"protected"`
+	Size      *Size     `toml:"size"`
 	Roles     struct {
 		Coding     *Role       `toml:"coding"`
 		Fixing     *FixingRole `toml:"fixing"`
@@ -137,12 +138,17 @@ func Parse(data []byte, rev string) (Config, error) {
 			raw.Questions.SecurityReview.YesIf,
 		)
 	}
+	var size Size
+	if err == nil {
+		size, err = validateSize(raw.Size)
+	}
 	if err != nil {
 		return Config{}, fmt.Errorf("%s on %s:\n%w", Path, rev, err)
 	}
 	return Config{
 		Commands: raw.Commands, Coverage: raw.Coverage,
-		Protected: raw.Protected, Roles: roles, Questions: questions,
+		Protected: raw.Protected, Size: size,
+		Roles: roles, Questions: questions,
 	}, nil
 }
 
@@ -228,67 +234,10 @@ func validateAcceptance(r *Role, roles Roles) (Role, error) {
 	return acc, nil
 }
 
-func validateSecurityQuestion(raw []rawRule) (*Question, error) {
-	if len(raw) == 0 {
-		return nil, errors.New("security review yes_if must not be empty")
-	}
-	rules := make([]Rule, 0, len(raw))
-	for _, r := range raw {
-		rule, err := validateRule(r)
-		if err != nil {
-			return nil, err
-		}
-		rules = append(rules, rule)
-	}
-	return &Question{YesIf: rules}, nil
-}
-
-func validateRule(r rawRule) (Rule, error) {
-	if r.Matches != nil && r.Contains != nil {
-		return Rule{}, errors.New("yes_if entry cannot mix matches and contains")
-	}
-	switch r.Fact {
-	case FactChangedFiles:
-		if r.Matches == nil || len(*r.Matches) == 0 {
-			return Rule{}, errors.New("changed files requires non-empty matches")
-		}
-		if i := slices.IndexFunc(*r.Matches, invalidPattern); i >= 0 {
-			return Rule{}, fmt.Errorf("malformed pattern %q", (*r.Matches)[i])
-		}
-		return Rule{Fact: r.Fact, Matches: *r.Matches}, nil
-	case FactAddedLines:
-		if r.Contains == nil || len(*r.Contains) == 0 {
-			return Rule{}, errors.New("added lines requires non-empty contains")
-		}
-		if slices.Contains(*r.Contains, "") {
-			return Rule{}, errors.New("contains must not include empty text")
-		}
-		return Rule{Fact: r.Fact, Contains: *r.Contains}, nil
-	default:
-		return Rule{}, fmt.Errorf("unknown yes_if fact %q", r.Fact)
-	}
-}
-
 func validToken(s string) bool {
 	return s != "" && !strings.ContainsFunc(s, func(r rune) bool {
 		return r <= ' ' || r == 0x7f
 	})
-}
-
-func invalidPattern(p string) bool {
-	if strings.TrimSpace(p) == "" || strings.ContainsAny(p, `\?[]{}`) ||
-		strings.ContainsFunc(p, func(r rune) bool {
-			return r < ' ' || r == 0x7f
-		}) {
-		return true
-	}
-	for seg := range strings.SplitSeq(p, "/") {
-		if seg == "" || seg == "." || seg == ".." ||
-			(strings.Contains(seg, "**") && seg != "**") {
-			return true
-		}
-	}
-	return false
 }
 
 func quoted(err error) error {

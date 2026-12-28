@@ -1,0 +1,40 @@
+{{- /* Renders issue.md from stored Linear issue facts. All untrusted body
+text is blockquote-prefixed via quote so it cannot forge headings. */ -}}
+# Issue {{.Issue.Identifier}}: {{.Issue.Title}}
+
+- URL: {{.Issue.URL}}
+- State: {{.Issue.State.Name}} ({{.Issue.State.Type}})
+- Priority: {{.Issue.PriorityLabel}}
+- Project: {{.Issue.Project.Name}}
+- Milestone: {{.Issue.ProjectMilestone.Name}}
+- Creator: {{.Issue.Creator.Name}}
+- Created: {{formatTime .Issue.CreatedAt}}
+
+## Description
+
+{{quote .Issue.Description}}
+
+## Status history
+{{if not .History}}
+None.
+{{else}}
+{{range .History}}- {{formatTime .StartedAt}}: {{.State.Name}} ({{.State.Type}}) ended={{formatTime .EndedAt}}
+{{end}}{{end}}{{if .HasLinks}}
+## Links and attachments
+
+{{range .Issue.Relations.Nodes}}- Relation {{.Type}} -> {{.RelatedIssue.Identifier}}
+{{end}}{{range .Issue.InverseRelations.Nodes}}- Inverse relation {{.Type}} <- {{.Issue.Identifier}}
+{{end}}{{range .Issue.Attachments.Nodes}}- Attachment {{.ID}}: {{.URL}}
+{{end}}{{end}}
+## Threaded comments
+{{if not .Threads}}
+None.
+{{else}}{{range .Threads}}
+### {{or .Root.Author "unknown"}} at {{formatTime .Root.CreatedAt}}{{editedTag .Root.EditedAt}} ({{.Root.URL}})
+
+{{quote .Root.Body}}
+{{range .Replies}}
+#### Reply: {{or .Author "unknown"}} at {{formatTime .CreatedAt}}{{editedTag .EditedAt}} ({{.URL}})
+
+{{quote .Body}}
+{{end}}{{end}}{{end}}
