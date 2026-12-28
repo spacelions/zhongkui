@@ -103,8 +103,8 @@ var codeQuote = regexp.MustCompile("`([^`\n]+)`")
 // top-level folders names a file or folder that exists, and one with * in it
 // matches at least one.
 func TestDocumentPaths(t *testing.T) {
-	for _, path := range missingPaths(t, os.DirFS("..")) {
-		t.Errorf("no such path: %s", path)
+	for _, missing := range missingPaths(t, os.DirFS("..")) {
+		t.Errorf("no such path: %s", missing)
 	}
 }
 
