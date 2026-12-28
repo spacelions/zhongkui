@@ -252,7 +252,8 @@ func wantPullRequest() PullRequest {
 	four, five := 4, 5
 	return PullRequest{
 		Repository: "o/r", Number: 7, Title: "Title", URL: "https://p/7",
-		Body: "Body", State: "OPEN", Draft: true, Author: "ann", Head: "head",
+		Body: "Body", State: PullRequestOpen, Draft: true, Author: "ann",
+		Head:      "head",
 		Additions: 1, Deletions: 2, ChangedFiles: 3, CreatedAt: day(1),
 		UpdatedAt: day(2), Origin: OriginFork, CutShort: []string{"comments"},
 		Comments: []Comment{{
@@ -331,5 +332,19 @@ func filled(t *testing.T, path string, vs ...reflect.Value) {
 			fields = append(fields, v.Field(i))
 		}
 		filled(t, path+"."+flat[0].Type().Field(i).Name, fields...)
+	}
+}
+
+// TestStates checks that a pull request's state crosses the door only as one
+// of the four that zk knows.
+func TestStates(t *testing.T) {
+	for state, want := range map[string]PullRequestState{
+		"OPEN": PullRequestOpen, "MERGED": PullRequestMerged,
+		"CLOSED": PullRequestClosed, "GONE": PullRequestGone,
+		"open": "", "SOMETHING_NEW": "", "": "",
+	} {
+		if got := translatedState(state); got != want {
+			t.Errorf("%q: %q, want %q", state, got, want)
+		}
 	}
 }

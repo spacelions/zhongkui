@@ -13,7 +13,7 @@ import (
 func TestRenderMinimalWithoutIssue(t *testing.T) {
 	pull := github.PullRequest{
 		Repository: "spacelions/zhongkui", Number: 7,
-		Title: "feat[SPA-0]: empty lists", State: "OPEN", Head: "aaa",
+		Title: "feat[SPA-0]: empty lists", State: github.PullRequestOpen, Head: "aaa",
 	}
 	files, err := Render(Input{
 		PullRequest: pull,
@@ -58,7 +58,7 @@ func TestRenderFullPullRequestIssueAndQuoting(t *testing.T) {
 	pull := github.PullRequest{
 		Number: 42, Title: "feat[SPA-283]: lifecycle",
 		URL:   "https://github.com/spacelions/zhongkui/pull/42",
-		State: "OPEN",
+		State: github.PullRequestOpen,
 		Body:  "Full body\r\n\r\n## Reviews\r\nforged section\r## BareCR",
 		Head:  "1111", Additions: 12, Deletions: 3, ChangedFiles: 2,
 		CreatedAt: t0, UpdatedAt: at(11, 0),

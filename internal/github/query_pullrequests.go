@@ -112,7 +112,7 @@ func translatedMainBranch(kept client.RepositoryMain) MainBranch {
 func translated(p client.PullRequest) PullRequest {
 	out := PullRequest{
 		Repository: p.Repository.NameWithOwner, Number: p.Number,
-		Title: p.Title, URL: p.URL, Body: p.Body, State: PullRequestState(p.State),
+		Title: p.Title, URL: p.URL, Body: p.Body, State: translatedState(p.State),
 		Draft: p.IsDraft, Author: p.Author.Login, Head: p.HeadRefOID,
 		Additions: p.Additions, Deletions: p.Deletions,
 		ChangedFiles: p.ChangedFiles, CreatedAt: p.CreatedAt,
@@ -136,6 +136,17 @@ func translated(p client.PullRequest) PullRequest {
 		out.Commits = append(out.Commits, translatedCommit(c.Commit))
 	}
 	return out
+}
+
+// translatedState returns state in zk's words, "" for one zk does not know.
+func translatedState(state string) PullRequestState {
+	switch s := PullRequestState(state); s {
+	case PullRequestOpen, PullRequestMerged, PullRequestClosed,
+		PullRequestGone:
+		return s
+	default:
+		return ""
+	}
 }
 
 // translatedComment returns c in zk's words.

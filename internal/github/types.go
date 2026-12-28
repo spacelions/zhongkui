@@ -38,7 +38,7 @@ type PullRequest struct {
 	URL        string
 	Body       string
 	// State is whether it is open, merged or closed, or gone once GitHub no
-	// longer returns it.
+	// longer returns it; "" for a state zk does not know.
 	State PullRequestState
 	Draft bool
 	// Author is the login, "" for a deleted account; Head the latest commit.
