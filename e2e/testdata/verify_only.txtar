@@ -1,14 +1,14 @@
 # SPA-154 AC1: zk verify --only <part> runs only that part, build, lint,
-# test or security, with the settings on the base branch: only the
+# test, security or size, with the settings on the base branch: only the
 # commands declared under its key, every one for security, and
-# golangci-lint as SPA-153 runs it for lint. It runs no protected-files
-# check and never looks for what the current branch changed, so build,
-# test and security run even when the current branch shares no commit
-# with the base branch. When the part passes, stdout stays empty and the
-# exit code is 0; when it fails, stdout holds only its report and the exit
-# code is 1. A part with no command declared runs nothing, not even nix,
-# and passes. stderr stays empty. zk verify --help lists --only with its
-# four values.
+# golangci-lint as SPA-153 runs it for lint. Command parts run no
+# protected-files or size check and never look for what the current branch
+# changed, so build, test and security run even when the current branch
+# shares no commit with the base branch. When the part passes, stdout stays
+# empty and the exit code is 0; when it fails, stdout holds only its report
+# and the exit code is 1. A part with no command declared runs nothing, not
+# even nix, and passes. stderr stays empty. zk verify --help lists --only
+# with its five values.
 #
 # The fake nix notes its arguments in nix.log, fails unless it runs in the
 # top directory, and runs the command without Nix. The fake golangci-lint
@@ -108,9 +108,9 @@ exitcode 0 zk verify --base main --only security
 ! stderr .
 cmp nix.log want_security_nix.txt
 
-# The help lists --only with its four values.
+# The help lists --only with its five values.
 exitcode 0 zk verify --help
-stdout '^      --only part +run only this part of the checks: build, lint, test or security$'
+stdout '^      --only part +run only this part of the checks: build, lint, test, security or size$'
 ! stderr .
 
 -- settings.toml --

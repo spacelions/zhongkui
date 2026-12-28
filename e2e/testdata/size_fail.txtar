@@ -1,0 +1,219 @@
+# SPA-287 AC2: when added product lines exceed the base branch's limit, zk
+# verify --only size fails with exit code 1, lists the largest files capped at
+# 20, and never starts nix. Full zk verify reports protected files, size,
+# failed commands and lint findings together. Attempts to raise the limit on
+# the current branch, use uppercase test names, place code under a markdown
+# directory name, move code out of excluded testdata, or hide Go files with
+# .gitattributes all fail; missing merge-base exits 2.
+
+chmod 755 bin/go
+fakenix
+fakelint
+
+exec git init -q -b main
+mkdir .zhongkui internal testdata
+cp settings.toml .zhongkui/config.toml
+cp golangci.yml .golangci.yml
+cp rules.txt AGENTS.md
+cp base.go internal/base.go
+exec sh -c 'awk "BEGIN { for (i = 1; i <= 15; i++) print \"seed \" i }" > testdata/seed.go'
+exec git add -A
+exec git commit -q -m 'base settings'
+
+# Over limit (11 lines across 3 files, with ties broken alphabetically): fails
+# --only size with exit code 1 and never starts nix.
+exec git checkout -q -b over-limit main
+exec sh -c 'awk "BEGIN { for (i = 1; i <= 5; i++) print \"x \" i }" > internal/big.go'
+exec sh -c 'awk "BEGIN { for (i = 1; i <= 3; i++) print \"x \" i }" > internal/z.go'
+exec sh -c 'awk "BEGIN { for (i = 1; i <= 3; i++) print \"x \" i }" > internal/a.go'
+exec git add -A
+exec git commit -q -m 'exceed limit by one line'
+exitcode 1 zk verify --base main --only size
+cmp stdout want_over_limit.txt
+! stderr .
+! exists nix.log
+
+# More than 20 files: caps the list at 20 and summarizes the remaining count.
+exec git checkout -q -b many-files main
+exec sh -c 'awk "BEGIN { for (i = 1; i <= 5; i++) print \"top \" i }" > internal/top.go'
+exec sh -c 'for n in $(seq -w 1 21); do printf "line\n" > "internal/f${n}.go"; done'
+exec git add -A
+exec git commit -q -m 'add 22 product files'
+exitcode 1 zk verify --base main --only size
+cmp stdout want_many_files.txt
+! stderr .
+! exists nix.log
+
+# Full zk verify combines protected files, size, failed commands and lint.
+exec git checkout -q -b combined over-limit
+cp rules_changed.txt AGENTS.md
+exec git commit -q -am 'change protected file too'
+env BUILD_FAILS=1 LINT_STDOUT=lll.json LINT_CODE=1
+exitcode 1 zk verify --base main
+cmp stdout want_combined.txt
+! stderr .
+
+# Bypass attempt: raising max_added_lines on the current branch is ignored
+# because zk reads settings from the base branch.
+exec git checkout -q -b loosen-config over-limit
+cp loose.toml .zhongkui/config.toml
+exec git commit -q -am 'try to raise limit'
+rm nix.log lint.log lint-config.yml lint-config-path.txt
+exitcode 1 zk verify --base main --only size
+stdout '^product code too large: 13 added lines \(limit 10\)$'
+! stderr .
+! exists nix.log
+
+# Bypass attempt: uppercase TEST suffix is counted (case-sensitive glob).
+exec git checkout -q -b upper-test main
+exec sh -c 'awk "BEGIN { for (i = 1; i <= 12; i++) print \"x \" i }" > big_TEST.go'
+exec git add big_TEST.go
+exec git commit -q -m 'add big_TEST.go'
+exitcode 1 zk verify --base main --only size
+cmp stdout want_upper_test.txt
+! stderr .
+! exists nix.log
+
+# Bypass attempt: product file inside a directory named README.md is counted.
+exec git checkout -q -b md-dir main
+mkdir README.md
+exec sh -c 'awk "BEGIN { for (i = 1; i <= 12; i++) print \"x \" i }" > README.md/big.go'
+exec git add README.md/big.go
+exec git commit -q -m 'add README.md/big.go'
+exitcode 1 zk verify --base main --only size
+cmp stdout want_md_dir.txt
+! stderr .
+! exists nix.log
+
+# Bypass attempt: moving excluded testdata into product code counts in full.
+exec git checkout -q -b move-testdata main
+exec git mv testdata/seed.go internal/moved.go
+exec git commit -q -m 'move testdata into internal'
+exitcode 1 zk verify --base main --only size
+cmp stdout want_moved.txt
+! stderr .
+! exists nix.log
+
+# Bypass attempt: adding .gitattributes with *.go -diff is defeated by
+# --attr-source pointing at the base commit.
+exec git checkout -q -b attrs-attack main
+cp gitattributes .gitattributes
+exec sh -c 'awk "BEGIN { for (i = 1; i <= 12; i++) print \"x \" i }" > internal/hidden.go'
+exec git add .gitattributes internal/hidden.go
+exec git commit -q -m 'try to mark go files binary'
+exitcode 1 zk verify --base main --only size
+cmp stdout want_attrs.txt
+! stderr .
+! exists nix.log
+
+# Shallow clone / missing merge-base fails closed with exit code 2.
+exec git checkout -q --orphan lonely
+exec git commit -q -m 'unrelated history'
+exitcode 2 zk verify --base main --only size
+! stdout .
+stderr '^zk: git diff-tree: no merge base found$'
+! exists nix.log
+
+-- bin/go --
+#!/bin/sh
+if [ "$BUILD_FAILS" = 1 ]; then
+	echo './a.go:5:2: undefined: foo' >&2
+	exit 1
+fi
+-- settings.toml --
+[protected]
+documents = ["AGENTS.md"]
+
+[commands]
+build = "go build ./..."
+lint = "golangci-lint run ./..."
+
+[size]
+max_added_lines = 10
+exclude = [
+  "**/*_test.go",
+  "**/testdata/**",
+  "*.md",
+]
+-- loose.toml --
+[size]
+max_added_lines = 999999
+exclude = ["internal/**"]
+-- golangci.yml --
+version: "2"
+linters:
+  enable:
+    - lll
+-- rules.txt --
+rules
+-- base.go --
+package internal
+-- rules_changed.txt --
+rules updated
+-- gitattributes --
+*.go -diff
+-- lll.json --
+{"Issues":[{"FromLinter":"lll","Text":"The line is 95 characters long, which exceeds the maximum of 80 characters.","Pos":{"Filename":"a.go","Line":12,"Column":1}}]}
+-- want_over_limit.txt --
+product code too large: 11 added lines (limit 10)
+  internal/big.go: +5
+  internal/a.go: +3
+  internal/z.go: +3
+split this change into smaller pull requests.
+-- want_many_files.txt --
+product code too large: 26 added lines (limit 10)
+  internal/top.go: +5
+  internal/f01.go: +1
+  internal/f02.go: +1
+  internal/f03.go: +1
+  internal/f04.go: +1
+  internal/f05.go: +1
+  internal/f06.go: +1
+  internal/f07.go: +1
+  internal/f08.go: +1
+  internal/f09.go: +1
+  internal/f10.go: +1
+  internal/f11.go: +1
+  internal/f12.go: +1
+  internal/f13.go: +1
+  internal/f14.go: +1
+  internal/f15.go: +1
+  internal/f16.go: +1
+  internal/f17.go: +1
+  internal/f18.go: +1
+  internal/f19.go: +1
+  ... and 2 more files
+split this change into smaller pull requests.
+-- want_combined.txt --
+protected files changed:
+  AGENTS.md
+
+product code too large: 11 added lines (limit 10)
+  internal/big.go: +5
+  internal/a.go: +3
+  internal/z.go: +3
+split this change into smaller pull requests.
+
+commands failed:
+  build: go build ./...
+    ./a.go:5:2: undefined: foo
+
+lint findings:
+  a.go:12:1: lll: The line is 95 characters long, which exceeds the maximum of 80 characters.
+-- want_upper_test.txt --
+product code too large: 12 added lines (limit 10)
+  big_TEST.go: +12
+split this change into smaller pull requests.
+-- want_md_dir.txt --
+product code too large: 12 added lines (limit 10)
+  README.md/big.go: +12
+split this change into smaller pull requests.
+-- want_moved.txt --
+product code too large: 15 added lines (limit 10)
+  internal/moved.go: +15
+split this change into smaller pull requests.
+-- want_attrs.txt --
+product code too large: 13 added lines (limit 10)
+  internal/hidden.go: +12
+  .gitattributes: +1
+split this change into smaller pull requests.
