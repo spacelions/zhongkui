@@ -12,7 +12,7 @@ import (
 	"github.com/spacelions/zhongkui/internal/workflow"
 )
 
-func TestAllocateOrderingSlotsAndRoles(t *testing.T) {
+func TestAllocateOrderingAndRoles(t *testing.T) {
 	t0 := time.Date(2026, 12, 27, 10, 0, 0, 0, time.UTC)
 	readyStart := func(role string, round int) assemblepullrequest.Decision {
 		return assemblepullrequest.Decision{
@@ -37,21 +37,8 @@ func TestAllocateOrderingSlotsAndRoles(t *testing.T) {
 		}
 	}
 
-	// No free slots or non-positive limit or no candidates -> AllocateNone.
-	cand := Candidate{
-		Repository: "spacelions/zhongkui", Number: 10, CreatedAt: t0,
-		Decision: readyStart(assemblepullrequest.StepReview, 1),
-	}
-	if got := Allocate(0, 0, []Candidate{cand}); got.Kind != AllocateNone {
-		t.Fatalf("maxLiveRuns=0 -> %+v", got)
-	}
-	if got := Allocate(2, 2, []Candidate{cand}); got.Kind != AllocateNone {
-		t.Fatalf("live=2/2 -> %+v", got)
-	}
-	if got := Allocate(10, 10, []Candidate{cand}); got.Kind != AllocateNone {
-		t.Fatalf("live=10/10 -> %+v", got)
-	}
-	if got := Allocate(2, 0, nil); got.Kind != AllocateNone {
+	// No candidates -> AllocateNone.
+	if got := Allocate(nil); got.Kind != AllocateNone {
 		t.Fatalf("empty candidates -> %+v", got)
 	}
 
@@ -73,7 +60,7 @@ func TestAllocateOrderingSlotsAndRoles(t *testing.T) {
 		CreatedAt: t0.Add(time.Minute),
 		Decision:  readyStart(assemblepullrequest.StepReview, 1),
 	}
-	got := Allocate(2, 0, []Candidate{youngerReady, olderNeed})
+	got := Allocate([]Candidate{youngerReady, olderNeed})
 	if got.Kind != AllocateNeed || got.Number != 5 ||
 		got.Key != "spacelions/zhongkui#5" || got.Reason != "need diff" {
 		t.Fatalf("older need = %+v", got)
@@ -90,7 +77,7 @@ func TestAllocateOrderingSlotsAndRoles(t *testing.T) {
 		Key: "Spacelions/Zhongkui#10", CreatedAt: t0,
 		Decision: readyStart(assemblepullrequest.StepReview, 1),
 	}
-	got = Allocate(2, 0, []Candidate{tieB, tieA})
+	got = Allocate([]Candidate{tieB, tieA})
 	if got.Kind != AllocateStart || got.Number != 10 ||
 		got.Key != "spacelions/zhongkui#10" {
 		t.Fatalf("tie-break = %+v", got)
@@ -123,7 +110,7 @@ func TestAllocateOrderingSlotsAndRoles(t *testing.T) {
 			},
 		},
 	}
-	got = Allocate(2, 1, []Candidate{bothRoles})
+	got = Allocate([]Candidate{bothRoles})
 	if got.Kind != AllocateStart ||
 		got.Role != assemblepullrequest.StepReview || got.Round != 2 {
 		t.Fatalf("primary before security = %+v", got)
@@ -134,7 +121,7 @@ func TestAllocateOrderingSlotsAndRoles(t *testing.T) {
 		Repository: "spacelions/zhongkui", Number: 12, CreatedAt: t0,
 		Decision: readyStart(assemblepullrequest.StepSecurityReview, 3),
 	}
-	got = Allocate(10, 9, []Candidate{secOnly})
+	got = Allocate([]Candidate{secOnly})
 	if got.Kind != AllocateStart ||
 		got.Role != assemblepullrequest.StepSecurityReview || got.Round != 3 {
 		t.Fatalf("security start = %+v", got)
@@ -173,7 +160,7 @@ func TestAllocateOrderingSlotsAndRoles(t *testing.T) {
 			},
 		},
 	}
-	if got := Allocate(2, 0, ignored); got.Kind != AllocateNone {
+	if got := Allocate(ignored); got.Kind != AllocateNone {
 		t.Fatalf("ignored candidates = %+v, want AllocateNone", got)
 	}
 }

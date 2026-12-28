@@ -172,7 +172,7 @@ func roleLines(now time.Time, dec store.ReviewDecision) []ReviewLine {
 		}
 		status, reason := LineWaiting, act.Reason
 		if act.Kind == string(workflow.ActionStart) {
-			reason = "waiting for a place"
+			reason = "waiting to start"
 		}
 		if act.Kind == string(workflow.ActionAsk) {
 			status = LineBlocked

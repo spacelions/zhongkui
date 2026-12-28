@@ -1,8 +1,7 @@
-// allocate.go chooses which eligible pull request takes a free concurrent
-// review slot (oldest first, primary review before security review, checking
-// older contenders before younger ones), builds the exact result form
-// specification for the allocated review, and provides the shared pull request
-// key formatter.
+// allocate.go picks the next actionable pull request review (oldest first,
+// primary review before security review, checking older contenders before
+// younger ones), builds the exact result form specification for the chosen
+// review, and provides the shared pull request key formatter.
 
 package pullrequest
 
@@ -26,25 +25,22 @@ var reviewRoles = [2]string{
 	assemblepullrequest.StepSecurityReview,
 }
 
-// AllocationKind is the action Allocate asks the worker to take for a free
-// slot.
+// AllocationKind is the action Allocate asks the worker to take next.
 type AllocationKind string
 
 const (
-	// AllocateNone means no pull request is currently actionable for a free
-	// slot.
+	// AllocateNone means no pull request is currently actionable.
 	AllocateNone AllocationKind = "none"
 	// AllocateNeed means the oldest actionable contender needs missing
-	// expensive evidence (git diff) before any younger pull request may take
-	// the slot.
+	// expensive evidence (git diff) before any younger pull request is started.
 	AllocateNeed AllocationKind = "need"
 	// AllocateStart means the chosen candidate and role may be prepared and
-	// reserved in a free slot.
+	// reserved.
 	AllocateStart AllocationKind = "start"
 )
 
 // Candidate pairs a pull request's ordering identity with its pure workflow
-// decision for slot allocation.
+// decision.
 type Candidate struct {
 	Repository string
 	Number     int
@@ -72,13 +68,11 @@ type Allocation struct {
 
 // Allocate orders candidates oldest first (pull request creation time, then
 // normalized key, primary review before security review) and selects the
-// single oldest actionable work item when a live slot is free. An older
-// contender missing expensive diff evidence returns AllocateNeed so it is
-// examined before any younger pull request can claim a free slot.
-func Allocate(
-	maxLiveRuns, liveCount int, candidates []Candidate,
-) Allocation {
-	if maxLiveRuns <= 0 || liveCount >= maxLiveRuns || len(candidates) == 0 {
+// single oldest actionable work item. An older contender missing expensive
+// diff evidence returns AllocateNeed so it is examined before any younger
+// pull request starts.
+func Allocate(candidates []Candidate) Allocation {
+	if len(candidates) == 0 {
 		return Allocation{Kind: AllocateNone}
 	}
 	ordered := slices.Clone(candidates)

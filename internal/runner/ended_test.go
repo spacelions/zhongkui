@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/spacelions/zhongkui/internal/check/form"
-	"github.com/spacelions/zhongkui/internal/store"
 )
 
 func validReviewFormJSON() []byte {
@@ -111,16 +110,6 @@ func TestClassifyEndPriorityAndOutcomes(t *testing.T) {
 		got.Reason != "head commit changed" ||
 		!got.EndedAt.Equal(cancelDone.EndedAt) {
 		t.Fatalf("cancel exited = %+v", got)
-	}
-
-	// LiveRunCount counts only running rows globally.
-	if got := LiveRunCount([]store.Run{
-		{State: store.RunRunning},
-		{State: store.RunPosting},
-		{State: store.RunCompleted},
-		{State: store.RunRunning},
-	}); got != 2 {
-		t.Fatalf("LiveRunCount = %d, want 2", got)
 	}
 }
 

@@ -2,7 +2,7 @@
 // process liveness, exit record, vendor output envelope, gate policy and
 // handed-in result file through internal/ai and the registered Vendors,
 // settles outcomes through ClassifyEnd, and stops verified sessions before
-// freeing slots while preserving late outputs.
+// settling a run while preserving late outputs.
 
 package runner
 
@@ -166,7 +166,7 @@ type ObserveInput struct {
 }
 
 // ObserveAndSettle reads a running step's liveness and artifacts, stops any
-// verified processes before freeing the slot, and re-observes on stop so late
+// verified processes before settling the run, and re-observes on stop so late
 // outputs are preserved.
 func ObserveAndSettle(
 	ctx context.Context, vendors Vendors, in ObserveInput,

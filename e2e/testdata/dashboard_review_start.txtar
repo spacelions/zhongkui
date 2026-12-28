@@ -31,7 +31,7 @@ exitcode 0 zk dashboard
 ! stderr .
 # Ordinary zk dashboard output stays unchanged (no review lines yet).
 stdout '^zhongkui#1 '
-! stdout 'waiting for a place|security review'
+! stdout 'waiting to start|security review'
 
 # Wait for the worker to persist all 7 pull request decisions.
 store wait '"spacelions/zhongkui#1":\{"headSha":"[0-9a-f]{40}","criteria":"","hasInput":true,"path":"full",.*"actions":\[.*"kind":"start","step":"review".*"kind":"wait","step":"security review"'
