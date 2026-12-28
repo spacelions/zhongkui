@@ -140,11 +140,11 @@ func TestPullRequestsQuery(t *testing.T) {
 			!reflect.DeepEqual(one, open[0]) {
 			t.Errorf("got\n%+v\nwant\n%+v", open[0], wantPullRequest())
 		}
-		gotMain, ok, err := query.Main(ctx, db, "o/r")
+		gotMain, ok, err := query.MainBranch(ctx, db, "o/r")
 		if err != nil || !ok {
 			t.Fatal(ok, err)
 		}
-		filled(t, "Main", reflect.ValueOf(gotMain))
+		filled(t, "MainBranch", reflect.ValueOf(gotMain))
 		return nil
 	})
 	if err != nil {

@@ -43,16 +43,16 @@ func (PullRequestsQuery) One(
 	return translated(kept), true, nil
 }
 
-// Main returns, inside db, what the last poll of GitHub kept of
+// MainBranch returns, inside db, what the last poll of GitHub kept of
 // repository's main branch, and whether it kept anything.
-func (PullRequestsQuery) Main(
+func (PullRequestsQuery) MainBranch(
 	ctx context.Context, db bun.IDB, repository string,
-) (Main, bool, error) {
+) (MainBranch, bool, error) {
 	kept, ok, err := storage.Main(ctx, db, repository)
 	if !ok || err != nil {
-		return Main{}, ok, err
+		return MainBranch{}, ok, err
 	}
-	main := Main{
+	main := MainBranch{
 		SHA: kept.SHA, Settings: Settings(kept.SettingsStatus),
 		SettingsText: kept.SettingsText, Rules: Rules(kept.RulesStatus),
 	}

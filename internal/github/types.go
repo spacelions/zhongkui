@@ -142,8 +142,8 @@ type Check struct {
 	DatabaseID int64
 }
 
-// Main is what zk knows of a followed repository's main branch.
-type Main struct {
+// MainBranch is what zk knows of a followed repository's main branch.
+type MainBranch struct {
 	SHA string
 	// Settings and Rules say whether .zhongkui/config.toml and the required
 	// checks were read, and SettingsText and RequiredChecks hold them.

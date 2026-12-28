@@ -142,7 +142,7 @@ func forkFact(origin github.Origin) assemble.Fact[bool] {
 }
 
 func settingsFact(
-	main github.Main,
+	main github.MainBranch,
 ) assemblepullrequest.SettingsFact {
 	switch main.Settings {
 	case github.SettingsPresent:
@@ -164,7 +164,7 @@ func settingsFact(
 	}
 }
 
-func applyRules(facts *assemblepullrequest.Facts, main github.Main) {
+func applyRules(facts *assemblepullrequest.Facts, main github.MainBranch) {
 	switch main.Rules {
 	case github.RulesKnown:
 		facts.Rules = assemble.Known

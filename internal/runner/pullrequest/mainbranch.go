@@ -13,7 +13,7 @@ import (
 
 // mainBranches is what was kept of each repository's main branch, by
 // lower-case owner/name.
-type mainBranches map[string]github.Main
+type mainBranches map[string]github.MainBranch
 
 // openWithMainBranches reads the open pull requests through q, and what was
 // kept of their repositories' main branches into m, in the same read.
@@ -49,7 +49,7 @@ func (m mainBranches) read(
 	repositories []string,
 ) error {
 	for _, r := range repositories {
-		main, ok, err := q.Main(ctx, db, r)
+		main, ok, err := q.MainBranch(ctx, db, r)
 		if err != nil {
 			return err
 		}
