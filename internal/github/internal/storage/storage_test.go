@@ -48,9 +48,9 @@ func TestKeepAndRead(t *testing.T) {
 	s := opened(t)
 	read(t, s, func(ctx context.Context, db bun.IDB) error {
 		seen, err := Seen(ctx, db)
-		mains, mainErr := Mains(ctx, db)
-		if err != nil || mainErr != nil || seen != nil || mains != nil {
-			t.Errorf("before a poll: %v, %v, %v, %v", seen, err, mains, mainErr)
+		branches, branchesErr := MainBranches(ctx, db)
+		if err != nil || branchesErr != nil || seen != nil || branches != nil {
+			t.Errorf("before a poll: %v, %v, %v, %v", seen, err, branches, branchesErr)
 		}
 		return nil
 	})
@@ -72,12 +72,12 @@ func TestKeepAndRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	read(t, s, func(ctx context.Context, db bun.IDB) error {
-		mains, err := Mains(ctx, db)
+		branches, err := MainBranches(ctx, db)
 		seen, seenErr := Seen(ctx, db)
-		_, okS := mains["o/s"]
+		_, okS := branches["o/s"]
 		if err = errors.Join(err, seenErr); err != nil ||
-			mains["o/r"].SHA != "abc" || okS || seen["P1"] != "m1" {
-			t.Errorf("mains %+v, seen %v: %v", mains, seen, err)
+			branches["o/r"].SHA != "abc" || okS || seen["P1"] != "m1" {
+			t.Errorf("branches %+v, seen %v: %v", branches, seen, err)
 		}
 		return nil
 	})
@@ -118,7 +118,7 @@ func TestBrokenPollRows(t *testing.T) {
 	ctx := t.Context()
 	s := opened(t)
 	rows := []pollRow{
-		{Name: seenRow, Value: "x"}, {Name: mainRow, Value: `{"o/r":"x"}`},
+		{Name: seenRow, Value: "x"}, {Name: branchesRow, Value: `{"o/r":"x"}`},
 	}
 	err := s.KeepPoll(ctx, store.GitHub, store.Poll{},
 		store.Does(store.Queries().NewInsert().Model(&rows)))
@@ -127,9 +127,9 @@ func TestBrokenPollRows(t *testing.T) {
 	}
 	read(t, s, func(ctx context.Context, db bun.IDB) error {
 		_, seenErr := Seen(ctx, db)
-		_, mainErr := Mains(ctx, db)
-		if seenErr == nil || mainErr == nil {
-			t.Error("no error:", seenErr, mainErr)
+		_, branchesErr := MainBranches(ctx, db)
+		if seenErr == nil || branchesErr == nil {
+			t.Error("no error:", seenErr, branchesErr)
 		}
 		return nil
 	})
@@ -138,8 +138,8 @@ func TestBrokenPollRows(t *testing.T) {
 		store.Does(store.Queries().NewInsert().Model(&rows[1]).
 			On("CONFLICT (name) DO UPDATE").Set("value = excluded.value")))
 	read(t, s, func(ctx context.Context, db bun.IDB) error {
-		if _, mainErr := Mains(ctx, db); err != nil || mainErr == nil {
-			t.Error("no error for the whole row:", err, mainErr)
+		if _, branchesErr := MainBranches(ctx, db); err != nil || branchesErr == nil {
+			t.Error("no error for the whole row:", err, branchesErr)
 		}
 		return nil
 	})
@@ -191,8 +191,8 @@ func TestOddValues(t *testing.T) {
 		kept = append(kept, p)
 	}
 	seen := map[string]string{odd + "\x00": odd + "\x00"}
-	mains := map[string]client.RepositoryMain{"o/r" + odd: {SHA: odd + "\x00"}}
-	answers, err := Keep(kept, nil, time.Now(), seen, mains)
+	branches := map[string]client.RepositoryMain{"o/r" + odd: {SHA: odd + "\x00"}}
+	answers, err := Keep(kept, nil, time.Now(), seen, branches)
 	if err == nil {
 		err = s.KeepPoll(ctx, store.GitHub, store.Poll{}, answers...)
 	}
@@ -218,12 +218,10 @@ func TestOddValues(t *testing.T) {
 			t.Error("a NUL went through:", openNUL, oneNUL, theseNUL)
 		}
 		gotSeen, seenErr := Seen(ctx, db)
-		gotMains, mainsErr := Mains(ctx, db)
-		if seenErr != nil || mainsErr != nil || !maps.Equal(gotSeen, seen) ||
-			!maps.EqualFunc(gotMains, mains, func(a, b client.RepositoryMain) bool {
-				return a.SHA == b.SHA
-			}) {
-			t.Error("seen and main:", gotSeen, gotMains, seenErr, mainsErr)
+		gotBranches, branchesErr := MainBranches(ctx, db)
+		if seenErr != nil || branchesErr != nil || !maps.Equal(gotSeen, seen) ||
+			!maps.EqualFunc(gotBranches, branches, sameSHA) {
+			t.Error("seen and main:", gotSeen, gotBranches, seenErr, branchesErr)
 		}
 		return nil
 	})
@@ -233,3 +231,6 @@ func TestOddValues(t *testing.T) {
 		t.Error("a NUL was kept:", err)
 	}
 }
+
+// sameSHA says whether a and b name one commit.
+func sameSHA(a, b client.RepositoryMain) bool { return a.SHA == b.SHA }

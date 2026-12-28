@@ -112,13 +112,13 @@ func (w *Worker) acquireDiff(ctx context.Context, c Candidate) error {
 	snap, err := store.ReadPullRequestSnapshot[
 		linear.Issue, github.PullRequest,
 	](ctx, w.store, c.Repository, c.Number, w.pullRequests.One, linkedIdentifier)
-	mainMeta := snap.PullRequest.MainBranch
-	if err != nil || !snap.Found || mainMeta.SHA == "" ||
+	branch := snap.PullRequest.MainBranch
+	if err != nil || !snap.Found || branch.SHA == "" ||
 		snap.PullRequest.Head == "" {
 		return err
 	}
 	return w.fetchDiff(ctx, diffTarget{
-		c.Key, c.Repository, mainMeta.SHA, snap.PullRequest.Head,
+		c.Key, c.Repository, branch.SHA, snap.PullRequest.Head,
 	})
 }
 

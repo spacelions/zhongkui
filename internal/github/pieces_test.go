@@ -163,7 +163,7 @@ func TestBrokenMainBranches(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = s.Close() })
 	broken := store.Does(store.Queries().NewRaw(
-		`update github_polls set value = 'x' where name = 'main'`,
+		`update github_polls set value = 'x' where name = 'main_branches'`,
 	))
 	answers = append(answers, broken)
 	if err := s.KeepPoll(ctx, store.GitHub, store.Poll{},

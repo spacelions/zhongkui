@@ -436,9 +436,10 @@ func TestAskDatabaseErrorsAndMain(t *testing.T) {
 	if err == nil && ans.failure == nil {
 		err = s2.KeepPoll(t.Context(), store.GitHub, followed, ans.answers...)
 	}
-	main := column(t, home2, `select value from github_polls where name = 'main'`)
-	if err != nil || ans.failure != nil || len(main) != 1 ||
-		!strings.Contains(main[0], sha) {
-		t.Fatalf("askGitHub main = %q, err = %v", main, err)
+	branches := column(t, home2,
+		`select value from github_polls where name = 'main_branches'`)
+	if err != nil || ans.failure != nil || len(branches) != 1 ||
+		!strings.Contains(branches[0], sha) {
+		t.Fatalf("askGitHub main branches = %q, err = %v", branches, err)
 	}
 }

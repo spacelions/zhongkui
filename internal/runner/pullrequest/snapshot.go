@@ -51,10 +51,10 @@ func buildFacts(
 		facts.Reviews = buildReviews(p)
 		facts.Issue = buildLinkedIssue(p.Title, snap.Issues)
 	}
-	if mainMeta := p.MainBranch; mainMeta.SHA != "" {
-		facts.MainSHA = mainMeta.SHA
-		facts.Settings = settingsFact(mainMeta)
-		applyRules(&facts, mainMeta)
+	if branch := p.MainBranch; branch.SHA != "" {
+		facts.MainSHA = branch.SHA
+		facts.Settings = settingsFact(branch)
+		applyRules(&facts, branch)
 	}
 	return facts
 }
@@ -141,12 +141,12 @@ func forkFact(origin github.Origin) assemble.Fact[bool] {
 }
 
 func settingsFact(
-	main github.MainBranch,
+	branch github.MainBranch,
 ) assemblepullrequest.SettingsFact {
-	switch main.Settings {
+	switch branch.Settings {
 	case github.SettingsPresent:
 		return assemblepullrequest.SettingsFact{
-			Presence: assemble.Known, Content: main.SettingsText,
+			Presence: assemble.Known, Content: branch.SettingsText,
 		}
 	case github.SettingsMissing:
 		return assemblepullrequest.SettingsFact{Presence: assemble.Absent}
@@ -163,14 +163,14 @@ func settingsFact(
 	}
 }
 
-func applyRules(facts *assemblepullrequest.Facts, main github.MainBranch) {
-	switch main.Rules {
+func applyRules(facts *assemblepullrequest.Facts, branch github.MainBranch) {
+	switch branch.Rules {
 	case github.RulesKnown:
 		facts.Rules = assemble.Known
 		facts.RequiredChecks = make(
-			[]assemblepullrequest.RequiredCheck, len(main.RequiredChecks),
+			[]assemblepullrequest.RequiredCheck, len(branch.RequiredChecks),
 		)
-		for i, rc := range main.RequiredChecks {
+		for i, rc := range branch.RequiredChecks {
 			facts.RequiredChecks[i] = assemblepullrequest.RequiredCheck{
 				Name: rc.Name, AppID: rc.AppID,
 			}

@@ -26,12 +26,12 @@ func (PullRequestsQuery) Open(
 	ctx context.Context, db bun.IDB, repositories []string,
 ) ([]PullRequest, error) {
 	kept, err := storage.Open(ctx, db, repositories)
-	mains, mainsErr := storage.Mains(ctx, db)
+	branches, branchesErr := storage.MainBranches(ctx, db)
 	pullRequests := make([]PullRequest, 0, len(kept))
 	for _, p := range kept {
-		pullRequests = append(pullRequests, translated(p, mains))
+		pullRequests = append(pullRequests, translated(p, branches))
 	}
-	return pullRequests, errors.Join(err, mainsErr)
+	return pullRequests, errors.Join(err, branchesErr)
 }
 
 // One returns, inside db, the kept pull request of repository and number,
@@ -43,30 +43,30 @@ func (PullRequestsQuery) One(
 	if !ok || err != nil {
 		return PullRequest{}, ok, err
 	}
-	mains, err := storage.Mains(ctx, db)
+	branches, err := storage.MainBranches(ctx, db)
 	if err != nil {
 		return PullRequest{}, false, err
 	}
-	return translated(kept, mains), true, nil
+	return translated(kept, branches), true, nil
 }
 
-// translatedMain returns main in zk's words.
-func translatedMain(kept client.RepositoryMain) MainBranch {
-	main := MainBranch{
+// translatedMainBranch returns kept in zk's words.
+func translatedMainBranch(kept client.RepositoryMain) MainBranch {
+	branch := MainBranch{
 		SHA: kept.SHA, Settings: Settings(kept.SettingsStatus),
 		SettingsText: kept.SettingsText, Rules: Rules(kept.RulesStatus),
 	}
 	for _, rc := range kept.RequiredChecks {
-		main.RequiredChecks = append(main.RequiredChecks,
+		branch.RequiredChecks = append(branch.RequiredChecks,
 			RequiredCheck{Name: rc.Name, AppID: rc.AppID})
 	}
-	return main
+	return branch
 }
 
-// translated returns p in zk's words, with what mains keeps of its
+// translated returns p in zk's words, with what branches keeps of its
 // repository's main branch.
 func translated(
-	p client.PullRequest, mains map[string]client.RepositoryMain,
+	p client.PullRequest, branches map[string]client.RepositoryMain,
 ) PullRequest {
 	out := PullRequest{
 		Repository: p.Repository.NameWithOwner, Number: p.Number,
@@ -75,8 +75,8 @@ func translated(
 		Additions: p.Additions, Deletions: p.Deletions,
 		ChangedFiles: p.ChangedFiles, CreatedAt: p.CreatedAt,
 		UpdatedAt: p.UpdatedAt, CutShort: p.TruncatedLists(),
-		MainBranch: translatedMain(
-			mains[strings.ToLower(p.Repository.NameWithOwner)],
+		MainBranch: translatedMainBranch(
+			branches[strings.ToLower(p.Repository.NameWithOwner)],
 		),
 	}
 	switch {

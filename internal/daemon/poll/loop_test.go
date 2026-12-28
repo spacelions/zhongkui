@@ -206,9 +206,9 @@ func pollValue(t *testing.T, s store.Store, name string) string {
 // signal and preserves main metadata on wait or failure.
 func TestLoopNotifiesWorker(t *testing.T) {
 	started := time.Now().Round(0)
-	main := `{"o/r":{"sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}`
+	branches := `{"o/r":{"sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}`
 	l, _, _ := turned(t, started, func() got {
-		return got{answers: []store.Answer{pollRow("main", main)}}
+		return got{answers: []store.Answer{pollRow("main_branches", branches)}}
 	})
 	wake := make(chan struct{}, 1)
 	l.wake = wake
@@ -253,7 +253,7 @@ func TestLoopNotifiesWorker(t *testing.T) {
 	default:
 		t.Fatal("expected wake on server-wait follow change")
 	}
-	if got := pollValue(t, l.store, "main"); got != main {
+	if got := pollValue(t, l.store, "main_branches"); got != branches {
 		t.Fatalf("server wait dropped main: %s", got)
 	}
 

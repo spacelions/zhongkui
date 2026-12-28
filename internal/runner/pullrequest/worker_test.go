@@ -148,7 +148,7 @@ func seedRepo(
 		}),
 		s.KeepPoll(ctx, store.GitHub, store.Poll{
 			Service: now, Following: followed, Asked: now, Answered: now,
-		}, keptPulls(t, pullRequests...), keptMain(string(rawMain))),
+		}, keptPulls(t, pullRequests...), keptMainBranches(string(rawMain))),
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -528,7 +528,8 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 	}); err != nil {
 		t.Errorf("acquireDiff(missing pull request) = %v", err)
 	}
-	execSQL(t, homeC, `update github_polls set value = '{}' where name = 'main'`)
+	execSQL(t, homeC,
+		`update github_polls set value = '{}' where name = 'main_branches'`)
 	if err := wC.acquireDiff(t.Context(), Candidate{
 		Repository: "o/r", Number: 1, Key: "o/r#1",
 	}); err != nil {
@@ -614,7 +615,8 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 	)
 	seedRepo(t, s, mainSHA, linkedPull)
 	execSQL(t, home,
-		`update github_polls set value = '{"o/r":"bad"}' where name = 'main'`)
+		`update github_polls set value = '{"o/r":"bad"}' `+
+			`where name = 'main_branches'`)
 	if err := w.Run(t.Context()); err == nil {
 		t.Error("expected error on corrupt main metadata")
 	}
