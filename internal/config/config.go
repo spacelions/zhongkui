@@ -107,7 +107,7 @@ type rawConfig struct {
 	Commands  Commands  `toml:"commands"`
 	Coverage  Coverage  `toml:"coverage"`
 	Protected Protected `toml:"protected"`
-	Size      *rawSize  `toml:"size"`
+	Size      *Size     `toml:"size"`
 	Roles     struct {
 		Coding     *Role       `toml:"coding"`
 		Fixing     *FixingRole `toml:"fixing"`

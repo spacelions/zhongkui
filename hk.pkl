@@ -137,6 +137,18 @@ hooks {
           fi
           """
       }
+      ["size"] {
+        shell = "bash -euo pipefail -c"
+        glob = everything
+        exclude = docs
+        depends = "committed"
+        check = #"""
+          if [[ ${HK_TO_REF-} =~ ^0+$ ]]; then
+            exit 0
+          fi
+          go run ./cmd/zk verify --only size --base origin/main
+          """#
+      }
       ["golangci-lint"] {
         glob = everything
         exclude = docs

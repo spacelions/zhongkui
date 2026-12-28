@@ -114,6 +114,33 @@ exitcode 2 zk verify --base main --only size
 stderr '^zk: git diff-tree: no merge base found$'
 ! exists nix.log
 
+# Invalid [size] configuration on the base branch fails closed with exit code 2.
+exec git checkout -q -b bad-size-config main
+cp bad_size.toml .zhongkui/config.toml
+exec git commit -q -am 'set invalid zero size limit'
+exitcode 2 zk verify --base bad-size-config --only size
+! stdout .
+stderr '\Azk: \.zhongkui/config\.toml on bad-size-config:\n'
+stderr 'size\.max_added_lines must be at least 1'
+! exists nix.log
+
+# Bypass attempt: Git pathspec environment variables cannot disable excludes
+# or turn case-sensitive excludes case-insensitive.
+exec git checkout -q over-limit
+env GIT_LITERAL_PATHSPECS=1
+exitcode 1 zk verify --base main --only size
+cmp stdout want_over_limit.txt
+! stderr .
+! exists nix.log
+
+env GIT_LITERAL_PATHSPECS=0
+exec git checkout -q upper-test
+env GIT_ICASE_PATHSPECS=1
+exitcode 1 zk verify --base main --only size
+cmp stdout want_upper_test.txt
+! stderr .
+! exists nix.log
+
 -- bin/go --
 #!/bin/sh
 if [ "$BUILD_FAILS" = 1 ]; then
@@ -139,6 +166,9 @@ exclude = [
 [size]
 max_added_lines = 999999
 exclude = ["internal/**"]
+-- bad_size.toml --
+[size]
+max_added_lines = 0
 -- golangci.yml --
 version: "2"
 linters:

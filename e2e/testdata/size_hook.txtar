@@ -1,0 +1,98 @@
+# SPA-287 AC6: the size pre-push hook in hk.pkl checks the current commit
+# against origin/main using the repository's real .zhongkui/config.toml
+# (1,000-line product code limit and excludes). It passes at or below 1,000
+# product lines even with large excluded files, fails at 1,001 product lines,
+# exits 0 on a branch-deletion push, and fails closed when origin/main or the
+# merge-base is missing.
+
+chmod 755 bin/go
+env HOME=$WORK/home
+env PATH=$WORK/bin${:}$PATH
+
+exec git init -q -b main
+mkdir .zhongkui internal
+cp zhongkui.toml .zhongkui/config.toml
+cp base.go internal/base.go
+exec git add .zhongkui internal/base.go
+exec git commit -q -m 'feat(check)[SPA-287]: seed base branch'
+
+# The repository's real .zhongkui/config.toml parses cleanly as-is.
+exitcode 0 zk verify --only size --base main
+! stdout .
+! stderr .
+
+# Pin max_added_lines to 1000 so temporarily raising the limit on main never
+# breaks this test, while keeping the real excludes and failing if
+# max_added_lines is removed from .zhongkui/config.toml.
+exec sh -c 'awk -f pin_limit.awk zhongkui.toml > .zhongkui/config.toml'
+exec git commit -q --allow-empty -am 'feat(check)[SPA-287]: pin test limit'
+
+# Without origin/main, the hook fails closed.
+exitcode 2 hk run pre-push -q --step size --from-ref 0000000000000000000000000000000000000000 --to-ref HEAD
+stderr 'base branch origin/main not found'
+
+exec git update-ref refs/remotes/origin/main HEAD
+
+# Exactly 1,000 product lines plus large additions in every excluded area
+# passes the pre-push hook.
+exec git checkout -q -b at-limit main
+mkdir e2e internal/testutil internal/foo/testdata docs
+exec sh -c 'awk "BEGIN { for (i = 1; i <= 1000; i++) print \"prod \" i }" > internal/prod.go'
+exec sh -c 'awk "BEGIN { for (i = 1; i <= 500; i++) print \"t \" i }" > foo_test.go'
+exec sh -c 'awk "BEGIN { for (i = 1; i <= 500; i++) print \"e \" i }" > e2e/x.go'
+exec sh -c 'awk "BEGIN { for (i = 1; i <= 500; i++) print \"u \" i }" > internal/testutil/x.go'
+exec sh -c 'awk "BEGIN { for (i = 1; i <= 500; i++) print \"d \" i }" > internal/foo/testdata/x.go'
+exec sh -c 'awk "BEGIN { for (i = 1; i <= 500; i++) print \"doc \" i }" > docs/x.md'
+exec sh -c 'awk "BEGIN { for (i = 1; i <= 500; i++) print \"md \" i }" > README.md'
+exec sh -c 'awk "BEGIN { for (i = 1; i <= 500; i++) print \"sum \" i }" > go.sum'
+exec sh -c 'awk "BEGIN { for (i = 1; i <= 500; i++) print \"lock \" i }" > flake.lock'
+exec git add internal/prod.go foo_test.go e2e/x.go internal/testutil/x.go internal/foo/testdata/x.go docs/x.md README.md go.sum flake.lock
+exec git commit -q -m 'feat(check)[SPA-287]: add 1000 product lines and excluded files'
+exitcode 0 hk run pre-push -q --step size --from-ref origin/main --to-ref HEAD
+! stdout .
+! stderr .
+
+# Adding 1 more product line (1,001 total) fails the pre-push hook with the
+# size report.
+exec sh -c 'printf "extra\n" > internal/extra.go'
+exec git add internal/extra.go
+exec git commit -q -m 'feat(check)[SPA-287]: exceed 1000 lines by one'
+exitcode 1 hk run pre-push -q --step size --from-ref origin/main --to-ref HEAD
+stderr 'product code too large: 1001 added lines \(limit 1000\)'
+stderr '  internal/prod\.go: \+1000'
+stderr '  internal/extra\.go: \+1'
+stderr 'split this change into smaller pull requests\.'
+
+# Branch-deletion push (all-zero target ref) exits 0 cleanly.
+exitcode 0 hk run pre-push -q --step size --from-ref HEAD --to-ref 0000000000000000000000000000000000000000
+exitcode 0 hk run pre-push -q --step committed --from-ref HEAD --to-ref 0000000000000000000000000000000000000000
+
+# Orphan branch with no merge-base against origin/main fails closed.
+exec git checkout -q --orphan lonely
+exec git rm -q -rf --cached .
+exec sh -c 'printf "lonely\n" > internal/lonely.go'
+exec git add internal/lonely.go
+exec git commit -q -m 'feat(check)[SPA-287]: unrelated history'
+exitcode 2 hk run pre-push -q --step size --from-ref 0000000000000000000000000000000000000000 --to-ref HEAD
+stderr 'zk: git diff-tree: no merge base found'
+
+-- bin/go --
+#!/bin/sh
+if [ "$1" != "run" ] || [ "$2" != "./cmd/zk" ]; then
+	echo "unexpected go invocation: $*" >&2
+	exit 99
+fi
+shift 2
+exec zk "$@"
+-- base.go --
+package internal
+-- pin_limit.awk --
+/^max_added_lines = [0-9]+$/ {
+	print "max_added_lines = 1000"
+	found = 1
+	next
+}
+{ print }
+END {
+	if (!found) exit 1
+}

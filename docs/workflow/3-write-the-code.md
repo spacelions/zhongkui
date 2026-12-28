@@ -38,6 +38,14 @@ A client that calls an outside service's API follows the GitHub client, `interna
 - **Not made with its constructor.** Its calls return an error, and never panic.
 - **Tests.** They show that a bad setting sends no request and, when the client gets its token itself, that two calls get it once and that a refused request gets it once more. No test runs the machine's own login tool.
 
+## Pull request size
+
+Keep added product code at or below the `[size]` limit in `.zhongkui/config.toml` (1,000 added lines here, excluding tests, `e2e/`, `internal/testutil/`, `testdata`, `docs/`, top-level Markdown files, `go.sum` and `flake.lock`). `zk verify --only size` enforces this limit in CI and in the `size` pre-push hook in `hk.pkl`.
+
+When a change exceeds the limit, split it into smaller pull requests and push each follow-up split after the previous one merges into `main`, so each pull request stays under the limit against `main`.
+
+When a single change genuinely cannot be split, stop and ask the maintainer; never skip the pre-push hook or work around the check. The maintainer temporarily raises `max_added_lines` on `main` for that pull request and lowers it back afterwards.
+
 ## Commits and pushes
 
 - Never skip a git hook: no `--no-verify`, and no variable that turns hooks off. The secrets scan before a push is the only one before the code is public. When a git hook fails, fix what it found; when the hook itself is broken, stop and ask.

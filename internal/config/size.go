@@ -18,12 +18,7 @@ type Size struct {
 	Exclude       []string `toml:"exclude"`
 }
 
-type rawSize struct {
-	MaxAddedLines int      `toml:"max_added_lines"`
-	Exclude       []string `toml:"exclude"`
-}
-
-func validateSize(r *rawSize) (Size, error) {
+func validateSize(r *Size) (Size, error) {
 	if r == nil {
 		return Size{}, nil
 	}
@@ -35,5 +30,5 @@ func validateSize(r *rawSize) (Size, error) {
 			"size.exclude has malformed pattern %q", r.Exclude[i],
 		)
 	}
-	return Size{MaxAddedLines: r.MaxAddedLines, Exclude: r.Exclude}, nil
+	return *r, nil
 }

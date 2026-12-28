@@ -121,6 +121,57 @@ func TestDiffStatsExcludesAndBypassResistance(t *testing.T) {
 	}
 }
 
+func TestDiffStatsIgnoresPathspecEnv(t *testing.T) {
+	repo := newRepo(t)
+	dir := repo.Dir
+	mkdirAll(t, filepath.Join(dir, "internal"))
+	runGit(t, dir, "checkout", "-q", "-b", "topic")
+	writeFile(t, dir, "small_test.go", strings.Repeat("t\n", 10))
+	writeFile(t, dir, "big_TEST.go", "a\nb\nc\n")
+	writeFile(t, dir, "internal/prod.go", "1\n2\n3\n4\n")
+	runGit(t, dir, "add", ".")
+	runGit(t, dir, "commit", "-q", "-m", "pathspec env test")
+
+	want := []FileDiffStat{
+		{Path: "big_TEST.go", Added: 3},
+		{Path: "internal/prod.go", Added: 4},
+	}
+	exclude := []string{"**/*_test.go"}
+	for _, envVar := range []string{
+		"GIT_LITERAL_PATHSPECS",
+		"GIT_ICASE_PATHSPECS",
+		"GIT_NOGLOB_PATHSPECS",
+		"GIT_GLOB_PATHSPECS",
+	} {
+		t.Run(envVar, func(t *testing.T) {
+			t.Setenv(envVar, "1")
+			got, err := repo.DiffStats(t.Context(), "main", "HEAD", exclude)
+			if err != nil || !slices.Equal(got, want) {
+				t.Fatalf("DiffStats with %s=1 = %+v, %v; want %+v",
+					envVar, got, err, want)
+			}
+		})
+	}
+	t.Run("GIT_CONFIG_COUNT", func(t *testing.T) {
+		t.Setenv("GIT_CONFIG_COUNT", "1")
+		t.Setenv("GIT_CONFIG_KEY_0", "core.bigFileThreshold")
+		t.Setenv("GIT_CONFIG_VALUE_0", "1")
+		got, err := repo.DiffStats(t.Context(), "main", "HEAD", exclude)
+		if err != nil || !slices.Equal(got, want) {
+			t.Fatalf("DiffStats with GIT_CONFIG_COUNT = %+v, %v; want %+v",
+				got, err, want)
+		}
+	})
+	t.Run("GIT_CONFIG_PARAMETERS", func(t *testing.T) {
+		t.Setenv("GIT_CONFIG_PARAMETERS", "'core.bigFileThreshold=1'")
+		got, err := repo.DiffStats(t.Context(), "main", "HEAD", exclude)
+		if err != nil || !slices.Equal(got, want) {
+			t.Fatalf("DiffStats with GIT_CONFIG_PARAMETERS = %+v, %v; want %+v",
+				got, err, want)
+		}
+	})
+}
+
 func TestDiffStatsErrors(t *testing.T) {
 	repo := newRepo(t)
 	dir := repo.Dir
