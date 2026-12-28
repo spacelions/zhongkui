@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"net/http/httptest"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/spacelions/zhongkui/internal/testutil"
@@ -28,8 +30,9 @@ func TestUserQuery(t *testing.T) {
 	}
 }
 
-// TestProjectsQuery checks that All and Linking each get the key with the
-// function they were made with, send it, and return Linear's projects.
+// TestProjectsQuery checks that All and Linking each get the key afresh with
+// the function they were made with, send it, ask about the repository they
+// are given, and return Linear's projects.
 func TestProjectsQuery(t *testing.T) {
 	api := testutil.NewFakeAPI(200, "{}")
 	server := httptest.NewServer(api)
@@ -38,7 +41,7 @@ func TestProjectsQuery(t *testing.T) {
 	query := NewProjectsQuery(server.URL,
 		func(context.Context) (string, error) {
 			gets++
-			return "a-key", nil
+			return "key-" + strconv.Itoa(gets), nil
 		})
 	api.RespondOnce(200, list(`{"id":"p","name":"n"}`, last))
 	all, err := query.All(t.Context())
@@ -56,10 +59,14 @@ func TestProjectsQuery(t *testing.T) {
 	if gets != 2 || len(requests) != 2 {
 		t.Fatalf("%d keys got for requests %v", gets, requests)
 	}
-	for _, r := range requests {
-		if r.Header.Get("Authorization") != "a-key" {
-			t.Errorf("request without the key: %v", r)
+	for i, r := range requests {
+		if want := "key-" + strconv.Itoa(i+1); r.Header.Get("Authorization") !=
+			want {
+			t.Errorf("request %d without %s: %v", i, want, r)
 		}
+	}
+	if !strings.Contains(requests[1].String(), "//github.com/o/r/pull/") {
+		t.Errorf("Linking asked about another repository: %v", requests[1])
 	}
 }
 
