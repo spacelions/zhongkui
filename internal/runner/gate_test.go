@@ -17,12 +17,92 @@ import (
 )
 
 type fakeVendor struct {
-	ai.Vendor
-	name     string
-	buildErr error
+	name        string
+	program     string
+	findErr     error
+	convRoot    func(home string) string
+	renderErr   error
+	validateErr error
+	buildErr    error
+	readOut     func(outputDir string) (ai.Output, error)
 }
 
+var _ ai.Vendor = fakeVendor{}
+
 func (f fakeVendor) Name() string { return f.name }
+
+func (f fakeVendor) FindProgram() (string, error) {
+	if f.findErr != nil {
+		return "", f.findErr
+	}
+	return f.program, nil
+}
+
+func (f fakeVendor) ConversationOutputRoot(home string) string {
+	if f.convRoot != nil {
+		return f.convRoot(home)
+	}
+	if home == "" {
+		return ""
+	}
+	return filepath.Join(home, ".fake-ai", "brain")
+}
+
+func (f fakeVendor) RenderHook(cfg ai.HookConfig) ([]byte, error) {
+	if f.renderErr != nil {
+		return nil, f.renderErr
+	}
+	if !ai.ValidAbsPath(cfg.ZKPath) || !ai.ValidAbsPath(cfg.PolicyPath) {
+		return nil, errors.New("zk and policy paths must be valid absolute paths")
+	}
+	return []byte("#!/bin/sh\n"), nil
+}
+
+func (f fakeVendor) RenderHooksConfig(
+	hookPath string,
+) (hooksJSON, settingsJSON []byte, err error) {
+	if f.renderErr != nil {
+		return nil, nil, f.renderErr
+	}
+	if !ai.ValidAbsPath(hookPath) {
+		return nil, nil, errors.New("hook path must be a valid absolute path")
+	}
+	return []byte(`{}`), []byte(`{}`), nil
+}
+
+func (f fakeVendor) ValidateInvocation(inv ai.Invocation) error {
+	if f.validateErr != nil {
+		return f.validateErr
+	}
+	if !ai.ValidAbsPath(inv.Program) || strings.TrimSpace(inv.Model) == "" {
+		return errors.New("invalid invocation")
+	}
+	return nil
+}
+
+func (f fakeVendor) Start(
+	ctx context.Context, inv ai.Invocation, runID, outputDir string,
+) (*ai.PendingSession, error) {
+	if err := f.ValidateInvocation(inv); err != nil {
+		return nil, err
+	}
+	return ai.StartSession(ctx, ai.SessionSpec{
+		RunID: runID, Program: inv.Program, Dir: inv.Workspace,
+		OutputDir: outputDir,
+		Env:       []string{"HOME=" + inv.Home, "PATH=/usr/bin:/bin"},
+	})
+}
+
+func (f fakeVendor) ReadOutput(outputDir string) (ai.Output, error) {
+	if f.readOut != nil {
+		return f.readOut(outputDir)
+	}
+	data, err := ai.ReadPrivateFile(outputDir, ai.OutFile, ai.MaxOutputBytes+1)
+	if err != nil {
+		return ai.Output{}, err
+	}
+	return ai.DecodeOneObject[ai.Output](data, ai.MaxOutputBytes, false)
+}
 
 func (f fakeVendor) DecodeHookRequest(raw []byte) (ai.HookRequest, error) {
 	if len(raw) > ai.MaxHookBytes {
@@ -365,11 +445,12 @@ func TestGateCommandsTasksAndHandIn(t *testing.T) {
 		})
 	}
 
-	realTaskID := "2920f524-360d-48a3-a75b-2c177428cd4c/task-1669"
+	realConvID := "2920f524-360d-48a3-a75b-2c177428cd4c"
+	realTaskID := realConvID + "/task-1669"
 	for name, in := range map[string]string{
 		"list":      taskJSON("list", "", "conv-1"),
 		"plain id":  taskJSON("status", "task-1", "conv-1"),
-		"scoped id": taskJSON("status", realTaskID, "conv-1"),
+		"scoped id": taskJSON("status", realTaskID, realConvID),
 	} {
 		if got, err := runGate(t, f.vendors, f.policyPath, in); err != nil ||
 			got != `{"decision":"allow"}` {
@@ -379,7 +460,7 @@ func TestGateCommandsTasksAndHandIn(t *testing.T) {
 
 	badTaskIDs := []string{
 		"/a", "a/", "a//b", "a/b/c", ".", "..", "./a", "a/..",
-		"a b", "a/b c", "a\nb", "a\x00b",
+		"a b", "a/b c", "a\nb", "a\x00b", realTaskID,
 	}
 	for _, id := range badTaskIDs {
 		in := taskJSON("status", id, "conv-1")

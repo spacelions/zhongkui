@@ -37,10 +37,12 @@ const (
 type Vendor interface {
 	Name() string
 	FindProgram() (string, error)
+	ConversationOutputRoot(home string) string
 	RenderHook(cfg HookConfig) ([]byte, error)
 	RenderHooksConfig(hookPath string) (hooksJSON, settingsJSON []byte, err error)
 	DecodeHookRequest(raw []byte) (HookRequest, error)
 	BuildHookResponse(req HookRequest, spec ResponseSpec) ([]byte, error)
+	ValidateInvocation(inv Invocation) error
 	Start(
 		ctx context.Context, inv Invocation, runID, outputDir string,
 	) (*PendingSession, error)

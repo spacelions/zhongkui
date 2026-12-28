@@ -242,7 +242,10 @@ func taskOwned(policy GatePolicy, req ai.HookRequest) bool {
 	if policy.OwnedTasks != nil {
 		return slices.Contains(policy.OwnedTasks, req.TaskID)
 	}
-	return validTaskID(req.TaskID)
+	if prefix, rest, hasSlash := strings.Cut(req.TaskID, "/"); hasSlash {
+		return prefix == req.ConversationID && validSegment(rest)
+	}
+	return validSegment(req.TaskID)
 }
 
 func readBounded(r io.Reader, limit int64) ([]byte, error) {

@@ -258,6 +258,16 @@ printf '"response":"ok","structured_output":{"form":"zk review","version":1}}\n'
 	); err == nil {
 		t.Error("Start accepted empty model")
 	}
+	wantBrain := filepath.Join(inv.Home, ".gemini", "antigravity-cli", "brain")
+	if got := client.ConversationOutputRoot(inv.Home); got != wantBrain {
+		t.Errorf("ConversationOutputRoot = %q, want %q", got, wantBrain)
+	}
+	if got := client.ConversationOutputRoot(""); got != "" {
+		t.Errorf("ConversationOutputRoot('') = %q, want empty", got)
+	}
+	if err := client.ValidateInvocation(inv); err != nil {
+		t.Errorf("client.ValidateInvocation: %v", err)
+	}
 }
 
 func TestDecodeOutputAndReadOutputErrors(t *testing.T) {

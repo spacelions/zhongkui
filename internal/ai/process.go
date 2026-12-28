@@ -52,10 +52,44 @@ func IsAlive(id ProcessIdentity) (bool, error) {
 		p.SID == id.SessionID, err
 }
 
+type stopHooks struct {
+	isAlive   func(ProcessIdentity) (bool, error)
+	checkBoot func(string) (bool, error)
+	list      func() ([]processInfo, error)
+}
+
 // Stop terminates only the verified review session, process group, and
-// identifiable descendants matching id (10s SIGTERM, then 10s SIGKILL).
+// identifiable descendants matching id (10s SIGTERM, then 10s SIGKILL). When
+// the exact wrapper identity is live, it stops directly even if the host boot
+// clock shifted; when the wrapper has exited, runs predating the current boot
+// are never signalled.
 func Stop(ctx context.Context, id ProcessIdentity) (StopResult, error) {
-	return stopWithBudgets(ctx, id, graceTimeout, killTimeout, listProcesses)
+	return stopChecked(ctx, id, graceTimeout, killTimeout, stopHooks{
+		isAlive: IsAlive, checkBoot: sameBoot, list: listProcesses,
+	})
+}
+
+func stopChecked(
+	ctx context.Context, id ProcessIdentity, grace, killWait time.Duration,
+	h stopHooks,
+) (StopResult, error) {
+	if id.PID <= 1 || id.SessionID <= 1 || id.StartTime == "" {
+		return StopResult{Stopped: true}, nil
+	}
+	alive, err := h.isAlive(id)
+	if err != nil {
+		return StopResult{}, err
+	}
+	if !alive {
+		same, err := h.checkBoot(id.StartTime)
+		if err != nil {
+			return StopResult{}, err
+		}
+		if !same {
+			return StopResult{Stopped: true}, nil
+		}
+	}
+	return stopWithBudgets(ctx, id, grace, killWait, h.list)
 }
 
 func stopWithBudgets(

@@ -31,6 +31,26 @@ func listProcesses() ([]processInfo, error) {
 	return listProcessesFrom(procRoot)
 }
 
+// sameBoot reports whether startTime carries this Linux boot's boot_id.
+func sameBoot(startTime string) (bool, error) {
+	return sameBootFrom(procRoot, startTime)
+}
+
+func sameBootFrom(procDir, startTime string) (bool, error) {
+	root, err := os.OpenRoot(procDir)
+	if err != nil {
+		return false, err
+	}
+	bootID, err := readBootID(root)
+	same := err == nil && sameBootLinux(startTime, bootID)
+	return same, errors.Join(err, root.Close())
+}
+
+func sameBootLinux(startTime, bootID string) bool {
+	prefix, ticks, ok := strings.Cut(startTime, ":")
+	return ok && prefix == bootID && ticks != ""
+}
+
 // readProcessFrom reads one process entry from procDir via os.OpenRoot.
 func readProcessFrom(procDir string, pid int) (processInfo, bool, error) {
 	if pid <= 0 {
