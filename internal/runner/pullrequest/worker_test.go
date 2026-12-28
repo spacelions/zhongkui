@@ -102,8 +102,8 @@ func makePullRequest(
 	}
 }
 
-// keptPulls is the answer that keeps pull requests in the table of the GitHub part,
-// as it writes them.
+// keptPulls is the answer that keeps pull requests in the GitHub part's
+// table, as it writes them.
 func keptPulls(t *testing.T, pullRequests ...keptPull) store.Answer {
 	t.Helper()
 	queries := make([]schema.QueryAppender, 0, len(pullRequests))

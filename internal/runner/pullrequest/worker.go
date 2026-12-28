@@ -30,9 +30,9 @@ type Worker struct {
 	diffs        *diffCache
 }
 
-// NewWorker returns a pull request decision worker reading and writing s, and
-// reading the kept pull requests through pullRequests, with isolated bare git copies
-// kept below home.
+// NewWorker returns a pull request decision worker reading and writing s,
+// reading the kept pull requests through pullRequests, with isolated bare git
+// copies kept below home.
 func NewWorker(
 	s store.Store, pullRequests github.PullRequestsQuery, home string,
 	log *slog.Logger, wake <-chan struct{},

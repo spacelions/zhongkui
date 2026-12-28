@@ -43,7 +43,7 @@ type diff struct {
 	changes []Change
 }
 
-// changesOf returns what changed in pullRequests since they were stored as stored.
+// changesOf returns what changed in pullRequests since they were stored.
 // watched is as in Look. A row without the time of its opening was written by a
 // zk that did not keep what this compares, and counts as none. A pull request
 // that GitHub no longer returns is its stored self with zk's own state, and

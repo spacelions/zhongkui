@@ -156,7 +156,8 @@ func TestReadBack(t *testing.T) {
 	}
 	issues, err = ReadIssues[answer](ctx, s, nil)
 	pullRequests, pullRequestsErr := ReadPullRequests[answer](ctx, s, nil)
-	if issues != nil || pullRequests != nil || err != nil || pullRequestsErr != nil {
+	if issues != nil || pullRequests != nil || err != nil ||
+		pullRequestsErr != nil {
 		t.Error("with none:", issues, pullRequests, err, pullRequestsErr)
 	}
 	_, err = ReadIssues[answer](ctx, s, []string{"a"})

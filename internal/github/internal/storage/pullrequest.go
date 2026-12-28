@@ -24,10 +24,19 @@ type pullRequestRow struct {
 	PullRequest string
 }
 
-// openPullRequests is the query for the stored pull requests that are open.
-func openPullRequests(db bun.IDB) *bun.SelectQuery {
-	return db.NewSelect().Model((*pullRequestRow)(nil)).Column("pull_request").
-		Where("closed = ''")
+// selected is the query for stored pull requests.
+func selected(db bun.IDB) *bun.SelectQuery {
+	return db.NewSelect().Model((*pullRequestRow)(nil)).Column("pull_request")
+}
+
+// scanned runs query and decodes the pull requests that it finds.
+func scanned(
+	ctx context.Context, query *bun.SelectQuery,
+) ([]client.PullRequest, error) {
+	var texts []string
+	err := query.Scan(ctx, &texts)
+	pullRequests, broken := decoded(texts)
+	return pullRequests, errors.Join(err, broken)
 }
 
 // Open returns, inside db, the stored open pull requests of the repositories
@@ -35,12 +44,8 @@ func openPullRequests(db bun.IDB) *bun.SelectQuery {
 func Open(
 	ctx context.Context, db bun.IDB, repositories []string,
 ) ([]client.PullRequest, error) {
-	var texts []string
-	err := openPullRequests(db).
-		Where("repository in (?)", bun.List(repositories)).
-		Scan(ctx, &texts)
-	pullRequests, broken := decoded(texts)
-	return pullRequests, errors.Join(err, broken)
+	return scanned(ctx, selected(db).Where("closed = ''").
+		Where("repository in (?)", bun.List(repositories)))
 }
 
 // One returns, inside db, the stored pull request of repository and number,
@@ -48,19 +53,12 @@ func Open(
 func One(
 	ctx context.Context, db bun.IDB, repository string, number int,
 ) (client.PullRequest, bool, error) {
-	var texts []string
-	err := db.NewSelect().Model((*pullRequestRow)(nil)).
-		Column("pull_request").
-		Where("repository = ? and number = ?", repository, number).
-		Scan(ctx, &texts)
-	if err != nil || len(texts) == 0 {
+	found, err := scanned(ctx, selected(db).
+		Where("repository = ? and number = ?", repository, number))
+	if err != nil || len(found) == 0 {
 		return client.PullRequest{}, false, err
 	}
-	pullRequests, err := decoded(texts)
-	if err != nil {
-		return client.PullRequest{}, false, err
-	}
-	return pullRequests[0], true, nil
+	return found[0], true, nil
 }
 
 // These returns, inside db, the stored pull requests, open or not, that have
@@ -77,17 +75,13 @@ func These(
 	if len(numbers) == 0 {
 		return nil, nil
 	}
-	var texts []string
-	query := db.NewSelect().Model((*pullRequestRow)(nil)).
-		Column("pull_request")
+	query := selected(db)
 	// One condition for a repository: SQLite limits how many there are.
 	for _, repository := range slices.Sorted(maps.Keys(numbers)) {
 		query = query.WhereOr("repository = ? and number in (?)",
 			repository, bun.List(numbers[repository]))
 	}
-	err := query.Scan(ctx, &texts)
-	pullRequests, broken := decoded(texts)
-	return pullRequests, errors.Join(err, broken)
+	return scanned(ctx, query)
 }
 
 // keptPullRequests are the answers that keep pull requests, each whole, as
