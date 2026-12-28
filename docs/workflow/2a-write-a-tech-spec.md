@@ -22,8 +22,8 @@ The tech spec covers:
 
 The design judgments answer five questions, in one or two lines each, with the reason:
 
-1. Refactor first? Can the change go on top of the code as it is, or does something need tidying first, including a file or function that would pass its length or complexity limit?
-2. What can be reused, should anything become shared code, and where does the code go? Name the existing functions, types and test helpers it uses, and any new dependency and why it cannot be avoided. A new directory is named here: lint fails until `.golangci.yml` registers it, and that file says what each layer is for.
+1. Refactor first? Can the change go on top of the code as it is, or does something need tidying first, including a file or function that would pass its length or complexity limit, or a package growing past eight Go files?
+2. Ownership, boundaries, and reuse: who owns each new fact, table, and outside format; which modules does this change make know things they should not know; is each reading or writing capability handed only to callers that need it; what existing functions, types, and test helpers are reused; and where does every piece go (with what it belongs to, not whichever command calls it first)? Name any new dependency and why it cannot be avoided, and any new directory, since lint fails until `.golangci.yml` registers it.
 3. Does existing behavior change, and who is affected, such as a command's options or output, the configuration, or a check's name?
 4. On an error, does it block or let through? A check must block.
 5. Which tests prove each acceptance criterion?

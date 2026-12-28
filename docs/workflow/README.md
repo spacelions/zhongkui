@@ -96,6 +96,10 @@ When an AI review found nothing wrong and a problem turns up later, whoever find
 - The first round uses the cheaper model. If the same problem is still there after a round, the next round uses the stronger model.
 - Merge conflicts are always resolved with the stronger model.
 
+### Stopping and redoing
+
+When the maintainer says that a design or implementation is fundamentally wrong and must be redone, one sentence from the maintainer anywhere is enough. Stop every agent working on that version or built on it, quote the maintainer's decision on the issue, report at once how far back the redo goes (code, tech spec, or issue), what other work it pauses or affects, and what it costs with a recommendation, and restart from that step in a fresh session with review rounds counted from 1. When most of the code is replaced, open a new pull request and close or pause the old one with a link.
+
 ## 1. The issue
 
 Start with a short check, before you draft anything: is the work needed, and can it succeed as asked? Look at the code, the permissions and what external services allow.

@@ -21,7 +21,7 @@
 11. Whatever was not verified is written down, and never counts as passed.
 12. The evidence is a test that runs the real program. What someone clicks or types through, such as a web page or an interactive terminal screen, also gets a short walk-through video for the maintainer; a command that only prints text gets none.
 13. One company's AI writes, and another company's AI reviews. When one is down, the other does not step in, unless the maintainer says so.
-14. The part that judges sees only what it is handed. It never goes online or opens files itself, so the same input always gets the same verdict.
+14. The part that judges sees only what it is handed. It never goes online, reads the database, or opens files itself, so the same input always gets the same verdict.
 15. What `zk` can only suspect, it points out to the maintainer; it never fails a check over it.
 16. Every check runs in Nix, the same on the maintainer's machine and in CI.
 
@@ -42,8 +42,9 @@
     - A new call to an outside service: `CreateCheckRun` in `internal/github/checkrun.go`, its unit test and `e2e/testdata/verdict_*.txtar`.
     - Reading another tool's output: golangci-lint's results, `internal/lang/golang/golangcilint.go`, `internal/report/finding.go` and `e2e/testdata/lint_*.txtar`.
 24. No openings in product code just for tests. When a test needs a stand-in, use a fake program or a fake server. Normal tests never call a real AI.
+25. Code sits with what it belongs to, not with whichever command happens to call it first. Keep each outside system's formats, answers, and own tables behind its one front door, and hand out only the narrow reading or writing piece each caller needs. Before writing or reviewing a change, ask which modules it makes know things they should not know, and consider splitting a package once it grows past eight Go files.
 
 ## Reviews, and other repositories
 
-25. Let the small things go, then scan. Only four things stop a change: it breaks, it leaks a secret or loses data, it is not what was asked, or it went off track, with something unrelated, built twice or in the wrong place. Everything else goes on the list, and after each milestone an AI that took no part reads the whole project.
-26. In someone else's repository, what it enforces comes first, then the maintainer's own ideas, then its habits, then `zk`'s defaults.
+26. Let the small things go, then scan. Only four things stop a change: it breaks, it leaks a secret or loses data, it is not what was asked, or it went off track, with something unrelated, built twice, in the wrong place, or letting a module know or hold capabilities it should not. Code that later work will copy stays strict from the start. Everything else goes on the list, and after each milestone an AI that took no part reads the whole project.
+27. In someone else's repository, what it enforces comes first, then the maintainer's own ideas, then its habits, then `zk`'s defaults.
