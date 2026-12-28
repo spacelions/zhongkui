@@ -2,7 +2,6 @@ package github
 
 import (
 	"context"
-	"errors"
 
 	"github.com/uptrace/bun"
 
@@ -11,30 +10,20 @@ import (
 	"github.com/spacelions/zhongkui/internal/store"
 )
 
-// errZeroQuery is the error of a PullRequestsQuery not made by its New.
-var errZeroQuery = errors.New(
-	"github: a PullRequestsQuery that NewPullRequestsQuery did not make",
-)
-
 // PullRequestsQuery reads the kept pull requests and main metadata, in zk's
 // words, inside a read of the store; the review runner and the dashboard
 // get one.
-type PullRequestsQuery struct {
-	made bool
-}
+type PullRequestsQuery struct{}
 
 // NewPullRequestsQuery returns a PullRequestsQuery.
 func NewPullRequestsQuery() PullRequestsQuery {
-	return PullRequestsQuery{made: true}
+	return PullRequestsQuery{}
 }
 
 // Open returns, inside db, the kept open pull requests of repositories.
-func (q PullRequestsQuery) Open(
+func (PullRequestsQuery) Open(
 	ctx context.Context, db bun.IDB, repositories []string,
 ) ([]PullRequest, error) {
-	if !q.made {
-		return nil, errZeroQuery
-	}
 	kept, err := storage.Open(ctx, db, repositories)
 	pullRequests := make([]PullRequest, 0, len(kept))
 	for _, p := range kept {
@@ -45,12 +34,9 @@ func (q PullRequestsQuery) Open(
 
 // One returns, inside db, the kept pull request of repository and number,
 // open or not, and whether one is kept.
-func (q PullRequestsQuery) One(
+func (PullRequestsQuery) One(
 	ctx context.Context, db bun.IDB, repository string, number int,
 ) (PullRequest, bool, error) {
-	if !q.made {
-		return PullRequest{}, false, errZeroQuery
-	}
 	kept, ok, err := storage.One(ctx, db, repository, number)
 	if !ok || err != nil {
 		return PullRequest{}, ok, err
@@ -60,12 +46,9 @@ func (q PullRequestsQuery) One(
 
 // Main returns what the record of the last look at GitHub keeps of
 // repository's main branch, and whether it keeps anything.
-func (q PullRequestsQuery) Main(
+func (PullRequestsQuery) Main(
 	look store.Look, repository string,
 ) (Main, bool, error) {
-	if !q.made {
-		return Main{}, false, errZeroQuery
-	}
 	kept, ok, err := storage.Main(look, repository)
 	if !ok || err != nil {
 		return Main{}, ok, err
