@@ -2,7 +2,7 @@
 
 ## What it is for
 
-1. For every pull request, its own or someone else's, `zk` answers two questions: does it work, and did it stay on track (nothing unrelated, nothing built twice, nothing in the wrong place)? Never a free-form "take a look at this" opinion.
+1. For every pull request, its own or someone else's, `zk` answers two questions: does it work, and does it stay within what was asked and keep module ownership and boundaries intact? Never a free-form "take a look at this" opinion.
 2. First it is for one person working alone in a company's project, then for that person reviewing other people's pull requests. Other teams come later. Today it checks only itself, a command-line program in Go.
 3. Its background service runs only on the maintainer's own machine: it listens to Linear and GitHub, remembers what it heard and what it did in a local store, and wakes AI only when judgment is needed. It does not deploy, act as a hosted service, or decide what is worth doing, and it never starts work on an issue the maintainer did not ask for. No agent starts, stops or replaces it without the maintainer's yes: to try `zk dashboard`, put the fake `launchctl` of the end-to-end tests first on `PATH`, and set `HOME` to a temporary folder, so that neither the real agent file nor the real database is touched.
 
@@ -21,7 +21,7 @@
 11. Whatever was not verified is written down, and never counts as passed.
 12. The evidence is a test that runs the real program. What someone clicks or types through, such as a web page or an interactive terminal screen, also gets a short walk-through video for the maintainer; a command that only prints text gets none.
 13. One company's AI writes, and another company's AI reviews. When one is down, the other does not step in, unless the maintainer says so.
-14. The part that judges sees only what it is handed. It never goes online or opens files itself, so the same input always gets the same verdict.
+14. The part that judges sees only what it is handed. It never goes online, reads the database, or opens files itself, so the same input always gets the same verdict.
 15. What `zk` can only suspect, it points out to the maintainer; it never fails a check over it.
 16. Every check runs in Nix, the same on the maintainer's machine and in CI.
 
@@ -42,8 +42,9 @@
     - A new call to an outside service: `CreateCheckRun` in `internal/github/checkrun.go`, its unit test and `e2e/testdata/verdict_*.txtar`.
     - Reading another tool's output: golangci-lint's results, `internal/lang/golang/golangcilint.go`, `internal/report/finding.go` and `e2e/testdata/lint_*.txtar`.
 24. No openings in product code just for tests. When a test needs a stand-in, use a fake program or a fake server. Normal tests never call a real AI.
+25. Code sits with what it belongs to, not with whichever command happens to call it first. Keep each outside system's formats, answers, and own tables behind its one front door (existing tables move when their own issue puts that system behind one), and hand out only the narrow reading or writing piece each caller needs. Before writing or reviewing a change, ask which modules it makes know things they should not know, and consider splitting a package once it grows past eight Go files.
 
 ## Reviews, and other repositories
 
-25. Let the small things go, then scan. Only four things stop a change: it breaks, it leaks a secret or loses data, it is not what was asked, or it went off track, with something unrelated, built twice or in the wrong place. Everything else goes on the list, and after each milestone an AI that took no part reads the whole project.
-26. In someone else's repository, what it enforces comes first, then the maintainer's own ideas, then its habits, then `zk`'s defaults.
+26. Only four things stop a change: it breaks, it leaks a secret or loses data, it does not match what was asked (including unrelated changes), or it breaks module ownership and boundaries (putting code with its first caller instead of what it belongs to, exposing an outside system's format or tables past its front door, or handing a module a capability it does not need). Code that later work will copy stays strict from the start.
+27. In someone else's repository, what it enforces comes first, then the maintainer's own ideas, then its habits, then `zk`'s defaults.

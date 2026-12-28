@@ -96,6 +96,10 @@ When an AI review found nothing wrong and a problem turns up later, whoever find
 - The first round uses the cheaper model. If the same problem is still there after a round, the next round uses the stronger model.
 - Merge conflicts are always resolved with the stronger model.
 
+### Stopping and redoing
+
+When the maintainer says that a design or implementation is fundamentally wrong and must be redone, one sentence from the maintainer anywhere is enough. Stop every agent working on that version or built on it, quote the maintainer's decision on the issue, and report at once how far back the redo goes (code, tech spec, or issue), what other work it pauses or affects, and what it costs with a recommendation. When most of an existing pull request's code will be replaced, close it with a link so step 3 starts a fresh coding session on a new pull request (with review rounds counted from 1). Restart from that step in a fresh session: redoing code stays in Code In Progress; redoing the tech spec releases the issue to Todo with the "May be stale" mark, where the maintainer's sentence counts as the word to go on and the next pick starts a fresh tech spec review counted from 1; redoing the issue moves it back to Spec In Progress with the "Latest" line marked as a draft again and any existing tech spec marked "May be stale", requiring a fresh issue review counted from 1 and a new approval before it is picked again.
+
 ## 1. The issue
 
 Start with a short check, before you draft anything: is the work needed, and can it succeed as asked? Look at the code, the permissions and what external services allow.
@@ -161,7 +165,7 @@ Take the time of the latest pick from Linear's status history, which records whe
 - When the maintainer comments on an issue in Design Awaiting Approval instead of approving it, handle the comments and move the issue back to Design In Progress. The writer brings the tech spec up to date, one new round reviews the change, numbered on from the earlier ones, and the writer brings the page up to date before the issue goes back to Design Awaiting Approval.
 - When the maintainer changes the acceptance criteria, the issue stays in this step, and the tech spec follows the change.
 - To drop the work, the maintainer moves the issue to Canceled.
-- When the issue is released, in the Design stage or the Code stage alike, it goes back to Todo, and the tech spec section is marked "May be stale". Do not pick it again until the maintainer says to go on; when the maintainer has already asked for a tech spec (step 5, "Going back"), that is the answer. When an agent gave the issue up, say why in a comment on the issue. The next pick reviews the tech spec again: the writer brings it up to date and removes the mark, and one new round reviews it, numbered on from the earlier ones.
+- When the issue is released, in the Design stage or the Code stage alike, it goes back to Todo, and the tech spec section is marked "May be stale". Do not pick it again until the maintainer says to go on; when the maintainer has already asked for a tech spec (step 5, "Going back") or ordered a redo ("Stopping and redoing"), that is the answer. When an agent gave the issue up, say why in a comment on the issue. The next pick reviews the tech spec again: the writer brings it up to date and removes the mark, and one new round reviews it, numbered on from the earlier ones (or counted from 1 when redoing a rejected design, under "Stopping and redoing").
 
 ## 3. The code
 
