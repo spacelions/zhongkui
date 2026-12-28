@@ -105,7 +105,7 @@ func TestStartAndStop(t *testing.T) {
 	}
 	checkAgent(t, file, []string{
 		label, zk, "dashboard", "run", home,
-		firstOnPath() + ":" + systemPath, log,
+		path(), log,
 	})
 	if err := Stop(t.Context(), home); err != nil {
 		t.Fatal(err)
@@ -121,11 +121,6 @@ func TestStartAndStop(t *testing.T) {
 	if len(got) < 4 || !slices.Equal(slices.Compact(got), want) {
 		t.Error("launchctl got", got)
 	}
-}
-
-// firstOnPath returns the folder that TestMain put first on PATH.
-func firstOnPath() string {
-	return filepath.SplitList(os.Getenv("PATH"))[0]
 }
 
 // checkAgent checks that file is XML whose strings are want, and that it keeps
@@ -153,27 +148,57 @@ func checkAgent(t *testing.T, file string, want []string) {
 	}
 }
 
-// TestPath checks that gh's folder comes first, and that without a gh, or with
-// one that is found beside the current folder, PATH is the system's alone:
-// an empty entry would mean the current folder.
+// TestPath checks that gh, agy, nix and git folders are discovered in order,
+// deduplicated, skip system folders, and ignore missing or relative entries.
 func TestPath(t *testing.T) {
-	dir := t.TempDir()
-	testutil.FakeProgram(t, "gh", "#!/bin/sh\n")
-	with := path()
-	if want := firstOnPath() + ":" + systemPath; with != want {
-		t.Errorf("path() = %q, want %q", with, want)
+	ghDir := t.TempDir()
+	agyDir := t.TempDir()
+	nixDir := t.TempDir()
+	gitDir := t.TempDir()
+	for name, dir := range map[string]string{
+		"gh": ghDir, "agy": agyDir, "nix": nixDir, "git": gitDir,
+	} {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte("#!/bin/sh\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
 	}
-	t.Setenv("PATH", dir)
+	t.Setenv("PATH", strings.Join([]string{
+		ghDir, agyDir, nixDir, gitDir, systemPath,
+	}, string(os.PathListSeparator)))
+	want := strings.Join(
+		[]string{ghDir, agyDir, nixDir, gitDir, systemPath}, ":",
+	)
+	if got := path(); got != want {
+		t.Errorf("all tools path() = %q, want %q", got, want)
+	}
+
+	// Shared folder is deduplicated and system folder is not repeated.
+	shared := t.TempDir()
+	for _, name := range []string{"gh", "agy"} {
+		p := filepath.Join(shared, name)
+		if err := os.WriteFile(p, []byte("#!/bin/sh\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", shared+":"+systemPath)
+	if got, want := path(), shared+":"+systemPath; got != want {
+		t.Errorf("dedup path() = %q, want %q", got, want)
+	}
+
+	// Empty PATH or relative "." directory yields systemPath alone.
+	empty := t.TempDir()
+	t.Setenv("PATH", empty)
 	if got := path(); got != systemPath {
-		t.Errorf("without gh: %q", got)
+		t.Errorf("without tools: %q", got)
 	}
-	t.Chdir(dir)
+	t.Chdir(empty)
 	if err := os.WriteFile("gh", []byte("#!/bin/sh\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", ".")
 	if got := path(); got != systemPath {
-		t.Errorf("with gh in the current folder: %q", got)
+		t.Errorf("with gh in current folder: %q", got)
 	}
 }
 

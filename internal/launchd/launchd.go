@@ -4,9 +4,10 @@
 // nothing about when to.
 //
 // The agent runs zk dashboard run with HOME and a PATH of the system's folders
-// after gh's, since launchd passes on nothing from the shell. Both are written
-// down when the agent is started, so after gh or zk moves it has to be stopped
-// and started again.
+// after the folders of installed tools (gh, agy, nix, git), since launchd
+// passes on nothing from the shell. Both are written down when the agent is
+// started, so after one of those tools or zk moves it has to be stopped and
+// started again.
 package launchd
 
 import (
@@ -19,6 +20,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"text/template"
@@ -40,6 +42,10 @@ const (
 
 // systemPath is where macOS's own programs are.
 const systemPath = "/usr/bin:/bin:/usr/sbin:/sbin"
+
+// serviceTools are the installed tools whose folders the launchd job needs on
+// PATH when present.
+var serviceTools = [...]string{"gh", "agy", "nix", "git"}
 
 // Agent is the service that launchd is to run.
 type Agent struct {
@@ -68,14 +74,24 @@ func escaped(text string) (string, error) {
 	return b.String(), err
 }
 
-// path returns the service's PATH: the folder of the gh that is found now,
-// when one is, and the system's.
+// path returns the service's PATH: the deduplicated folders of installed gh,
+// agy, nix and git executables (when found at absolute paths outside
+// systemPath), followed by the system folders.
 func path() string {
-	gh, err := exec.LookPath("gh")
-	if err != nil {
-		return systemPath
+	system := strings.Split(systemPath, ":")
+	var dirs []string
+	for _, tool := range serviceTools {
+		found, err := exec.LookPath(tool)
+		if err != nil || !filepath.IsAbs(found) {
+			continue
+		}
+		dir := filepath.Dir(found)
+		if slices.Contains(dirs, dir) || slices.Contains(system, dir) {
+			continue
+		}
+		dirs = append(dirs, dir)
 	}
-	return filepath.Dir(gh) + ":" + systemPath
+	return strings.Join(append(dirs, system...), ":")
 }
 
 // ownerOnly makes the file at path readable by its owner only, making an empty
