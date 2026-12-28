@@ -64,8 +64,7 @@ func TestProjectsQuery(t *testing.T) {
 }
 
 // TestProjectsQueryWithoutKey checks that the key function's error is
-// returned as it is and nothing is sent, and that a ProjectsQuery not made
-// with NewProjectsQuery returns an error instead of panicking.
+// returned as it is and nothing is sent.
 func TestProjectsQueryWithoutKey(t *testing.T) {
 	api := testutil.NewFakeAPI(200, "{}")
 	server := httptest.NewServer(api)
@@ -80,12 +79,5 @@ func TestProjectsQueryWithoutKey(t *testing.T) {
 	}
 	if requests := api.Take(); len(requests) != 0 {
 		t.Errorf("requests without a key: %v", requests)
-	}
-	const want = "the Linear projects query was not made with NewProjectsQuery"
-	_, allErr = ProjectsQuery{}.All(t.Context())
-	_, linkingErr = ProjectsQuery{}.Linking(t.Context(), "o/r")
-	if allErr == nil || allErr.Error() != want ||
-		linkingErr == nil || linkingErr.Error() != want {
-		t.Errorf("zero ProjectsQuery: %v, %v", allErr, linkingErr)
 	}
 }

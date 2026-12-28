@@ -33,7 +33,7 @@ func TestBuildFactsAllStates(t *testing.T) {
 	] {
 		head := strings.Repeat("b", 40)
 		pullRequest := github.PullRequest{
-			Number: 1, State: "OPEN", Title: "feat[SPA-10]: ok",
+			Number: 1, State: github.PullRequestOpen, Title: "feat[SPA-10]: ok",
 			Head: head, CreatedAt: t0, Origin: github.OriginSame,
 			Repository: "o/r",
 			Reviews: []github.Review{
@@ -186,7 +186,7 @@ func TestBuildFactsSettingsRulesAndIssues(t *testing.T) {
 			},
 			Found: true,
 			PullRequest: github.PullRequest{
-				Number: 1, State: "OPEN", Origin: github.OriginSame,
+				Number: 1, State: github.PullRequestOpen, Origin: github.OriginSame,
 				Repository: "o/r",
 			},
 		}

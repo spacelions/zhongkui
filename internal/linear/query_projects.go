@@ -1,9 +1,6 @@
 package linear
 
-import (
-	"context"
-	"errors"
-)
+import "context"
 
 // ProjectsQuery asks Linear which projects there are, and which of them the
 // issues are in that link a repository's pull requests; zk dashboard add gets
@@ -21,7 +18,7 @@ func NewProjectsQuery(baseURL string, key Key) ProjectsQuery {
 
 // All returns all projects.
 func (q ProjectsQuery) All(ctx context.Context) ([]Project, error) {
-	key, err := q.getKey(ctx)
+	key, err := q.key(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -33,19 +30,9 @@ func (q ProjectsQuery) All(ctx context.Context) ([]Project, error) {
 func (q ProjectsQuery) Linking(
 	ctx context.Context, repository string,
 ) (map[string]Project, error) {
-	key, err := q.getKey(ctx)
+	key, err := q.key(ctx)
 	if err != nil {
 		return nil, err
 	}
 	return q.client.LinkingIssues(ctx, key, repository)
-}
-
-// getKey returns the key, with the error of key as it is.
-func (q ProjectsQuery) getKey(ctx context.Context) (string, error) {
-	if q.key == nil {
-		return "", errors.New(
-			"the Linear projects query was not made with NewProjectsQuery",
-		)
-	}
-	return q.key(ctx)
 }
