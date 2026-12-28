@@ -741,6 +741,8 @@ linters:
               desc: dashboard never launches sandboxed processes
             - pkg: "github.com/spacelions/zhongkui/internal/runner/"
               desc: dashboard uses only the generic runner root, not runner subpackages
+            - pkg: "github.com/spacelions/zhongkui/internal/keychain"
+              desc: the Linear part's pieces fetch the key, handed a function by cmd/zk
         daemon-alone:
           list-mode: lax
           files: ["${base-path}/internal/daemon/**"]
@@ -783,14 +785,15 @@ linters:
               desc: daemon stays a thin service shell; work belongs in runner or judging
             - pkg: "github.com/spacelions/zhongkui/internal/lang"
               desc: daemon stays a thin service shell; work belongs in runner or judging
-        daemon-root-no-keychain:
+        # Outside tests, only cmd/zk and auth, which keeps and checks keys, use
+        # the keychain. The Linear part's pieces in the daemon and in zk
+        # dashboard get the kept key through a function that cmd/zk hands them.
+        daemon-no-keychain:
           list-mode: lax
-          files:
-            - "${base-path}/internal/daemon/**"
-            - "!${base-path}/internal/daemon/poll/**"
+          files: ["${base-path}/internal/daemon/**"]
           deny:
             - pkg: "github.com/spacelions/zhongkui/internal/keychain"
-              desc: only daemon/poll reads the Linear keychain key
+              desc: the Linear part's pieces fetch the key, handed a function by cmd/zk
         daemon-poll-stays-sync-only:
           list-mode: lax
           files: ["${base-path}/internal/daemon/poll/**"]
