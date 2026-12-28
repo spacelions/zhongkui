@@ -129,8 +129,13 @@ func TestPullRequestsQuery(t *testing.T) {
 	}
 	query := NewPullRequestsQuery()
 	err = s.Read(ctx, func(ctx context.Context, db bun.IDB) error {
-		open, err := query.Open(ctx, db, []string{"o/r"})
-		one, found, oneErr := query.One(ctx, db, "o/r", 7)
+		openBranches, oneBranches := MainBranches{}, MainBranches{}
+		open, err := query.OpenWithMainBranches(openBranches)(
+			ctx, db, []string{"o/r"},
+		)
+		one, found, oneErr := query.OneWithMainBranch(oneBranches)(
+			ctx, db, "o/r", 7,
+		)
 		if err = errors.Join(err, oneErr); err != nil || !found ||
 			len(open) != 1 {
 			t.Fatal(open, found, err)
@@ -139,6 +144,12 @@ func TestPullRequestsQuery(t *testing.T) {
 		if !reflect.DeepEqual(open[0], wantPullRequest()) ||
 			!reflect.DeepEqual(one, open[0]) {
 			t.Errorf("got\n%+v\nwant\n%+v", open[0], wantPullRequest())
+		}
+		branch := openBranches.Of("O/R")
+		filled(t, "MainBranch", reflect.ValueOf(branch))
+		if !reflect.DeepEqual(branch, wantMainBranch) ||
+			!reflect.DeepEqual(oneBranches, openBranches) {
+			t.Errorf("main branches: %+v, %+v", openBranches, oneBranches)
 		}
 		return nil
 	})
@@ -172,8 +183,12 @@ func TestBrokenMainBranches(t *testing.T) {
 	}
 	query := NewPullRequestsQuery()
 	err = s.Read(ctx, func(ctx context.Context, db bun.IDB) error {
-		_, openErr := query.Open(ctx, db, []string{"o/r"})
-		_, _, oneErr := query.One(ctx, db, "o/r", 7)
+		_, openErr := query.OpenWithMainBranches(MainBranches{})(
+			ctx, db, []string{"o/r"},
+		)
+		_, _, oneErr := query.OneWithMainBranch(MainBranches{})(
+			ctx, db, "o/r", 7,
+		)
 		if openErr == nil || oneErr == nil {
 			t.Error("no error:", openErr, oneErr)
 		}
@@ -182,6 +197,13 @@ func TestBrokenMainBranches(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+}
+
+// wantMainBranch is the stored main branch of o/r in zk's words.
+var wantMainBranch = MainBranch{
+	SHA: "main", Settings: SettingsPresent, SettingsText: "text",
+	Rules:          RulesKnown,
+	RequiredChecks: []RequiredCheck{{Name: "Tests", AppID: 15}},
 }
 
 // wantPullRequest is the stored pull request in zk's words.
@@ -207,11 +229,6 @@ func wantPullRequest() PullRequest {
 				URL: "https://i", CreatedAt: day(5),
 			}},
 		}},
-		MainBranch: MainBranch{
-			SHA: "main", Settings: SettingsPresent, SettingsText: "text",
-			Rules:          RulesKnown,
-			RequiredChecks: []RequiredCheck{{Name: "Tests", AppID: 15}},
-		},
 		Commits: []Commit{{
 			SHA: "head", URL: "https://h", Headline: "Headline",
 			CommittedAt: day(6), AuthorLogin: "ann", AuthorName: "Ann",

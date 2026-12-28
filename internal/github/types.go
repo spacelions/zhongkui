@@ -56,9 +56,6 @@ type PullRequest struct {
 	Reviews  []Review
 	// Commits holds the latest commit, with its checks.
 	Commits []Commit
-	// MainBranch is what the last poll kept of its repository's main branch,
-	// zero when it kept nothing.
-	MainBranch MainBranch
 }
 
 // Key returns the name that zk knows the pull request by, owner/name#number in
@@ -143,6 +140,16 @@ type Check struct {
 	// URL is the check run's page or the status's target.
 	URL        string
 	DatabaseID int64
+}
+
+// MainBranches is what zk knows of each followed repository's main branch,
+// by lower-case owner/name.
+type MainBranches map[string]MainBranch
+
+// Of returns what m knows of repository's main branch, whatever its case,
+// zero when nothing.
+func (m MainBranches) Of(repository string) MainBranch {
+	return m[strings.ToLower(repository)]
 }
 
 // MainBranch is what zk knows of a followed repository's main branch.

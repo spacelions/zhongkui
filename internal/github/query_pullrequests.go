@@ -9,6 +9,7 @@ import (
 
 	"github.com/spacelions/zhongkui/internal/github/internal/client"
 	"github.com/spacelions/zhongkui/internal/github/internal/storage"
+	"github.com/spacelions/zhongkui/internal/store"
 )
 
 // PullRequestsQuery reads the kept pull requests and main metadata, in zk's
@@ -26,28 +27,52 @@ func (PullRequestsQuery) Open(
 	ctx context.Context, db bun.IDB, repositories []string,
 ) ([]PullRequest, error) {
 	kept, err := storage.Open(ctx, db, repositories)
-	branches, branchesErr := storage.MainBranches(ctx, db)
 	pullRequests := make([]PullRequest, 0, len(kept))
 	for _, p := range kept {
-		pullRequests = append(pullRequests, translated(p, branches))
+		pullRequests = append(pullRequests, translated(p))
 	}
-	return pullRequests, errors.Join(err, branchesErr)
+	return pullRequests, err
 }
 
-// One returns, inside db, the kept pull request of repository and number,
-// open or not, and whether one is kept.
-func (PullRequestsQuery) One(
-	ctx context.Context, db bun.IDB, repository string, number int,
-) (PullRequest, bool, error) {
-	kept, ok, err := storage.One(ctx, db, repository, number)
-	if !ok || err != nil {
-		return PullRequest{}, ok, err
+// OpenWithMainBranches returns the read of the kept open pull requests of
+// the repositories that the store hands it, which also puts what was kept of
+// each repository's main branch into branches, in the same read.
+func (q PullRequestsQuery) OpenWithMainBranches(
+	branches MainBranches,
+) store.OpenPullRequests[PullRequest] {
+	return func(
+		ctx context.Context, db bun.IDB, repositories []string,
+	) ([]PullRequest, error) {
+		pullRequests, err := q.Open(ctx, db, repositories)
+		return pullRequests, errors.Join(err, branches.read(ctx, db))
 	}
-	branches, err := storage.MainBranches(ctx, db)
-	if err != nil {
-		return PullRequest{}, false, err
+}
+
+// OneWithMainBranch returns the read of the kept pull request of a
+// repository and number, open or not, which also puts what was kept of its
+// repository's main branch into branches, in the same read.
+func (PullRequestsQuery) OneWithMainBranch(
+	branches MainBranches,
+) store.OnePullRequest[PullRequest] {
+	return func(
+		ctx context.Context, db bun.IDB, repository string, number int,
+	) (PullRequest, bool, error) {
+		kept, ok, err := storage.One(ctx, db, repository, number)
+		if !ok || err != nil {
+			return PullRequest{}, ok, err
+		}
+		return translated(kept), true, branches.read(ctx, db)
 	}
-	return translated(kept, branches), true, nil
+}
+
+// read puts, inside db, what was kept of each repository's main branch into
+// m.
+func (m MainBranches) read(ctx context.Context, db bun.IDB) error {
+	kept, err := storage.MainBranches(ctx, db)
+	for repository, branch := range kept {
+		m[strings.ToLower(repository)] = translatedMainBranch(branch)
+	}
+	return err
 }
 
 // translatedMainBranch returns kept in zk's words.
@@ -63,11 +88,8 @@ func translatedMainBranch(kept client.RepositoryMain) MainBranch {
 	return branch
 }
 
-// translated returns p in zk's words, with what branches keeps of its
-// repository's main branch.
-func translated(
-	p client.PullRequest, branches map[string]client.RepositoryMain,
-) PullRequest {
+// translated returns p in zk's words.
+func translated(p client.PullRequest) PullRequest {
 	out := PullRequest{
 		Repository: p.Repository.NameWithOwner, Number: p.Number,
 		Title: p.Title, URL: p.URL, Body: p.Body, State: p.State,
@@ -75,9 +97,6 @@ func translated(
 		Additions: p.Additions, Deletions: p.Deletions,
 		ChangedFiles: p.ChangedFiles, CreatedAt: p.CreatedAt,
 		UpdatedAt: p.UpdatedAt, CutShort: p.TruncatedLists(),
-		MainBranch: translatedMainBranch(
-			branches[strings.ToLower(p.Repository.NameWithOwner)],
-		),
 	}
 	switch {
 	case p.IsCrossRepository == nil:

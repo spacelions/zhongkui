@@ -22,13 +22,13 @@ func TestBuildFactsAllStates(t *testing.T) {
 	t0 := time.Date(2026, 12, 27, 10, 0, 0, 0, time.UTC)
 	followed := []store.Followed{{Repository: "o/r", Project: "p1", Name: "one"}}
 	// Main metadata as the GitHub part hands it over.
-	good := github.MainBranch{
+	good := github.MainBranches{"o/r": {
 		SHA:            strings.Repeat("a", 40),
 		Settings:       github.SettingsPresent,
 		SettingsText:   "[roles.acceptance]\nvendor = \"gemini\"\nmodel = \"m\"\n",
 		Rules:          github.RulesKnown,
 		RequiredChecks: []github.RequiredCheck{{Name: "Lint", AppID: 15}},
-	}
+	}}
 	baseSnap := func() store.PullRequestSnapshot[
 		linear.Issue, github.PullRequest,
 	] {
@@ -36,7 +36,7 @@ func TestBuildFactsAllStates(t *testing.T) {
 		pullRequest := github.PullRequest{
 			Number: 1, State: "OPEN", Title: "feat[SPA-10]: ok",
 			Head: head, CreatedAt: t0, Origin: github.OriginSame,
-			Repository: "o/r", MainBranch: good,
+			Repository: "o/r",
 			Reviews: []github.Review{
 				{
 					ID: "r1", State: "COMMENTED", Body: "ok",
@@ -99,7 +99,7 @@ func TestBuildFactsAllStates(t *testing.T) {
 		},
 	}
 	facts := buildFacts(
-		baseSnap(), "o/r", 1, storedRuns, assemblepullrequest.DiffFact{},
+		good, baseSnap(), "o/r", 1, storedRuns, assemblepullrequest.DiffFact{},
 	)
 	if !facts.Followed || !facts.GitHubPoll.Current ||
 		!facts.LinearPoll.Current || facts.Fork.Presence != assemble.Known ||
@@ -118,7 +118,7 @@ func TestBuildFactsAllStates(t *testing.T) {
 	restarted := baseSnap()
 	restarted.State.Service.Started = t0.Add(time.Minute)
 	facts = buildFacts(
-		restarted, "o/r", 1, nil, assemblepullrequest.DiffFact{},
+		good, restarted, "o/r", 1, nil, assemblepullrequest.DiffFact{},
 	)
 	if facts.GitHubPoll.Current || facts.LinearPoll.Current {
 		t.Fatalf("stale service polls treated as current: %+v", facts)
@@ -128,7 +128,7 @@ func TestBuildFactsAllStates(t *testing.T) {
 	miss := baseSnap()
 	miss.Found = false
 	miss.PullRequest = github.PullRequest{}
-	facts = buildFacts(miss, "o/r", 2, nil, assemblepullrequest.DiffFact{})
+	facts = buildFacts(good, miss, "o/r", 2, nil, assemblepullrequest.DiffFact{})
 	if !facts.Removed || facts.Repository != "o/r" {
 		t.Fatalf("missing pull request = %+v", facts)
 	}
@@ -136,18 +136,16 @@ func TestBuildFactsAllStates(t *testing.T) {
 	legacy := baseSnap()
 	legacy.PullRequest.Origin = github.OriginUnknown
 	legacy.PullRequest.Commits = nil
-	legacy.PullRequest.MainBranch = github.MainBranch{}
 	facts = buildFacts(
-		legacy, "o/r", 1, nil, assemblepullrequest.DiffFact{},
+		github.MainBranches{}, legacy, "o/r", 1, nil, assemblepullrequest.DiffFact{},
 	)
 	if !assemblepullrequest.IsLegacy(facts) || facts.CheckAttempts != nil {
 		t.Fatalf("legacy = %+v", facts)
 	}
 
-	noSHA := baseSnap()
-	noSHA.PullRequest.MainBranch.SHA = ""
 	facts = buildFacts(
-		noSHA, "o/r", 1, nil, assemblepullrequest.DiffFact{},
+		github.MainBranches{"o/r": {}}, baseSnap(), "o/r", 1, nil,
+		assemblepullrequest.DiffFact{},
 	)
 	if facts.MainSHA != "" {
 		t.Fatalf("empty main = %+v", facts)
@@ -157,7 +155,7 @@ func TestBuildFactsAllStates(t *testing.T) {
 	commits := staleCommit.PullRequest.Commits
 	commits[len(commits)-1].SHA = strings.Repeat("c", 40)
 	facts = buildFacts(
-		staleCommit, "o/r", 1, nil, assemblepullrequest.DiffFact{},
+		good, staleCommit, "o/r", 1, nil, assemblepullrequest.DiffFact{},
 	)
 	if facts.CheckAttempts != nil {
 		t.Fatalf("stale commit checks = %+v", facts.CheckAttempts)
@@ -204,11 +202,11 @@ func TestBuildFactsSettingsRulesAndIssues(t *testing.T) {
 				Repository: "o/r",
 			},
 		}
-		snap.PullRequest.MainBranch = github.MainBranch{
+		branches := github.MainBranches{"o/r": {
 			SHA: sha, Settings: tc.settings, Rules: tc.rules,
-		}
+		}}
 		facts := buildFacts(
-			snap, "o/r", 1, nil, assemblepullrequest.DiffFact{},
+			branches, snap, "o/r", 1, nil, assemblepullrequest.DiffFact{},
 		)
 		if facts.Settings.Presence != tc.wantSet ||
 			facts.Rules != tc.wantRule || facts.RulesTruncated != tc.wantCut {
