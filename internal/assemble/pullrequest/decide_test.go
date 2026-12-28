@@ -202,7 +202,7 @@ func TestDecideWorkflowEndToEnd(t *testing.T) {
 	}
 
 	merged := f
-	merged.State = "MERGED"
+	merged.State = github.PullRequestMerged
 	merged.Runs = []ReviewRun{{
 		ID: "live-1", Role: StepReview, Round: 1, Input: dec.Input,
 		State: ReviewRunning, Started: now,

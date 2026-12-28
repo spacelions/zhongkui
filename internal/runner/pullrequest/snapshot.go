@@ -37,7 +37,7 @@ func buildFacts(
 	facts := assemblepullrequest.Facts{
 		Repository: name, Number: number,
 		Followed:   followsRepository(snap.State.Following, name),
-		Removed:    !snap.Found || p.State == "GONE",
+		Removed:    !snap.Found || p.State == github.PullRequestGone,
 		GitHubPoll: pollHealth(snap.State.GitHub, snap.State.Following, started),
 		LinearPoll: pollHealth(snap.State.Linear, snap.State.Following, started),
 		Diff:       diff,

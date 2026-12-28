@@ -37,8 +37,9 @@ type PullRequest struct {
 	Title      string
 	URL        string
 	Body       string
-	// State is OPEN, MERGED, CLOSED, or GONE once GitHub no longer returns it.
-	State string
+	// State is whether it is open, merged or closed, or gone once GitHub no
+	// longer returns it; "" for a state zk does not know.
+	State PullRequestState
 	Draft bool
 	// Author is the login, "" for a deleted account; Head the latest commit.
 	Author       string
@@ -67,6 +68,19 @@ type PullRequest struct {
 func (p PullRequest) Key() string {
 	return strings.ToLower(p.Repository) + "#" + strconv.Itoa(p.Number)
 }
+
+// PullRequestState is whether a pull request is open, merged, closed or
+// gone.
+type PullRequestState string
+
+// The states of a pull request.
+const (
+	PullRequestOpen   PullRequestState = "OPEN"
+	PullRequestMerged PullRequestState = "MERGED"
+	PullRequestClosed PullRequestState = "CLOSED"
+	// PullRequestGone is one that GitHub no longer returns.
+	PullRequestGone PullRequestState = "GONE"
+)
 
 // Origin is whether a pull request comes from another repository.
 type Origin string
@@ -218,12 +232,12 @@ const (
 
 // CheckResult is how a check on a commit ended, as zk writes it to GitHub.
 type CheckResult struct {
-	Name       string
-	HeadSHA    string
-	Status     string
-	Conclusion string
-	Title      string
-	Summary    string
+	Name    string
+	HeadSHA string
+	// Passed is whether the check passed; it is written as finished.
+	Passed  bool
+	Title   string
+	Summary string
 }
 
 // Posted is a review that zk posted: its ID and link.

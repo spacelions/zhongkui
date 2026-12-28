@@ -125,6 +125,13 @@ func TestBuildFactsAllStates(t *testing.T) {
 		t.Fatalf("missing pull request = %+v", facts)
 	}
 
+	gone := baseSnap()
+	gone.PullRequest.State = github.PullRequestGone
+	facts = buildFacts(good, gone, "o/r", 1, nil, assemblepullrequest.DiffFact{})
+	if !facts.Removed {
+		t.Fatalf("pull request gone from GitHub = %+v", facts)
+	}
+
 	legacy := baseSnap()
 	legacy.PullRequest.Origin = github.OriginUnknown
 	facts = buildFacts(

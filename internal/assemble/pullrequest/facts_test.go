@@ -52,7 +52,7 @@ func baseFacts() Facts {
 		Repository: "spacelions/zhongkui",
 		Number:     140,
 		Followed:   true,
-		State:      "OPEN",
+		State:      github.PullRequestOpen,
 		Title:      "feat(workflow)[SPA-283]: add pure rules",
 		HeadSHA:    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
 		GitHubPoll: PollHealth{Current: true},
@@ -117,7 +117,7 @@ func TestInputKeyAndCheckEnded(t *testing.T) {
 	}
 
 	failedMerged := f
-	failedMerged.State = "MERGED"
+	failedMerged.State = github.PullRequestMerged
 	failedMerged.GitHubPoll = PollHealth{Current: false, Failure: "503"}
 	if ended, _ := CheckEnded(failedMerged); ended {
 		t.Fatal("failed GitHub read must not prove closure")
@@ -128,8 +128,8 @@ func TestInputKeyAndCheckEnded(t *testing.T) {
 		mut   func(*Facts)
 		match string
 	}{
-		{"merged", func(p *Facts) { p.State = "MERGED" }, "merged"},
-		{"closed", func(p *Facts) { p.State = "CLOSED" }, "closed"},
+		{"merged", func(p *Facts) { p.State = github.PullRequestMerged }, "merged"},
+		{"closed", func(p *Facts) { p.State = github.PullRequestClosed }, "closed"},
 		{"removed", func(p *Facts) { p.Removed = true }, "removed"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
