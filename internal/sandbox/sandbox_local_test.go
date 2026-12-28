@@ -16,6 +16,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/spacelions/zhongkui/internal/testutil"
 )
 
 // makeTempIn creates a unique private directory directly inside parent and
@@ -53,8 +55,13 @@ func repoRoot(t *testing.T) string {
 // secrets from the caller's environment beyond the provided env list.
 func runHost(t *testing.T, dir, name string, args ...string) string {
 	t.Helper()
+	env, err := testutil.WithoutRepoEnv(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
 	cmd := exec.CommandContext(t.Context(), name, args...)
 	cmd.Dir = dir
+	cmd.Env = env
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("%s %v failed: %v\n%s", name, args, err, out)
@@ -210,7 +217,8 @@ func TestLocalRealNixBuildTestLintAndSecurity(t *testing.T) {
 		{
 			"test",
 			"nix develop --no-update-lock-file -c " +
-				"env GORACE= go test -count=1 -race ./...",
+				"env GIT_DIR=/dev/null GORACE= " +
+				"go test -count=1 -race ./...",
 		},
 		{
 			"lint",

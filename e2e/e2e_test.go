@@ -46,7 +46,7 @@
 // database below $WORK/home, or nothing when there is none, and sql FILE runs
 // the statements in FILE on it. store wait REGEXP... prints it once it matches
 // each expression: a script waits for what the service writes, and never by the
-// clock.
+// clock. TestScriptsNeverSleep fails on a script that runs sleep.
 //
 // No script runs the machine's own launchctl, which would start a real agent.
 // A fake one sits next to zk: it runs what zk dashboard has it run, with the
@@ -243,9 +243,15 @@ func mergeCoverage(stage, out string) error {
 		"-i="+strings.Join(inputs, ","), "-o="+out)
 }
 
-// gocmd runs the go command, sending its output to stderr.
+// gocmd runs the go command, sending its output to stderr. go build asks git
+// for the version, so it must not inherit git's settings for a repository.
 func gocmd(args ...string) error {
+	env, err := testutil.WithoutRepoEnv(context.Background())
+	if err != nil {
+		return err
+	}
 	cmd := exec.CommandContext(context.Background(), "go", args...)
+	cmd.Env = env
 	cmd.Stdout = os.Stderr
 	cmd.Stderr = os.Stderr
 	return cmd.Run()
