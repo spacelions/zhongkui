@@ -385,9 +385,11 @@ func TestAskGitHub(t *testing.T) {
 		t.Error("asked in full for", api.asked)
 	}
 	states := keptStates(t, s, 1, 2, 3, 5, 6)
-	if want := []string{"OPEN", "OPEN", "", "MERGED", "GONE"}; !slices.Equal(
-		states, want,
-	) {
+	var none github.PullRequestState
+	if want := []github.PullRequestState{
+		github.PullRequestOpen, github.PullRequestOpen, none,
+		github.PullRequestMerged, github.PullRequestGone,
+	}; !slices.Equal(states, want) {
 		t.Errorf("%q", states)
 	}
 	// GitHub now returns #3, which nothing changed since.
@@ -416,11 +418,13 @@ func keptGitHub(
 }
 
 // keptStates returns the state of each of these pull requests of o/r that s
-// keeps, open or not, as the GitHub part's PullRequestsQuery reads them, or ""
-// for one that it does not keep.
-func keptStates(t *testing.T, s store.Store, numbers ...int) []string {
+// keeps, open or not, as the GitHub part's PullRequestsQuery reads them, or
+// none for one that it does not keep.
+func keptStates(
+	t *testing.T, s store.Store, numbers ...int,
+) []github.PullRequestState {
 	t.Helper()
-	states := make([]string, 0, len(numbers))
+	states := make([]github.PullRequestState, 0, len(numbers))
 	for _, number := range numbers {
 		snap, err := store.ReadPullRequestSnapshot(t.Context(), s, "o/r", number,
 			store.PullRequestReads[linear.Issue, github.PullRequest]{
@@ -430,7 +434,7 @@ func keptStates(t *testing.T, s store.Store, numbers ...int) []string {
 		if err != nil {
 			t.Fatal(err)
 		}
-		states = append(states, string(snap.PullRequest.State))
+		states = append(states, snap.PullRequest.State)
 	}
 	return states
 }

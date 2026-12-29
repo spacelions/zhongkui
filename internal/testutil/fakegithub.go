@@ -147,22 +147,30 @@ func (f *FakeGitHub) Put(
 }
 
 // Remove deletes these pull requests from repository, owner/name: GitHub
-// lists them no more, and gives null for their IDs.
+// lists them no more, and gives null for their IDs. It adds no repository
+// that was not put, so one that the login cannot read stays so.
 func (f *FakeGitHub) Remove(repository string, numbers ...int) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	r := f.repository(repository)
+	r, ok := f.repositories[strings.ToLower(repository)]
+	if !ok {
+		return
+	}
 	for _, n := range numbers {
 		delete(r.pullRequests, n)
 	}
 }
 
 // ID returns GitHub's ID of the pull request number of repository,
-// owner/name.
+// owner/name, which must have been put.
 func (f *FakeGitHub) ID(repository string, number int) string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.repository(repository).id(number)
+	r, ok := f.repositories[strings.ToLower(repository)]
+	if !ok {
+		panic("testutil: no repository " + repository + " was put")
+	}
+	return r.id(number)
 }
 
 // repository returns the repository named name, which it adds when f has
