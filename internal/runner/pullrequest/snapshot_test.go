@@ -32,7 +32,7 @@ func TestBuildFactsAllStates(t *testing.T) {
 	baseSnap := func() pullRequestSnapshot {
 		head := strings.Repeat("b", 40)
 		pullRequest := forge.PullRequest{
-			Number: 1, State: "OPEN", Title: "feat[SPA-10]: ok",
+			Number: 1, State: forge.PullRequestOpen, Title: "feat[SPA-10]: ok",
 			Head: head, CreatedAt: t0, Origin: forge.OriginSame,
 			Repository: "o/r",
 			Reviews: []forge.Review{
@@ -103,6 +103,12 @@ func TestBuildFactsAllStates(t *testing.T) {
 		facts.Runs[0].SecuritySignal != assemblepullrequest.SignalYes ||
 		facts.Runs[0].SecurityReason != "touches auth" {
 		t.Fatalf("happy facts = %+v", facts)
+	}
+	// The state that the forge hands over is one that the rules know: they
+	// go past it, to the settings.
+	if ev := assemblepullrequest.BuildFacts(facts); facts.State !=
+		forge.PullRequestOpen || ev.Reason == "pull request state is unknown" {
+		t.Fatalf("happy facts judged = %+v", ev)
 	}
 
 	// What polling says of each service is what judging gets; whether a
@@ -194,7 +200,7 @@ func TestBuildFactsSettingsRulesAndIssues(t *testing.T) {
 			Standings: polling.Standings{Forge: polling.Standing{Current: true}},
 			Found:     true,
 			PullRequest: forge.PullRequest{
-				Number: 1, State: "OPEN", Origin: forge.OriginSame,
+				Number: 1, State: forge.PullRequestOpen, Origin: forge.OriginSame,
 				Repository: "o/r",
 			},
 		}
