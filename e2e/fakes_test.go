@@ -50,10 +50,27 @@ func fakeLint(ts *testscript.TestScript, neg bool, args []string) {
 func install(ts *testscript.TestScript, name, script string) string {
 	bin := filepath.Join(ts.Getenv("WORK"), "bin")
 	ts.Check(os.MkdirAll(bin, 0o755))
-	ts.Check(os.WriteFile(filepath.Join(bin, name), []byte(script), 0o755))
+	ts.Check(testutil.WriteProgram(filepath.Join(bin, name), []byte(script), 0o755))
 	first := bin + string(os.PathListSeparator)
 	if path := ts.Getenv("PATH"); !strings.HasPrefix(path, first) {
 		ts.Setenv("PATH", first+path)
 	}
 	return bin
+}
+
+// program makes each file a program: program bin/go writes what bin/go holds
+// again, as a new file that can run. Scripts make their programs with it, not
+// with chmod: testscript's cp and the archive write a file while other scripts
+// start processes, which may hold it open for writing, and Linux will not run
+// a file that is open for writing.
+func program(ts *testscript.TestScript, neg bool, args []string) {
+	if neg || len(args) == 0 {
+		ts.Fatalf("usage: program file...")
+	}
+	for _, arg := range args {
+		path := ts.MkAbs(arg)
+		data, err := os.ReadFile(path)
+		ts.Check(err)
+		ts.Check(testutil.WriteProgram(path, data, 0o755))
+	}
 }

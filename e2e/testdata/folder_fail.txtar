@@ -5,7 +5,7 @@
 # settings, its git attributes nor git's pathspec variables loosen them. A
 # full run reports the folders beside every other failed check.
 
-chmod 755 bin/go
+program bin/go
 fakenix
 fakelint
 

@@ -20,6 +20,13 @@
 //	fakenix breaking          run once, then fail to start
 //	fakelint                  report what LINT_STDOUT and the others say
 //
+// These fakes, the hooks that gatehook renders, and every program that a
+// script makes runnable are written so that a process another script starts
+// meanwhile cannot hold them open for writing, which would make Linux refuse
+// to run them. A script makes a program with program, never with chmod:
+//
+//	program FILE...           write each file again as a new program
+//
 // No script reaches GitHub or Linear. Each gets a fake GitHub of its own, at
 // GITHUB_API_URL, which answers each request with 201 Created, and a fake
 // Linear, at LINEAR_API_URL, which answers each with 200 and the user Ada
@@ -272,6 +279,7 @@ func TestScripts(t *testing.T) {
 			"fakelint": fakeLint,
 			"fakenix":  fakeNix,
 			"gatehook": gateHook,
+			"program":  program,
 			"github":   apiCommand("github"),
 			"linear":   apiCommand("linear"),
 			"sql":      runSQL,
@@ -514,7 +522,7 @@ func gateHook(ts *testscript.TestScript, neg bool, args []string) {
 			PolicyPath: ts.MkAbs(args[3]),
 		})
 		ts.Check(err)
-		ts.Check(os.WriteFile(ts.MkAbs(args[1]), script, 0o700))
+		ts.Check(testutil.WriteProgram(ts.MkAbs(args[1]), script, 0o700))
 	case "schema":
 		if len(args) != 3 {
 			ts.Fatalf("usage: [!] gatehook schema form version")

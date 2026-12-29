@@ -54,7 +54,7 @@ exec sh check.sh HEAD
 ! stderr .
 
 # A git command that fails, even on the merge of main, which would pass.
-chmod 755 bin/git
+program bin/git
 env REAL_PATH=$PATH
 env OLD_PATH=$PATH
 env PATH=$WORK/bin${:}$PATH

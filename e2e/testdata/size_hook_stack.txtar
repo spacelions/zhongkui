@@ -6,8 +6,7 @@
 # branches is still refused. gh is a fake that answers gh stack view --json as
 # gh-stack v0.3.0 does.
 
-chmod 755 bin/go
-chmod 755 bin/gh
+program bin/go bin/gh
 env HOME=$WORK/home
 env PATH=$WORK/bin${:}$PATH
 
@@ -67,7 +66,7 @@ exec git init -q --bare remote.git
 exec git remote add origin $WORK/remote.git
 exec git push -q origin main
 cp pre-push .git/hooks/pre-push
-chmod 755 .git/hooks/pre-push
+program .git/hooks/pre-push
 exec git checkout -q layer-2
 env STACK_VIEW=layer-2.json
 rm stack.log

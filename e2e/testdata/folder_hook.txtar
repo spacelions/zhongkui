@@ -4,8 +4,7 @@
 # pull-request-lines and folder-files. gh is a fake that answers
 # gh stack view --json, and go a fake that notes its arguments and runs zk.
 
-chmod 755 bin/go
-chmod 755 bin/gh
+program bin/go bin/gh
 env HOME=$WORK/home
 env PATH=$WORK/bin${:}$PATH
 
@@ -80,7 +79,7 @@ exec git init -q --bare remote.git
 exec git remote add origin $WORK/remote.git
 exec git push -q origin main
 cp pre-push .git/hooks/pre-push
-chmod 755 .git/hooks/pre-push
+program .git/hooks/pre-push
 exec git checkout -q at-limit
 rm go.log
 exec git push -q origin at-limit

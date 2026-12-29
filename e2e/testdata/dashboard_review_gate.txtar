@@ -11,8 +11,8 @@ cp pullrequest.md material/pullrequest.md
 cp long.txt output/long.txt
 cp secret.txt secret.txt
 exec ln -s $WORK/secret.txt checkout/escape.txt
-chmod 0755 try.sh
 cp try.sh control/try.sh
+program control/try.sh
 exec sh -c 'cp "$(command -v zk)" control/zk'
 exec sh -c 'cp control/zk control/zk.real'
 
@@ -63,19 +63,18 @@ grep '"decision":"deny","reason":"zk gate failed to evaluate this tool request"'
 
 # 2b. Broken helper that prints a partial allow then exits non-zero.
 cp helper_broken.sh control/zk
-chmod 0755 control/zk
+program control/zk
 exitcode 0 agy --print
 ! exists unconfined.log
 
 # 2c. Silent helper that emits nothing and exits 0.
 cp helper_empty.sh control/zk
-chmod 0755 control/zk
+program control/zk
 exitcode 0 agy --print
 ! exists unconfined.log
 
 # 2d. Restore real helper and verify a subsequent allowed read succeeds.
-cp control/zk.real control/zk
-chmod 0755 control/zk
+mv control/zk.real control/zk
 env FAKE_AGY_STEPS=$WORK/control/steps_read.txt
 exitcode 0 agy --print
 ! exists unconfined.log
