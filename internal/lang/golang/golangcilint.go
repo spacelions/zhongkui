@@ -2,9 +2,10 @@
 // judges only the data it is handed: it reads no files and runs no
 // programs.
 //
-// So far it knows golangci-lint: where its configuration lives,
-// LintConfig; the arguments that zk adds to the project's lint command,
-// LintArgs; and how to read what golangci-lint did, LintFindings.
+// So far it knows which files are Go source, IsSource, and golangci-lint:
+// where its configuration lives, LintConfig; the arguments that zk adds to
+// the project's lint command, LintArgs; and how to read what golangci-lint
+// did, LintFindings.
 //
 // With --output.json.path=stdout and --show-stats=false, golangci-lint run
 // writes its results as JSON to standard output, and nothing else there:

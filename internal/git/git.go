@@ -165,9 +165,7 @@ func (r Repo) ChangedFiles(
 	if err != nil {
 		return nil, err
 	}
-	// -z ends every path with a NUL, so the last field is empty.
-	paths := strings.Split(string(out), "\x00")
-	return paths[:len(paths)-1], nil
+	return nulPaths(out), nil
 }
 
 // Root returns the absolute path of the repository's top directory, the

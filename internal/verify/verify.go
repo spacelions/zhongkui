@@ -15,10 +15,12 @@
 //
 // A run of every check then gets the files that the current commit changed
 // since it forked from the base branch, also through internal/git, and when
-// the settings configure a [size] limit, gets per-file added line counts since
-// it forked from the size base, the base branch by default, from git diff-tree
-// using base-commit attributes and excludes. Next it runs the declared build
-// and test commands and each security command, in that order, then the lint
+// the settings limit a pull request, in [size] or [pull_request], gets
+// per-file added line counts since it forked from the size base, the base
+// branch by default, from git diff-tree using base-commit attributes and
+// excludes. When they limit a folder, in [folder], it lists the current
+// commit's files, but the excluded ones. Next it runs the declared build and
+// test commands and each security command, in that order, then the lint
 // command, through internal/nix, from the repository's top directory, which
 // internal/git finds. Before the first command it checks once that nix can
 // enter the dev shell; with no command declared, it does not run nix at all.
@@ -31,26 +33,28 @@
 // stderr shows only when it could not lint.
 //
 // internal/check runs the checks on what the flow gathered: the
-// protected-files check, the product code size check and the
-// declared-commands check. Lint findings need no check yet: without a
+// protected-files check, the product code size check, the folder limit check
+// and the declared-commands check. Lint findings need no check yet: without a
 // baseline, every finding fails. internal/report writes up each check that
 // failed, and the flow puts those sections in that order, lint findings last,
 // with a blank line between them. When the flow cannot finish, its error says
 // why, for people to read.
 //
-// A run can also take one part alone, as CI's parallel jobs do: one of Parts,
-// either a key of the settings' [commands] table or "size". Command parts run
-// their commands as above and nothing else: they neither get the changed files
-// nor run the protected-files or size checks, so they need no commit that the
-// current commit shares with the base branch, which a shallow clone lacks. The
-// "size" part runs only the product code size check without starting nix, and
-// needs the merge-base with the size base. Each part's report holds that
-// part's section alone.
+// A run can also take one part alone, as CI's parallel jobs do, by a name
+// that IsPart accepts: a key of the settings' [commands] table, or one of the
+// limits, "size", also named pull-request-lines, or folder-files. Command
+// parts run their commands as above and nothing else: they neither get the
+// changed files nor run the protected-files check or a limit, so they need no
+// commit that the current commit shares with the base branch, which a shallow
+// clone lacks. The size part runs only the product code size check without
+// starting nix, and needs the merge-base with the size base. The folder-files
+// part runs only the folder limit check, without starting nix or needing a
+// merge-base. Each part's report holds that part's section alone.
 package verify
 
 import (
 	"context"
-	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/spacelions/zhongkui/internal/check"
@@ -72,11 +76,25 @@ func New(repo git.Repo, shell nix.Shell) Flow {
 	return Flow{repo: repo, shell: shell}
 }
 
-// Parts returns the names of the parts that Run runs alone: the keys of
+// The parts that Run runs alone beside those in Parts: the new name of size,
+// and the folder limit check.
+const (
+	linesPart   = "pull-request-lines"
+	foldersPart = "folder-files"
+)
+
+// Parts returns the names of the parts that zk lists for people: the keys of
 // the settings' [commands] table, in the table's order, plus size for the
 // product code size check.
 func Parts() []string {
 	return []string{"build", "lint", "test", "security", "size"}
+}
+
+// IsPart reports whether Run runs name alone: one of Parts,
+// pull-request-lines or folder-files.
+func IsPart(name string) bool {
+	return name == linesPart || name == foldersPart ||
+		slices.Contains(Parts(), name)
 }
 
 // Run checks the current commit against the settings on the latest commit
@@ -84,9 +102,9 @@ func Parts() []string {
 // that commit first, and every step uses it. The size check alone counts
 // added lines from sizeBase, a branch or else a commit, which Run also
 // finds before any check, so an unknown one stops the run whatever part is.
-// With part "", it runs every check; with part, one of Parts, only that
-// part. It returns the report of the checks that failed, for people, or ""
-// when every check that ran passed.
+// With part "", it runs every check; with part, a name that IsPart accepts,
+// only that part. It returns the report of the checks that failed, for
+// people, or "" when every check that ran passed.
 func (f Flow) Run(
 	ctx context.Context, base, sizeBase, part string,
 ) (string, error) {
@@ -115,15 +133,19 @@ func (f Flow) Run(
 	if err != nil {
 		return "", err
 	}
+	folders, err := f.folders(ctx, part, settings.Folder, settings.ProductCode)
+	if err != nil {
+		return "", err
+	}
 	ran, findings, err := f.runCommands(ctx, declared(cmds), lint)
 	if err != nil {
 		return "", err
 	}
-	return result(touched, sizeRes, check.Commands(ran), findings), nil
+	return result(touched, sizeRes, folders, check.Commands(ran), findings), nil
 }
 
 // pick returns the commands in cmds that part runs: for a command part in
-// Parts, only those under its key; for "size", none; for "", every one.
+// Parts, only those under its key; for a limit, none; for "", every one.
 func pick(cmds config.Commands, part string) config.Commands {
 	switch part {
 	case "build":
@@ -134,7 +156,7 @@ func pick(cmds config.Commands, part string) config.Commands {
 		return config.Commands{Test: cmds.Test}
 	case "security":
 		return config.Commands{Security: cmds.Security}
-	case "size":
+	case "size", linesPart, foldersPart:
 		return config.Commands{}
 	}
 	return cmds
@@ -157,52 +179,13 @@ func (f Flow) protected(
 	return check.Protected(lists, changed), nil
 }
 
-// sizeFrom returns the SHA of the commit that the size check counts added
-// lines from: base's, when name is base's own, or else the commit of the
-// branch or commit that name stands for.
-func (f Flow) sizeFrom(
-	ctx context.Context, base git.Branch, name string,
-) (string, error) {
-	if name == base.Name {
-		return base.SHA, nil
-	}
-	sha, found, err := f.repo.BranchOrCommit(ctx, name)
-	if err != nil {
-		return "", err
-	}
-	if !found {
-		return "", fmt.Errorf("size base %q not found", name)
-	}
-	return sha, nil
-}
-
-// size runs the product code size check when part is "" or "size" and the
-// settings configure a positive line limit. It counts from where the current
-// commit forked from the commit from, with the git attributes of base's
-// latest commit. Other single-part runs skip it so they need no merge-base.
-func (f Flow) size(
-	ctx context.Context, base git.Branch, from, part string, cfg config.Size,
-) (report.SizeReport, error) {
-	if (part != "" && part != "size") || cfg.MaxAddedLines <= 0 {
-		return report.SizeReport{}, nil
-	}
-	stats, err := f.repo.DiffStats(ctx, base.SHA, from, "HEAD", cfg.Exclude)
-	if err != nil {
-		return report.SizeReport{}, err
-	}
-	files := make([]report.SizeFile, len(stats))
-	for i, s := range stats {
-		files[i] = report.SizeFile{Path: s.Path, Added: s.Added}
-	}
-	return check.Size(cfg.MaxAddedLines, files), nil
-}
-
 // result returns the report of the checks that failed, given touched, the
 // protected files changed, sizeRes, the product code size check result,
-// failed, the commands that failed, and findings, lint's: a section for each
-// check that failed, in that order, or "" when none did.
+// folders, the folder limit check's, failed, the commands that failed, and
+// findings, lint's: a section for each check that failed, in that order, or
+// "" when none did.
 func result(
-	touched []string, sizeRes report.SizeReport,
+	touched []string, sizeRes report.SizeReport, folders report.FolderReport,
 	failed []report.Command, findings []report.Finding,
 ) string {
 	var sections []string
@@ -211,6 +194,9 @@ func result(
 	}
 	if sizeRes.Exceeded {
 		sections = append(sections, report.Size(sizeRes))
+	}
+	if len(folders.Over) > 0 {
+		sections = append(sections, report.Folders(folders))
 	}
 	if len(failed) > 0 {
 		sections = append(sections, report.Commands(failed))

@@ -3,7 +3,6 @@ package cli
 import (
 	"errors"
 	"io"
-	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -20,6 +19,16 @@ const verifyHelp = "zk verify reads zk's settings, .zhongkui/config.toml, " +
 	"the base branch configures a [size] limit, it also counts added lines " +
 	"in non-excluded files since that fork and fails, listing the largest " +
 	"files, when the total exceeds the limit.\n\n" +
+	"[pull_request] max_added_lines, with [product_code] exclude, is the " +
+	"new form of [size], and pull-request-lines and --lines-base are the " +
+	"new names of the size part and --size-base. A settings file takes one " +
+	"form, never both, and a run takes --lines-base or --size-base, not " +
+	"both. When the base branch configures a [folder] limit, zk verify also " +
+	"counts the Go " +
+	"files that [product_code] does not exclude in each folder of the " +
+	"current commit, and fails, listing the folders over the limit. --only " +
+	"folder-files runs that check alone, without starting Nix or needing a " +
+	"merge-base.\n\n" +
 	"With --size-base, the [size] count alone starts where the current " +
 	"commit forked from that branch or commit instead, as for one pull " +
 	"request of a stack counted against its parent. The limit, the " +
@@ -41,8 +50,8 @@ const verifyHelp = "zk verify reads zk's settings, .zhongkui/config.toml, " +
 	"With --only, it runs one part alone: build, lint, test, security or " +
 	"size. Command parts (build, lint, test and security) run their " +
 	"commands as above, and nothing for a part with none declared; they " +
-	"skip the protected-files and size checks and never look for where the " +
-	"current commit forked from the base branch, so they run even in a " +
+	"skip the protected-files check and both limits and never look for where " +
+	"the current commit forked from the base branch, so they run even in a " +
 	"shallow clone. The size part runs only the product code size check " +
 	"without starting Nix, skips protected files and commands, and needs " +
 	"the merge-base with the base branch, or with --size-base's commit. " +
@@ -62,7 +71,8 @@ func newVerify(flow verify.Flow) *cobra.Command {
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			// A typed empty value is kept, and is not found.
-			if !cmd.Flags().Changed("size-base") {
+			if !cmd.Flags().Changed("size-base") &&
+				!cmd.Flags().Changed("lines-base") {
 				sizeBase = base
 			}
 			report, err := flow.Run(
@@ -94,14 +104,17 @@ func newVerify(flow verify.Flow) *cobra.Command {
 			"branch of that name, local or else remote-tracking, comes before "+
 			"a tag or anything else git takes the name for. When it is not "+
 			"given, it is --base")
+	cmd.Flags().StringVar(&sizeBase, "lines-base", "",
+		"the new name of --size-base, for the [pull_request] limit")
+	cmd.MarkFlagsMutuallyExclusive("lines-base", "size-base")
 	cmd.Flags().Var(&only, "only",
 		"run only this part of the checks: "+oneOf(verify.Parts()))
 	return cmd
 }
 
 // part is the value of zk verify's --only flag: the part to run alone, or
-// "" to run every check. It takes only the names in verify.Parts, so a
-// wrong one fails while the flags are parsed, before anything runs.
+// "" to run every check. It takes only the names that verify.IsPart accepts,
+// so a wrong one fails while the flags are parsed, before anything runs.
 type part string
 
 // String returns the part's name.
@@ -109,9 +122,9 @@ func (p *part) String() string {
 	return string(*p)
 }
 
-// Set takes name as the part when verify.Parts lists it.
+// Set takes name as the part when verify.IsPart accepts it.
 func (p *part) Set(name string) error {
-	if !slices.Contains(verify.Parts(), name) {
+	if !verify.IsPart(name) {
 		return errors.New("must be " + oneOf(verify.Parts()))
 	}
 	*p = part(name)

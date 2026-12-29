@@ -1,0 +1,105 @@
+# SPA-299 AC3: zk verify --only folder-files, and zk verify, pass when no
+# folder of the current commit holds more than [folder] max_product_files Go
+# files that [product_code] does not exclude, or when [folder] is left out.
+# Each folder is counted by itself, only .go in that case counts, and neither
+# the working tree does. --only folder-files never starts nix and needs no
+# commit in common with the base branch.
+
+fakenix
+
+exec git init -q -b main
+mkdir .zhongkui
+cp settings.toml .zhongkui/config.toml
+exec git add .zhongkui
+exec git commit -q -m 'limit each folder to three files'
+
+# internal/at is exactly at the limit, and so are the top folder and the one
+# below internal/at. What is not Go source, and what [product_code] excludes,
+# does not count.
+exec git checkout -q -b topic
+mkdir internal/at/child internal/at/testdata docs
+exec touch top1.go top2.go top3.go
+exec touch internal/at/a.go internal/at/b.go internal/at/c.go
+exec touch internal/at/notes.txt internal/at/upper.GO internal/at/go.mod
+exec touch internal/at/a_test.go internal/at/b_test.go
+exec touch internal/at/child/a.go internal/at/child/b.go internal/at/child/c.go
+exec touch internal/at/testdata/a.go internal/at/testdata/b.go internal/at/testdata/c.go internal/at/testdata/d.go
+exec touch docs/a.go docs/b.go docs/c.go docs/d.go
+exec git add top1.go top2.go top3.go internal docs
+exec git commit -q -m 'fill the folders to the limit'
+exec git ls-files internal/at
+stdout '^internal/at/upper\.GO$'
+
+exitcode 0 zk verify --base main --only folder-files
+! stdout .
+! stderr .
+! exists nix.log
+
+# Files that are only in the working tree, staged or not, do not count.
+exec touch internal/at/untracked.go internal/at/staged.go
+exec git add internal/at/staged.go
+exitcode 0 zk verify --base main --only folder-files
+! stdout .
+! stderr .
+! exists nix.log
+
+# A full run passes too, and runs the declared command.
+exitcode 0 zk verify --base main
+! stdout .
+! stderr .
+exists nix.log
+rm nix.log
+exec git rm -q -f --cached internal/at/staged.go
+
+# A shallow clone holds no commit in common with the base branch, which the
+# count of files does not need. This is what CI gives zk.
+exec git clone -q --depth=1 --branch topic file://$WORK shallow
+cd shallow
+exec git fetch -q --no-tags --depth=1 origin +main:refs/remotes/origin/main
+exitcode 0 zk verify --only folder-files
+! stdout .
+! stderr .
+exitcode 2 zk verify --only pull-request-lines
+stderr '^zk: git diff-tree: no merge base found$'
+cd $WORK
+
+# Nor does a history unrelated to the base branch's.
+exec git checkout -q --orphan lonely
+exec git commit -q -m 'unrelated history'
+exitcode 0 zk verify --base main --only folder-files
+! stdout .
+! stderr .
+! exists nix.log
+
+# Without [folder] on the base branch, no folder is too large.
+exec git checkout -q -b no-folder main
+cp no_folder.toml .zhongkui/config.toml
+exec git commit -q -am 'leave [folder] out'
+exec git checkout -q -b crowded no-folder
+mkdir internal
+exec touch internal/1.go internal/2.go internal/3.go internal/4.go internal/5.go
+exec git add internal
+exec git commit -q -m 'add five files'
+exitcode 0 zk verify --base no-folder --only folder-files
+! stdout .
+! stderr .
+! exists nix.log
+exitcode 0 zk verify --base no-folder
+! stdout .
+! stderr .
+
+-- settings.toml --
+[commands]
+build = "echo built"
+
+[pull_request]
+max_added_lines = 1000
+
+[folder]
+max_product_files = 3
+
+[product_code]
+exclude = ["**/*_test.go", "**/testdata/**", "docs/**"]
+-- no_folder.toml --
+[commands]
+build = "echo built"

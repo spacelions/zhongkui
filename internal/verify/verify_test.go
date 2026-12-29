@@ -219,3 +219,130 @@ func dirOfProgram(t *testing.T, name string) string {
 	}
 	return filepath.Dir(path)
 }
+
+func TestIsPartAndPickNewNames(t *testing.T) {
+	for _, name := range append(Parts(), "pull-request-lines", "folder-files") {
+		if !IsPart(name) {
+			t.Errorf("IsPart(%q) = false, want true", name)
+		}
+	}
+	for _, name := range []string{"", "nosuch", "folder", "lines", "Size"} {
+		if IsPart(name) {
+			t.Errorf("IsPart(%q) = true, want false", name)
+		}
+	}
+	cmds := config.Commands{
+		Build:    "go build ./...",
+		Lint:     "golangci-lint run ./...",
+		Test:     "go test ./...",
+		Security: []string{"gitleaks"},
+	}
+	for _, name := range []string{"pull-request-lines", "folder-files"} {
+		got := pick(cmds, name)
+		if got.Build != "" || got.Lint != "" || got.Test != "" ||
+			len(got.Security) != 0 {
+			t.Errorf("pick(cmds, %s) = %+v, want empty commands", name, got)
+		}
+	}
+}
+
+func TestRunBothLimits(t *testing.T) {
+	dir := initRepo(t, `
+[commands]
+build = "echo should not run"
+
+[pull_request]
+max_added_lines = 3
+
+[folder]
+max_product_files = 1
+
+[product_code]
+exclude = ["**/*_test.go"]
+`)
+	// With no nix, a build that starts would fail with another error.
+	t.Setenv("PATH", filepath.Join(t.TempDir(), "empty")+
+		string(os.PathListSeparator)+dirOfProgram(t, "git"))
+	flow := New(git.Repo{Dir: dir}, nix.Shell{})
+	runGit(t, dir, "checkout", "-q", "-b", "topic")
+	writeFile(t, dir, "pkg/a.go", "1\n2\n")
+	writeFile(t, dir, "pkg/b.go", "1\n2\n")
+	writeFile(t, dir, "pkg/c_test.go", "1\n2\n")
+	runGit(t, dir, "add", ".")
+	runGit(t, dir, "commit", "-q", "-m", "over both limits")
+
+	lines := "product code too large: 4 added lines (limit 3)\n" +
+		"  pkg/a.go: +2\n" +
+		"  pkg/b.go: +2\n" +
+		"split this change into smaller pull requests.\n"
+	folders := "folders over the product file limit (limit 1):\n" +
+		"  pkg: 2 files\n" +
+		"split each folder by what its parts belong to.\n"
+	for part, want := range map[string]string{
+		"pull-request-lines": lines,
+		"size":               lines,
+		"folder-files":       folders,
+	} {
+		out, err := flow.Run(t.Context(), "main", "main", part)
+		if err != nil || out != want {
+			t.Errorf("Run(%s) =\n%q, %v\nwant:\n%q", part, out, err, want)
+		}
+	}
+	// A command part runs neither limit.
+	if out, err := flow.Run(t.Context(), "main", "main", "lint"); err != nil ||
+		out != "" {
+		t.Errorf("Run(lint) = %q, %v; want empty pass", out, err)
+	}
+	// The count of files needs no commit in common with the base branch.
+	runGit(t, dir, "checkout", "-q", "--orphan", "lonely")
+	runGit(t, dir, "commit", "-q", "-m", "lonely")
+	out, err := flow.Run(t.Context(), "main", "main", "folder-files")
+	if err != nil || out != folders {
+		t.Errorf("Run(folder-files) orphan = %q, %v; want %q",
+			out, err, folders)
+	}
+}
+
+// A run of every check reports the limits after the protected files and
+// before the commands, and git's failure to list the files stops it.
+func TestRunEveryCheckWithBothLimits(t *testing.T) {
+	dir := initRepo(t, "[protected]\ndocuments = [\"AGENTS.md\"]\n"+
+		"[pull_request]\nmax_added_lines = 1\n"+
+		"[folder]\nmax_product_files = 1\n")
+	runGit(t, dir, "checkout", "-q", "-b", "topic")
+	writeFile(t, dir, "AGENTS.md", "changed\n")
+	writeFile(t, dir, "a.go", "1\n")
+	writeFile(t, dir, "b.go", "1\n")
+	runGit(t, dir, "add", ".")
+	runGit(t, dir, "commit", "-q", "-m", "topic")
+	flow := New(git.Repo{Dir: dir}, nix.Shell{})
+
+	out, err := flow.Run(t.Context(), "main", "main", "")
+	want := "protected files changed:\n" +
+		"  AGENTS.md\n" +
+		"\n" +
+		"product code too large: 3 added lines (limit 1)\n" +
+		"  AGENTS.md: +1\n" +
+		"  a.go: +1\n" +
+		"  b.go: +1\n" +
+		"split this change into smaller pull requests.\n" +
+		"\n" +
+		"folders over the product file limit (limit 1):\n" +
+		"  .: 2 files\n" +
+		"split each folder by what its parts belong to.\n"
+	if err != nil || out != want {
+		t.Fatalf("Run =\n%q, %v\nwant:\n%q", out, err, want)
+	}
+
+	realGit := filepath.Join(dirOfProgram(t, "git"), "git")
+	testutil.FakeProgram(t, "git", "#!/bin/sh\n"+
+		"case $1 in hash-object) echo 'fatal: no tree' >&2; exit 128 ;; esac\n"+
+		"exec '"+realGit+"' \"$@\"\n")
+	for _, part := range []string{"", "folder-files"} {
+		out, err = flow.Run(t.Context(), "main", "main", part)
+		if err == nil || err.Error() != "git hash-object: no tree" ||
+			out != "" {
+			t.Errorf("Run(%q) = %q, %v; want git's error", part, out, err)
+		}
+	}
+}

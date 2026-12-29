@@ -1,0 +1,256 @@
+# SPA-299 AC1: [pull_request], [folder] and [product_code] are each optional
+# and read strictly from the base branch's latest commit. A limit that is left
+# out does not run, and without [product_code] nothing is excluded. A limit
+# below 1, an empty limit table, an unknown key or a malformed pattern, even
+# with neither limit set, exits 2 and names .zhongkui/config.toml and the base
+# branch. The current branch's own settings count for nothing.
+
+exec git init -q -b main
+exec git commit -q --allow-empty -m 'seed'
+
+# The change adds a folder of three Go files, one of them a test, each of two
+# lines.
+exec git checkout -q -b topic
+mkdir pkg
+cp two.go pkg/a.go
+cp two.go pkg/b.go
+cp two.go pkg/c_test.go
+exec git add pkg
+exec git commit -q -m 'add a folder'
+
+# With all three tables, both limits fail, and the test counts for neither.
+exec sh base.sh every every.toml
+exitcode 1 zk verify --base every
+cmp stdout want_both.txt
+! stderr .
+
+# Without [pull_request], only the folder limit runs.
+exec sh base.sh no-lines no_lines.toml
+exitcode 1 zk verify --base no-lines
+cmp stdout want_folders.txt
+exitcode 0 zk verify --base no-lines --only pull-request-lines
+! stdout .
+! stderr .
+
+# Without [folder], only the limit on added lines runs.
+exec sh base.sh no-folder no_folder.toml
+exitcode 1 zk verify --base no-folder
+cmp stdout want_lines.txt
+exitcode 0 zk verify --base no-folder --only folder-files
+! stdout .
+! stderr .
+
+# Without [product_code], nothing is excluded.
+exec sh base.sh nothing-excluded nothing_excluded.toml
+exitcode 1 zk verify --base nothing-excluded
+cmp stdout want_unfiltered.txt
+
+# [product_code] alone sets no limit, and neither do settings with none of the
+# three.
+exec sh base.sh product-only product_only.toml
+exitcode 0 zk verify --base product-only
+! stdout .
+! stderr .
+exec sh base.sh unset unset.toml
+exitcode 0 zk verify --base unset
+! stdout .
+! stderr .
+
+# The current branch cannot loosen or break its own judge, committed or not.
+exec git checkout -q -b own topic
+mkdir .zhongkui
+cp loose.toml .zhongkui/config.toml
+exec git add .zhongkui
+exec git commit -q -m 'raise both limits and exclude everything'
+exitcode 1 zk verify --base every --only folder-files
+cmp stdout want_folders.txt
+exitcode 1 zk verify --base every --only pull-request-lines
+stdout '\Aproduct code too large: 12 added lines \(limit 3\)\n'
+cp broken.toml .zhongkui/config.toml
+exitcode 1 zk verify --base every --only folder-files
+cmp stdout want_folders.txt
+! stderr .
+exec git checkout -q -f topic
+
+# The base branch's latest commit counts, not the one the change forked from.
+exec git checkout -q every
+cp loose.toml .zhongkui/config.toml
+exec git commit -q -am 'loosen on the base branch'
+exec git checkout -q topic
+exitcode 0 zk verify --base every
+! stdout .
+! stderr .
+
+# A limit below 1, or a limit's table without it, stops every run.
+exec sh base.sh zero-lines zero_lines.toml
+exitcode 2 zk verify --base zero-lines
+! stdout .
+cmp stderr want_zero_lines.txt
+exitcode 2 zk verify --base zero-lines --only folder-files
+! stdout .
+cmp stderr want_zero_lines.txt
+exec sh base.sh negative-lines negative_lines.toml
+exitcode 2 zk verify --base negative-lines --only pull-request-lines
+stderr '\Azk: \.zhongkui/config\.toml on negative-lines:\n'
+stderr '^pull_request\.max_added_lines must be at least 1$'
+exec sh base.sh empty-lines empty_lines.toml
+exitcode 2 zk verify --base empty-lines
+stderr '^pull_request\.max_added_lines must be at least 1$'
+exec sh base.sh zero-files zero_files.toml
+exitcode 2 zk verify --base zero-files --only folder-files
+! stdout .
+cmp stderr want_zero_files.txt
+exec sh base.sh negative-files negative_files.toml
+exitcode 2 zk verify --base negative-files
+stderr '\Azk: \.zhongkui/config\.toml on negative-files:\n'
+stderr '^folder\.max_product_files must be at least 1$'
+exec sh base.sh empty-folder empty_folder.toml
+exitcode 2 zk verify --base empty-folder
+! stdout .
+stderr '\Azk: \.zhongkui/config\.toml on empty-folder:\n'
+stderr '^folder\.max_product_files must be at least 1$'
+
+# A malformed pattern stops the run, with both limits set and with neither.
+exec sh base.sh bad-pattern bad_pattern.toml
+exitcode 2 zk verify --base bad-pattern
+! stdout .
+cmp stderr want_bad_pattern.txt
+exec sh base.sh bad-with-limits bad_with_limits.toml
+exitcode 2 zk verify --base bad-with-limits --only folder-files
+! stdout .
+stderr '\Azk: \.zhongkui/config\.toml on bad-with-limits:\n'
+stderr '^product_code\.exclude has malformed pattern "a/\*\*\.go"$'
+
+# So does a key that a table does not have.
+exec sh base.sh unknown-key unknown_key.toml
+exitcode 2 zk verify --base unknown-key
+! stdout .
+stderr '\Azk: \.zhongkui/config\.toml on unknown-key:\n'
+stderr 'unknown field'
+
+-- base.sh --
+# base.sh <branch> <settings>: a base branch off main with those settings,
+# leaving topic checked out.
+set -e
+git checkout -q -b "$1" main
+mkdir -p .zhongkui
+cp "$2" .zhongkui/config.toml
+git add .zhongkui
+git commit -q -m "settings of $1"
+git checkout -q topic
+-- two.go --
+package pkg
+
+-- every.toml --
+[pull_request]
+max_added_lines = 3
+
+[folder]
+max_product_files = 1
+
+[product_code]
+exclude = ["**/*_test.go"]
+-- no_lines.toml --
+[folder]
+max_product_files = 1
+
+[product_code]
+exclude = ["**/*_test.go"]
+-- no_folder.toml --
+[pull_request]
+max_added_lines = 3
+
+[product_code]
+exclude = ["**/*_test.go"]
+-- nothing_excluded.toml --
+[pull_request]
+max_added_lines = 3
+
+[folder]
+max_product_files = 1
+-- product_only.toml --
+[product_code]
+exclude = ["**/*_test.go"]
+-- unset.toml --
+[protected]
+documents = []
+-- loose.toml --
+[pull_request]
+max_added_lines = 999999
+
+[folder]
+max_product_files = 999999
+
+[product_code]
+exclude = ["**"]
+-- broken.toml --
+[folder
+-- zero_lines.toml --
+[pull_request]
+max_added_lines = 0
+-- negative_lines.toml --
+[pull_request]
+max_added_lines = -1
+-- empty_lines.toml --
+[pull_request]
+-- zero_files.toml --
+[folder]
+max_product_files = 0
+-- negative_files.toml --
+[folder]
+max_product_files = -1
+-- empty_folder.toml --
+[folder]
+-- bad_pattern.toml --
+[product_code]
+exclude = ["a?.go"]
+-- bad_with_limits.toml --
+[pull_request]
+max_added_lines = 1000
+
+[folder]
+max_product_files = 8
+
+[product_code]
+exclude = ["docs/**", "a/**.go"]
+-- unknown_key.toml --
+[folder]
+max_product_files = 8
+max_files = 8
+-- want_both.txt --
+product code too large: 4 added lines (limit 3)
+  pkg/a.go: +2
+  pkg/b.go: +2
+split this change into smaller pull requests.
+
+folders over the product file limit (limit 1):
+  pkg: 2 files
+split each folder by what its parts belong to.
+-- want_folders.txt --
+folders over the product file limit (limit 1):
+  pkg: 2 files
+split each folder by what its parts belong to.
+-- want_lines.txt --
+product code too large: 4 added lines (limit 3)
+  pkg/a.go: +2
+  pkg/b.go: +2
+split this change into smaller pull requests.
+-- want_unfiltered.txt --
+product code too large: 6 added lines (limit 3)
+  pkg/a.go: +2
+  pkg/b.go: +2
+  pkg/c_test.go: +2
+split this change into smaller pull requests.
+
+folders over the product file limit (limit 1):
+  pkg: 3 files
+split each folder by what its parts belong to.
+-- want_zero_lines.txt --
+zk: .zhongkui/config.toml on zero-lines:
+pull_request.max_added_lines must be at least 1
+-- want_zero_files.txt --
+zk: .zhongkui/config.toml on zero-files:
+folder.max_product_files must be at least 1
+-- want_bad_pattern.txt --
+zk: .zhongkui/config.toml on bad-pattern:
+product_code.exclude has malformed pattern "a?.go"

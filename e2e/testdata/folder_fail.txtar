@@ -1,0 +1,197 @@
+# SPA-299 AC3: zk verify --only folder-files, and zk verify, fail with exit
+# code 1 and name each folder that holds more than [folder] max_product_files
+# Go files of product code, with its count and the limit. Exclusions match in
+# their case from the repository's top, and neither the current branch's
+# settings, its git attributes nor git's pathspec variables loosen them. A
+# full run reports the folders beside every other failed check.
+
+chmod 755 bin/go
+fakenix
+fakelint
+
+exec git init -q -b main
+mkdir .zhongkui
+cp settings.toml .zhongkui/config.toml
+cp golangci.yml .golangci.yml
+cp rules.txt AGENTS.md
+exec git add .zhongkui .golangci.yml AGENTS.md
+exec git commit -q -m 'limit each folder to two files'
+
+# One file over the limit fails, and nix never starts.
+exec git checkout -q -b one-over main
+mkdir internal/example
+exec touch internal/example/a.go internal/example/b.go internal/example/c.go
+exec git add internal
+exec git commit -q -m 'one file too many'
+exitcode 1 zk verify --base main --only folder-files
+cmp stdout want_one.txt
+! stderr .
+! exists nix.log
+
+# Every folder over it is listed, by name, the top one as a dot. A folder and
+# the one below it are counted apart, and one at the limit is not listed.
+exec git checkout -q -b several main
+mkdir z a/b ok
+exec touch top1.go top2.go top3.go
+exec touch z/1.go z/2.go z/3.go z/4.go
+exec touch a/1.go a/2.go a/3.go a/b/1.go a/b/2.go a/b/3.go
+exec touch ok/1.go ok/2.go
+exec git add top1.go top2.go top3.go z a ok
+exec git commit -q -m 'several folders over the limit'
+exitcode 1 zk verify --base main --only folder-files
+cmp stdout want_several.txt
+! stderr .
+! exists nix.log
+
+# From a folder below the top, the whole repository is still counted.
+cd z
+exitcode 1 zk verify --base main --only folder-files
+cmp stdout $WORK/want_several.txt
+! stderr .
+cd $WORK
+
+# An uppercase test name is not a test, and *.md leaves out no folder whose
+# name ends in .md.
+exec git checkout -q -b sneaky main
+mkdir p README.md
+exec touch p/a.go p/b.go p/c_TEST.go
+exec touch README.md/x.go README.md/y.go README.md/z.go
+exec git add p README.md
+exec git commit -q -m 'try to hide files'
+exitcode 1 zk verify --base main --only folder-files
+cmp stdout want_sneaky.txt
+! stderr .
+! exists nix.log
+
+# git's pathspec variables cannot make the exclusions ignore case.
+env GIT_ICASE_PATHSPECS=1
+exitcode 1 zk verify --base main --only folder-files
+cmp stdout want_sneaky.txt
+! stderr .
+env GIT_ICASE_PATHSPECS=0
+
+# Odd names, one with a line break, each count once.
+exec git checkout -q -b odd-names main
+exec sh odd.sh
+exec git add 'odd dir'
+exec git commit -q -m 'odd names'
+exitcode 1 zk verify --base main --only folder-files
+cmp stdout want_odd.txt
+! stderr .
+
+# Looser settings and git attributes on the current branch are ignored.
+exec git checkout -q -b loose one-over
+cp loose.toml .zhongkui/config.toml
+cp gitattributes .gitattributes
+exec git add .zhongkui .gitattributes
+exec git commit -q -m 'raise the limit and hide go files'
+exitcode 1 zk verify --base main --only folder-files
+cmp stdout want_one.txt
+! stderr .
+! exists nix.log
+
+# A full run reports the protected files, the added lines, the folders, the
+# failed commands and the lint findings together.
+exec git checkout -q -b combined one-over
+cp rules_changed.txt AGENTS.md
+cp six.go internal/example/a.go
+exec git commit -q -am 'fail everything'
+env BUILD_FAILS=1 LINT_STDOUT=lll.json LINT_STDERR= LINT_CODE=1
+exitcode 1 zk verify --base main
+cmp stdout want_combined.txt
+! stderr .
+
+-- bin/go --
+#!/bin/sh
+if [ "$BUILD_FAILS" = 1 ]; then
+	echo './a.go:5:2: undefined: foo' >&2
+	exit 1
+fi
+-- odd.sh --
+set -e
+mkdir -p 'odd dir/中文 "q"'
+cd 'odd dir/中文 "q"'
+touch 'with space.go' "$(printf 'a\tb.go')" "$(printf 'line\nbreak.go')"
+-- settings.toml --
+[protected]
+documents = ["AGENTS.md"]
+
+[commands]
+build = "go build ./..."
+lint = "golangci-lint run ./..."
+
+[pull_request]
+max_added_lines = 5
+
+[folder]
+max_product_files = 2
+
+[product_code]
+exclude = ["**/*_test.go", "*.md"]
+-- loose.toml --
+[pull_request]
+max_added_lines = 999999
+
+[folder]
+max_product_files = 999999
+
+[product_code]
+exclude = ["internal/**"]
+-- gitattributes --
+*.go export-ignore -diff
+-- golangci.yml --
+version: "2"
+linters:
+  enable:
+    - lll
+-- rules.txt --
+rules
+-- rules_changed.txt --
+rules updated
+-- six.go --
+package example
+
+// 3
+// 4
+// 5
+// 6
+-- lll.json --
+{"Issues":[{"FromLinter":"lll","Text":"The line is too long.","Pos":{"Filename":"a.go","Line":12,"Column":1}}]}
+-- want_one.txt --
+folders over the product file limit (limit 2):
+  internal/example: 3 files
+split each folder by what its parts belong to.
+-- want_several.txt --
+folders over the product file limit (limit 2):
+  .: 3 files
+  a: 3 files
+  a/b: 3 files
+  z: 4 files
+split each folder by what its parts belong to.
+-- want_sneaky.txt --
+folders over the product file limit (limit 2):
+  README.md: 3 files
+  p: 3 files
+split each folder by what its parts belong to.
+-- want_odd.txt --
+folders over the product file limit (limit 2):
+  odd dir/中文 "q": 3 files
+split each folder by what its parts belong to.
+-- want_combined.txt --
+protected files changed:
+  AGENTS.md
+
+product code too large: 6 added lines (limit 5)
+  internal/example/a.go: +6
+split this change into smaller pull requests.
+
+folders over the product file limit (limit 2):
+  internal/example: 3 files
+split each folder by what its parts belong to.
+
+commands failed:
+  build: go build ./...
+    ./a.go:5:2: undefined: foo
+
+lint findings:
+  a.go:12:1: lll: The line is too long.
