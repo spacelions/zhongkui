@@ -690,8 +690,9 @@ func TestAskGitHubFollowed(t *testing.T) {
 	}
 }
 
-// TestAskFailure checks that each door's failure reaches the schedule whole:
-// when the service said to ask again, whether to back off, and a redirect.
+// TestAskFailure checks that each door's failure reaches the schedule whole,
+// all four facts on both sides: why, when the service said to ask again,
+// whether to back off, and a redirect.
 func TestAskFailure(t *testing.T) {
 	s := opened(t, t.TempDir())
 	limited := testutil.NewFakeAPI(429, `{"message":"no"}`)
@@ -700,8 +701,12 @@ func TestAskFailure(t *testing.T) {
 	moved.Redirect(301, "https://example.com/graphql", "{}")
 	for name, c := range map[string]struct {
 		api        *testutil.FakeAPI
+		reason     string
 		redirected bool
-	}{"limited": {limited, false}, "redirected": {moved, true}} {
+	}{
+		"limited":    {limited, "429", false},
+		"redirected": {moved, "redirect", true},
+	} {
 		lin, gh := served(t, s, c.api, c.api)
 		for side, ask := range map[string]schedule.Ask{
 			"Linear": askLinear(lin), "GitHub": askGitHub(gh),
@@ -711,7 +716,8 @@ func TestAskFailure(t *testing.T) {
 				asking = gitHubAsking
 			}
 			failed, err := ask(t.Context(), asking)
-			if err != nil || failed == nil || failed.Reason == "" ||
+			if err != nil || failed == nil ||
+				!strings.Contains(failed.Reason, c.reason) ||
 				failed.BackOff == c.redirected ||
 				failed.Until.IsZero() == !c.redirected ||
 				failed.Redirected != c.redirected {
