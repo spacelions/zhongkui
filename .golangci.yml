@@ -1486,7 +1486,7 @@ linters:
       # they are given.
       - linters: [gosec]
         text: "G304|G703"
-        path: "^internal/(verify|verdict|forge|github|git|nix)/"
+        path: "^internal/(verify|verdict|github|git|nix)/"
       # Test code runs fake binaries, uses fake tokens and writes temporary
       # files on purpose; security findings there are noise.
       - linters: [gosec]
