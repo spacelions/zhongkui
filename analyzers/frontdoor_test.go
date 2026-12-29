@@ -20,8 +20,8 @@ import (
 // command_xxx.go file declares only XxxCommand and a query_xxx.go file only
 // XxxQuery, and nothing the door exports names a type from behind it, the
 // packages under its internal/ (AGENTS.md rule 25, SPA-294), or of the
-// store, but the store itself taken by one of its constructors (SPA-295). A
-// new door is checked as soon as it has rooms.
+// store or bun, but the store itself taken by one of its constructors
+// (SPA-295). A new door is checked as soon as it has rooms.
 func TestFrontDoors(t *testing.T) {
 	found, err := frontDoors(t.Context(), "..")
 	if err != nil {
@@ -39,11 +39,13 @@ func TestFrontDoors(t *testing.T) {
 // which its constructor's result shows too, a function New… that makes no
 // piece, a function that is no constructor and a constructor that takes
 // another type of the store, and takes it in a constructor, which is no
-// leak. It declares shapes in a piece's file, some spelled almost as the
-// piece, in a file with an empty stem and in another file, and has a package
-// beside it next to a testdata and an underscore directory, which may stand
-// there. internal/plain has no rooms, so it is no door, whatever it
-// declares.
+// leak. It lets out a type of the stand-in store/tables, named and by
+// inference, and the stand-in bun's handle by inference; testdata/repo/bun
+// stands in for bun, so the test needs no network. It declares shapes in a
+// piece's file, some spelled almost as the piece, in a file with an empty
+// stem and in another file, and has a package beside it next to a testdata
+// and an underscore directory, which may stand there. internal/plain has no
+// rooms, so it is no door, whatever it declares.
 func TestFrontDoorsCatch(t *testing.T) {
 	got, err := frontDoors(t.Context(), filepath.Join("testdata", "repo"))
 	if err != nil {
@@ -54,9 +56,10 @@ func TestFrontDoorsCatch(t *testing.T) {
 		inside = " names example.com/repo/internal/door/internal/inside."
 		leak   = " from behind the front door; " +
 			"translate it into a type of types.go"
-		store = " names example.com/repo/internal/store."
-		shows = "; a front door shows no store, and only its " +
-			"constructors take it"
+		store  = " names example.com/repo/internal/store."
+		tables = " names example.com/repo/internal/store/tables.Write"
+		shows  = "; a front door shows nothing of the store or bun, and " +
+			"only its constructors take the store"
 	)
 	const only = "; only the file's own piece, exported, poll in any " +
 		"case and then Command, may be declared there, and shapes go in " +
@@ -76,7 +79,9 @@ func TestFrontDoorsCatch(t *testing.T) {
 		"Argument" + inside + "T" + leak,
 		"Constrained" + inside + "Constraint" + leak,
 		"Field.X" + inside + "T" + leak,
+		"Handle names github.com/uptrace/bun.IDB" + shows,
 		"Hidden.Z" + inside + "T" + leak,
+		"Inferred" + tables + shows,
 		"Instance" + inside + "T" + leak,
 		"Method.Get" + inside + "T" + leak,
 		"NewPollCommand.Store" + store + "Store" + shows,
@@ -89,6 +94,7 @@ func TestFrontDoorsCatch(t *testing.T) {
 		"Result" + inside + "T" + leak,
 		"Rooted names example.com/repo/internal/door/internal.Root" + leak,
 		"Status" + inside + "Status" + leak,
+		"Tabled" + tables + shows,
 		"Unused" + inside + "Constraint" + leak,
 		"Variable" + inside + "T" + leak,
 	} {

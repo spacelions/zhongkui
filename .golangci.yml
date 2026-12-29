@@ -650,6 +650,18 @@ linters:
               desc: only the store and the storage rooms use bun
             - pkg: "github.com/spacelions/zhongkui/internal/store/tables"
               desc: only the store and the storage rooms use the store's way into bun
+        # Behind a front door, only its storage room uses the store; the
+        # door's other rooms speak only the service's words (SPA-295).
+        rooms-keep-out-of-the-store:
+          list-mode: lax
+          files:
+            - "${base-path}/internal/github/internal/**"
+            - "${base-path}/internal/linear/internal/**"
+            - "!${base-path}/internal/github/internal/storage/**"
+            - "!${base-path}/internal/linear/internal/storage/**"
+          deny:
+            - pkg: "github.com/spacelions/zhongkui/internal/store"
+              desc: behind a front door, only its storage room uses the store
 
         # Store: zk's own database.
         store-alone:

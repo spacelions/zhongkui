@@ -20,9 +20,10 @@ import (
 // behindTheDoor lists each name that the front door in dir exports and that
 // names a type from behind the door, from the package at the door's own path
 // and /internal or one below it, or a type of the store, the package
-// internal/store beside the door. Of the store, a door may name only the
-// type Store, and only as a parameter of one of its constructors: a function
-// New… that returns one of the door's pieces (SPA-295). Each entry reads
+// internal/store beside the door or one below it, or of the database library,
+// bun. Of these, a door may name only the store's type Store, and only as a
+// parameter of one of its constructors: a function New… that returns one of
+// the door's pieces (SPA-295). Each entry reads
 // "Name names path.Type", then what to do. It walks the door's exported
 // types, with what each of its own types is defined as, their exported
 // fields, the fields and methods promoted from embedded ones and their
@@ -240,8 +241,8 @@ func parts(t types.Type) []types.Type {
 	return all
 }
 
-// note notes obj for name when it is from behind the door or of the store,
-// and says whether it is.
+// note notes obj for name when it is from behind the door, of the store or
+// of bun, and says whether it is.
 func (w *walker) note(name string, obj *types.TypeName) bool {
 	if obj.Pkg() == nil {
 		return false
@@ -249,16 +250,21 @@ func (w *walker) note(name string, obj *types.TypeName) bool {
 	path := obj.Pkg().Path()
 	named := name + " names " + path + "." + obj.Name()
 	switch {
-	case path == w.store:
-		w.found = append(w.found, named+"; a front door shows no store, "+
-			"and only its constructors take it")
-	case path == w.behind || strings.HasPrefix(path, w.behind+"/"):
+	case under(path, w.store) || under(path, "github.com/uptrace/bun"):
+		w.found = append(w.found, named+"; a front door shows nothing of "+
+			"the store or bun, and only its constructors take the store")
+	case under(path, w.behind):
 		w.found = append(w.found, named+" from behind the front door; "+
 			"translate it into a type of types.go")
 	default:
 		return false
 	}
 	return true
+}
+
+// under reports whether the package path is root or one below it.
+func under(path, root string) bool {
+	return path == root || strings.HasPrefix(path, root+"/")
 }
 
 // named walks a named type's type arguments and, for one of the door's own,

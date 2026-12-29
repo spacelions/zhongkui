@@ -1,13 +1,15 @@
 // Package door is a front door for the test of the front-door check. Its
 // types.go lets a type from behind it out in each way that the check must
 // find, and keeps two that are not a leak. It also lets the store out
-// through two functions that take it but are no constructors.
+// through two functions that take it but are no constructors, a type below
+// the store out, named and by inference, and bun's handle out by inference.
 package door
 
 import (
 	"example.com/repo/internal/door/internal"
 	"example.com/repo/internal/door/internal/inside"
 	"example.com/repo/internal/store"
+	"example.com/repo/internal/store/tables"
 )
 
 // Result lets a type out through a function's result.
@@ -80,3 +82,13 @@ func NewTypes(store.Store) Types { return Types{} }
 
 // Open takes the store and makes a piece, but is not named New….
 func Open(store.Store) PullRequestsQuery { return PullRequestsQuery{} }
+
+// Tabled lets out a type of a package below the store.
+var Tabled tables.Write
+
+// Inferred lets out a type of a package below the store, by inference.
+var Inferred = tables.Made()
+
+// Handle lets out bun's handle, by inference, though the door never imports
+// bun.
+var Handle = tables.DB()
