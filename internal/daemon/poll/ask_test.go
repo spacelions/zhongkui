@@ -159,9 +159,6 @@ func polledOnce(t *testing.T, api http.Handler) map[string]string {
 	s := opened(t, home)
 	_, gh := served(t, s, api, api)
 	answer, err := askGitHub(t.Context(), gh, followed, store.Poll{})
-	if err == nil && answer.failure == nil {
-		err = s.KeepPoll(t.Context(), store.GitHub, followed, answer.writes...)
-	}
 	if err != nil || answer.failure != nil {
 		t.Fatal(err, answer.failure)
 	}
@@ -209,7 +206,7 @@ func TestAskLinear(t *testing.T) {
 		[3]string{"a", "SPA-1"}, [3]string{"b", "SPA-2"},
 		[3]string{"c", "SPA-3"},
 	))
-	keptLinear(t, lin, s, store.Poll{})
+	keptLinear(t, lin, store.Poll{})
 	if open := openIssues(t, s); !slices.Equal(
 		open, []string{"SPA-1", "SPA-2", "SPA-3"},
 	) {
@@ -224,7 +221,7 @@ func TestAskLinear(t *testing.T) {
 	last := store.Poll{
 		Answered: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC),
 	}
-	keptLinear(t, lin, s, last)
+	keptLinear(t, lin, last)
 	requests := api.Take()
 	if len(requests) != 2 ||
 		!strings.Contains(requests[0].String(), "2026-01-02T02:04:05Z") {
@@ -234,22 +231,20 @@ func TestAskLinear(t *testing.T) {
 		t.Error("open:", open)
 	}
 	answer, err := askLinear(t.Context(), lin, followed, last)
-	if err != nil || answer.failure == nil || answer.writes != nil ||
+	if err != nil || answer.failure == nil ||
 		!strings.Contains(answer.failure.Error(), "500") {
 		t.Error(answer, err)
+	}
+	if open := openIssues(t, s); !slices.Equal(open, []string{"SPA-3"}) {
+		t.Error("kept without an answer:", open)
 	}
 }
 
 // keptLinear polls Linear through lin about the followed project p, after
-// last, and keeps what it brought in s.
-func keptLinear(
-	t *testing.T, lin linear.PollCommand, s store.Store, last store.Poll,
-) {
+// last, which keeps what it brought.
+func keptLinear(t *testing.T, lin linear.PollCommand, last store.Poll) {
 	t.Helper()
 	answer, err := askLinear(t.Context(), lin, followed, last)
-	if err == nil && answer.failure == nil {
-		err = s.KeepPoll(t.Context(), store.Linear, last, answer.writes...)
-	}
 	if err != nil || answer.failure != nil {
 		t.Fatal(err, answer.failure)
 	}
@@ -363,7 +358,7 @@ func TestAskGitHub(t *testing.T) {
 			Number: number, Title: "feat[SPA-0]: one",
 		})
 	}
-	keptGitHub(t, gh, s, followed)
+	keptGitHub(t, gh, followed)
 	api.asked = nil
 	// Then #2 changed, #3 came, which GitHub lists and does not return, #5
 	// was merged, and GitHub no longer has #6.
@@ -378,7 +373,7 @@ func TestAskGitHub(t *testing.T) {
 	// Its repository has been polled before, so what was seen counts.
 	poll := followed
 	poll.FollowedSince = map[string]time.Time{"o/r": {}}
-	keptGitHub(t, gh, s, poll)
+	keptGitHub(t, gh, poll)
 	ids := func(numbers ...int) []string {
 		all := make([]string, 0, len(numbers))
 		for _, n := range numbers {
@@ -400,7 +395,7 @@ func TestAskGitHub(t *testing.T) {
 	}
 	// GitHub now returns #3, which nothing changed since.
 	api.withheld, api.asked = nil, nil
-	keptGitHub(t, gh, s, poll)
+	keptGitHub(t, gh, poll)
 	if want := [][]string{ids(3)}; !slices.EqualFunc(
 		api.asked, want, slices.Equal,
 	) {
@@ -409,15 +404,10 @@ func TestAskGitHub(t *testing.T) {
 }
 
 // keptGitHub polls GitHub through gh, as poll, after a last poll that gave no
-// answer, and keeps what it brought in s.
-func keptGitHub(
-	t *testing.T, gh github.PollCommand, s store.Store, poll store.Poll,
-) {
+// answer, which keeps what it brought.
+func keptGitHub(t *testing.T, gh github.PollCommand, poll store.Poll) {
 	t.Helper()
 	answer, err := askGitHub(t.Context(), gh, poll, store.Poll{})
-	if err == nil && answer.failure == nil {
-		err = s.KeepPoll(t.Context(), store.GitHub, poll, answer.writes...)
-	}
 	if err != nil || answer.failure != nil {
 		t.Fatal(err, answer.failure)
 	}
@@ -457,10 +447,13 @@ func TestAskGitHubFails(t *testing.T) {
 			api.RespondOnce(200, first)
 		}
 		answer, err := askGitHub(t.Context(), gh, followed, store.Poll{})
-		if err != nil || answer.failure == nil || answer.writes != nil ||
+		if err != nil || answer.failure == nil ||
 			!strings.Contains(answer.failure.Error(), "500") {
 			t.Error(answer, err)
 		}
+	}
+	if rows := column(t, home, `select name from github_polls`); len(rows) != 0 {
+		t.Error("kept without an answer:", rows)
 	}
 }
 
@@ -509,14 +502,34 @@ func TestAskDatabaseErrorsAndMain(t *testing.T) {
 	s2 := opened(t, home2)
 	_, gh2 := served(t, s2, api, mainAPI)
 	ans, err := askGitHub(t.Context(), gh2, followed, store.Poll{})
-	if err == nil && ans.failure == nil {
-		err = s2.KeepPoll(t.Context(), store.GitHub, followed, ans.writes...)
-	}
 	var branches github.MainBranches
 	if err == nil && ans.failure == nil {
 		branches, err = github.NewPullRequestsQuery(s2).MainBranches(t.Context())
 	}
 	if err != nil || ans.failure != nil || branches.Of("o/r").SHA != sha {
 		t.Fatalf("askGitHub main branches = %+v, err = %v", branches, err)
+	}
+}
+
+// TestAskKeepFails checks that a poll whose front door cannot keep what it
+// brought is a failure of the database, not of the outside service.
+func TestAskKeepFails(t *testing.T) {
+	home := t.TempDir()
+	refuse := func(table string) string {
+		return `create trigger refuse_` + table + ` before insert on ` + table +
+			` begin select raise(abort, 'no'); end`
+	}
+	apply(t, home, following, refuse("issues"), refuse("github_polls"))
+	s := opened(t, home)
+	lin, gh := served(t, s,
+		testutil.NewFakeAPI(200, issues([3]string{"a", "SPA-1"})),
+		testutil.NewFakeAPI(200, `{"data":{"repository":{`+
+			`"open":{"pageInfo":{},"nodes":[]},`+
+			`"recent":{"pageInfo":{},"nodes":[]}}}}`))
+	fromLinear, linearErr := askLinear(t.Context(), lin, followed, store.Poll{})
+	fromGitHub, gitHubErr := askGitHub(t.Context(), gh, followed, store.Poll{})
+	if linearErr == nil || fromLinear.failure != nil || gitHubErr == nil ||
+		fromGitHub.failure != nil {
+		t.Error(fromLinear, linearErr, fromGitHub, gitHubErr)
 	}
 }

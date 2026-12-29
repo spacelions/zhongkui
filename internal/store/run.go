@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/uptrace/bun"
+
+	"github.com/spacelions/zhongkui/internal/store/tables"
 )
 
 // The lifecycle states of a review run.
@@ -29,7 +31,7 @@ var ErrRunState = errors.New("run not found or no longer in expected state")
 
 // Run is one attempted review run stored in the runs table.
 type Run struct {
-	ID                             string `bun:",pk"`
+	ID                             string
 	Repository, Role, Vendor       string
 	Model, HeadSHA, Criteria       string
 	MainSHA, State, Reason         string
@@ -39,8 +41,8 @@ type Run struct {
 	Marker, ReviewURL              string
 	Number, Round, FormVersion     int
 	PID, SessionID, PostAttempts   int
-	StartedAt, DeadlineAt, EndedAt time.Time `bun:"-"`
-	PostSentAt, NextPostAt         time.Time `bun:"-"`
+	StartedAt, DeadlineAt, EndedAt time.Time
+	PostSentAt, NextPostAt         time.Time
 }
 
 type runRow struct {
@@ -159,12 +161,12 @@ func ReadRun(ctx context.Context, s Store, id string) (Run, bool, error) {
 func (s Store) RecordRunProcess(
 	ctx context.Context, id string, p ProcessIdentity,
 ) error {
-	u := queries.NewUpdate().Model((*runRow)(nil)).Set(
+	u := tables.Queries().NewUpdate().Model((*runRow)(nil)).Set(
 		"pid = ?, proc_start = ?, session_id = ?, started_at = ?, "+
 			"deadline_at = ?", p.PID, p.ProcStart, p.SessionID,
 		stampNano(p.StartedAt), stampNano(p.DeadlineAt),
 	).Where("id = ? and state = ?", id, RunRunning)
-	return s.updateRun(ctx, does(u))
+	return s.updateRun(ctx, u)
 }
 
 // TransitionRun moves a run from FromState (running or posting) to ToState.
@@ -173,7 +175,7 @@ func (s Store) TransitionRun(ctx context.Context, t RunTransition) error {
 		t.ToState == t.FromState {
 		return fmt.Errorf("transitioning run %q: %w", t.ID, ErrRunState)
 	}
-	u := queries.NewUpdate().Model((*runRow)(nil)).
+	u := tables.Queries().NewUpdate().Model((*runRow)(nil)).
 		Set("state = ?, reason = ?", t.ToState, noNUL(t.Reason)).
 		Where("id = ? and state = ?", t.ID, t.FromState)
 	vals := [5]string{
@@ -187,12 +189,12 @@ func (s Store) TransitionRun(ctx context.Context, t RunTransition) error {
 			u = u.Set(col+" = ?", vals[i])
 		}
 	}
-	return s.updateRun(ctx, does(u))
+	return s.updateRun(ctx, u)
 }
 
 // RecordPostAttempt updates delivery tracking on a posting run.
 func (s Store) RecordPostAttempt(ctx context.Context, a PostAttempt) error {
-	u := queries.NewUpdate().Model((*runRow)(nil)).
+	u := tables.Queries().NewUpdate().Model((*runRow)(nil)).
 		Set("next_post_at = ?, reason = ?",
 			stampNano(a.NextPostAt), noNUL(a.Reason)).
 		Where("id = ? and state = ?", a.ID, RunPosting)
@@ -202,7 +204,7 @@ func (s Store) RecordPostAttempt(ctx context.Context, a PostAttempt) error {
 	} else if a.ClearPending {
 		u = u.Set("post_sent_at = ''")
 	}
-	return s.updateRun(ctx, does(u))
+	return s.updateRun(ctx, u)
 }
 
 func (s Store) readRuns(
@@ -216,12 +218,13 @@ func (s Store) readRuns(
 	})
 }
 
-func (s Store) updateRun(ctx context.Context, update statement) error {
+// updateRun runs update, which must change exactly one run.
+func (s Store) updateRun(ctx context.Context, update *bun.UpdateQuery) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return s.failed(err)
 	}
-	res, err := tx.ExecContext(ctx, update.text, update.args...)
+	res, err := tx.ExecContext(ctx, "?", update)
 	if err == nil {
 		if n, rErr := res.RowsAffected(); rErr != nil || n != 1 {
 			err = cmp.Or(rErr, ErrRunState)

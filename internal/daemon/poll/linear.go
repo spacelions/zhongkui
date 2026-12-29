@@ -1,6 +1,6 @@
 // This file polls Linear for the followed projects through the Linear part's
-// PollCommand, which gets the key, asks Linear, compares and returns what to
-// keep; this file only tells it what is followed and since when.
+// PollCommand, which gets the key, asks Linear, compares and keeps what it
+// saw; this file only tells it what is followed and since when.
 
 package poll
 
@@ -49,7 +49,7 @@ func askLinear(
 	ctx context.Context, command linear.PollCommand, poll, last store.Poll,
 ) (got, error) {
 	w := watching(poll, last)
-	writes, failure, err := command.Run(ctx, linear.Poll{
+	failure, err := command.Run(ctx, linear.Poll{
 		Projects: projects(poll.Following), From: w.froms(),
 		ChangedSince: since(last), Asked: w.asked,
 	})
@@ -59,7 +59,7 @@ func askLinear(
 	if failure != nil {
 		return failed(failure)
 	}
-	return got{writes: writes}, nil
+	return got{}, nil
 }
 
 // failed is what a poll comes to when an outside service gives no answer: no

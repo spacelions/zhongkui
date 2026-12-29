@@ -2,13 +2,9 @@ package github
 
 import (
 	"context"
-	"errors"
-
-	"github.com/uptrace/bun"
 
 	"github.com/spacelions/zhongkui/internal/github/internal/changes"
 	"github.com/spacelions/zhongkui/internal/github/internal/client"
-	"github.com/spacelions/zhongkui/internal/github/internal/response"
 	"github.com/spacelions/zhongkui/internal/github/internal/storage"
 	"github.com/spacelions/zhongkui/internal/store"
 )
@@ -27,23 +23,15 @@ func NewPollCommand(baseURL string, s store.Store) PollCommand {
 	return PollCommand{client: client.NewForService(baseURL), store: s}
 }
 
-// Run asks GitHub about poll's repositories and compares what it returns
-// with what was kept. It returns what to keep, with the marks of what was seen
-// and the summaries of the main branches, or failure, why GitHub gave no
-// response. err is a failure to read or encode what is kept.
-func (c PollCommand) Run(
-	ctx context.Context, poll Poll,
-) (writes []store.Write, failure, err error) {
-	var open []response.GitHubPullRequest
-	var seen map[string]string
-	err = c.store.Read(ctx, func(ctx context.Context, db bun.IDB) error {
-		var openErr, seenErr error
-		open, openErr = storage.Open(ctx, db, poll.Repositories)
-		seen, seenErr = storage.Seen(ctx, db)
-		return errors.Join(openErr, seenErr)
-	})
+// Run asks GitHub about poll's repositories, compares what it returns with
+// what was kept, and keeps the pull requests, the changes in them, the marks
+// of what was seen and the summaries of the main branches. It returns
+// failure, why GitHub gave no response, or err, a failure to read or keep
+// what is kept.
+func (c PollCommand) Run(ctx context.Context, poll Poll) (failure, err error) {
+	open, seen, err := storage.Known(ctx, c.store, poll.Repositories)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	watched := make(map[string]changes.Watch, len(poll.Watched))
 	polled := make(map[string]bool, len(poll.Watched))
@@ -56,20 +44,13 @@ func (c PollCommand) Run(
 		ChangedSince: poll.ChangedSince, Seen: seen, Open: open,
 	})
 	if failure != nil {
-		return nil, failure, nil
+		return failure, nil
 	}
-	var kept []response.GitHubPullRequest
-	err = c.store.Read(ctx, func(ctx context.Context, db bun.IDB) error {
-		var rErr error
-		kept, rErr = storage.These(ctx, db, result.PullRequests)
-		return rErr
-	})
+	kept, err := storage.These(ctx, c.store, result.PullRequests)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	changed := changes.Of(kept, result.PullRequests, watched)
 	changes.KeepMergeable(kept, result.PullRequests)
-	writes, err = storage.Keep(result.PullRequests, changed,
-		poll.Asked, result.Seen, result.Main)
-	return writes, nil, err
+	return nil, storage.Keep(ctx, c.store, result, changed, poll.Asked)
 }

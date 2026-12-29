@@ -5,6 +5,9 @@ import (
 	"time"
 
 	"github.com/uptrace/bun"
+	"github.com/uptrace/bun/schema"
+
+	"github.com/spacelions/zhongkui/internal/store/tables"
 )
 
 // Change is one change of something at an outside service, to keep. Nothing
@@ -52,7 +55,7 @@ type changeRow struct {
 // database refuses them, and every poll would fail. In Item they stay
 // refused: without them it could name something else.
 func ChangeWrite(changes []Change) Write {
-	statements := make([]statement, 0, len(changes))
+	statements := make([]schema.QueryAppender, 0, len(changes))
 	for _, c := range changes {
 		row := changeRow{
 			Service: c.Service, Item: c.Item, Kind: c.Kind,
@@ -64,10 +67,9 @@ func ChangeWrite(changes []Change) Write {
 		if c.ThroughProgram {
 			row.ThroughProgram = 1
 		}
-		statements = append(statements,
-			does(queries.NewInsert().Model(&row)))
+		statements = append(statements, tables.Queries().NewInsert().Model(&row))
 	}
-	return Write{statements: statements}
+	return tables.Does(statements...)
 }
 
 // What ChangeWrite keeps of a change's longer text.

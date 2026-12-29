@@ -1,5 +1,5 @@
 // This file polls GitHub for the followed repositories through the GitHub
-// part's PollCommand, which asks GitHub, compares and returns what to keep;
+// part's PollCommand, which asks GitHub, compares and keeps what it saw;
 // this file only tells it what is followed and since when.
 
 package poll
@@ -44,7 +44,7 @@ func askGitHub(
 	ctx context.Context, command github.PollCommand, poll, last store.Poll,
 ) (got, error) {
 	w := watching(poll, last)
-	writes, failure, err := command.Run(ctx, github.Poll{
+	failure, err := command.Run(ctx, github.Poll{
 		Repositories: repositories(poll.Following), Watched: w.counted(),
 		ChangedSince: since(last), Asked: w.asked,
 	})
@@ -54,7 +54,7 @@ func askGitHub(
 	if failure != nil {
 		return failed(failure)
 	}
-	return got{writes: writes}, nil
+	return got{}, nil
 }
 
 // repositories returns the repositories in following, each once, whatever

@@ -160,14 +160,14 @@ func kept(t *testing.T, s store.Store, list string, poll store.Poll) {
 	t.Helper()
 	server := httptest.NewServer(testutil.NewFakeAPI(200, list))
 	t.Cleanup(server.Close)
-	writes, failure, err := linear.NewPollCommand(server.URL, unitKey, s).Run(
+	failure, err := linear.NewPollCommand(server.URL, unitKey, s).Run(
 		t.Context(), linear.Poll{Projects: []string{"p"}},
 	)
 	if err == nil {
 		err = failure
 	}
 	if err == nil {
-		err = s.KeepPoll(t.Context(), store.Linear, poll, writes...)
+		err = s.KeepPoll(t.Context(), store.Linear, poll)
 	}
 	if err != nil {
 		t.Fatal(err)

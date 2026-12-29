@@ -1,6 +1,6 @@
-// Package storage keeps Linear's writes, in Linear's words: the table issues
-// and Linear's rows of changes, through the store's writes and reads; the
-// store runs the table's upgrades.
+// Package storage keeps Linear's data, in Linear's words: the table issues
+// and Linear's rows of changes, in reads and writes of the store that it is
+// handed; the store runs the table's upgrades.
 package storage
 
 import (
@@ -14,6 +14,7 @@ import (
 
 	"github.com/spacelions/zhongkui/internal/linear/internal/client"
 	"github.com/spacelions/zhongkui/internal/store"
+	"github.com/spacelions/zhongkui/internal/store/tables"
 )
 
 // issueRow is a row of the table issues. Its name gives the alias issue_row,
@@ -33,52 +34,63 @@ func selected(db bun.IDB) *bun.SelectQuery {
 	return db.NewSelect().Model((*issueRow)(nil)).Column("issue").Order("id")
 }
 
-// scanned runs query and decodes the issues that it finds.
+// scanned runs, in one read of s, the query that where makes of the query for
+// stored issues, and decodes the issues that it finds.
 func scanned(
-	ctx context.Context, query *bun.SelectQuery,
+	ctx context.Context, s store.Store,
+	where func(*bun.SelectQuery) *bun.SelectQuery,
 ) ([]client.Issue, error) {
-	var texts []string
-	err := query.Scan(ctx, &texts)
-	issues, broken := decoded(texts)
-	return issues, errors.Join(err, broken)
+	var issues []client.Issue
+	err := s.Read(ctx, func(ctx context.Context, tx store.Tx) error {
+		var texts []string
+		err := where(selected(tables.DB(tx))).Scan(ctx, &texts)
+		var broken error
+		issues, broken = decoded(texts)
+		return errors.Join(err, broken)
+	})
+	return issues, err
 }
 
-// Open returns, inside db, the stored open issues of the projects with these
-// IDs, followed or not.
+// Open returns the stored open issues of the projects with these IDs,
+// followed or not.
 func Open(
-	ctx context.Context, db bun.IDB, projects []string,
+	ctx context.Context, s store.Store, projects []string,
 ) ([]client.Issue, error) {
-	return scanned(ctx, selected(db).Where("closed = ''").
-		Where("project in (?)", bun.List(projects)))
+	return scanned(ctx, s, func(q *bun.SelectQuery) *bun.SelectQuery {
+		return q.Where("closed = ''").Where("project in (?)", bun.List(projects))
+	})
 }
 
-// These returns, inside db, the stored issues with these IDs, open or not.
-// With none it does not ask the database.
+// These returns the stored issues with these IDs, open or not. With none it
+// does not ask the database.
 func These(
-	ctx context.Context, db bun.IDB, ids []string,
+	ctx context.Context, s store.Store, ids []string,
 ) ([]client.Issue, error) {
 	if len(ids) == 0 {
 		return nil, nil
 	}
-	return scanned(ctx, selected(db).Where("id in (?)", bun.List(ids)))
+	return scanned(ctx, s, func(q *bun.SelectQuery) *bun.SelectQuery {
+		return q.Where("id in (?)", bun.List(ids))
+	})
 }
 
-// All returns, inside db, the stored issues of these projects, open or not.
+// All returns the stored issues of these projects, open or not.
 func All(
-	ctx context.Context, db bun.IDB, projects []string,
+	ctx context.Context, s store.Store, projects []string,
 ) ([]client.Issue, error) {
-	return scanned(ctx, selected(db).
-		Where("project in (?)", bun.List(projects)))
+	return scanned(ctx, s, func(q *bun.SelectQuery) *bun.SelectQuery {
+		return q.Where("project in (?)", bun.List(projects))
+	})
 }
 
-// Keep returns the writes that keep these issues, each whole as Linear
+// Keep keeps, in one write of s, these issues, each whole as Linear
 // answered, and the changes in them that the poll that began at asked
 // noticed. A row that would stay the same is left alone, since all open
-// issues come every few minutes. With an error, nothing of them is to be
-// kept.
+// issues come every few minutes. With an error, nothing is kept.
 func Keep(
-	issues []client.Issue, changes []client.Change, asked time.Time,
-) ([]store.Write, error) {
+	ctx context.Context, s store.Store, issues []client.Issue,
+	changes []client.Change, asked time.Time,
+) error {
 	writes := make([]store.Write, 0, len(issues)+1)
 	var failed error
 	for _, i := range issues {
@@ -88,15 +100,18 @@ func Keep(
 			ID: i.ID, Identifier: i.Identifier, Project: i.Project.ID,
 			Closed: i.Closed(), Issue: string(text),
 		}
-		writes = append(writes, store.Does(store.Queries().NewInsert().
+		writes = append(writes, tables.Does(tables.Queries().NewInsert().
 			Model(&row).On("CONFLICT (id) DO UPDATE").
 			Where("issue_row.identifier <> excluded.identifier "+
 				"or issue_row.project <> excluded.project "+
 				"or issue_row.closed <> excluded.closed "+
 				"or issue_row.issue <> excluded.issue")))
 	}
-	return append(writes, store.ChangeWrite(changeRows(changes, asked))),
-		failed
+	if failed != nil {
+		return failed
+	}
+	return s.Keep(ctx,
+		append(writes, store.ChangeWrite(changeRows(changes, asked)))...)
 }
 
 // changeRows returns the changes of issues as the store takes them.

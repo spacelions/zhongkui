@@ -1,7 +1,8 @@
 // Package poll periodically polls Linear and GitHub for the projects and
-// repositories that zk follows, stores their raw observations and detected
-// changes in zk's database, and wakes downstream workers whenever a poll
-// commits. It only reads from both APIs and never runs reviews or git.
+// repositories that zk follows through their front doors, which keep what
+// they saw and the changes in it, keeps each poll in zk's database, and wakes
+// downstream workers whenever a poll commits. It only reads from both APIs
+// and never runs reviews or git.
 package poll
 
 import (
@@ -57,9 +58,9 @@ type side struct {
 	ask func(ctx context.Context, poll, last store.Poll) (got, error)
 }
 
-// got is what came of asking an outside service.
+// got is what came of asking an outside service, whose front door kept what
+// it brought.
 type got struct {
-	writes []store.Write
 	// failure is why it gave no answer, or nil.
 	failure error
 }
@@ -156,11 +157,14 @@ func (l *Loop) turn(ctx context.Context) error {
 	return nil
 }
 
-// poll asks the outside service, and keeps what came of it. poll is what is
-// written when it writes, but for what the answer holds.
+// poll asks the outside service, whose front door keeps what it brought,
+// and then keeps the poll. poll is what is written when it writes, but for
+// what the answer holds. When the poll cannot be kept, nothing is lost: the
+// next poll asks again from the older time, and compares with what the door
+// kept.
 func (l *Loop) poll(ctx context.Context, last, poll store.Poll) error {
 	answer, err := l.ask(ctx, poll, last)
-	// A poll that was cut off writes and logs nothing.
+	// A poll that was cut off writes and logs nothing more.
 	if err != nil || ctx.Err() != nil {
 		return err
 	}
@@ -176,8 +180,7 @@ func (l *Loop) poll(ctx context.Context, last, poll store.Poll) error {
 		poll.Redirected = errors.Is(answer.failure, linear.ErrRedirect)
 		poll.Until = l.after(answer.failure)
 	}
-	err = l.store.KeepPoll(ctx, l.name, poll, answer.writes...)
-	if err != nil {
+	if err := l.store.KeepPoll(ctx, l.name, poll); err != nil {
 		return err
 	}
 	l.notify()

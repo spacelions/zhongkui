@@ -54,13 +54,13 @@ func TestChanges(t *testing.T) {
 		Who: "Ada", ThroughProgram: true, Happened: at, Noticed: at,
 		Link: "https://linear.app/x",
 	}
-	err := s.KeepPoll(ctx, Linear, Poll{}, ChangeWrite([]Change{
+	err := s.Keep(ctx, ChangeWrite([]Change{
 		full,
 		change(Linear, "A", "title"),
 		change("gitlab", "group/project!12", "merged"),
 	}))
 	if err == nil {
-		err = s.KeepPoll(ctx, Linear, Poll{},
+		err = s.Keep(ctx,
 			ChangeWrite([]Change{change(Linear, "a", "comment")}),
 			ChangeWrite(nil))
 	}
@@ -93,12 +93,12 @@ func TestChanges(t *testing.T) {
 	}
 }
 
-// TestChangesTogether checks that changes and the poll that they come with are
-// written together or not at all.
+// TestChangesTogether checks that changes and the writes that they come with
+// are written together or not at all.
 func TestChangesTogether(t *testing.T) {
 	ctx := t.Context()
 	s := opened(t, t.TempDir())
-	err := s.KeepPoll(ctx, Linear, Poll{Failure: "written"},
+	err := s.Keep(ctx, rowWrite(Linear, Poll{Failure: "written"}),
 		ChangeWrite([]Change{{Service: Linear, Item: "a", Kind: "title"}}),
 		ChangeWrite([]Change{{Service: Linear, Kind: "title"}}))
 	state, readErr := ReadState(ctx, s)
@@ -115,7 +115,7 @@ func TestReadBack(t *testing.T) {
 	ctx := t.Context()
 	s := opened(t, t.TempDir())
 	kept := func(title string) answer { return answer{Title: title} }
-	err := s.KeepPoll(ctx, GitHub, Poll{},
+	err := s.Keep(ctx,
 		PullRequestWrite([]PullRequest{
 			{Repository: "o/r", Number: 1, Answer: kept("r1")},
 			{Repository: "o/r", Number: 2, Closed: "merged", Answer: kept("r2")},

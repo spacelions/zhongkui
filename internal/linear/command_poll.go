@@ -3,8 +3,6 @@ package linear
 import (
 	"context"
 
-	"github.com/uptrace/bun"
-
 	"github.com/spacelions/zhongkui/internal/linear/internal/client"
 	"github.com/spacelions/zhongkui/internal/linear/internal/storage"
 	"github.com/spacelions/zhongkui/internal/store"
@@ -25,25 +23,18 @@ func NewPollCommand(baseURL string, key Key, s store.Store) PollCommand {
 	return PollCommand{client: client.New(baseURL), key: key, store: s}
 }
 
-// Run asks Linear about poll's projects and compares the answer with what
-// was kept. It returns what to keep, the issues and the changes in them, or
-// failure, why Linear gave no answer, which is also that there is no key.
-// err is a failure to read or encode what is kept.
-func (c PollCommand) Run(
-	ctx context.Context, poll Poll,
-) (writes []store.Write, failure, err error) {
-	var open []client.Issue
-	err = c.store.Read(ctx, func(ctx context.Context, db bun.IDB) error {
-		var rErr error
-		open, rErr = storage.Open(ctx, db, poll.Projects)
-		return rErr
-	})
+// Run asks Linear about poll's projects, compares the answer with what was
+// kept, and keeps the issues and the changes in them. It returns failure, why
+// Linear gave no answer, which is also that there is no key, or err, a
+// failure to read or keep what is kept.
+func (c PollCommand) Run(ctx context.Context, poll Poll) (failure, err error) {
+	open, err := storage.Open(ctx, c.store, poll.Projects)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	key, failure := c.key(ctx)
 	if failure != nil {
-		return nil, failure, nil
+		return failure, nil
 	}
 	var broken error
 	result, failure := c.client.Query(ctx, key, client.Poll{
@@ -51,20 +42,16 @@ func (c PollCommand) Run(
 		ChangedSince: poll.ChangedSince, Open: open,
 		Stored: func(ids []string) ([]client.Issue, error) {
 			var stored []client.Issue
-			broken = c.store.Read(ctx, func(ctx context.Context, db bun.IDB) error {
-				var rErr error
-				stored, rErr = storage.These(ctx, db, ids)
-				return rErr
-			})
+			stored, broken = storage.These(ctx, c.store, ids)
 			return stored, broken
 		},
 	})
 	if broken != nil {
-		return nil, nil, broken
+		return nil, broken
 	}
 	if failure != nil {
-		return nil, failure, nil
+		return failure, nil
 	}
-	writes, err = storage.Keep(result.Issues, result.Changes, poll.Asked)
-	return writes, nil, err
+	return nil, storage.Keep(ctx, c.store, result.Issues, result.Changes,
+		poll.Asked)
 }

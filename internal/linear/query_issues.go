@@ -3,8 +3,6 @@ package linear
 import (
 	"context"
 
-	"github.com/uptrace/bun"
-
 	"github.com/spacelions/zhongkui/internal/linear/internal/client"
 	"github.com/spacelions/zhongkui/internal/linear/internal/storage"
 	"github.com/spacelions/zhongkui/internal/store"
@@ -41,17 +39,12 @@ func (q IssuesQuery) All(
 // none without asking when there is no project.
 func (q IssuesQuery) read(
 	ctx context.Context, projects []string,
-	kept func(context.Context, bun.IDB, []string) ([]client.Issue, error),
+	kept func(context.Context, store.Store, []string) ([]client.Issue, error),
 ) ([]Issue, error) {
 	if len(projects) == 0 {
 		return nil, nil
 	}
-	var issues []client.Issue
-	err := q.store.Read(ctx, func(ctx context.Context, db bun.IDB) error {
-		var rErr error
-		issues, rErr = kept(ctx, db, projects)
-		return rErr
-	})
+	issues, err := kept(ctx, q.store, projects)
 	return translated(issues), err
 }
 

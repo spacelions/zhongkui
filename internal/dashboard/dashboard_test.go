@@ -88,16 +88,10 @@ func keptIssues(t *testing.T, s store.Store, list string) {
 	t.Helper()
 	server := httptest.NewServer(testutil.NewFakeAPI(200, list))
 	t.Cleanup(server.Close)
-	writes, failure, err := linear.NewPollCommand(server.URL, unitKey, s).Run(
+	failure, err := linear.NewPollCommand(server.URL, unitKey, s).Run(
 		t.Context(), linear.Poll{Projects: []string{"p"}},
 	)
-	if err == nil {
-		err = failure
-	}
-	if err == nil {
-		err = s.KeepPoll(t.Context(), store.Linear, store.Poll{}, writes...)
-	}
-	if err != nil {
+	if err = errors.Join(err, failure); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -424,14 +418,14 @@ func TestShowProjectsReviewLines(t *testing.T) {
 		Number: 1, Title: "feat[SPA-0]: ok", Head: "h1",
 	})
 	now := time.Now().UTC().Round(0)
-	writes, failure, err := github.NewPollCommand(url, s).Run(t.Context(),
+	failure, err := github.NewPollCommand(url, s).Run(t.Context(),
 		github.Poll{Repositories: []string{"o/r"}, Asked: now})
 	if err == nil {
 		err = failure
 	}
 	if err == nil {
 		err = s.KeepPoll(t.Context(), store.GitHub,
-			store.Poll{Asked: now, Answered: now}, writes...)
+			store.Poll{Asked: now, Answered: now})
 	}
 	if err != nil {
 		t.Fatal(err)

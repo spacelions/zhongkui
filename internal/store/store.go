@@ -14,7 +14,8 @@
 // is never stored.
 //
 // The queries are bun's, on models of the tables. So are the migrations in
-// the folder migrations, which make the tables. Before a migration changes a
+// the folder migrations, which make the tables. The storage rooms reach bun
+// only through the store's room tables. Before a migration changes a
 // database that holds tables already, the database is copied beside itself. A
 // database that a newer zk migrated is refused.
 package store
@@ -34,8 +35,9 @@ import (
 
 	"github.com/uptrace/bun"
 	"github.com/uptrace/bun/dialect/sqlitedialect"
-	"github.com/uptrace/bun/schema"
 	_ "modernc.org/sqlite" // the driver of the database
+
+	"github.com/spacelions/zhongkui/internal/store/tables"
 )
 
 // Store is zk's database, one file in the user's Library. Use New, then Open;
@@ -53,26 +55,6 @@ type connection struct {
 // New returns the store of the database below home, without opening it.
 func New(home string) Store {
 	return Store{&connection{home: home}}
-}
-
-// queries builds the statements of a write, which the write's transaction
-// runs. It has no database of its own.
-var queries = bun.NewDB(nil, sqlitedialect.New())
-
-// statement is one statement of a write.
-type statement struct {
-	text string
-	args []any
-}
-
-// Queries builds the statements that a write carries for a table that
-// another package keeps. It is never connected: Does hands the statement to a
-// write, which runs it in its own transaction.
-func Queries() *bun.DB { return queries }
-
-// does returns the statement that runs query.
-func does(query schema.QueryAppender) statement {
-	return statement{"?", []any{query}}
 }
 
 // document is a value that the database takes as JSON text.
@@ -193,16 +175,14 @@ func (s Store) reading(
 	return nil
 }
 
-// write runs all statements, or none.
-func (s Store) write(ctx context.Context, statements ...statement) error {
+// Keep runs writes in one transaction: all of them, or none.
+func (s Store) Keep(ctx context.Context, writes ...Write) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return s.failed(err)
 	}
-	for _, c := range statements {
-		if _, err := tx.ExecContext(ctx, c.text, c.args...); err != nil {
-			return s.failed(ended(ctx, errors.Join(err, tx.Rollback())))
-		}
+	if err := tables.Exec(ctx, tx, writes...); err != nil {
+		return s.failed(ended(ctx, errors.Join(err, tx.Rollback())))
 	}
 	if err := tx.Commit(); err != nil {
 		return s.failed(ended(ctx, err))

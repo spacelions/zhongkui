@@ -1,7 +1,6 @@
 package store
 
 import (
-	"errors"
 	"slices"
 	"testing"
 )
@@ -10,67 +9,31 @@ import (
 const odd = `'?0 ?'); drop table issues; --`
 
 // TestOddValues checks that values with quotes, ?, --, ; and a NUL byte are
-// kept in an issue and a pull request, and found whole, also by an ID that has
-// them: a project's, or a repository's name.
+// kept in what zk follows, a poll and a change, and found whole. The storage
+// rooms' own tests check the same of issues and pull requests.
 func TestOddValues(t *testing.T) {
 	ctx := t.Context()
 	s := opened(t, t.TempDir())
-	repository, project, identifier := "o/r"+odd, "p"+odd, "SPA-1"+odd
-	// A NUL travels in an answer, which is JSON text.
-	want := answer{Title: odd + "\x00 after", Comments: [2]string{"\x00", "?"}}
+	repository, project := "o/r"+odd, "p"+odd
 	following := []Followed{
 		{Repository: repository, Project: project, Name: odd},
 	}
 	err := s.Follow(ctx, repository, following)
 	if err == nil {
-		err = s.KeepPoll(ctx, Linear, Poll{Following: following, Failure: odd},
-			IssueWrite([]Issue{
-				{
-					ID: "a" + odd, Identifier: identifier, Project: project,
-					Answer: want,
-				},
-				{ID: "b", Identifier: "SPA-2", Closed: odd, Answer: want},
-			}),
-			PullRequestWrite([]PullRequest{
-				{Repository: repository, Number: 1, Answer: want},
-				{Repository: repository, Number: 2, Closed: odd, Answer: want},
-			}))
+		err = s.KeepPoll(ctx, Linear,
+			Poll{Following: following, Failure: odd + "\x00"})
 	}
 	if err != nil {
 		t.Fatal(err)
 	}
 	state, err := ReadState(ctx, s)
-	issues, issuesErr := readOpenIssues(ctx, s, []string{project})
-	if err = errors.Join(err, issuesErr); err != nil ||
-		!slices.Equal(state.Following, following) ||
-		!slices.Equal(issues, []answer{want}) {
-		t.Error("read:", state, issues, err)
-	}
-	// What the reads of the open ones leave out, as it is in its column.
-	for query, stored := range map[string]string{
-		`select identifier from issues where id <> 'b'`:     identifier,
-		`select closed from issues where id = 'b'`:          odd,
-		`select closed from pull_requests where number = 2`: odd,
-	} {
-		if got := column(t, s.db, query); !slices.Equal(got, []string{stored}) {
-			t.Errorf("%s: %q", query, got)
-		}
-	}
-	open, err := ReadOpenPullRequests[answer](ctx, s, []string{repository})
-	if err != nil || !slices.Equal(open, []answer{want}) {
-		t.Error("ReadOpenPullRequests:", open, err)
-	}
-	// Those with these keys, open or not.
-	both := []answer{want, want}
-	byNumber, err := ReadPullRequests[answer](ctx, s, []PullRequest{
-		{Repository: repository, Number: 1},
-		{Repository: repository, Number: 2},
-	})
-	if err != nil || !slices.Equal(byNumber, both) {
-		t.Error("ReadPullRequests:", byNumber, err)
+	if err != nil || !slices.Equal(state.Following, following) ||
+		!slices.Equal(state.Linear.Following, following) ||
+		state.Linear.Failure != odd+"\x00" {
+		t.Error("read:", state, err)
 	}
 	checkOddChange(t, s)
-	checkNoNUL(t, s, repository)
+	checkNoNUL(t, s)
 }
 
 // checkOddChange checks that a change keeps the odd text, without its NUL bytes
@@ -78,7 +41,7 @@ func TestOddValues(t *testing.T) {
 func checkOddChange(t *testing.T, s Store) {
 	t.Helper()
 	text := odd + "\x00 after"
-	err := s.KeepPoll(t.Context(), Linear, Poll{}, ChangeWrite([]Change{{
+	err := s.Keep(t.Context(), ChangeWrite([]Change{{
 		Service: Linear, Item: "a" + odd, Kind: "title",
 		Old: text, New: text, Who: text, Link: text,
 	}}))
@@ -91,32 +54,14 @@ func checkOddChange(t *testing.T, s Store) {
 	}
 }
 
-// checkNoNUL checks that a NUL byte in a value that the database polls a row up
-// by is refused, not cut off: nothing is written, and a lookup does not find
-// the row whose value ends where the NUL is.
-func checkNoNUL(t *testing.T, s Store, repository string) {
+// checkNoNUL checks that a NUL byte in a change's item, which the database
+// finds the change by, is refused, not cut off: nothing is written.
+func checkNoNUL(t *testing.T, s Store) {
 	t.Helper()
-	ctx := t.Context()
-	const rows = `select id from issues
-		union all select repository from pull_requests
-		union all select item from changes`
-	before := column(t, s.db, rows)
-	_, asked := ReadOpenPullRequests[answer](ctx, s, []string{repository + "\x00"})
-	_, byNumber := ReadPullRequests[answer](ctx, s,
-		[]PullRequest{{Repository: repository + "\x00", Number: 1}})
-	for name, err := range map[string]error{
-		"a pull request": s.KeepPoll(ctx, GitHub, Poll{},
-			PullRequestWrite([]PullRequest{{Repository: "o/r\x00", Number: 3}})),
-		"a change's item": s.KeepPoll(ctx, Linear, Poll{},
-			ChangeWrite([]Change{{Service: Linear, Item: "c\x00"}})),
-		"a repository polled up": asked,
-		"a pull request's key":   byNumber,
-	} {
-		if err == nil {
-			t.Error("a NUL went through:", name)
-		}
-	}
-	if after := column(t, s.db, rows); !slices.Equal(before, after) {
-		t.Error("written:", after)
+	err := s.Keep(t.Context(),
+		ChangeWrite([]Change{{Service: Linear, Item: "c\x00"}}))
+	const items = `select item from changes`
+	if kept := column(t, s.db, items); err == nil || len(kept) != 1 {
+		t.Error("a NUL went through:", kept, err)
 	}
 }
