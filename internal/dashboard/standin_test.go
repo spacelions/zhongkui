@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/spacelions/zhongkui/internal/following"
 	"github.com/spacelions/zhongkui/internal/store"
 )
 
@@ -70,11 +71,11 @@ func standIn() error {
 func look(
 	ctx context.Context, s store.Store, names []string, started time.Time,
 ) error {
-	state, err := store.ReadState(ctx, s)
+	followed, err := following.NewFollowedQuery(s).Now(ctx)
 	for _, name := range names {
 		if err == nil {
 			err = keepRecord(ctx, os.Getenv("HOME"), name, record{
-				Service: started, Following: state.Following,
+				Service: started, Following: recorded(followed),
 				Asked: started, Responded: started,
 			})
 		}
@@ -85,9 +86,26 @@ func look(
 // record is the record of a poll, as polling keeps it in the table state.
 type record struct {
 	Service   time.Time        `json:"service"`
-	Following []store.Followed `json:"following"`
+	Following []recordFollowed `json:"following"`
 	Asked     time.Time        `json:"asked"`
 	Responded time.Time        `json:"answered"`
+}
+
+// recordFollowed is what a record keeps of each repository and project that
+// zk follows, as polling keeps it.
+type recordFollowed struct {
+	Repository string `json:"repository"`
+	Project    string `json:"project"`
+	Name       string `json:"name"`
+}
+
+// recorded is all of followed, as a record keeps it.
+func recorded(followed following.Following) []recordFollowed {
+	var all []recordFollowed
+	for _, f := range followed {
+		all = append(all, recordFollowed(f))
+	}
+	return all
 }
 
 // keepRecord keeps r as the record in the row name of the database in home,

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	assemblepullrequest "github.com/spacelions/zhongkui/internal/assemble/pullrequest"
+	"github.com/spacelions/zhongkui/internal/following"
 	"github.com/spacelions/zhongkui/internal/forge"
 	"github.com/spacelions/zhongkui/internal/polling"
 	"github.com/spacelions/zhongkui/internal/store"
@@ -29,6 +30,7 @@ type Worker struct {
 	pullRequests forge.PullRequestsQuery
 	issues       tracker.IssuesQuery
 	standings    polling.StandingsQuery
+	followed     following.FollowedQuery
 	log          *slog.Logger
 	wake         <-chan struct{}
 	diffs        *diffCache
@@ -36,11 +38,13 @@ type Worker struct {
 
 // Reads are the reads a worker makes of what others keep.
 type Reads struct {
-	// PullRequests reads the kept pull requests, Issues the kept issues, and
-	// Standings how what zk knows from each outside service stands.
+	// PullRequests reads the kept pull requests, Issues the kept issues,
+	// Standings how what zk knows from each outside service stands, and
+	// Followed what zk follows.
 	PullRequests forge.PullRequestsQuery
 	Issues       tracker.IssuesQuery
 	Standings    polling.StandingsQuery
+	Followed     following.FollowedQuery
 }
 
 // NewWorker returns a pull request decision worker reading and writing s,
@@ -53,8 +57,8 @@ func NewWorker(
 	root := filepath.Join(home, "Library", "Caches", "zk", "repositories")
 	return &Worker{
 		store: s, pullRequests: reads.PullRequests, issues: reads.Issues,
-		standings: reads.Standings, log: log, wake: wake,
-		diffs: newDiffCache(root),
+		standings: reads.Standings, followed: reads.Followed,
+		log: log, wake: wake, diffs: newDiffCache(root),
 	}
 }
 

@@ -8,20 +8,6 @@ import (
 	"github.com/spacelions/zhongkui/internal/store/tables"
 )
 
-// Followed is a repository that zk follows, with one project of its issues.
-type Followed struct {
-	Repository string `json:"repository"`
-	// Project is the service's ID of the project, and Name its name.
-	Project string `json:"project"`
-	Name    string `json:"name"`
-}
-
-// followedRow is a row of the table following.
-type followedRow struct {
-	bun.BaseModel `bun:"table:following"`
-	Followed
-}
-
 // Tx is the transaction that a read of the storage rooms runs in.
 type Tx = tables.Tx
 
@@ -37,27 +23,4 @@ func (s Store) Read(
 	return s.reading(ctx, func(ctx context.Context, tx bun.Tx) error {
 		return read(ctx, tables.NewTx(tx))
 	})
-}
-
-// Follow makes following all that zk follows of repository.
-func (s Store) Follow(
-	ctx context.Context, repository string, following []Followed,
-) error {
-	writes := []Write{unfollow(repository)}
-	for _, f := range following {
-		writes = append(writes, tables.Does(tables.Queries().NewInsert().
-			Model(&followedRow{Followed: f})))
-	}
-	return s.Keep(ctx, writes...)
-}
-
-// Unfollow ends following repository. What is stored on its issues stays.
-func (s Store) Unfollow(ctx context.Context, repository string) error {
-	return s.Keep(ctx, unfollow(repository))
-}
-
-// unfollow is the write that ends following a repository.
-func unfollow(repository string) Write {
-	return tables.Does(tables.Queries().NewDelete().
-		Model((*followedRow)(nil)).Where("repository = ?", repository))
 }

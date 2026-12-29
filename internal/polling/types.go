@@ -2,7 +2,9 @@
 // the record of each poll, when to poll again, how long to wait after a poll
 // that got no response, and from when the changes of each followed thing
 // count. It polls the tracker and the forge through their front doors'
-// PollCommands, and knows nothing of their issues or pull requests.
+// PollCommands, and knows nothing of their issues or pull requests. It reads
+// what zk follows through the following door's FollowedQuery, and keeps its
+// own copy of it in each poll's record.
 //
 // Behind it, internal/polling/internal/ holds two rooms: schedule decides
 // when to poll and how long to wait, and storage keeps the record of each

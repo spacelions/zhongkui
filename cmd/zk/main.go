@@ -39,6 +39,7 @@ import (
 	"github.com/spacelions/zhongkui/internal/cli"
 	"github.com/spacelions/zhongkui/internal/daemon"
 	"github.com/spacelions/zhongkui/internal/dashboard"
+	"github.com/spacelions/zhongkui/internal/following"
 	"github.com/spacelions/zhongkui/internal/forge"
 	"github.com/spacelions/zhongkui/internal/git"
 	"github.com/spacelions/zhongkui/internal/keychain"
@@ -70,6 +71,7 @@ func main() {
 	// One store for the process, opened by the flows that need it; every
 	// piece that reads or keeps what zk saw gets it when it is made.
 	database := store.New(home)
+	followed := following.NewFollowedQuery(database)
 	err = cli.Execute(ctx, cli.Options{
 		Version: info.Main.Version,
 		Args:    os.Args[1:],
@@ -92,17 +94,20 @@ func main() {
 			Program:      program,
 			Issues:       tracker.NewIssuesQuery(database),
 			PullRequests: forge.NewPullRequestsQuery(database),
-			Progress:     polling.NewProgressQuery(database),
+			Progress:     polling.NewProgressQuery(followed, database),
+			Followed:     followed,
+			Follow:       following.NewFollowCommand(database),
 			Store:        database,
 		}),
 		Daemon: daemon.New(daemon.Options{
 			// The service has no LINEAR_API_KEY: launchd passes on nothing.
 			Tracker: polling.NewTracker(tracker.NewPollCommand(linearURL,
-				keychain.Keychain{}.KeptLinearKey, database), database),
+				keychain.Keychain{}.KeptLinearKey, database), followed, database),
 			Forge: polling.NewForge(
-				forge.NewPollCommand(githubURL, database), database,
+				forge.NewPollCommand(githubURL, database), followed, database,
 			),
-			Standings:    polling.NewStandingsQuery(database),
+			Standings:    polling.NewStandingsQuery(followed, database),
+			Followed:     followed,
 			Issues:       tracker.NewIssuesQuery(database),
 			PullRequests: forge.NewPullRequestsQuery(database),
 			Store:        database,

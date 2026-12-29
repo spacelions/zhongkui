@@ -101,12 +101,15 @@ union all select name || value from state`
 const bunTables = `select name from sqlite_schema where name like 'bun%'`
 
 // checkKept checks that the data of listSchema is still in s, and reads well,
-// with the record of a poll, which polling keeps, as it was written.
+// with what zk follows and the record of a poll, which following and polling
+// keep, as they were written.
 func checkKept(t *testing.T, s Store) {
 	t.Helper()
 	view, err := readView(t.Context(), s)
 	poll := stateValue(t, s.db, "linear")
-	if err != nil || len(view.Following) != 1 || len(view.Issues) != 1 ||
+	followed := column(t, s.db, `select repository || project || name from following`)
+	if err != nil || !slices.Equal(followed, []string{"o/rpone"}) ||
+		len(view.Issues) != 1 ||
 		view.Issues[0].Title != "Kept" ||
 		poll != `{"answered":"2026-12-25T10:00:00Z"}` {
 		t.Error("after the migrations:", view, poll, err)

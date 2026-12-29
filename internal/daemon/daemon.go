@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/spacelions/zhongkui/internal/following"
 	"github.com/spacelions/zhongkui/internal/forge"
 	"github.com/spacelions/zhongkui/internal/polling"
 	"github.com/spacelions/zhongkui/internal/runner/pullrequest"
@@ -32,6 +33,7 @@ const (
 type Flow struct {
 	tracker, forge polling.PollCommand
 	standings      polling.StandingsQuery
+	followed       following.FollowedQuery
 	issues         tracker.IssuesQuery
 	pullRequests   forge.PullRequestsQuery
 	store          store.Store
@@ -43,8 +45,10 @@ type Flow struct {
 type Options struct {
 	// Tracker and Forge poll each service and keep the record of each poll.
 	Tracker, Forge polling.PollCommand
-	// Standings reads how what zk knows from each service stands.
+	// Standings reads how what zk knows from each service stands, and
+	// Followed what zk follows, for the review runner.
 	Standings polling.StandingsQuery
+	Followed  following.FollowedQuery
 	// Issues and PullRequests read what was kept of the tracker and of the
 	// forge.
 	Issues       tracker.IssuesQuery
@@ -60,7 +64,7 @@ type Options struct {
 func New(o Options) Flow {
 	return Flow{
 		tracker: o.Tracker, forge: o.Forge, standings: o.Standings,
-		issues:       o.Issues,
+		followed: o.Followed, issues: o.Issues,
 		pullRequests: o.PullRequests, store: o.Store, version: o.Version,
 		home: o.Home,
 	}
@@ -104,7 +108,7 @@ func (f Flow) Run(ctx context.Context, stderr io.Writer) (err error) {
 		}
 		worker := pullrequest.NewWorker(s, pullrequest.Reads{
 			PullRequests: f.pullRequests, Issues: f.issues,
-			Standings: f.standings,
+			Standings: f.standings, Followed: f.followed,
 		}, f.home, log, wake)
 		err = run(ctx, polls(f.tracker), polls(f.forge), worker.Run)
 	}

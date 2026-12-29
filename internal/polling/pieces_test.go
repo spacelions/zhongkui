@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/spacelions/zhongkui/internal/following"
 	"github.com/spacelions/zhongkui/internal/forge"
 	"github.com/spacelions/zhongkui/internal/polling/internal/schedule"
 	"github.com/spacelions/zhongkui/internal/polling/internal/storage"
@@ -32,8 +33,8 @@ func TestMain(m *testing.M) {
 	os.Exit(testutil.RunWithFakes(m))
 }
 
-// following is a stored row that follows project p.
-const following = `insert into following values ('o/r', 'p', 'one')`
+// followRow is a stored row that follows project p.
+const followRow = `insert into following values ('o/r', 'p', 'one')`
 
 const noIssues = `{"data":{"list":{"pageInfo":{},"nodes":[]}}}`
 
@@ -208,7 +209,7 @@ func seenRow(t *testing.T, seen map[string]string) string {
 // is no longer open, is tested with it.
 func TestAskLinear(t *testing.T) {
 	home := t.TempDir()
-	apply(t, home, following)
+	apply(t, home, followRow)
 	s := opened(t, home)
 	api := testutil.NewFakeAPI(500, "{}")
 	lin, _ := served(t, s, api, api)
@@ -264,11 +265,11 @@ func keptLinear(t *testing.T, lin tracker.PollCommand, asking schedule.Asking) {
 // projects that s keeps, as the Linear part's IssuesQuery reads them.
 func openIssues(t *testing.T, s store.Store) []string {
 	t.Helper()
-	state, err := store.ReadState(t.Context(), s)
+	followed, err := following.NewFollowedQuery(s).Now(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
-	open, err := tracker.NewIssuesQuery(s).Open(t.Context(), state.Projects())
+	open, err := tracker.NewIssuesQuery(s).Open(t.Context(), followed.Projects())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -355,7 +356,7 @@ func (w *withholding) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 // again.
 func TestAskGitHub(t *testing.T) {
 	home := t.TempDir()
-	apply(t, home, following)
+	apply(t, home, followRow)
 	s := opened(t, home)
 	keyed(t)
 	api := &withholding{FakeGitHub: testutil.NewFakeGitHub()}
@@ -489,7 +490,7 @@ func TestAskDatabaseErrorsAndMain(t *testing.T) {
 	}
 
 	home2 := t.TempDir()
-	apply(t, home2, following)
+	apply(t, home2, followRow)
 	sha := strings.Repeat("a", 40)
 	mainAPI := testutil.NewFakeAPI(200, `{"data":{"repository":{`+
 		`"main":{"target":{"oid":"`+sha+`","settings":null},`+
@@ -516,7 +517,7 @@ func TestAskKeepFails(t *testing.T) {
 		return `create trigger refuse_` + table + ` before insert on ` + table +
 			` begin select raise(abort, 'no'); end`
 	}
-	apply(t, home, following, refuse("issues"), refuse("github_polls"))
+	apply(t, home, followRow, refuse("issues"), refuse("github_polls"))
 	s := opened(t, home)
 	lin, gh := served(t, s,
 		testutil.NewFakeAPI(200, issues([3]string{"a", "SPA-1"})),
@@ -621,7 +622,7 @@ const refuseState = `create trigger refuse_state before insert on state ` +
 // change twice.
 func TestPollKeptBeforeRecord(t *testing.T) {
 	home := t.TempDir()
-	apply(t, home, following,
+	apply(t, home, followRow,
 		`insert into issues values ('a', 'SPA-1', 'p', '', `+
 			`'{"id":"a","identifier":"SPA-1","project":{"id":"p"}}')`,
 		lastRecord(t, storage.Tracker, "p"), refuseState)
@@ -631,7 +632,7 @@ func TestPollKeptBeforeRecord(t *testing.T) {
 		`,"comments":{"nodes":[{"id":"c","createdAt":"2099-01-01T00:00:00Z"}]}`,
 	}))
 	lin, _ := served(t, s, api, api)
-	command := NewTracker(lin, s)
+	command := NewTracker(lin, following.NewFollowedQuery(s), s)
 	ctx := t.Context()
 	for i, refused := range []bool{true, false} {
 		if !refused {
@@ -657,7 +658,7 @@ func TestPollKeptBeforeRecord(t *testing.T) {
 // and notes no change twice.
 func TestGitHubPollKeptBeforeRecord(t *testing.T) {
 	home := t.TempDir()
-	apply(t, home, following)
+	apply(t, home, followRow)
 	s := opened(t, home)
 	keyed(t)
 	api := &withholding{FakeGitHub: testutil.NewFakeGitHub()}
@@ -676,7 +677,7 @@ func TestGitHubPollKeptBeforeRecord(t *testing.T) {
 	}}
 	api.Put("o/r", pr)
 	api.asked = nil
-	command := NewForge(gh, s)
+	command := NewForge(gh, following.NewFollowedQuery(s), s)
 	for i, refused := range []bool{true, false} {
 		if !refused {
 			apply(t, home, `drop trigger refuse_state`)
@@ -719,7 +720,7 @@ func ranOnce(t *testing.T, command PollCommand, refused bool) error {
 // a pull request opened between the two does not count.
 func TestAskGitHubFollowed(t *testing.T) {
 	home := t.TempDir()
-	apply(t, home, following)
+	apply(t, home, followRow)
 	s := opened(t, home)
 	keyed(t)
 	api := testutil.NewFakeGitHub()
@@ -794,9 +795,9 @@ func TestAskFailure(t *testing.T) {
 func TestProgressQuery(t *testing.T) {
 	ctx := t.Context()
 	home := t.TempDir()
-	apply(t, home, following)
+	apply(t, home, followRow)
 	s := opened(t, home)
-	q := NewProgressQuery(s)
+	q := NewProgressQuery(following.NewFollowedQuery(s), s)
 	if got, err := q.Now(ctx); err != nil || got.Polled || got.Outages != nil {
 		t.Error("before any service:", got, err)
 	}
@@ -827,6 +828,10 @@ func TestProgressQuery(t *testing.T) {
 	if _, err := q.Now(ctx); err == nil {
 		t.Error("read without a table state")
 	}
+	apply(t, home, `drop table following`)
+	if _, err := q.Now(ctx); err == nil {
+		t.Error("read without a table following")
+	}
 }
 
 // TestStandingsQuery checks that the review runner reads, for each service,
@@ -835,7 +840,7 @@ func TestProgressQuery(t *testing.T) {
 func TestStandingsQuery(t *testing.T) {
 	ctx := t.Context()
 	home := t.TempDir()
-	apply(t, home, following)
+	apply(t, home, followRow)
 	s := opened(t, home)
 	started := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	followed := []storage.Followed{{Repository: "o/r", Project: "p", Name: "one"}}
@@ -852,7 +857,7 @@ func TestStandingsQuery(t *testing.T) {
 			Failure: "slow down", Until: until,
 		})
 	}
-	q := NewStandingsQuery(s)
+	q := NewStandingsQuery(following.NewFollowedQuery(s), s)
 	got, readErr := q.Now(ctx)
 	want := Standings{
 		Tracker: Standing{Service: "Linear", Current: true},

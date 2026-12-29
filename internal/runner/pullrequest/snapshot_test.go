@@ -12,6 +12,7 @@ import (
 
 	"github.com/spacelions/zhongkui/internal/assemble"
 	assemblepullrequest "github.com/spacelions/zhongkui/internal/assemble/pullrequest"
+	"github.com/spacelions/zhongkui/internal/following"
 	"github.com/spacelions/zhongkui/internal/forge"
 	"github.com/spacelions/zhongkui/internal/polling"
 	"github.com/spacelions/zhongkui/internal/store"
@@ -21,7 +22,7 @@ import (
 
 func TestBuildFactsAllStates(t *testing.T) {
 	t0 := time.Date(2026, 12, 27, 10, 0, 0, 0, time.UTC)
-	followed := []store.Followed{{Repository: "o/r", Project: "p1", Name: "one"}}
+	followed := following.Following{{Repository: "o/r", Project: "p1", Name: "one"}}
 	// Main metadata as the GitHub part hands it over.
 	good := forge.MainBranches{"o/r": {
 		SHA:          strings.Repeat("a", 40),
@@ -48,10 +49,7 @@ func TestBuildFactsAllStates(t *testing.T) {
 			},
 		}
 		return pullRequestSnapshot{
-			State: store.State{
-				Following: followed,
-				Service:   store.Service{Started: t0},
-			},
+			Following: followed,
 			Standings: polling.Standings{
 				Tracker: polling.Standing{Current: true},
 				Forge:   polling.Standing{Current: true},
@@ -167,8 +165,7 @@ func TestBuildFactsAllStates(t *testing.T) {
 }
 
 func TestBuildFactsSettingsRulesAndIssues(t *testing.T) {
-	t0 := time.Date(2026, 12, 27, 10, 0, 0, 0, time.UTC)
-	followed := []store.Followed{{Repository: "o/r", Project: "p1", Name: "one"}}
+	followed := following.Following{{Repository: "o/r", Project: "p1", Name: "one"}}
 	sha := strings.Repeat("a", 40)
 
 	for _, tc := range []struct {
@@ -193,10 +190,7 @@ func TestBuildFactsSettingsRulesAndIssues(t *testing.T) {
 		},
 	} {
 		snap := pullRequestSnapshot{
-			State: store.State{
-				Following: followed,
-				Service:   store.Service{Started: t0},
-			},
+			Following: followed,
 			Standings: polling.Standings{Forge: polling.Standing{Current: true}},
 			Found:     true,
 			PullRequest: forge.PullRequest{

@@ -17,6 +17,7 @@ import (
 	"time"
 
 	assemblepullrequest "github.com/spacelions/zhongkui/internal/assemble/pullrequest"
+	"github.com/spacelions/zhongkui/internal/following"
 	"github.com/spacelions/zhongkui/internal/forge"
 	"github.com/spacelions/zhongkui/internal/polling"
 	"github.com/spacelions/zhongkui/internal/store"
@@ -116,10 +117,25 @@ func (g gitHub) keep(
 // record is the record of a poll, as polling keeps it in the table state.
 type record struct {
 	Service   time.Time        `json:"service"`
-	Following []store.Followed `json:"following"`
+	Following []recordFollowed `json:"following"`
 	Asked     time.Time        `json:"asked"`
 	Responded time.Time        `json:"answered"`
 }
+
+// recordFollowed is what a record keeps of each repository and project that
+// zk follows, as polling keeps it.
+type recordFollowed struct {
+	Repository string `json:"repository"`
+	Project    string `json:"project"`
+	Name       string `json:"name"`
+}
+
+// followedOR is what these tests follow, o/r with project p1, as a record
+// keeps it.
+var followedOR = []recordFollowed{{Repository: "o/r", Project: "p1", Name: "one"}}
+
+// followOR is the row that makes zk follow o/r with project p1.
+const followOR = `insert or replace into following values ('o/r', 'p1', 'one')`
 
 // keepRecord keeps r as the record in the row name of the database in home,
 // past the store, as polling does.
@@ -155,17 +171,16 @@ func seedRepo(
 	fake.Put("o/r", pullRequests...)
 	hub := gitHub{fake, url}
 	now := time.Now().UTC().Round(0)
-	followed := []store.Followed{{Repository: "o/r", Project: "p1", Name: "one"}}
+	execSQL(t, home, followOR)
 	err := errors.Join(
 		s.Started(ctx, store.Service{PID: 1, Version: "v1", Started: now}),
-		s.Follow(ctx, "o/r", followed),
 		keepRecord(ctx, home, "linear", record{
-			Service: now, Following: followed, Asked: now, Responded: now,
+			Service: now, Following: followedOR, Asked: now, Responded: now,
 		}),
 	)
 	if err == nil {
 		err = hub.keep(ctx, s, home, record{
-			Service: now, Following: followed, Asked: now, Responded: now,
+			Service: now, Following: followedOR, Asked: now, Responded: now,
 		})
 	}
 	if err != nil {
@@ -289,7 +304,7 @@ func TestWorkerPreemptAndRereadDuringFetch(t *testing.T) {
 				if err == nil {
 					err = hub.keep(t.Context(), s, home, record{
 						Service:   cur.Service.Started,
-						Following: cur.Following,
+						Following: followedOR,
 						Responded: time.Now().UTC().Round(0),
 					})
 				}
@@ -334,7 +349,7 @@ func TestWorkerPreemptAndRereadDuringFetch(t *testing.T) {
 	}
 	err = hub.keep(t.Context(), s, home, record{
 		Service:   curState.Service.Started,
-		Following: curState.Following,
+		Following: followedOR,
 		Responded: time.Now().UTC().Round(0),
 	})
 	if err != nil {
@@ -561,7 +576,7 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 	nowC := time.Now().UTC().Round(0)
 	if err := hubC.keep(t.Context(), sC, homeC, record{
 		Service: nowC, Asked: nowC, Responded: nowC,
-		Following: []store.Followed{{Repository: "o/r", Project: "p1", Name: "one"}},
+		Following: followedOR,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -600,7 +615,7 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 	if err == nil {
 		err = keepRecord(t.Context(), homeU, "linear", record{
 			Service:   stateU.Service.Started,
-			Following: []store.Followed{{Repository: "o/r", Project: "p1", Name: "one"}},
+			Following: followedOR,
 			Asked:     nowU, Responded: nowU,
 		})
 	}
@@ -671,10 +686,7 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 	// sweep.
 	home2 := t.TempDir()
 	s2 := openTestStore(t, home2)
-	_ = s2.Follow(t.Context(), "o/r", []store.Followed{
-		{Repository: "o/r", Project: "p1", Name: "one"},
-	})
-	execSQL(t, home2, `drop table runs`)
+	execSQL(t, home2, followOR, `drop table runs`)
 	w2 := NewWorker(
 		s2, reads(s2),
 		home2,
@@ -682,6 +694,12 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 	)
 	if _, err := w2.sweep(t.Context()); err == nil {
 		t.Error("expected ReadSnapshot error")
+	}
+
+	// What zk follows that cannot be read fails the sweep too.
+	execSQL(t, home2, `drop table following`)
+	if _, err := w2.sweep(t.Context()); err == nil {
+		t.Error("expected an error reading what zk follows")
 	}
 
 	// A read failure inside acquireDiff (dropped pull requests).
@@ -783,6 +801,7 @@ func reads(s store.Store) Reads {
 	return Reads{
 		PullRequests: forge.NewPullRequestsQuery(s),
 		Issues:       tracker.NewIssuesQuery(s),
-		Standings:    polling.NewStandingsQuery(s),
+		Standings:    polling.NewStandingsQuery(following.NewFollowedQuery(s), s),
+		Followed:     following.NewFollowedQuery(s),
 	}
 }
