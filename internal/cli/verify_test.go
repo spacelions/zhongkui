@@ -118,3 +118,82 @@ func TestVerifyOnlyFlagListsSize(t *testing.T) {
 		t.Errorf("verify --only unknown = %v, want %q", err, wantErr)
 	}
 }
+
+// The new names give what the old ones give, though the help's line for
+// --only and the message for an unknown part still list the old ones.
+func TestVerifyNewNames(t *testing.T) {
+	flow := verify.New(git.Repo{Dir: stack(t)}, nix.Shell{})
+	const tooLarge = "product code too large: 3 added lines (limit 1)\n"
+	const together = "if any flags in the group [lines-base size-base] are " +
+		"set none of the others can be; [lines-base size-base] were all set"
+	for _, tt := range []struct {
+		args            []string
+		report, wantErr string
+	}{
+		{
+			[]string{"--only", "pull-request-lines", "--base", "main"},
+			tooLarge, "checks failed",
+		},
+		{
+			[]string{
+				"--only", "pull-request-lines", "--base", "main",
+				"--lines-base", "lower",
+			},
+			"", "",
+		},
+		{
+			[]string{"--only", "size", "--base", "main", "--lines-base", "lower"},
+			"", "",
+		},
+		{[]string{"--only", "folder-files", "--base", "main"}, "", ""},
+		{
+			[]string{"--base", "main", "--lines-base", ""},
+			"", `size base "" not found`,
+		},
+		{
+			[]string{"--base", "main", "--lines-base", "nosuch"},
+			"", `size base "nosuch" not found`,
+		},
+		{
+			[]string{
+				"--base", "main", "--lines-base", "lower",
+				"--size-base", "lower",
+			},
+			"", together,
+		},
+	} {
+		var out bytes.Buffer
+		err := Execute(t.Context(), Options{
+			Args:   append([]string{"verify"}, tt.args...),
+			Stdout: &out,
+			Stderr: &out,
+			Verify: flow,
+		})
+		got := ""
+		if err != nil {
+			got = err.Error()
+		}
+		if got != tt.wantErr || !strings.HasPrefix(out.String(), tt.report) ||
+			(tt.report == "" && out.Len() > 0) {
+			t.Errorf("verify %q = %q, %q; want %q, %q",
+				tt.args, out.String(), got, tt.report, tt.wantErr)
+		}
+	}
+}
+
+func TestVerifyHelpSaysTheNewNames(t *testing.T) {
+	stdout, stderr, err := run(t, "verify", "--help")
+	if err != nil || stderr != "" {
+		t.Fatalf("verify --help = %q, %q, %v", stdout, stderr, err)
+	}
+	for _, want := range []string{
+		"--lines-base string",
+		"pull-request-lines",
+		"folder-files",
+		"[folder] limit",
+	} {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("verify --help missing %q:\n%s", want, stdout)
+		}
+	}
+}

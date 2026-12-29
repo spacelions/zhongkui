@@ -54,22 +54,28 @@ func (r Repo) BranchOrCommit(
 func (r Repo) DiffStats(
 	ctx context.Context, attrs, base, head string, exclude []string,
 ) ([]FileDiffStat, error) {
-	args := make([]string, 0, 14+len(exclude))
-	args = append(args,
-		"--attr-source="+attrs+"^{commit}",
+	args := append([]string{
+		"--attr-source=" + attrs + "^{commit}",
 		"diff-tree", "-r", "-z", "--numstat", "-M",
 		"--no-ext-diff", "--no-textconv", "--merge-base",
-		"--end-of-options", base+"^{commit}", head+"^{commit}",
-		"--", ":(top)",
-	)
-	for _, pat := range exclude {
-		args = append(args, ":(top,exclude,glob)"+pat)
-	}
+		"--end-of-options", base + "^{commit}", head + "^{commit}", "--",
+	}, pathspecs(exclude)...)
 	out, _, err := r.git(ctx, args...)
 	if err != nil {
 		return nil, err
 	}
 	return parseNumstat(out)
+}
+
+// pathspecs returns the pathspecs for every file from the repository's top
+// directory but those that a pattern in exclude covers, each pattern a
+// case-sensitive repository-top glob.
+func pathspecs(exclude []string) []string {
+	specs := []string{":(top)"}
+	for _, pat := range exclude {
+		specs = append(specs, ":(top,exclude,glob)"+pat)
+	}
+	return specs
 }
 
 // parseNumstat parses NUL-delimited git diff-tree --numstat -z -M output.

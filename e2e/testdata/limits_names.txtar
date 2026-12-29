@@ -1,0 +1,238 @@
+# SPA-299 AC2: while zk's own settings switch over, the old and the new names
+# give the same result: [size] and [pull_request] with [product_code], --only
+# size and --only pull-request-lines, --size-base and --lines-base. An empty,
+# unknown or unrelated --lines-base exits 2, and so does a run given both
+# options, or settings that mix [size] with a new table (AC1). Running
+# --only pull-request-lines never starts nix.
+
+fakenix
+
+exec git init -q -b main
+exec git commit -q --allow-empty -m 'seed'
+
+# A stack of two layers, each within the limit of 10 and together over it.
+# Each also adds documentation, which is excluded.
+exec git checkout -q -b lower main
+mkdir internal docs
+cp eight.go internal/low.go
+cp eleven.go docs/low.txt
+exec git add internal docs
+exec git commit -q -m 'lower layer'
+exec git checkout -q -b upper lower
+cp seven.go internal/up.go
+cp eleven.go docs/up.txt
+exec git add internal docs
+exec git commit -q -m 'upper layer'
+
+# One base branch with the old settings, one with the new, the same numbers.
+exec sh base.sh old old.toml
+exec sh base.sh new new.toml
+
+# The old part and the new one give the same report, whichever settings.
+exitcode 1 zk verify --base old --only size
+cmp stdout want_stack.txt
+! stderr .
+exitcode 1 zk verify --base old --only pull-request-lines
+cmp stdout want_stack.txt
+! stderr .
+exitcode 1 zk verify --base new --only size
+cmp stdout want_stack.txt
+! stderr .
+exitcode 1 zk verify --base new --only pull-request-lines
+cmp stdout want_stack.txt
+! stderr .
+
+# --lines-base counts from the parent, as --size-base does.
+exitcode 0 zk verify --base new --only pull-request-lines --lines-base lower
+! stdout .
+! stderr .
+exitcode 0 zk verify --base new --only pull-request-lines --size-base lower
+! stdout .
+! stderr .
+exitcode 0 zk verify --base old --only size --lines-base lower
+! stdout .
+! stderr .
+exec git update-ref refs/remotes/stack/parent lower
+exitcode 0 zk verify --base new --only pull-request-lines --lines-base stack/parent
+! stdout .
+! stderr .
+exitcode 0 sh -c 'zk verify --base new --only pull-request-lines --lines-base "$(git rev-parse lower)"'
+! stdout .
+! stderr .
+
+# A layer that is over the limit by itself fails, and only its lines count.
+exec git checkout -q -b big lower
+cp eleven.go internal/big.go
+exec git add internal
+exec git commit -q -m 'big upper layer'
+exitcode 1 zk verify --base new --only pull-request-lines --lines-base lower
+cmp stdout want_big.txt
+! stderr .
+
+# The limit, the exclusions and the attributes still come from --base: a lower
+# layer that raises the limit, excludes internal/** and marks Go files binary
+# does not help the one above it.
+exec git checkout -q -b loose main
+mkdir .zhongkui
+cp loose.toml .zhongkui/config.toml
+cp gitattributes .gitattributes
+exec git add .zhongkui .gitattributes
+exec git commit -q -m 'loosen every rule'
+exec git checkout -q -b above-loose loose
+mkdir internal
+cp eleven.go internal/big.go
+exec git add internal
+exec git commit -q -m 'layer above the loose one'
+exitcode 1 zk verify --base new --only pull-request-lines --lines-base loose
+cmp stdout want_big.txt
+! stderr .
+
+# An unknown, empty or unrelated --lines-base cannot finish.
+exec git checkout -q upper
+exitcode 2 zk verify --base new --only pull-request-lines --lines-base nosuch
+! stdout .
+cmp stderr want_unknown.txt
+exitcode 2 zk verify --base new --only folder-files --lines-base nosuch
+! stdout .
+cmp stderr want_unknown.txt
+exitcode 2 zk verify --base new --lines-base ''
+! stdout .
+cmp stderr want_empty.txt
+exec git checkout -q --orphan lonely
+exec git commit -q --allow-empty -m 'unrelated history'
+exec git checkout -q -f upper
+exitcode 2 zk verify --base new --only pull-request-lines --lines-base lonely
+! stdout .
+stderr '^zk: git diff-tree: no merge base found$'
+
+# The two options are one setting under two names, so a run takes one.
+exitcode 2 zk verify --base new --lines-base lower --size-base lower
+! stdout .
+cmp stderr want_both.txt
+
+# A settings file takes one form. [size] beside any new table is refused.
+exec sh base.sh mixed-lines mixed_lines.toml
+exitcode 2 zk verify --base mixed-lines
+! stdout .
+cmp stderr want_mixed.txt
+exec sh base.sh mixed-folder mixed_folder.toml
+exitcode 2 zk verify --base mixed-folder --only size
+! stdout .
+stderr '\Azk: \.zhongkui/config\.toml on mixed-folder:\n'
+stderr '^\[size\] cannot be set together with'
+exec sh base.sh mixed-product mixed_product.toml
+exitcode 2 zk verify --base mixed-product --only folder-files
+! stdout .
+stderr '\Azk: \.zhongkui/config\.toml on mixed-product:\n'
+stderr '^\[size\] cannot be set together with'
+
+# None of the runs above started nix, though both forms declare a build.
+! exists nix.log
+
+# A run of every check takes both options too.
+exitcode 1 zk verify --base new
+cmp stdout want_stack.txt
+exitcode 0 zk verify --base new --lines-base lower
+! stdout .
+! stderr .
+exists nix.log
+
+-- base.sh --
+# base.sh <branch> <settings>: a base branch off main with those settings,
+# leaving upper checked out.
+set -e
+git checkout -q -b "$1" main
+mkdir -p .zhongkui
+cp "$2" .zhongkui/config.toml
+git add .zhongkui
+git commit -q -m "settings of $1"
+git checkout -q upper
+-- old.toml --
+[commands]
+build = "echo built"
+
+[size]
+max_added_lines = 10
+exclude = ["docs/**"]
+-- new.toml --
+[commands]
+build = "echo built"
+
+[pull_request]
+max_added_lines = 10
+
+[product_code]
+exclude = ["docs/**"]
+-- loose.toml --
+[pull_request]
+max_added_lines = 999999
+
+[product_code]
+exclude = ["internal/**"]
+-- gitattributes --
+*.go -diff
+-- mixed_lines.toml --
+[size]
+max_added_lines = 10
+
+[pull_request]
+max_added_lines = 10
+-- mixed_folder.toml --
+[size]
+max_added_lines = 10
+
+[folder]
+max_product_files = 8
+-- mixed_product.toml --
+[size]
+max_added_lines = 10
+
+[product_code]
+exclude = ["docs/**"]
+-- eight.go --
+package internal
+
+// 3
+// 4
+// 5
+// 6
+// 7
+// 8
+-- seven.go --
+package internal
+
+// 3
+// 4
+// 5
+// 6
+// 7
+-- eleven.go --
+package internal
+
+// 3
+// 4
+// 5
+// 6
+// 7
+// 8
+// 9
+// 10
+// 11
+-- want_stack.txt --
+product code too large: 15 added lines (limit 10)
+  internal/low.go: +8
+  internal/up.go: +7
+split this change into smaller pull requests.
+-- want_big.txt --
+product code too large: 11 added lines (limit 10)
+  internal/big.go: +11
+split this change into smaller pull requests.
+-- want_unknown.txt --
+zk: size base "nosuch" not found
+-- want_empty.txt --
+zk: size base "" not found
+-- want_both.txt --
+zk: if any flags in the group [lines-base size-base] are set none of the others can be; [lines-base size-base] were all set
+-- want_mixed.txt --
+zk: .zhongkui/config.toml on mixed-lines:
+[size] cannot be set together with [pull_request], [folder] or [product_code]

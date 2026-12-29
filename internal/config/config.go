@@ -31,9 +31,13 @@ type Config struct {
 	Commands  Commands  `toml:"commands"`
 	Coverage  Coverage  `toml:"coverage"`
 	Protected Protected `toml:"protected"`
-	Size      Size      `toml:"size"`
-	Roles     Roles     `toml:"roles"`
-	Questions Questions `toml:"questions"`
+	// Size is the limit on a pull request, from [size], or else from
+	// [pull_request] and [product_code].
+	Size        Size        `toml:"size"`
+	Folder      Folder      `toml:"folder"`
+	ProductCode ProductCode `toml:"product_code"`
+	Roles       Roles       `toml:"roles"`
+	Questions   Questions   `toml:"questions"`
 }
 
 // Commands are the commands that must pass.
@@ -104,11 +108,14 @@ type rawRule struct {
 }
 
 type rawConfig struct {
-	Commands  Commands  `toml:"commands"`
-	Coverage  Coverage  `toml:"coverage"`
-	Protected Protected `toml:"protected"`
-	Size      *Size     `toml:"size"`
-	Roles     struct {
+	Commands    Commands     `toml:"commands"`
+	Coverage    Coverage     `toml:"coverage"`
+	Protected   Protected    `toml:"protected"`
+	Size        *Size        `toml:"size"`
+	PullRequest *PullRequest `toml:"pull_request"`
+	Folder      *Folder      `toml:"folder"`
+	ProductCode *ProductCode `toml:"product_code"`
+	Roles       struct {
 		Coding     *Role       `toml:"coding"`
 		Fixing     *FixingRole `toml:"fixing"`
 		Conflicts  *Role       `toml:"conflicts"`
@@ -138,16 +145,17 @@ func Parse(data []byte, rev string) (Config, error) {
 			raw.Questions.SecurityReview.YesIf,
 		)
 	}
-	var size Size
+	var lim limits
 	if err == nil {
-		size, err = validateSize(raw.Size)
+		lim, err = validateLimits(raw)
 	}
 	if err != nil {
 		return Config{}, fmt.Errorf("%s on %s:\n%w", Path, rev, err)
 	}
 	return Config{
 		Commands: raw.Commands, Coverage: raw.Coverage,
-		Protected: raw.Protected, Size: size,
+		Protected: raw.Protected, Size: lim.size,
+		Folder: lim.folder, ProductCode: lim.product,
 		Roles: roles, Questions: questions,
 	}, nil
 }
