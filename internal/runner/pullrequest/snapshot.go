@@ -22,12 +22,21 @@ import (
 	"github.com/spacelions/zhongkui/internal/store"
 )
 
+// pullRequestSnapshot is one pull request as a sweep read it, with zk's own
+// state and the issues that it names.
+type pullRequestSnapshot struct {
+	State       store.State
+	PullRequest github.PullRequest
+	Found       bool
+	Issues      []linear.Issue
+}
+
 // buildFacts translates a stored pull request snapshot, prior runs and
 // optional cached diff into the pure facts evaluated by
 // internal/assemble/pullrequest.
 func buildFacts(
 	branches github.MainBranches,
-	snap store.PullRequestSnapshot[linear.Issue, github.PullRequest],
+	snap pullRequestSnapshot,
 	repo string, number int, runs []store.Run,
 	diff assemblepullrequest.DiffFact,
 ) assemblepullrequest.Facts {

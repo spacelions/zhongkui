@@ -1,14 +1,15 @@
 // worker.go runs the single pull request review worker in
 // internal/runner/pullrequest, started by internal/daemon alongside the
 // polling loops. On startup, on each wake signal and at each retry deadline,
-// it reads unified database snapshots, visits open pull requests oldest first,
-// fetches diffs on demand, re-reads after each fetch, and saves the resulting
-// review decisions without starting AI or posting.
+// it reads zk's own snapshot and what each door keeps, visits open pull
+// requests oldest first, fetches diffs on demand, re-reads after each fetch,
+// and saves the resulting review decisions without starting AI or posting.
 
 package pullrequest
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"path/filepath"
 	"slices"
@@ -83,8 +84,9 @@ func (w *Worker) wait(ctx context.Context, due time.Time) bool {
 
 type diffAttempt struct{ key, head string }
 
-// sweep reads unified database snapshots, evaluates open pull requests oldest
-// first, fetches missing diffs on demand, and saves any decision changes.
+// sweep reads zk's own snapshot and what each door keeps, evaluates open pull
+// requests oldest first, fetches missing diffs on demand, and saves any
+// decision changes.
 func (w *Worker) sweep(ctx context.Context) (time.Time, error) {
 	select {
 	case <-w.wake:
@@ -112,22 +114,15 @@ func (w *Worker) sweep(ctx context.Context) (time.Time, error) {
 }
 
 func (w *Worker) acquireDiff(ctx context.Context, c Candidate) error {
-	branches := github.MainBranches{}
-	snap, err := store.ReadPullRequestSnapshot[
-		linear.Issue, github.PullRequest,
-	](ctx, w.store, c.Repository, c.Number, store.PullRequestReads[
-		linear.Issue, github.PullRequest,
-	]{
-		PullRequest:  w.pullRequests.OneWithMainBranch(branches),
-		IdentifierOf: linkedIdentifier, Issues: w.issues.Named,
-	})
+	pull, found, pullErr := w.pullRequests.One(ctx, c.Repository, c.Number)
+	branches, branchesErr := w.pullRequests.MainBranches(ctx)
 	branch := branches.Of(c.Repository)
-	if err != nil || !snap.Found || branch.SHA == "" ||
-		snap.PullRequest.Head == "" {
+	err := errors.Join(pullErr, branchesErr)
+	if err != nil || !found || branch.SHA == "" || pull.Head == "" {
 		return err
 	}
 	return w.fetchDiff(ctx, diffTarget{
-		c.Key, c.Repository, branch.SHA, snap.PullRequest.Head,
+		c.Key, c.Repository, branch.SHA, pull.Head,
 	})
 }
 
@@ -143,14 +138,6 @@ func (w *Worker) fetchDiff(ctx context.Context, target diffTarget) error {
 		)
 	}
 	return nil
-}
-
-func linkedIdentifier(p github.PullRequest) string {
-	ref := assemblepullrequest.ExtractIssueID(p.Title)
-	if ref.Kind != assemblepullrequest.IssueFound {
-		return ""
-	}
-	return ref.Identifier
 }
 
 func firstMissingDiff(

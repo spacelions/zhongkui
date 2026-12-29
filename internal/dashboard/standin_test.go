@@ -33,7 +33,8 @@ func standIn() error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM)
 	defer stop()
 	home := os.Getenv("HOME")
-	s, err := store.Open(ctx, home)
+	s := store.New(home)
+	err := s.Open(ctx)
 	if err != nil {
 		return err
 	}

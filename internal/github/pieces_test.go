@@ -1,7 +1,6 @@
 package github
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -11,8 +10,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/uptrace/bun"
 
 	"github.com/spacelions/zhongkui/internal/github/internal/mainbranch"
 	"github.com/spacelions/zhongkui/internal/github/internal/response"
@@ -107,57 +104,90 @@ const stored = `{
     }]}}}}]}
 }`
 
-// TestPullRequestsQuery checks that a kept pull request and main's metadata
-// are read back in zk's words with nothing lost.
-func TestPullRequestsQuery(t *testing.T) {
-	ctx := t.Context()
+// keptBy returns a store in a home of its own that keeps the pull request
+// stored and these main branches, as the poll does.
+func keptBy(
+	t *testing.T, branches map[string]mainbranch.Summary,
+) store.Store {
+	t.Helper()
 	var kept response.GitHubPullRequest
 	if err := json.Unmarshal([]byte(stored), &kept); err != nil {
 		t.Fatal(err)
 	}
 	writes, err := storage.Keep([]response.GitHubPullRequest{kept}, nil,
-		time.Now(), nil, map[string]mainbranch.Summary{"o/r": {
-			SHA: "main", SettingsStatus: "present", SettingsText: "text",
-			RulesStatus:    "known",
-			RequiredChecks: []mainbranch.RequiredCheck{{Name: "Tests", AppID: 15}},
-		}})
-	s, openErr := store.Open(ctx, t.TempDir())
-	if err = errors.Join(err, openErr); err != nil {
+		time.Now(), nil, branches)
+	s := store.New(t.TempDir())
+	if err = errors.Join(err, s.Open(t.Context())); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = s.Close() })
-	if err := s.KeepPoll(ctx, store.GitHub, store.Poll{},
-		writes...); err != nil {
-		t.Fatal(err)
-	}
-	query := NewPullRequestsQuery()
-	err = s.Read(ctx, func(ctx context.Context, db bun.IDB) error {
-		openBranches, oneBranches := MainBranches{}, MainBranches{}
-		open, err := query.OpenWithMainBranches(openBranches)(
-			ctx, db, []string{"o/r"},
-		)
-		one, found, oneErr := query.OneWithMainBranch(oneBranches)(
-			ctx, db, "o/r", 7,
-		)
-		if err = errors.Join(err, oneErr); err != nil || !found ||
-			len(open) != 1 {
-			t.Fatal(open, found, err)
-		}
-		filled(t, "PullRequest", reflect.ValueOf(open[0]))
-		if !reflect.DeepEqual(open[0], wantPullRequest()) ||
-			!reflect.DeepEqual(one, open[0]) {
-			t.Errorf("got\n%+v\nwant\n%+v", open[0], wantPullRequest())
-		}
-		branch := openBranches.Of("O/R")
-		filled(t, "MainBranch", reflect.ValueOf(branch))
-		if !reflect.DeepEqual(branch, wantMainBranch) ||
-			!reflect.DeepEqual(oneBranches, openBranches) {
-			t.Errorf("main branches: %+v, %+v", openBranches, oneBranches)
-		}
-		return nil
-	})
+	err = s.KeepPoll(t.Context(), store.GitHub, store.Poll{}, writes...)
 	if err != nil {
 		t.Fatal(err)
+	}
+	return s
+}
+
+// TestPullRequestsQuery checks that a kept pull request and main's metadata
+// are read back in zk's words with nothing lost, one pull request whatever
+// the case of its repository, and none that is not kept.
+func TestPullRequestsQuery(t *testing.T) {
+	ctx := t.Context()
+	query := NewPullRequestsQuery(keptBy(t, map[string]mainbranch.Summary{
+		"o/r": {
+			SHA: "main", SettingsStatus: "present", SettingsText: "text",
+			RulesStatus:    "known",
+			RequiredChecks: []mainbranch.RequiredCheck{{Name: "Tests", AppID: 15}},
+		},
+	}))
+	open, err := query.Open(ctx, []string{"o/r"})
+	one, found, oneErr := query.One(ctx, "O/R", 7)
+	branches, branchesErr := query.MainBranches(ctx)
+	if err = errors.Join(err, oneErr, branchesErr); err != nil || !found ||
+		len(open) != 1 {
+		t.Fatal(open, found, err)
+	}
+	filled(t, "PullRequest", reflect.ValueOf(open[0]))
+	if !reflect.DeepEqual(open[0], wantPullRequest()) ||
+		!reflect.DeepEqual(one, open[0]) {
+		t.Errorf("got\n%+v\nwant\n%+v", open[0], wantPullRequest())
+	}
+	branch := branches.Of("O/R")
+	filled(t, "MainBranch", reflect.ValueOf(branch))
+	if !reflect.DeepEqual(branch, wantMainBranch) {
+		t.Errorf("main branches: %+v", branches)
+	}
+	missing, found, err := query.One(ctx, "o/r", 9)
+	if err != nil || found || !reflect.DeepEqual(missing, PullRequest{}) {
+		t.Error("a pull request that is not kept:", missing, found, err)
+	}
+}
+
+// TestClosedPullRequest checks that a kept pull request that is no longer
+// open is left out of the open ones but read back on its own, with its state.
+func TestClosedPullRequest(t *testing.T) {
+	ctx := t.Context()
+	var merged response.GitHubPullRequest
+	if err := json.Unmarshal([]byte(stored), &merged); err != nil {
+		t.Fatal(err)
+	}
+	merged.ID, merged.Number, merged.State = "PR_merged", 8, "MERGED"
+	writes, err := storage.Keep([]response.GitHubPullRequest{merged}, nil,
+		time.Now(), nil, nil)
+	s := store.New(t.TempDir())
+	if err = errors.Join(err, s.Open(ctx)); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	if err = s.KeepPoll(ctx, store.GitHub, store.Poll{}, writes...); err != nil {
+		t.Fatal(err)
+	}
+	query := NewPullRequestsQuery(s)
+	open, err := query.Open(ctx, []string{"o/r"})
+	one, found, oneErr := query.One(ctx, "o/r", 8)
+	if err = errors.Join(err, oneErr); err != nil || len(open) != 0 ||
+		!found || one.State != PullRequestMerged {
+		t.Error(open, one.State, found, err)
 	}
 }
 
@@ -166,76 +196,48 @@ func TestPullRequestsQuery(t *testing.T) {
 // every read.
 func TestMainBranchOfAnyCase(t *testing.T) {
 	ctx := t.Context()
-	var kept response.GitHubPullRequest
-	if err := json.Unmarshal([]byte(stored), &kept); err != nil {
-		t.Fatal(err)
-	}
-	writes, err := storage.Keep([]response.GitHubPullRequest{kept}, nil,
-		time.Now(), nil, map[string]mainbranch.Summary{"O/R": {
+	query := NewPullRequestsQuery(keptBy(t, map[string]mainbranch.Summary{
+		"O/R": {
 			SHA: "main", RulesStatus: "known",
 			RequiredChecks: []mainbranch.RequiredCheck{{Name: "Tests", AppID: 15}},
-		}})
-	s, openErr := store.Open(ctx, t.TempDir())
-	if err = errors.Join(err, openErr); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = s.Close() })
-	if err := s.KeepPoll(ctx, store.GitHub, store.Poll{},
-		writes...); err != nil {
-		t.Fatal(err)
-	}
+		},
+	}))
 	want := []RequiredCheckOutcome{{Name: "Tests", Outcome: CheckPassed}}
-	err = s.Read(ctx, func(ctx context.Context, db bun.IDB) error {
-		open, err := NewPullRequestsQuery().Open(ctx, db, []string{"o/r"})
-		if err != nil || len(open) != 1 ||
-			!reflect.DeepEqual(open[0].RequiredChecks, want) {
-			t.Error(open, err)
-		}
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
+	open, err := query.Open(ctx, []string{"o/r"})
+	one, _, oneErr := query.One(ctx, "o/r", 7)
+	branches, branchesErr := query.MainBranches(ctx)
+	if err = errors.Join(err, oneErr, branchesErr); err != nil ||
+		len(open) != 1 || !reflect.DeepEqual(open[0].RequiredChecks, want) ||
+		!reflect.DeepEqual(one.RequiredChecks, want) ||
+		branches.Of("o/r").SHA != "main" {
+		t.Error(open, one, branches, err)
 	}
 }
 
 // TestBrokenMainBranches checks that main metadata that does not decode
-// fails the reads of the pull requests.
+// fails each read, and that a read of no repository does not ask the
+// database.
 func TestBrokenMainBranches(t *testing.T) {
 	ctx := t.Context()
-	var kept response.GitHubPullRequest
-	if err := json.Unmarshal([]byte(stored), &kept); err != nil {
-		t.Fatal(err)
-	}
-	writes, err := storage.Keep([]response.GitHubPullRequest{kept}, nil,
-		time.Now(), nil, nil)
-	s, openErr := store.Open(ctx, t.TempDir())
-	if err = errors.Join(err, openErr); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = s.Close() })
+	s := keptBy(t, nil)
 	broken := store.Does(store.Queries().NewRaw(
 		`update github_polls set value = 'x' where name = 'main_branches'`,
 	))
-	writes = append(writes, broken)
-	if err := s.KeepPoll(ctx, store.GitHub, store.Poll{},
-		writes...); err != nil {
+	if err := s.KeepPoll(ctx, store.GitHub, store.Poll{}, broken); err != nil {
 		t.Fatal(err)
 	}
-	query := NewPullRequestsQuery()
-	err = s.Read(ctx, func(ctx context.Context, db bun.IDB) error {
-		_, openErr := query.OpenWithMainBranches(MainBranches{})(
-			ctx, db, []string{"o/r"},
-		)
-		_, _, oneErr := query.OneWithMainBranch(MainBranches{})(
-			ctx, db, "o/r", 7,
-		)
-		if openErr == nil || oneErr == nil {
-			t.Error("no error:", openErr, oneErr)
-		}
-		return nil
-	})
-	if err != nil {
+	query := NewPullRequestsQuery(s)
+	_, openErr := query.Open(ctx, []string{"o/r"})
+	_, _, oneErr := query.One(ctx, "o/r", 7)
+	_, branchesErr := query.MainBranches(ctx)
+	if openErr == nil || oneErr == nil || branchesErr == nil {
+		t.Error("no error:", openErr, oneErr, branchesErr)
+	}
+	if err := s.Close(); err != nil {
 		t.Fatal(err)
+	}
+	if open, err := query.Open(ctx, nil); open != nil || err != nil {
+		t.Error("a read of no repository:", open, err)
 	}
 }
 

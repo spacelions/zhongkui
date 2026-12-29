@@ -53,7 +53,8 @@ func issues(each ...[3]string) string {
 // opened returns the store in home.
 func opened(t *testing.T, home string) store.Store {
 	t.Helper()
-	s, err := store.Open(t.Context(), home)
+	s := store.New(home)
+	err := s.Open(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +69,8 @@ func opened(t *testing.T, home string) store.Store {
 // apply makes each statement on the database in home, past the store.
 func apply(t *testing.T, home string, statements ...string) {
 	t.Helper()
-	s, err := store.Open(t.Context(), home)
+	s := store.New(home)
+	err := s.Open(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +138,7 @@ func unitKey(context.Context) (string, error) {
 // served returns the Linear part's and the GitHub part's polls backed by
 // these handlers.
 func served(
-	t *testing.T, onLinear, onGitHub http.Handler,
+	t *testing.T, s store.Store, onLinear, onGitHub http.Handler,
 ) (linear.PollCommand, github.PollCommand) {
 	t.Helper()
 	keyed(t)
@@ -144,18 +146,19 @@ func served(
 	t.Cleanup(lin.Close)
 	hub := httptest.NewServer(onGitHub)
 	t.Cleanup(hub.Close)
-	return linear.NewPollCommand(lin.URL, unitKey),
-		github.NewPollCommand(hub.URL)
+	return linear.NewPollCommand(lin.URL, unitKey, s),
+		github.NewPollCommand(hub.URL, s)
 }
 
-// polledOnce polls GitHub through gh once, as the first poll, on a database
-// of its own, and returns the marks of what it saw.
-func polledOnce(t *testing.T, gh github.PollCommand) map[string]string {
+// polledOnce polls GitHub as api answers once, as the first poll, on a
+// database of its own, and returns the marks of what it saw.
+func polledOnce(t *testing.T, api http.Handler) map[string]string {
 	t.Helper()
 	home := t.TempDir()
 	apply(t, home)
 	s := opened(t, home)
-	answer, err := askGitHub(t.Context(), gh, s, followed, store.Poll{})
+	_, gh := served(t, s, api, api)
+	answer, err := askGitHub(t.Context(), gh, followed, store.Poll{})
 	if err == nil && answer.failure == nil {
 		err = s.KeepPoll(t.Context(), store.GitHub, followed, answer.writes...)
 	}
@@ -200,7 +203,7 @@ func TestAskLinear(t *testing.T) {
 	apply(t, home, following)
 	s := opened(t, home)
 	api := testutil.NewFakeAPI(500, "{}")
-	lin, _ := served(t, api, api)
+	lin, _ := served(t, s, api, api)
 	// A first poll keeps SPA-1, SPA-2 and SPA-3 of p, all open.
 	api.RespondOnce(200, issues(
 		[3]string{"a", "SPA-1"}, [3]string{"b", "SPA-2"},
@@ -230,7 +233,7 @@ func TestAskLinear(t *testing.T) {
 	if open := openIssues(t, s); !slices.Equal(open, []string{"SPA-3"}) {
 		t.Error("open:", open)
 	}
-	answer, err := askLinear(t.Context(), lin, s, followed, last)
+	answer, err := askLinear(t.Context(), lin, followed, last)
 	if err != nil || answer.failure == nil || answer.writes != nil ||
 		!strings.Contains(answer.failure.Error(), "500") {
 		t.Error(answer, err)
@@ -243,7 +246,7 @@ func keptLinear(
 	t *testing.T, lin linear.PollCommand, s store.Store, last store.Poll,
 ) {
 	t.Helper()
-	answer, err := askLinear(t.Context(), lin, s, followed, last)
+	answer, err := askLinear(t.Context(), lin, followed, last)
 	if err == nil && answer.failure == nil {
 		err = s.KeepPoll(t.Context(), store.Linear, last, answer.writes...)
 	}
@@ -256,13 +259,16 @@ func keptLinear(
 // projects that s keeps, as the Linear part's IssuesQuery reads them.
 func openIssues(t *testing.T, s store.Store) []string {
 	t.Helper()
-	view, _, err := store.ReadList(t.Context(), s,
-		linear.NewIssuesQuery().Open, github.NewPullRequestsQuery().Open)
+	state, err := store.ReadState(t.Context(), s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	open, err := linear.NewIssuesQuery(s).Open(t.Context(), state.Projects())
 	if err != nil {
 		t.Fatal(err)
 	}
 	var identifiers []string
-	for _, i := range view.Issues {
+	for _, i := range open {
 		identifiers = append(identifiers, i.Identifier)
 	}
 	slices.Sort(identifiers)
@@ -350,7 +356,7 @@ func TestAskGitHub(t *testing.T) {
 	api := &withholding{FakeGitHub: testutil.NewFakeGitHub()}
 	server := httptest.NewServer(api)
 	t.Cleanup(server.Close)
-	gh := github.NewPollCommand(server.URL)
+	gh := github.NewPollCommand(server.URL, s)
 	// A first poll keeps o/r's open #1, #2, #5 and #6.
 	for _, number := range []int{1, 2, 5, 6} {
 		api.Put("o/r", testutil.GitHubPullRequest{
@@ -408,7 +414,7 @@ func keptGitHub(
 	t *testing.T, gh github.PollCommand, s store.Store, poll store.Poll,
 ) {
 	t.Helper()
-	answer, err := askGitHub(t.Context(), gh, s, poll, store.Poll{})
+	answer, err := askGitHub(t.Context(), gh, poll, store.Poll{})
 	if err == nil && answer.failure == nil {
 		err = s.KeepPoll(t.Context(), store.GitHub, poll, answer.writes...)
 	}
@@ -426,15 +432,12 @@ func keptStates(
 	t.Helper()
 	states := make([]github.PullRequestState, 0, len(numbers))
 	for _, number := range numbers {
-		snap, err := store.ReadPullRequestSnapshot(t.Context(), s, "o/r", number,
-			store.PullRequestReads[linear.Issue, github.PullRequest]{
-				PullRequest: github.NewPullRequestsQuery().
-					OneWithMainBranch(github.MainBranches{}),
-			})
+		kept, _, err := github.NewPullRequestsQuery(s).One(t.Context(), "o/r",
+			number)
 		if err != nil {
 			t.Fatal(err)
 		}
-		states = append(states, snap.PullRequest.State)
+		states = append(states, kept.State)
 	}
 	return states
 }
@@ -445,15 +448,15 @@ func TestAskGitHubFails(t *testing.T) {
 	home := t.TempDir()
 	apply(t, home)
 	api := testutil.NewFakeAPI(500, "{}")
-	_, gh := served(t, api, api)
 	s := opened(t, home)
+	_, gh := served(t, s, api, api)
 	open := `{"data":{"repository":{"open":{"pageInfo":{},"nodes":[` +
 		`{"id":"P1"}]},"recent":{"pageInfo":{},"nodes":[]}}}}`
 	for _, first := range []string{"", open} {
 		if first != "" {
 			api.RespondOnce(200, first)
 		}
-		answer, err := askGitHub(t.Context(), gh, s, followed, store.Poll{})
+		answer, err := askGitHub(t.Context(), gh, followed, store.Poll{})
 		if err != nil || answer.failure == nil || answer.writes != nil ||
 			!strings.Contains(answer.failure.Error(), "500") {
 			t.Error(answer, err)
@@ -484,13 +487,13 @@ func TestAskDatabaseErrorsAndMain(t *testing.T) {
 		`insert into issues values ('b', 'SPA-2', 'p', '', 'no JSON')`,
 		`insert into pull_requests values ('o/r', 1, '', 'no JSON')`)
 	api := testutil.NewFakeAPI(200, noIssues)
-	lin, gh := served(t, api, api)
 	s := opened(t, home)
-	if _, err := askLinear(t.Context(), lin, s, followed, store.Poll{}); err ==
+	lin, gh := served(t, s, api, api)
+	if _, err := askLinear(t.Context(), lin, followed, store.Poll{}); err ==
 		nil {
 		t.Error("expected askLinear database error on corrupt issue")
 	}
-	if _, err := askGitHub(t.Context(), gh, s, followed, store.Poll{}); err ==
+	if _, err := askGitHub(t.Context(), gh, followed, store.Poll{}); err ==
 		nil {
 		t.Error("expected askGitHub database error on corrupt pull request")
 	}
@@ -503,16 +506,15 @@ func TestAskDatabaseErrorsAndMain(t *testing.T) {
 		`"rules":{"totalCount":0,"pageInfo":{"hasNextPage":false},"nodes":[]}},`+
 		`"open":{"pageInfo":{},"nodes":[]},`+
 		`"recent":{"pageInfo":{},"nodes":[]}}}}`)
-	_, gh2 := served(t, api, mainAPI)
 	s2 := opened(t, home2)
-	ans, err := askGitHub(t.Context(), gh2, s2, followed, store.Poll{})
+	_, gh2 := served(t, s2, api, mainAPI)
+	ans, err := askGitHub(t.Context(), gh2, followed, store.Poll{})
 	if err == nil && ans.failure == nil {
 		err = s2.KeepPoll(t.Context(), store.GitHub, followed, ans.writes...)
 	}
-	branches := github.MainBranches{}
+	var branches github.MainBranches
 	if err == nil && ans.failure == nil {
-		_, _, err = store.ReadList(t.Context(), s2, linear.NewIssuesQuery().Open,
-			github.NewPullRequestsQuery().OpenWithMainBranches(branches))
+		branches, err = github.NewPullRequestsQuery(s2).MainBranches(t.Context())
 	}
 	if err != nil || ans.failure != nil || branches.Of("o/r").SHA != sha {
 		t.Fatalf("askGitHub main branches = %+v, err = %v", branches, err)

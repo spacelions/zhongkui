@@ -12,7 +12,6 @@ import (
 	"github.com/spacelions/zhongkui/internal/git"
 	"github.com/spacelions/zhongkui/internal/github"
 	"github.com/spacelions/zhongkui/internal/linear"
-	"github.com/spacelions/zhongkui/internal/store"
 )
 
 // Added is what Add made zk follow.
@@ -51,8 +50,8 @@ func (f Flow) Add(
 	if err != nil {
 		return Added{}, err
 	}
-	s, err := store.Open(ctx, f.home)
-	if err != nil {
+	s := f.store
+	if err := s.Open(ctx); err != nil {
 		return Added{}, err
 	}
 	defer func() { err = errors.Join(err, s.Close()) }()
@@ -72,8 +71,8 @@ func (f Flow) Remove(
 	if err != nil {
 		return "", err
 	}
-	s, err := store.Open(ctx, f.home)
-	if err != nil {
+	s := f.store
+	if err := s.Open(ctx); err != nil {
 		return "", err
 	}
 	defer func() { err = errors.Join(err, s.Close()) }()

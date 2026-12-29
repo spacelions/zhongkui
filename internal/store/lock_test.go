@@ -34,7 +34,7 @@ func TestHoldLock(t *testing.T) {
 		}
 		return err
 	}
-	s := Store{path: filepath.Join(dir, "zk.db")}
+	s := Store{&connection{path: filepath.Join(dir, "zk.db")}}
 	if os.Getenv(holdService) == "" {
 		if err := s.locked(hold); err != nil {
 			t.Fatal(err)
@@ -86,7 +86,7 @@ func opening(t *testing.T, home string) <-chan error {
 	t.Helper()
 	done := make(chan error, 1)
 	go func() {
-		s, err := Open(t.Context(), home)
+		s, err := openAt(t.Context(), home)
 		if err == nil {
 			err = s.Close()
 		}

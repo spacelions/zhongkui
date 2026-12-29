@@ -31,9 +31,8 @@ func sampleRun(id, marker string) Run {
 
 func reserveOne(t *testing.T, s Store, r Run) {
 	t.Helper()
-	ok, err := ReserveRun[answer, answer](t.Context(), s, allIssues[answer],
-		openPulls[answer],
-		func(Snapshot[answer, answer]) (Run, bool, error) {
+	ok, err := ReserveRun(t.Context(), s,
+		func(Snapshot) (Run, bool, error) {
 			return r, true, nil
 		})
 	if err != nil || !ok {
@@ -65,9 +64,8 @@ func TestRunsConstraintsAndIndexes(t *testing.T) {
 	for name, mutate := range badCases {
 		r := sampleRun("bad-"+name, "m-"+name)
 		mutate(&r)
-		ok, err := ReserveRun[answer, answer](ctx, s, allIssues[answer],
-			openPulls[answer],
-			func(Snapshot[answer, answer]) (Run, bool, error) {
+		ok, err := ReserveRun(ctx, s,
+			func(Snapshot) (Run, bool, error) {
 				return r, true, nil
 			})
 		if err == nil || ok {
@@ -87,9 +85,8 @@ func TestRunsConstraintsAndIndexes(t *testing.T) {
 	// must fail.
 	dup := sampleRun("run-dup", "marker-dup")
 	dup.Repository = "OWNER/REPO"
-	ok, err := ReserveRun[answer, answer](ctx, s, allIssues[answer],
-		openPulls[answer],
-		func(Snapshot[answer, answer]) (Run, bool, error) {
+	ok, err := ReserveRun(ctx, s,
+		func(Snapshot) (Run, bool, error) {
 			return dup, true, nil
 		})
 	if err == nil || ok {
@@ -106,9 +103,8 @@ func TestRunsConstraintsAndIndexes(t *testing.T) {
 	}
 	// Reusing marker-1 must still fail via UNIQUE(marker).
 	reuseMarker := sampleRun("run-2-bad", "marker-1")
-	if ok, err := ReserveRun[answer, answer](ctx, s, allIssues[answer],
-		openPulls[answer],
-		func(Snapshot[answer, answer]) (Run, bool, error) {
+	if ok, err := ReserveRun(ctx, s,
+		func(Snapshot) (Run, bool, error) {
 			return reuseMarker, true, nil
 		}); err == nil || ok {
 		t.Fatalf("duplicate marker succeeded: ok=%v err=%v", ok, err)
@@ -146,9 +142,8 @@ func TestRunsConstraintsAndIndexes(t *testing.T) {
 }
 
 // TestReserveRunSnapshotAndConcurrentRemoval checks that ReserveRun sees
-// current following, issues, pull requests and runs inside one immediate
-// transaction, handles concurrent unfollow atomically, and rolls back on
-// decide errors.
+// current following and runs inside one immediate transaction, handles
+// concurrent unfollow atomically, and rolls back on decide errors.
 func TestReserveRunSnapshotAndConcurrentRemoval(t *testing.T) {
 	ctx := t.Context()
 	home := t.TempDir()
@@ -157,40 +152,18 @@ func TestReserveRunSnapshotAndConcurrentRemoval(t *testing.T) {
 	if err := s.Follow(ctx, "o/r", following); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.KeepPoll(ctx, Linear, Poll{},
-		IssueWrite([]Issue{
-			{
-				ID: "i1", Identifier: "SPA-1", Project: "p",
-				Answer: answer{Title: "Spec"},
-			},
-			{
-				ID: "i2", Identifier: "SPA-2", Project: "p", Closed: "done",
-				Answer: answer{Title: "Closed spec"},
-			},
-		}),
-		PullRequestWrite([]PullRequest{{
-			Repository: "o/r", Number: 7,
-			Answer: answer{Title: "Pull request 7"},
-		}}),
-	); err != nil {
-		t.Fatal(err)
-	}
+	reserveOne(t, s, sampleRun("r-kept", "m-kept"))
 
-	// ReadSnapshot sees open and closed issues of followed projects, open pull
-	// requests of followed repositories, and all runs consistently.
-	gotSnap, err := ReadSnapshot[answer, answer](ctx, s, allIssues[answer],
-		openPulls[answer])
-	if err != nil || len(gotSnap.Following) != 1 || len(gotSnap.Issues) != 2 ||
-		len(gotSnap.PullRequests) != 1 || len(gotSnap.Runs) != 0 {
+	// ReadSnapshot sees following and all runs.
+	gotSnap, err := ReadSnapshot(ctx, s)
+	if err != nil || len(gotSnap.Following) != 1 || len(gotSnap.Runs) != 1 {
 		t.Fatalf("ReadSnapshot: %+v err=%v", gotSnap, err)
 	}
 
-	// Decide declines -> nothing written; ReserveRun also sees closed issues.
-	ok, err := ReserveRun[answer, answer](ctx, s, allIssues[answer],
-		openPulls[answer],
-		func(snap Snapshot[answer, answer]) (Run, bool, error) {
-			if len(snap.Following) != 1 || len(snap.Issues) != 2 ||
-				len(snap.PullRequests) != 1 || len(snap.Runs) != 0 {
+	// Decide declines -> nothing written.
+	ok, err := ReserveRun(ctx, s,
+		func(snap Snapshot) (Run, bool, error) {
+			if len(snap.Following) != 1 || len(snap.Runs) != 1 {
 				t.Errorf("unexpected snapshot: %+v", snap)
 			}
 			return Run{}, false, nil
@@ -201,9 +174,8 @@ func TestReserveRunSnapshotAndConcurrentRemoval(t *testing.T) {
 
 	// Decide returns a caller error -> propagated cleanly, nothing written.
 	wantErr := errors.New("stale criteria")
-	ok, err = ReserveRun[answer, answer](ctx, s, allIssues[answer],
-		openPulls[answer],
-		func(Snapshot[answer, answer]) (Run, bool, error) {
+	ok, err = ReserveRun(ctx, s,
+		func(Snapshot) (Run, bool, error) {
 			return Run{}, false, wantErr
 		})
 	if !errors.Is(err, wantErr) || ok {
@@ -226,9 +198,8 @@ func TestReserveRunSnapshotAndConcurrentRemoval(t *testing.T) {
 	done := make(chan bool, 1)
 	errCh := make(chan error, 1)
 	go func() {
-		reserved, rErr := ReserveRun[answer, answer](ctx, s, allIssues[answer],
-			openPulls[answer],
-			func(snap Snapshot[answer, answer]) (Run, bool, error) {
+		reserved, rErr := ReserveRun(ctx, s,
+			func(snap Snapshot) (Run, bool, error) {
 				if len(snap.Following) == 0 {
 					return Run{}, false, nil
 				}
@@ -396,9 +367,8 @@ func TestRunErrorsAndCancellation(t *testing.T) {
 		!strings.Contains(err.Error(), "a stored run timestamp") {
 		t.Errorf("ReadRun corrupt timestamp: %v", err)
 	}
-	if _, err := ReserveRun[answer, answer](ctx, s, allIssues[answer],
-		openPulls[answer],
-		func(Snapshot[answer, answer]) (Run, bool, error) {
+	if _, err := ReserveRun(ctx, s,
+		func(Snapshot) (Run, bool, error) {
 			return Run{}, false, nil
 		}); err == nil || !strings.Contains(err.Error(), "a stored run timestamp") {
 		t.Errorf("ReserveRun corrupt timestamp: %v", err)
@@ -413,6 +383,8 @@ func TestRunErrorsAndCancellation(t *testing.T) {
 	// Cancel before COMMIT and ROLLBACK in ReserveRun and updateRun.
 	cancelHook := func(st Store, word string) (Store, context.Context) {
 		c, cancel := context.WithCancel(ctx)
+		hooked := *st.connection
+		st = Store{&hooked}
 		st.db = st.db.WithQueryHook(before{word, func() {
 			cancel()
 			conn, err := st.db.Conn(ctx)
@@ -429,17 +401,15 @@ func TestRunErrorsAndCancellation(t *testing.T) {
 	sCommit, cCommit := cancelHook(s, "COMMIT")
 	r2 := sampleRun("run-c1", "marker-c1")
 	r2.Number = 200
-	_, err := ReserveRun[answer, answer](cCommit, sCommit, allIssues[answer],
-		openPulls[answer],
-		func(Snapshot[answer, answer]) (Run, bool, error) {
+	_, err := ReserveRun(cCommit, sCommit,
+		func(Snapshot) (Run, bool, error) {
 			return r2, true, nil
 		})
 	wantCancelled(t, s, err)
 
 	sRollback, cRollback := cancelHook(s, "ROLLBACK")
-	_, err = ReserveRun[answer, answer](cRollback, sRollback, allIssues[answer],
-		openPulls[answer],
-		func(Snapshot[answer, answer]) (Run, bool, error) {
+	_, err = ReserveRun(cRollback, sRollback,
+		func(Snapshot) (Run, bool, error) {
 			return Run{}, false, nil
 		})
 	wantCancelled(t, s, err)
@@ -453,9 +423,8 @@ func TestRunErrorsAndCancellation(t *testing.T) {
 	if err := closedStore.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ReserveRun[answer, answer](ctx, closedStore, allIssues[answer],
-		openPulls[answer],
-		func(Snapshot[answer, answer]) (Run, bool, error) {
+	if _, err := ReserveRun(ctx, closedStore,
+		func(Snapshot) (Run, bool, error) {
 			return Run{}, false, nil
 		}); err == nil {
 		t.Error("ReserveRun on closed DB succeeded")

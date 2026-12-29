@@ -42,7 +42,8 @@ yes_if = [
 
 func openTestStore(t *testing.T, home string) store.Store {
 	t.Helper()
-	s, err := store.Open(t.Context(), home)
+	s := store.New(home)
+	err := s.Open(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +100,7 @@ type gitHub struct {
 func (g gitHub) keep(
 	ctx context.Context, s store.Store, poll store.Poll,
 ) error {
-	writes, failure, err := github.NewPollCommand(g.url).Run(ctx, s,
+	writes, failure, err := github.NewPollCommand(g.url, s).Run(ctx,
 		github.Poll{Repositories: []string{"o/r"}, Asked: poll.Asked})
 	if err == nil {
 		err = failure
@@ -171,7 +172,7 @@ func TestWorkerOldestFirstAndStableWaitSince(t *testing.T) {
 	var logBuf bytes.Buffer
 	wake := make(chan struct{}, 1)
 	w := NewWorker(
-		s, github.NewPullRequestsQuery(), linear.NewIssuesQuery(),
+		s, github.NewPullRequestsQuery(s), linear.NewIssuesQuery(s),
 		home,
 		slog.New(slog.NewTextHandler(&logBuf, nil)), wake,
 	)
@@ -216,7 +217,7 @@ func TestWorkerOldestFirstAndStableWaitSince(t *testing.T) {
 	// restart) preserves WaitSince verbatim instead of overwriting it with an
 	// interim "need diff" record.
 	restarted := NewWorker(
-		s, github.NewPullRequestsQuery(), linear.NewIssuesQuery(),
+		s, github.NewPullRequestsQuery(s), linear.NewIssuesQuery(s),
 		home,
 		slog.New(slog.NewTextHandler(&logBuf, nil)), wake,
 	)
@@ -276,7 +277,7 @@ func TestWorkerPreemptAndRereadDuringFetch(t *testing.T) {
 	wake := make(chan struct{}, 1)
 	var logBuf bytes.Buffer
 	w := NewWorker(
-		s, github.NewPullRequestsQuery(), linear.NewIssuesQuery(),
+		s, github.NewPullRequestsQuery(s), linear.NewIssuesQuery(s),
 		home,
 		slog.New(slog.NewTextHandler(&logBuf, nil)), wake,
 	)
@@ -358,7 +359,7 @@ func TestWorkerEarlyBreakOnWakeAfterFetch(t *testing.T) {
 	wake := make(chan struct{}, 1)
 	var logBuf bytes.Buffer
 	w := NewWorker(
-		s, github.NewPullRequestsQuery(), linear.NewIssuesQuery(),
+		s, github.NewPullRequestsQuery(s), linear.NewIssuesQuery(s),
 		home,
 		slog.New(slog.NewTextHandler(&logBuf, nil)), wake,
 	)
@@ -401,7 +402,7 @@ func TestWorkerBackoffRetryWithSynctest(t *testing.T) {
 	wake := make(chan struct{}, 1)
 	var logBuf bytes.Buffer
 	w := NewWorker(
-		s, github.NewPullRequestsQuery(), linear.NewIssuesQuery(),
+		s, github.NewPullRequestsQuery(s), linear.NewIssuesQuery(s),
 		home,
 		slog.New(slog.NewTextHandler(&logBuf, nil)), wake,
 	)
@@ -464,7 +465,7 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 	var logBuf bytes.Buffer
 	wake := make(chan struct{}, 1)
 	w := NewWorker(
-		s, github.NewPullRequestsQuery(), linear.NewIssuesQuery(),
+		s, github.NewPullRequestsQuery(s), linear.NewIssuesQuery(s),
 		home,
 		slog.New(slog.NewTextHandler(&logBuf, nil)), wake,
 	)
@@ -503,7 +504,7 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 	)
 	hubC := seedRepo(t, sC, mainC, hangingPull)
 	wC := NewWorker(
-		sC, github.NewPullRequestsQuery(), linear.NewIssuesQuery(),
+		sC, github.NewPullRequestsQuery(sC), linear.NewIssuesQuery(sC),
 		homeC,
 		slog.New(slog.NewTextHandler(&logBuf, nil)), wake,
 	)
@@ -561,14 +562,17 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 	linServer := httptest.NewServer(linAPI)
 	t.Cleanup(linServer.Close)
 	writes, failure, err := linear.NewPollCommand(linServer.URL,
-		func(context.Context) (string, error) { return "a-key", nil },
-	).Run(t.Context(), sU, linear.Poll{Projects: []string{"p1"}, Asked: nowU})
+		func(context.Context) (string, error) { return "a-key", nil }, sU,
+	).Run(t.Context(), linear.Poll{Projects: []string{"p1"}, Asked: nowU})
 	if err == nil {
 		err = failure
 	}
+	// The poll is of the service that seedRepo started, so it is current.
+	stateU, stateErr := store.ReadState(t.Context(), sU)
+	err = errors.Join(err, stateErr)
 	if err == nil {
 		err = sU.KeepPoll(t.Context(), store.Linear, store.Poll{
-			Service:   nowU,
+			Service:   stateU.Service.Started,
 			Following: []store.Followed{{Repository: "o/r", Project: "p1", Name: "one"}},
 			Asked:     nowU, Answered: nowU,
 		}, writes...)
@@ -576,12 +580,8 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.ReserveRun[linear.Issue, github.PullRequest](
-		t.Context(), sU, linear.NewIssuesQuery().All,
-		github.NewPullRequestsQuery().Open,
-		func(store.Snapshot[linear.Issue, github.PullRequest]) (
-			store.Run, bool, error,
-		) {
+	if _, err := store.ReserveRun(
+		t.Context(), sU, func(store.Snapshot) (store.Run, bool, error) {
 			return store.Run{
 				ID: "run-u1", Repository: "o/r", Number: 1,
 				Role: assemblepullrequest.StepReview, Round: 1,
@@ -594,7 +594,7 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 		t.Fatal(err)
 	}
 	wU := NewWorker(
-		sU, github.NewPullRequestsQuery(), linear.NewIssuesQuery(),
+		sU, github.NewPullRequestsQuery(sU), linear.NewIssuesQuery(sU),
 		homeU,
 		slog.New(slog.NewTextHandler(&logBuf, nil)), wake,
 	)
@@ -603,9 +603,12 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 		candsU[0].Decision.Actions,
 		func(a workflow.Action) bool { return a.Kind == workflow.ActionStop },
 	)
+	// The closed issue is read too, so its criteria are known.
 	if err != nil || len(candsU) != 1 ||
-		!candsU[0].Decision.Criteria.Value.HasIssue || !hasStop {
-		t.Fatalf("unified snapshot cands = %+v, err=%v", candsU, err)
+		!candsU[0].Decision.Criteria.Value.HasIssue ||
+		!slices.Equal(candsU[0].Decision.Criteria.Value.IDs, []string{"AC1"}) ||
+		!hasStop {
+		t.Fatalf("sweep cands = %+v, err=%v", candsU, err)
 	}
 
 	// firstMissingDiff skips pull requests already attempted for the same head
@@ -646,7 +649,7 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 	})
 	execSQL(t, home2, `drop table runs`)
 	w2 := NewWorker(
-		s2, github.NewPullRequestsQuery(), linear.NewIssuesQuery(),
+		s2, github.NewPullRequestsQuery(s2), linear.NewIssuesQuery(s2),
 		home2,
 		slog.New(slog.NewTextHandler(&logBuf, nil)), wake,
 	)
@@ -654,31 +657,23 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 		t.Error("expected ReadSnapshot error")
 	}
 
-	// Snapshot read failure inside acquireDiff (dropped state).
+	// A read failure inside acquireDiff (dropped pull requests).
 	home3 := t.TempDir()
 	s3 := openTestStore(t, home3)
-	execSQL(t, home3, `drop table state`)
+	execSQL(t, home3, `drop table pull_requests`)
 	w3 := NewWorker(
-		s3, github.NewPullRequestsQuery(), linear.NewIssuesQuery(),
+		s3, github.NewPullRequestsQuery(s3), linear.NewIssuesQuery(s3),
 		home3,
 		slog.New(slog.NewTextHandler(&logBuf, nil)), wake,
 	)
 	if err := w3.acquireDiff(t.Context(), Candidate{
 		Repository: "o/r", Number: 1, Key: "o/r#1",
 	}); err == nil {
-		t.Error("expected snapshot error")
+		t.Error("expected a read error")
 	}
 
-	// Direct coverage of linkedIdentifier, workerDue, earlierDue and
-	// toStoredDecision / preserveWaitSince branches.
-	if id := linkedIdentifier(github.PullRequest{Title: "feat[SPA-10]: x"}); id !=
-		"SPA-10" {
-		t.Errorf("linkedIdentifier = %q", id)
-	}
-	if id := linkedIdentifier(github.PullRequest{Title: "feat[SPA-0]: x"}); id !=
-		"" {
-		t.Errorf("linkedIdentifier skip = %q", id)
-	}
+	// Direct coverage of workerDue, earlierDue and toStoredDecision /
+	// preserveWaitSince branches.
 	now := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
 	d1, d2 := now.Add(time.Minute), now.Add(2*time.Minute)
 	if got := workerDue(now, assemblepullrequest.Decision{

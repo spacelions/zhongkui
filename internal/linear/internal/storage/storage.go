@@ -71,15 +71,6 @@ func All(
 		Where("project in (?)", bun.List(projects)))
 }
 
-// Named returns, inside db, the stored issues of these projects, open or not,
-// whose identifier is identifier, whatever its case.
-func Named(
-	ctx context.Context, db bun.IDB, projects []string, identifier string,
-) ([]client.Issue, error) {
-	return scanned(ctx, selected(db).Where("identifier = ?", identifier).
-		Where("project in (?)", bun.List(projects)))
-}
-
 // Keep returns the writes that keep these issues, each whole as Linear
 // answered, and the changes in them that the poll that began at asked
 // noticed. A row that would stay the same is left alone, since all open

@@ -17,24 +17,26 @@ import (
 // service's polling gets one.
 type PollCommand struct {
 	client client.Client
+	store  store.Store
 }
 
 // NewPollCommand returns a PollCommand for the API at baseURL, on the
-// background service's token: it never reads GITHUB_TOKEN or GH_TOKEN.
-func NewPollCommand(baseURL string) PollCommand {
-	return PollCommand{client: client.NewForService(baseURL)}
+// background service's token, that keeps what it saw in s: it never reads
+// GITHUB_TOKEN or GH_TOKEN.
+func NewPollCommand(baseURL string, s store.Store) PollCommand {
+	return PollCommand{client: client.NewForService(baseURL), store: s}
 }
 
 // Run asks GitHub about poll's repositories and compares what it returns
-// with what s keeps. It returns what to keep, with the marks of what was seen
+// with what was kept. It returns what to keep, with the marks of what was seen
 // and the summaries of the main branches, or failure, why GitHub gave no
 // response. err is a failure to read or encode what is kept.
 func (c PollCommand) Run(
-	ctx context.Context, s store.Store, poll Poll,
+	ctx context.Context, poll Poll,
 ) (writes []store.Write, failure, err error) {
 	var open []response.GitHubPullRequest
 	var seen map[string]string
-	err = s.Read(ctx, func(ctx context.Context, db bun.IDB) error {
+	err = c.store.Read(ctx, func(ctx context.Context, db bun.IDB) error {
 		var openErr, seenErr error
 		open, openErr = storage.Open(ctx, db, poll.Repositories)
 		seen, seenErr = storage.Seen(ctx, db)
@@ -57,7 +59,7 @@ func (c PollCommand) Run(
 		return nil, failure, nil
 	}
 	var kept []response.GitHubPullRequest
-	err = s.Read(ctx, func(ctx context.Context, db bun.IDB) error {
+	err = c.store.Read(ctx, func(ctx context.Context, db bun.IDB) error {
 		var rErr error
 		kept, rErr = storage.These(ctx, db, result.PullRequests)
 		return rErr

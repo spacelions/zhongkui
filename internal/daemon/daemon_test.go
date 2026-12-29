@@ -117,7 +117,8 @@ func issue(id string) string {
 // opened returns the store in home.
 func opened(t *testing.T, home string) store.Store {
 	t.Helper()
-	s, err := store.Open(t.Context(), home)
+	s := store.New(home)
+	err := s.Open(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,7 +133,8 @@ func opened(t *testing.T, home string) store.Store {
 // apply makes each statement on the database in home, past the store.
 func apply(t *testing.T, home string, statements ...string) {
 	t.Helper()
-	s, err := store.Open(t.Context(), home) // makes the database
+	s := store.New(home)
+	err := s.Open(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,8 +160,8 @@ func kept(t *testing.T, s store.Store, list string, poll store.Poll) {
 	t.Helper()
 	server := httptest.NewServer(testutil.NewFakeAPI(200, list))
 	t.Cleanup(server.Close)
-	writes, failure, err := linear.NewPollCommand(server.URL, unitKey).Run(
-		t.Context(), s, linear.Poll{Projects: []string{"p"}},
+	writes, failure, err := linear.NewPollCommand(server.URL, unitKey, s).Run(
+		t.Context(), linear.Poll{Projects: []string{"p"}},
 	)
 	if err == nil {
 		err = failure
@@ -176,13 +178,16 @@ func kept(t *testing.T, s store.Store, list string, poll store.Poll) {
 // keeps, as the Linear part's IssuesQuery reads them.
 func titles(t *testing.T, s store.Store) []string {
 	t.Helper()
-	snap, err := store.ReadSnapshot(t.Context(), s,
-		linear.NewIssuesQuery().All, github.NewPullRequestsQuery().Open)
+	state, err := store.ReadState(t.Context(), s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	issues, err := linear.NewIssuesQuery(s).All(t.Context(), state.Projects())
 	if err != nil {
 		t.Fatal(err)
 	}
 	var all []string
-	for _, i := range snap.Issues {
+	for _, i := range issues {
 		all = append(all, i.Title)
 	}
 	return all
@@ -191,6 +196,11 @@ func titles(t *testing.T, s store.Store) []string {
 // unitKey is the Linear key of these tests.
 func unitKey(context.Context) (string, error) {
 	return "lin_api_fake_unit", nil
+}
+
+// onHome returns a flow on home that asks nothing.
+func onHome(home string) Flow {
+	return New(Options{Home: home, Store: store.New(home)})
 }
 
 // served returns a flow on home whose Linear and GitHub are these handlers.
@@ -202,11 +212,12 @@ func served(
 	t.Cleanup(lin.Close)
 	hub := httptest.NewServer(onGitHub)
 	t.Cleanup(hub.Close)
+	s := store.New(home)
 	return New(Options{
-		Linear: linear.NewPollCommand(lin.URL, unitKey),
-		Issues: linear.NewIssuesQuery(), Poll: github.NewPollCommand(hub.URL),
-		PullRequests: github.NewPullRequestsQuery(),
-		Version:      "v1", Home: home,
+		Linear: linear.NewPollCommand(lin.URL, unitKey, s),
+		Issues: linear.NewIssuesQuery(s), Poll: github.NewPollCommand(hub.URL, s),
+		PullRequests: github.NewPullRequestsQuery(s), Store: s,
+		Version: "v1", Home: home,
 	})
 }
 
@@ -304,14 +315,14 @@ func TestDatabaseFails(t *testing.T) {
 // no write.
 func TestRunCannotStart(t *testing.T) {
 	t.Parallel()
-	err := New(Options{}).Run(t.Context(), io.Discard)
+	err := New(Options{Store: store.New("")}).Run(t.Context(), io.Discard)
 	if err == nil || !strings.HasPrefix(err.Error(), "HOME is not set") {
 		t.Error(err)
 	}
 	home := t.TempDir()
 	apply(t, home, `drop table state`)
 	var log bytes.Buffer
-	err = New(Options{Home: home}).Run(t.Context(), &log)
+	err = onHome(home).Run(t.Context(), &log)
 	if err == nil || !strings.Contains(log.String(), "zk's database failed") {
 		t.Error(err, log.String())
 	}
@@ -324,7 +335,8 @@ func TestRunCannotStart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := New(Options{Home: home}).Run(t.Context(), &log); err == nil {
+	err = onHome(home).Run(t.Context(), &log)
+	if err == nil {
 		t.Error("ran without its lock")
 	}
 }
@@ -382,11 +394,13 @@ func simulated(t *testing.T, w web) (Flow, string) {
 	})
 	home := t.TempDir()
 	apply(t, home, following)
+	s := store.New(home)
 	return New(Options{
-		Linear:       linear.NewPollCommand("http://"+linHost, unitKey),
-		Issues:       linear.NewIssuesQuery(),
-		Poll:         github.NewPollCommand("http://" + hubHost),
-		PullRequests: github.NewPullRequestsQuery(),
+		Linear:       linear.NewPollCommand("http://"+linHost, unitKey, s),
+		Issues:       linear.NewIssuesQuery(s),
+		Poll:         github.NewPollCommand("http://"+hubHost, s),
+		PullRequests: github.NewPullRequestsQuery(s),
+		Store:        s,
 		Version:      "v1", Home: home,
 	}), home
 }

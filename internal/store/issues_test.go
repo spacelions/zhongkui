@@ -71,31 +71,6 @@ func openIssues[I any](
 	return issuesOf[I](ctx, db, projects, "closed = ''")
 }
 
-// allIssues reads the issues of projects, open or not, as a ProjectIssues
-// does.
-func allIssues[I any](
-	ctx context.Context, db bun.IDB, projects []string,
-) ([]I, error) {
-	return issuesOf[I](ctx, db, projects, "")
-}
-
-// namedIssues reads the issues of projects with identifier, as a NamedIssues
-// does.
-func namedIssues[I any](
-	ctx context.Context, db bun.IDB, projects []string, identifier string,
-) ([]I, error) {
-	return issuesOf[I](ctx, db, projects, "identifier = ?", identifier)
-}
-
-// reads are the reads of a pull request's snapshot that these tests make,
-// with idOf finding the identifier.
-func reads(idOf func(answer) string) PullRequestReads[answer, answer] {
-	return PullRequestReads[answer, answer]{
-		PullRequest: onePull[answer], IdentifierOf: idOf,
-		Issues: namedIssues[answer],
-	}
-}
-
 // decoded returns the values that texts hold, one JSON text each.
 func decoded[T any](texts []string) ([]T, error) {
 	var values []T

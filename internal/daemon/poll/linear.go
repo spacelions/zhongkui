@@ -6,7 +6,6 @@ package poll
 
 import (
 	"context"
-	"slices"
 	"time"
 
 	"github.com/spacelions/zhongkui/internal/linear"
@@ -28,10 +27,8 @@ func linearSide(command linear.PollCommand) side {
 		name: store.Linear, title: "Linear", interval: LinearInterval,
 		last: func(s store.State) store.Poll { return s.Linear },
 		keys: projects,
-		ask: func(
-			ctx context.Context, s store.Store, poll, last store.Poll,
-		) (got, error) {
-			return askLinear(ctx, command, s, poll, last)
+		ask: func(ctx context.Context, poll, last store.Poll) (got, error) {
+			return askLinear(ctx, command, poll, last)
 		},
 	}
 }
@@ -49,11 +46,10 @@ func since(last store.Poll) time.Time {
 // one of reading or writing what is kept; that Linear gave no answer, or
 // that there is no key, is a failure.
 func askLinear(
-	ctx context.Context, command linear.PollCommand,
-	s store.Store, poll, last store.Poll,
+	ctx context.Context, command linear.PollCommand, poll, last store.Poll,
 ) (got, error) {
 	w := watching(poll, last)
-	writes, failure, err := command.Run(ctx, s, linear.Poll{
+	writes, failure, err := command.Run(ctx, linear.Poll{
 		Projects: projects(poll.Following), From: w.froms(),
 		ChangedSince: since(last), Asked: w.asked,
 	})
@@ -74,10 +70,5 @@ func failed(why error) (got, error) {
 
 // projects returns the IDs of the projects in following, each once.
 func projects(following []store.Followed) []string {
-	ids := make([]string, 0, len(following))
-	for _, f := range following {
-		ids = append(ids, f.Project)
-	}
-	slices.Sort(ids)
-	return slices.Compact(ids)
+	return store.State{Following: following}.Projects()
 }

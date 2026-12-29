@@ -50,11 +50,10 @@ type runRow struct {
 	PostSentAt, NextPostAt         string
 }
 
-// Snapshot is the store state read in an immediate reservation transaction.
-type Snapshot[I, P any] struct {
-	View[I]
-	PullRequests []P
-	Runs         []Run
+// Snapshot is zk's own state and its review runs, read at one moment.
+type Snapshot struct {
+	State
+	Runs []Run
 }
 
 // ProcessIdentity is the OS identity and time budget recorded before release.
@@ -78,34 +77,24 @@ type PostAttempt struct {
 	SentAt, NextPostAt      time.Time
 }
 
-// ReadSnapshot reads following, state, through issues all issues of followed
-// projects (open or closed), open pull requests of followed repositories, and
-// runs together.
-func ReadSnapshot[I, P any](
-	ctx context.Context, s Store, issues ProjectIssues[I],
-	read OpenPullRequests[P],
-) (Snapshot[I, P], error) {
-	var snap Snapshot[I, P]
-	err := s.reading(ctx, func(ctx context.Context, tx bun.Tx) error {
-		var rErr error
-		snap, rErr = readSnapshot(ctx, tx, issues, read)
-		return rErr
-	})
+// ReadSnapshot reads the state and the runs, in one read.
+func ReadSnapshot(ctx context.Context, s Store) (Snapshot, error) {
+	var snap Snapshot
+	err := s.reading(ctx, snap.read)
 	return snap, err
 }
 
-// ReserveRun reads the full snapshot in one immediate transaction, calls
-// decide, and when ok is true inserts the chosen run in state running.
-func ReserveRun[I, P any](
-	ctx context.Context, s Store, issues ProjectIssues[I],
-	read OpenPullRequests[P], decide func(Snapshot[I, P]) (Run, bool, error),
+// ReserveRun reads the snapshot in one immediate transaction, calls decide,
+// and when ok is true inserts the chosen run in state running.
+func ReserveRun(
+	ctx context.Context, s Store, decide func(Snapshot) (Run, bool, error),
 ) (bool, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return false, s.failed(err)
 	}
-	snap, err := readSnapshot(ctx, tx, issues, read)
-	if err != nil {
+	var snap Snapshot
+	if err := snap.read(ctx, tx); err != nil {
 		return false, s.failed(ended(ctx, errors.Join(err, tx.Rollback())))
 	}
 	run, ok, err := decide(snap)
@@ -133,18 +122,11 @@ func ReserveRun[I, P any](
 	return err == nil, err
 }
 
-func readSnapshot[I, P any](
-	ctx context.Context, tx bun.Tx, issues ProjectIssues[I],
-	read OpenPullRequests[P],
-) (Snapshot[I, P], error) {
-	var snap Snapshot[I, P]
-	names, pullErr := followedRepositories(ctx, tx)
-	if pullErr == nil && len(names) > 0 {
-		snap.PullRequests, pullErr = read(ctx, tx, names)
-	}
+// read reads the state and the runs inside tx.
+func (snap *Snapshot) read(ctx context.Context, tx bun.Tx) error {
 	var runsErr error
 	snap.Runs, runsErr = selectRuns(ctx, tx, "")
-	return snap, errors.Join(snap.readWith(ctx, tx, issues), pullErr, runsErr)
+	return errors.Join(snap.State.read(ctx, tx), runsErr)
 }
 
 func (s Store) failedIf(ctx context.Context, err error) error {

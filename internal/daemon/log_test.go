@@ -151,7 +151,7 @@ func TestLogUnusable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = New(Options{Home: home}).Run(t.Context(), other)
+	err = onHome(home).Run(t.Context(), other)
 	if err == nil || !strings.Contains(err.Error(), "not a directory") {
 		t.Error(err)
 	}
@@ -174,7 +174,7 @@ func TestLogNeedsLock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = New(Options{Home: home}).Run(t.Context(), appending(t, path))
+	err = onHome(home).Run(t.Context(), appending(t, path))
 	_, statErr := os.Stat(path + ".1")
 	if err == nil || !errors.Is(statErr, os.ErrNotExist) {
 		t.Error(err, statErr)
@@ -195,7 +195,7 @@ func TestLogsToNewFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The database takes no write, so the service logs that and ends.
-	err = New(Options{Home: home}).Run(t.Context(), appending(t, path))
+	err = onHome(home).Run(t.Context(), appending(t, path))
 	text, readErr := os.ReadFile(path)
 	if err == nil || readErr != nil || len(text) > 1000 ||
 		!strings.Contains(string(text), "zk's database failed") {

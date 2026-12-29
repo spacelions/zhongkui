@@ -265,7 +265,7 @@ func TestNewerRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = Open(t.Context(), home)
+	_, err = openAt(t.Context(), home)
 	if err == nil || !strings.Contains(err.Error(), "99991231000000") ||
 		!strings.HasSuffix(err.Error(), "update zk") ||
 		!strings.Contains(err.Error(), path) {
@@ -291,7 +291,7 @@ func TestOpenAtOnce(t *testing.T) {
 		var wg sync.WaitGroup
 		for range 8 {
 			wg.Go(func() {
-				s, err := Open(t.Context(), home)
+				s, err := openAt(t.Context(), home)
 				if err != nil {
 					t.Error(err)
 					return
@@ -318,7 +318,7 @@ func TestOpenTurnsOnWAL(t *testing.T) {
 	path := databaseFile(t, home)
 	open := func() {
 		t.Helper()
-		s, err := Open(t.Context(), home)
+		s, err := openAt(t.Context(), home)
 		if err == nil {
 			err = s.Close()
 		}
@@ -376,7 +376,7 @@ func TestCopyFails(t *testing.T) {
 		if err := os.MkdirAll(inside, 0o700); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := Open(t.Context(), home); err == nil {
+		if _, err := openAt(t.Context(), home); err == nil {
 			t.Fatal("Open worked with", blocked)
 		}
 		if got := column(t, db, bunTables); len(got) != 0 {

@@ -52,6 +52,7 @@ type Flow struct {
 	projects     linear.ProjectsQuery
 	issues       linear.IssuesQuery
 	pullRequests github.PullRequestsQuery
+	store        store.Store
 	// home is the value of HOME.
 	home    string
 	version string
@@ -72,13 +73,15 @@ type Options struct {
 	// the pull requests that the GitHub part keeps.
 	Issues       linear.IssuesQuery
 	PullRequests github.PullRequestsQuery
+	// Store is zk's database, which Show, Add and Remove open and close.
+	Store store.Store
 }
 
 // New returns a flow that works as o says.
 func New(o Options) Flow {
 	return Flow{
 		projects: o.Projects, issues: o.Issues, pullRequests: o.PullRequests,
-		home: o.Home, version: o.Version, program: o.Program,
+		store: o.Store, home: o.Home, version: o.Version, program: o.Program,
 	}
 }
 
@@ -91,7 +94,9 @@ type PullRequest = github.PullRequest
 // View is what zk dashboard shows. Its issues come with the latest status
 // change first, and its pull requests with the latest update first.
 type View struct {
-	store.View[linear.Issue]
+	store.State
+	// Issues are the open ones of the followed projects.
+	Issues []linear.Issue
 	// PullRequests are the open ones of the followed repositories.
 	PullRequests []PullRequest
 	// ReviewLines are the current review display lines by pull request key.
@@ -103,8 +108,8 @@ type View struct {
 // ErrNothingAdded, and when the last poll of Linear or GitHub met a redirect,
 // that is an error too.
 func (f Flow) Show(ctx context.Context) (view View, err error) {
-	s, err := store.Open(ctx, f.home)
-	if err != nil {
+	s := f.store
+	if err := s.Open(ctx); err != nil {
 		return View{}, err
 	}
 	defer func() { err = errors.Join(err, s.Close()) }()
@@ -118,7 +123,7 @@ func (f Flow) Show(ctx context.Context) (view View, err error) {
 	if err := f.serve(ctx, s); err != nil {
 		return View{}, err
 	}
-	view, err = shown(ctx, s, f.issues, f.pullRequests)
+	view, err = f.shown(ctx, s)
 	return view, cmp.Or(err, redirected(view.State))
 }
 
@@ -196,16 +201,13 @@ func (f Flow) service(
 	return running, polled, err
 }
 
-// shown reads from s what Show returns, the issues through issues and the
-// pull requests through query.
-func shown(
-	ctx context.Context, s store.Store, issues linear.IssuesQuery,
-	query github.PullRequestsQuery,
-) (View, error) {
-	view, pullRequests, err := store.ReadList[linear.Issue, PullRequest](
-		ctx, s, issues.Open, query.Open,
-	)
-	slices.SortFunc(view.Issues, func(a, b linear.Issue) int {
+// shown reads what Show returns: the state from s, then the issues and the
+// pull requests from their owners.
+func (f Flow) shown(ctx context.Context, s store.Store) (View, error) {
+	state, err := store.ReadState(ctx, s)
+	issues, issuesErr := f.issues.Open(ctx, state.Projects())
+	pullRequests, pullErr := f.pullRequests.Open(ctx, state.Repositories())
+	slices.SortFunc(issues, func(a, b linear.Issue) int {
 		return cmp.Or(
 			b.Since().Compare(a.Since()),
 			cmp.Compare(a.Identifier, b.Identifier),
@@ -220,10 +222,10 @@ func shown(
 			cmp.Compare(a.Number, b.Number),
 		)
 	})
-	reviewLines := projectReviewLines(
-		time.Now().UTC().Round(0), view.Reviews, pullRequests, view.Issues,
-	)
 	return View{
-		View: view, PullRequests: pullRequests, ReviewLines: reviewLines,
-	}, err
+		State: state, Issues: issues, PullRequests: pullRequests,
+		ReviewLines: projectReviewLines(
+			time.Now().UTC().Round(0), state.Reviews, pullRequests, issues,
+		),
+	}, errors.Join(err, issuesErr, pullErr)
 }

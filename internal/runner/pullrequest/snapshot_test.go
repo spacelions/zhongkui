@@ -28,9 +28,7 @@ func TestBuildFactsAllStates(t *testing.T) {
 		SettingsText: "[roles.acceptance]\nvendor = \"gemini\"\nmodel = \"m\"\n",
 		Rules:        github.RulesKnown,
 	}}
-	baseSnap := func() store.PullRequestSnapshot[
-		linear.Issue, github.PullRequest,
-	] {
+	baseSnap := func() pullRequestSnapshot {
 		head := strings.Repeat("b", 40)
 		pullRequest := github.PullRequest{
 			Number: 1, State: "OPEN", Title: "feat[SPA-10]: ok",
@@ -48,7 +46,7 @@ func TestBuildFactsAllStates(t *testing.T) {
 				{Name: "Lint", Outcome: github.CheckPassed},
 			},
 		}
-		return store.PullRequestSnapshot[linear.Issue, github.PullRequest]{
+		return pullRequestSnapshot{
 			State: store.State{
 				Following: followed,
 				Service:   store.Service{Started: t0},
@@ -176,7 +174,7 @@ func TestBuildFactsSettingsRulesAndIssues(t *testing.T) {
 			assemble.Unavailable, assemble.Known, false,
 		},
 	} {
-		snap := store.PullRequestSnapshot[linear.Issue, github.PullRequest]{
+		snap := pullRequestSnapshot{
 			State: store.State{
 				Following: followed,
 				Service:   store.Service{Started: t0},
