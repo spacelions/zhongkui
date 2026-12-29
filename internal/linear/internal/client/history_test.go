@@ -39,8 +39,9 @@ func TestHistories(t *testing.T) {
 		got, err := client.Histories(
 			t.Context(), "lin_api_fake", []string{"a", "b"},
 		)
-		if got != nil || err == nil || !strings.HasPrefix(err.Error(),
-			"asking Linear for the history of issues: ") {
+		if got != nil || err == nil || err.Error() != "asking Linear for "+
+			"the history of issues: the response leaves out an issue or its "+
+			"history" {
 			t.Error(name, got, err)
 		}
 	}

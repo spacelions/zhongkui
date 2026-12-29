@@ -13,13 +13,24 @@ func TestSince(t *testing.T) {
 	}
 }
 
-// TestAuthor checks that a comment that names a user and a bot is the user's.
+// TestAuthor checks that a comment's author is its user, else its bot, else
+// the external user who wrote it, and "" when Linear names nobody.
 func TestAuthor(t *testing.T) {
-	c := response.LinearComment{
-		User:     response.LinearNamed{Name: "Ada"},
-		BotActor: response.LinearNamed{Name: "bot"},
-	}
-	if author := Author(c); author != "Ada" {
-		t.Error(author)
+	for want, c := range map[string]response.LinearComment{
+		"Ada": {
+			User:         response.LinearNamed{Name: "Ada"},
+			BotActor:     response.LinearNamed{Name: "bot"},
+			ExternalUser: response.LinearNamed{Name: "Eve"},
+		},
+		"bot": {
+			BotActor:     response.LinearNamed{Name: "bot"},
+			ExternalUser: response.LinearNamed{Name: "Eve"},
+		},
+		"Eve": {ExternalUser: response.LinearNamed{Name: "Eve"}},
+		"":    {},
+	} {
+		if author := Author(c); author != want {
+			t.Errorf("got %q, want %q", author, want)
+		}
 	}
 }
