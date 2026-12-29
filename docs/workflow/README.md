@@ -81,6 +81,14 @@ During stabilization the round numbers are kept: if the tech spec review keeps p
 - Start each round as a fresh session of the reviewer, with its sheet: for an issue or a tech spec, in a clean checkout of the latest main branch; for a pull request, in a clean checkout of its head commit. The reviewer reads the material itself; nobody hands it excerpts.
 - A reviewer only reads, plus the one outside action it is there for. The limit covers outside tools, such as Linear, GitHub and Notion, and the repository itself: a reviewer never changes the checkout or the pull request's branch. It may build, run tests and make recordings in temporary directories outside the checkout. Its one outside action is one comment on the issue in Linear for the issue and tech spec reviews; its review on the pull request, as a comment review, for the pull request and security reviews; and the comment with the walk-through video. Every other outside write is denied: set this up in the tool's permission settings when you start the review.
 
+A reviewer's effort follows from this table, not from a guess. These tiers are the default, unless the maintainer says otherwise. Before round 1 of a pull request, check the change against the scan rules yourself to pick its tier; the reviewer's own scan still says whether a security review is needed. A pull request that changes only unprotected documentation gets no review, as step 5 says, so it has no tier.
+
+| Tier | Gemini | Claude | Which rounds |
+| -- | -- | -- | -- |
+| High-risk round 1 | `xhigh` | `high` | round 1 of a pull request that matches `docs/workflow/shared/sensitive-areas-and-scan-rules.md` or changes a protected file other than the protected documents; round 1 of a tech spec review; round 1 of a heavy-tier issue review |
+| Standard round 1 | `high` | `high` | every other round 1, such as that of a non-sensitive code pull request, of one with more than 150 changed lines of documentation or tests, or of one that changes only protected documents |
+| Low effort | `medium` | `medium` | every round 2 re-check, of an issue, a tech spec, a pull request or its security; round 1 of a non-sensitive pull request that changes only unprotected documentation or tests and has at most 150 changed lines, added plus deleted |
+
 A review's findings do not pass straight through. You:
 
 - judge every finding against what `AGENTS.md` guards against, and the four things that stop a change there, and accept or decline it with a one-line reason; declining is normal;
@@ -206,7 +214,7 @@ Which review a pull request gets:
 
 **Rounds.**
 
-1. One review round, with the sheet for reviewing a pull request (5a). A non-sensitive pull request gets only this review. Launch the security review (5b) only when the scan in 5a matches a sensitive area or a scan rule in `docs/workflow/shared/sensitive-areas-and-scan-rules.md`, or when the change plainly touches a sensitive area or a protected file other than the protected documents; when unsure whether an area is sensitive, treat it as sensitive, as `AGENTS.md` says. Never launch it speculatively on non-sensitive work. It runs with its sheet, in a fresh session with the vendor and the model of the acceptance role in `.zhongkui/config.toml`.
+1. One review round, with the sheet for reviewing a pull request (5a). A pull request gets only this review, unless the scan in 5a matches a sensitive area or a scan rule in `docs/workflow/shared/sensitive-areas-and-scan-rules.md`, or the change touches a protected file other than the protected documents: only then launch the security review (5b) too. When unsure whether an area is sensitive, treat it as sensitive, as `AGENTS.md` says. Never launch it speculatively on non-sensitive work, such as a change in a package that the scan rules do not name and that matches nothing else there. It runs with its sheet, in a fresh session with the vendor and the model of the acceptance role in `.zhongkui/config.toml`.
 2. When something must change, one fixing round follows, and the fix comes back through step 4.
 3. When the fix was for a real must-change item that was not trivial, one re-check round follows, with the security review if the fix touches a sensitive area. Nothing is fixed after it.
 4. Then the walk-through video, where there is one, as the sheet for handing over says.
