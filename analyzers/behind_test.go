@@ -18,34 +18,78 @@ import (
 )
 
 // behindTheDoor lists each name that the front door in dir exports and that
-// names a type from behind the door: from the package at the door's own path
-// and /internal, or one below it. Each entry reads "Name names path.Type".
-// It walks the door's exported types, with what each of its own types is
-// defined as, their exported fields, the fields and methods promoted from
-// embedded ones and their exported methods, and its functions, variables and
-// constants, down to the door's own unexported types that they reach. It
-// runs go list once in dir, for the door's path and the compiled export data
-// of what it imports, and type-checks the door's Go files that are not
-// tests.
+// names a type from behind the door, from the package at the door's own path
+// and /internal or one below it, or a type of the store, the package
+// internal/store beside the door. Of the store, a door may name only the
+// type Store, and only as a parameter of one of its constructors: a function
+// New… that returns one of the door's pieces (SPA-295). Each entry reads
+// "Name names path.Type", then what to do. It walks the door's exported
+// types, with what each of its own types is defined as, their exported
+// fields, the fields and methods promoted from embedded ones and their
+// exported methods, and its functions, variables and constants, down to the
+// door's own unexported types that they reach. It runs go list once in dir,
+// for the door's path and the compiled export data of what it imports, and
+// type-checks the door's Go files that are not tests.
 func behindTheDoor(ctx context.Context, dir string) ([]string, error) {
 	door, exports, err := listed(ctx, dir)
 	if err != nil {
 		return nil, err
 	}
-	pkg, defined, err := checked(dir, door, exports)
+	fset := token.NewFileSet()
+	pkg, defined, err := checked(fset, dir, door, exports)
 	if err != nil {
 		return nil, err
 	}
-	w := walker{door: door, behind: door + "/internal", defined: defined}
+	w := walker{
+		door: door, behind: door + "/internal",
+		store:   door[:strings.LastIndexByte(door, '/')] + "/store",
+		defined: defined, fset: fset,
+	}
 	scope := pkg.Scope()
 	for _, name := range scope.Names() {
 		obj := scope.Lookup(name)
-		if obj.Exported() {
-			w.seen = map[types.Type]bool{}
+		if !obj.Exported() {
+			continue
+		}
+		w.seen = map[types.Type]bool{}
+		if f, ok := obj.(*types.Func); ok && w.constructor(f) {
+			w.constructed(name, f.Signature())
+		} else {
 			w.walk(name, obj.Type())
 		}
 	}
 	return w.found, nil
+}
+
+// constructor reports whether f is one of the door's constructors: a
+// function New… whose one result is one of the door's pieces, the type that
+// its command_ or query_ file declares.
+func (w *walker) constructor(f *types.Func) bool {
+	results := f.Signature().Results()
+	if !strings.HasPrefix(f.Name(), "New") || results.Len() != 1 {
+		return false
+	}
+	t, ok := results.At(0).Type().(*types.Named)
+	if !ok || t.Obj().Pkg() == nil || t.Obj().Pkg().Path() != w.door {
+		return false
+	}
+	file := w.fset.Position(t.Obj().Pos()).Filename
+	stem, suffix := piece(filepath.Base(file))
+	return suffix != "" && isPiece(t.Obj().Name(), stem, suffix)
+}
+
+// constructed walks what a constructor takes and returns, for name, but
+// for each parameter that is the store's type Store itself.
+func (w *walker) constructed(name string, sig *types.Signature) {
+	w.walkTypeParams(name, sig.TypeParams())
+	for param := range sig.Params().Variables() {
+		t, ok := param.Type().(*types.Named)
+		if !ok || t.Obj().Pkg() == nil ||
+			t.Obj().Pkg().Path() != w.store || t.Obj().Name() != "Store" {
+			w.walk(name, param.Type())
+		}
+	}
+	w.walk(name, sig.Results())
 }
 
 // listed runs go list on the package in dir, and returns its path, the last
@@ -72,17 +116,16 @@ func listed(
 }
 
 // checked type-checks the Go files in dir that are not tests as the package
-// door, importing from the export data in exports. It also returns what each
-// type that the door defines, not as an alias, is defined as: the type on
-// the right of its declaration.
+// door, importing from the export data in exports, with their positions in
+// fset. It also returns what each type that the door defines, not as an
+// alias, is defined as: the type on the right of its declaration.
 func checked(
-	dir, door string, exports map[string]string,
+	fset *token.FileSet, dir, door string, exports map[string]string,
 ) (*types.Package, map[*types.TypeName]types.Type, error) {
 	names, err := filepath.Glob(filepath.Join(dir, "*.go"))
 	if err != nil {
 		return nil, nil, err
 	}
-	fset := token.NewFileSet()
 	var files []*ast.File
 	for _, name := range names {
 		if strings.HasSuffix(name, "_test.go") {
@@ -132,11 +175,13 @@ func definitions(
 }
 
 // walker walks what a front door exports, and notes each type from behind
-// it.
+// it or of the store.
 type walker struct {
-	door, behind string
+	door, behind, store string
 	// defined holds what each type that the door defines is defined as.
 	defined map[*types.TypeName]types.Type
+	// fset holds the positions of the door's files.
+	fset *token.FileSet
 	// seen holds the types walked for the exported name at hand.
 	seen  map[types.Type]bool
 	found []string
@@ -195,18 +240,24 @@ func parts(t types.Type) []types.Type {
 	return all
 }
 
-// note notes obj for name when it is from behind the door, and says whether
-// it is.
+// note notes obj for name when it is from behind the door or of the store,
+// and says whether it is.
 func (w *walker) note(name string, obj *types.TypeName) bool {
 	if obj.Pkg() == nil {
 		return false
 	}
 	path := obj.Pkg().Path()
-	if path != w.behind && !strings.HasPrefix(path, w.behind+"/") {
+	named := name + " names " + path + "." + obj.Name()
+	switch {
+	case path == w.store:
+		w.found = append(w.found, named+"; a front door shows no store, "+
+			"and only its constructors take it")
+	case path == w.behind || strings.HasPrefix(path, w.behind+"/"):
+		w.found = append(w.found, named+" from behind the front door; "+
+			"translate it into a type of types.go")
+	default:
 		return false
 	}
-	w.found = append(w.found,
-		name+" names "+obj.Pkg().Path()+"."+obj.Name())
 	return true
 }
 

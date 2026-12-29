@@ -125,6 +125,9 @@ linters:
         - pattern: '^github\.(\w+Command|\w+Query|New\w*)(\..+)?$'
           pkg: '^github\.com/spacelions/zhongkui/internal/github$'
           msg: judging never goes online or reads the database
+        - pattern: '^store\..+$'
+          pkg: '^github\.com/spacelions/zhongkui/internal/store$'
+          msg: a front door only holds the store and hands it to its storage room
     nolintlint:
       require-explanation: true
       require-specific: true
@@ -631,6 +634,23 @@ linters:
             - pkg: "net/http"
               desc: only the outside-world packages make HTTP calls
 
+        # Only the store and the outside services' storage rooms use the
+        # database library, bun, and the store's way into it, store/tables;
+        # every other package, its tests too, sees the store in zk's words,
+        # and its tests put in and read rows with database/sql (SPA-295).
+        bun-stays-in-storage:
+          list-mode: lax
+          files:
+            - "$all"
+            - "!${base-path}/internal/store/**"
+            - "!${base-path}/internal/github/internal/storage/**"
+            - "!${base-path}/internal/linear/internal/storage/**"
+          deny:
+            - pkg: "github.com/uptrace/bun"
+              desc: only the store and the storage rooms use bun
+            - pkg: "github.com/spacelions/zhongkui/internal/store/tables"
+              desc: only the store and the storage rooms use the store's way into bun
+
         # Store: zk's own database.
         store-alone:
           list-mode: lax
@@ -1016,7 +1036,9 @@ linters:
         #   outside service may keep its own tables through it (so far only
         #   internal/github and internal/linear): the store runs the
         #   connection, the transactions and every table's upgrades, and that
-        #   package writes and reads its own rows.
+        #   package writes and reads its own rows. bun stays inside the store
+        #   and each part's storage room, and a front door gets the store only
+        #   from its constructors, and only hands it to its storage room.
         # - Judging: internal/assemble, workflow, check, report, config and
         #   lang/<language>. It decides from what it is handed, and imports
         #   no outside world, except that internal/assemble takes the shapes of
@@ -1187,6 +1209,17 @@ linters:
       - linters: [forbidigo]
         text: 'forbidden because "judging never goes online or reads the database"$'
         path-except: "^internal/(check|report|config|lang|workflow|assemble)/"
+      # A front-door file may only hold the store and hand it to its
+      # storage room: no store function or method, in product code
+      # (SPA-295). It may name the type, to take it in a constructor.
+      - linters: [forbidigo]
+        text: 'forbidden because "a front door only holds the store[^"]*"$'
+        path-except: '^internal/(github|linear)/[^/]+\.go$'
+      - linters: [forbidigo]
+        text: 'forbidden because "a front door only holds the store[^"]*"$'
+        path: '_test\.go$'
+      - linters: [forbidigo]
+        text: '^use of `store\.Store` forbidden because "a front door only holds the store'
       # The entry point and the outside-world packages that read the
       # environment may use it.
       - linters: [forbidigo]

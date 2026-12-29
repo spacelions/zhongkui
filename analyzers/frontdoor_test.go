@@ -19,8 +19,9 @@ import (
 // internal/github. In a front door, only types.go declares types, a
 // command_xxx.go file declares only XxxCommand and a query_xxx.go file only
 // XxxQuery, and nothing the door exports names a type from behind it, the
-// packages under its internal/ (AGENTS.md rule 25, SPA-294). A new door is
-// checked as soon as it has rooms.
+// packages under its internal/ (AGENTS.md rule 25, SPA-294), or of the
+// store, but the store itself taken by one of its constructors (SPA-295). A
+// new door is checked as soon as it has rooms.
 func TestFrontDoors(t *testing.T) {
 	found, err := frontDoors(t.Context(), "..")
 	if err != nil {
@@ -34,10 +35,15 @@ func TestFrontDoors(t *testing.T) {
 // TestFrontDoorsCatch runs the check on the planted repository in
 // testdata/repo. Its door, internal/door, lets a type from behind it out in
 // each way that the check must find, and keeps two that are not a leak. It
-// declares shapes in a piece's file, some spelled almost as the piece, in a
-// file with an empty stem and in another file, and has a package beside it
-// next to a testdata and an underscore directory, which may stand there.
-// internal/plain has no rooms, so it is no door, whatever it declares.
+// lets the stand-in store, internal/store, out through a piece's method,
+// which its constructor's result shows too, a function New… that makes no
+// piece, a function that is no constructor and a constructor that takes
+// another type of the store, and takes it in a constructor, which is no
+// leak. It declares shapes in a piece's file, some spelled almost as the
+// piece, in a file with an empty stem and in another file, and has a package
+// beside it next to a testdata and an underscore directory, which may stand
+// there. internal/plain has no rooms, so it is no door, whatever it
+// declares.
 func TestFrontDoorsCatch(t *testing.T) {
 	got, err := frontDoors(t.Context(), filepath.Join("testdata", "repo"))
 	if err != nil {
@@ -48,6 +54,9 @@ func TestFrontDoorsCatch(t *testing.T) {
 		inside = " names example.com/repo/internal/door/internal/inside."
 		leak   = " from behind the front door; " +
 			"translate it into a type of types.go"
+		store = " names example.com/repo/internal/store."
+		shows = "; a front door shows no store, and only its " +
+			"constructors take it"
 	)
 	const only = "; only the file's own piece, exported, poll in any " +
 		"case and then Command, may be declared there, and shapes go in " +
@@ -63,22 +72,27 @@ func TestFrontDoorsCatch(t *testing.T) {
 		"internal/door/door.go declares type Stray; shapes go in types.go",
 	}
 	for _, name := range []string{
-		"Alias" + inside + "T",
-		"Argument" + inside + "T",
-		"Constrained" + inside + "Constraint",
-		"Field.X" + inside + "T",
-		"Hidden.Z" + inside + "T",
-		"Instance" + inside + "T",
-		"Method.Get" + inside + "T",
-		"Posted" + inside + "T",
-		"Promoted.embedded.Y" + inside + "T",
-		"Result" + inside + "T",
-		"Rooted names example.com/repo/internal/door/internal.Root",
-		"Status" + inside + "Status",
-		"Unused" + inside + "Constraint",
-		"Variable" + inside + "T",
+		"Alias" + inside + "T" + leak,
+		"Argument" + inside + "T" + leak,
+		"Constrained" + inside + "Constraint" + leak,
+		"Field.X" + inside + "T" + leak,
+		"Hidden.Z" + inside + "T" + leak,
+		"Instance" + inside + "T" + leak,
+		"Method.Get" + inside + "T" + leak,
+		"NewPollCommand.Store" + store + "Store" + shows,
+		"NewPullRequestsQuery" + store + "Poll" + shows,
+		"NewTypes" + store + "Store" + shows,
+		"Open" + store + "Store" + shows,
+		"PollCommand.Store" + store + "Store" + shows,
+		"Posted" + inside + "T" + leak,
+		"Promoted.embedded.Y" + inside + "T" + leak,
+		"Result" + inside + "T" + leak,
+		"Rooted names example.com/repo/internal/door/internal.Root" + leak,
+		"Status" + inside + "Status" + leak,
+		"Unused" + inside + "Constraint" + leak,
+		"Variable" + inside + "T" + leak,
 	} {
-		want = append(want, door+name+leak)
+		want = append(want, door+name)
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("got %q\nwant %q", got, want)
@@ -130,8 +144,7 @@ func frontDoors(ctx context.Context, root string) ([]string, error) {
 		}
 		found = append(append(found, sides...), shapes...)
 		for _, leak := range leaks {
-			found = append(found, door+": "+leak+" from behind the front "+
-				"door; translate it into a type of types.go")
+			found = append(found, door+": "+leak)
 		}
 	}
 	if doors == 0 {

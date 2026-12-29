@@ -1,11 +1,13 @@
 // Package door is a front door for the test of the front-door check. Its
 // types.go lets a type from behind it out in each way that the check must
-// find, and keeps two that are not a leak.
+// find, and keeps two that are not a leak. It also lets the store out
+// through two functions that take it but are no constructors.
 package door
 
 import (
 	"example.com/repo/internal/door/internal"
 	"example.com/repo/internal/door/internal/inside"
+	"example.com/repo/internal/store"
 )
 
 // Result lets a type out through a function's result.
@@ -69,3 +71,12 @@ var Instance Ignored[inside.T]
 
 // Unused lets a type out through a generic alias's constraint.
 type Unused[V inside.Constraint] = int
+
+// Types is a shape spelled as its file's stem.
+type Types struct{}
+
+// NewTypes takes the store, but makes a shape, not a piece.
+func NewTypes(store.Store) Types { return Types{} }
+
+// Open takes the store and makes a piece, but is not named New….
+func Open(store.Store) PullRequestsQuery { return PullRequestsQuery{} }
