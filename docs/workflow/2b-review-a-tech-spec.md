@@ -26,7 +26,7 @@ When the tech spec changes, drops or adds an acceptance criterion or a behavior,
 
 ## What to check
 
-1. The files reach every acceptance criterion, and nothing in the plan fails. A file the plan changes that the page leaves out, in its diagrams and the line below them, is must change, because the maintainer approves the page.
+1. The files reach every acceptance criterion, and nothing in the plan fails. A file the plan changes that the page leaves out, in its diagrams, file list or file table under "What it goes through", and the line below them, is must change, because the maintainer approves the page.
 2. The five design judgments below are right.
 3. The tests it names can prove every acceptance criterion.
 4. The risk call is right, and, for an approach that touches a sensitive area, the design has no security hole within what `AGENTS.md` guards against under "Security". The sensitive areas are listed under "Security" in `AGENTS.md`.
