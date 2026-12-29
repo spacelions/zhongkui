@@ -278,6 +278,10 @@ linters:
               desc: dependencies only point down
             - pkg: "github.com/spacelions/zhongkui/internal/runner"
               desc: dependencies only point down
+            - pkg: "github.com/spacelions/zhongkui/internal/polling$"
+              desc: dependencies only point down
+            - pkg: "github.com/spacelions/zhongkui/internal/polling/"
+              desc: dependencies only point down
             - pkg: "github.com/spacelions/zhongkui/internal/store"
               desc: dependencies only point down
             - pkg: "github.com/spacelions/zhongkui/internal/cli"
@@ -385,6 +389,10 @@ linters:
             - pkg: "github.com/spacelions/zhongkui/internal/daemon"
               desc: dependencies only point down
             - pkg: "github.com/spacelions/zhongkui/internal/runner"
+              desc: dependencies only point down
+            - pkg: "github.com/spacelions/zhongkui/internal/polling$"
+              desc: dependencies only point down
+            - pkg: "github.com/spacelions/zhongkui/internal/polling/"
               desc: dependencies only point down
             - pkg: "github.com/spacelions/zhongkui/internal/cli"
               desc: dependencies only point down
@@ -634,8 +642,9 @@ linters:
             - pkg: "net/http"
               desc: only the outside-world packages make HTTP calls
 
-        # Only the store and the outside services' storage rooms use the
-        # database library, bun, and the store's way into it, store/tables;
+        # Only the store and the storage rooms of the outside services and of
+        # polling use the database library, bun, and the store's way into it,
+        # store/tables;
         # every other package, its tests too, sees the store in zk's words,
         # and its tests put in and read rows with database/sql (SPA-295).
         bun-stays-in-storage:
@@ -645,6 +654,7 @@ linters:
             - "!${base-path}/internal/store/**"
             - "!${base-path}/internal/github/internal/storage/**"
             - "!${base-path}/internal/linear/internal/storage/**"
+            - "!${base-path}/internal/polling/internal/storage/**"
           deny:
             - pkg: "github.com/uptrace/bun"
               desc: only the store and the storage rooms use bun
@@ -657,8 +667,10 @@ linters:
           files:
             - "${base-path}/internal/github/internal/**"
             - "${base-path}/internal/linear/internal/**"
+            - "${base-path}/internal/polling/internal/**"
             - "!${base-path}/internal/github/internal/storage/**"
             - "!${base-path}/internal/linear/internal/storage/**"
+            - "!${base-path}/internal/polling/internal/storage/**"
           deny:
             - pkg: "github.com/spacelions/zhongkui/internal/store"
               desc: behind a front door, only its storage room uses the store
@@ -711,6 +723,10 @@ linters:
               desc: CI and auth flows never launch AI
             - pkg: "github.com/spacelions/zhongkui/internal/sandbox"
               desc: CI and auth flows never launch sandboxed AI
+            - pkg: "github.com/spacelions/zhongkui/internal/polling$"
+              desc: only the daemon, zk dashboard and the review runner use polling
+            - pkg: "github.com/spacelions/zhongkui/internal/polling/"
+              desc: only the daemon, zk dashboard and the review runner use polling
         verdict-alone:
           list-mode: lax
           files: ["${base-path}/internal/verdict/**"]
@@ -733,6 +749,10 @@ linters:
               desc: CI and auth flows never launch AI
             - pkg: "github.com/spacelions/zhongkui/internal/sandbox"
               desc: CI and auth flows never launch sandboxed AI
+            - pkg: "github.com/spacelions/zhongkui/internal/polling$"
+              desc: only the daemon, zk dashboard and the review runner use polling
+            - pkg: "github.com/spacelions/zhongkui/internal/polling/"
+              desc: only the daemon, zk dashboard and the review runner use polling
         auth-alone:
           list-mode: lax
           files: ["${base-path}/internal/auth/**"]
@@ -753,6 +773,10 @@ linters:
               desc: CI and auth flows never launch AI
             - pkg: "github.com/spacelions/zhongkui/internal/sandbox"
               desc: CI and auth flows never launch sandboxed AI
+            - pkg: "github.com/spacelions/zhongkui/internal/polling$"
+              desc: only the daemon, zk dashboard and the review runner use polling
+            - pkg: "github.com/spacelions/zhongkui/internal/polling/"
+              desc: only the daemon, zk dashboard and the review runner use polling
         dashboard-alone:
           list-mode: lax
           files: ["${base-path}/internal/dashboard/**"]
@@ -833,6 +857,57 @@ linters:
             - pkg: "github.com/spacelions/zhongkui/internal/runner"
               desc: daemon/poll only syncs outside services into store
 
+        # Polling: internal/polling, below the runner and above the store,
+        # judging and the outside world. It carries over every ban that
+        # guards daemon/poll. httpapi-only-in-clients and
+        # processes-and-http-stay-outside keep HTTP and processes out of it.
+        polling-alone:
+          list-mode: lax
+          files: ["${base-path}/internal/polling/**"]
+          deny:
+            - pkg: "github.com/spacelions/zhongkui/internal/verify"
+              desc: polling sits below the flows and never imports them
+            - pkg: "github.com/spacelions/zhongkui/internal/verdict"
+              desc: polling sits below the flows and never imports them
+            - pkg: "github.com/spacelions/zhongkui/internal/auth"
+              desc: polling sits below the flows and never imports them
+            - pkg: "github.com/spacelions/zhongkui/internal/dashboard"
+              desc: polling sits below the flows and never imports them
+            - pkg: "github.com/spacelions/zhongkui/internal/daemon"
+              desc: polling sits below the flows and never imports them
+            - pkg: "github.com/spacelions/zhongkui/internal/cli"
+              desc: dependencies only point down
+            - pkg: "github.com/spacelions/zhongkui/internal/runner"
+              desc: polling only polls outside services and keeps its record
+            - pkg: "github.com/spacelions/zhongkui/internal/ai$"
+              desc: polling only polls; other work belongs in the runner or judging
+            - pkg: "github.com/spacelions/zhongkui/internal/ai/"
+              desc: polling only polls; other work belongs in the runner or judging
+            - pkg: "github.com/spacelions/zhongkui/internal/sandbox"
+              desc: polling only polls; other work belongs in the runner or judging
+            - pkg: "github.com/spacelions/zhongkui/internal/git$"
+              desc: polling only polls; other work belongs in the runner or judging
+            - pkg: "github.com/spacelions/zhongkui/internal/git/"
+              desc: polling only polls; other work belongs in the runner or judging
+            - pkg: "github.com/spacelions/zhongkui/internal/assemble"
+              desc: polling only polls; other work belongs in the runner or judging
+            - pkg: "github.com/spacelions/zhongkui/internal/workflow"
+              desc: polling only polls; other work belongs in the runner or judging
+            - pkg: "github.com/spacelions/zhongkui/internal/check"
+              desc: polling only polls; other work belongs in the runner or judging
+            - pkg: "github.com/spacelions/zhongkui/internal/config"
+              desc: polling only polls; other work belongs in the runner or judging
+            - pkg: "github.com/spacelions/zhongkui/internal/launchd"
+              desc: polling only polls; other work belongs in the runner or judging
+            - pkg: "github.com/spacelions/zhongkui/internal/nix"
+              desc: polling only polls; other work belongs in the runner or judging
+            - pkg: "github.com/spacelions/zhongkui/internal/report"
+              desc: polling only polls; other work belongs in the runner or judging
+            - pkg: "github.com/spacelions/zhongkui/internal/lang"
+              desc: polling only polls; other work belongs in the runner or judging
+            - pkg: "github.com/spacelions/zhongkui/internal/keychain"
+              desc: the Linear part's pieces fetch the key, handed a function by cmd/zk
+
         # Runner: AI step execution shared by flows and the gate command in
         # cli. Sits below flows and above store, judging and the outside world.
         runner-stays-below-flows:
@@ -867,6 +942,10 @@ linters:
               desc: the generic runner root stays independent of assemble
             - pkg: "github.com/spacelions/zhongkui/internal/runner/"
               desc: the generic runner root never imports domain subpackages
+            - pkg: "github.com/spacelions/zhongkui/internal/polling$"
+              desc: the generic runner root stays independent of polling
+            - pkg: "github.com/spacelions/zhongkui/internal/polling/"
+              desc: the generic runner root stays independent of polling
         runner-hides-vendors:
           list-mode: lax
           files: ["${base-path}/internal/runner/**"]
@@ -965,6 +1044,10 @@ linters:
               desc: testutil holds generic helpers, not product code
             - pkg: "github.com/spacelions/zhongkui/internal/runner"
               desc: testutil holds generic helpers, not product code
+            - pkg: "github.com/spacelions/zhongkui/internal/polling$"
+              desc: testutil holds generic helpers, not product code
+            - pkg: "github.com/spacelions/zhongkui/internal/polling/"
+              desc: testutil holds generic helpers, not product code
             - pkg: "github.com/spacelions/zhongkui/internal/store"
               desc: testutil holds generic helpers, not product code
 
@@ -998,6 +1081,10 @@ linters:
               desc: cli reaches the outside world only through flows
             - pkg: "github.com/spacelions/zhongkui/internal/store"
               desc: cli reaches zk's database only through flows
+            - pkg: "github.com/spacelions/zhongkui/internal/polling$"
+              desc: cli reaches polling only through flows
+            - pkg: "github.com/spacelions/zhongkui/internal/polling/"
+              desc: cli reaches polling only through flows
             - pkg: "github.com/spacelions/zhongkui/internal/check"
               desc: cli reaches judging only through flows
             - pkg: "github.com/spacelions/zhongkui/internal/lang"
@@ -1021,7 +1108,8 @@ linters:
         # the clone lives.
         #
         # The layers, and where new code goes. Imports only point down: entry,
-        # then flow, then runner, then the store, judging and the outside world.
+        # then flow, then runner, then polling, then the store, judging and the
+        # outside world.
         # - Entry: cmd/zk builds the clients and the flows, and turns errors
         #   into exit codes. internal/cli holds the commands, the flags and
         #   the output for people, and reaches the store, judging and the
@@ -1035,20 +1123,29 @@ linters:
         #   subpackage only syncs outside services into store.
         # - Runner: internal/runner, AI step execution shared by flows (daemon,
         #   dashboard) and the gate command in cli. It sits below flows and
-        #   above the store, judging and the outside world, and never imports
-        #   flows, cli, keychain or launchd. The runner root stays generic,
-        #   independent of GitHub, Linear, assemble and runner subpackages; it
-        #   uses only the unified internal/ai root (never concrete vendor
-        #   subpackages), and domain runner subpackages reach AI only through
-        #   internal/runner (subpackage tests may import the internal/ai root
-        #   to build fake vendors).
+        #   above polling, the store, judging and the outside world, and never
+        #   imports flows, cli, keychain or launchd. The runner root stays
+        #   generic, independent of GitHub, Linear, polling, assemble and
+        #   runner subpackages; it uses only the unified internal/ai root
+        #   (never concrete vendor subpackages), and domain runner subpackages
+        #   reach AI only through internal/runner (subpackage tests may import
+        #   the internal/ai root to build fake vendors).
+        # - Polling: internal/polling, below the runner and above the store,
+        #   judging and the outside world. It owns the record of each poll,
+        #   when to poll again, how long to wait after a failure, and whether
+        #   what zk knows from a service still counts. It polls through the
+        #   outside doors' PollCommands and knows nothing of their issues or
+        #   pull requests. Like a front door, only its constructors take the
+        #   store, and only its storage room uses it. Only cmd/zk, the daemon,
+        #   zk dashboard and the review runner's subpackages import it.
         # - Store: internal/store, zk's own database, which the flows share. It
         #   only saves and reads what they hand it, and imports nothing else of
         #   zk, so it knows no service whose answers it keeps. A package for an
         #   outside service may keep its own tables through it (so far only
         #   internal/github and internal/linear): the store runs the
         #   connection, the transactions and every table's upgrades, and that
-        #   package writes and reads its own rows. bun stays inside the store
+        #   package writes and reads its own rows; polling keeps its own rows
+        #   of the table state the same way. bun stays inside the store
         #   and each part's storage room, and a front door gets the store only
         #   from its constructors, and only hands it to its storage room.
         # - Judging: internal/assemble, workflow, check, report, config and
@@ -1103,6 +1200,7 @@ linters:
             - "!${base-path}/internal/dashboard/**"
             - "!${base-path}/internal/daemon/**"
             - "!${base-path}/internal/runner/**"
+            - "!${base-path}/internal/polling/**"
             - "!${base-path}/internal/store/**"
             - "!${base-path}/internal/testutil/**"
             - "!${base-path}/analyzers/**"
@@ -1175,6 +1273,8 @@ linters:
             - "github.com/spacelions/zhongkui/internal/daemon/"
             - "github.com/spacelions/zhongkui/internal/runner$"
             - "github.com/spacelions/zhongkui/internal/runner/"
+            - "github.com/spacelions/zhongkui/internal/polling$"
+            - "github.com/spacelions/zhongkui/internal/polling/"
             - "github.com/spacelions/zhongkui/internal/store$"
             - "github.com/spacelions/zhongkui/internal/store/"
             - "github.com/spacelions/zhongkui/internal/testutil$"
@@ -1226,7 +1326,7 @@ linters:
       # (SPA-295). It may name the type, to take it in a constructor.
       - linters: [forbidigo]
         text: 'forbidden because "a front door only holds the store[^"]*"$'
-        path-except: '^internal/(github|linear)/[^/]+\.go$'
+        path-except: '^internal/(github|linear|polling)/[^/]+\.go$'
       - linters: [forbidigo]
         text: 'forbidden because "a front door only holds the store[^"]*"$'
         path: '_test\.go$'
