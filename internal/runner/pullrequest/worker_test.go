@@ -698,8 +698,9 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 
 	// What zk follows that cannot be read fails the sweep too.
 	execSQL(t, home2, `drop table following`)
-	if _, err := w2.sweep(t.Context()); err == nil {
-		t.Error("expected an error reading what zk follows")
+	if _, err := w2.sweep(t.Context()); err == nil ||
+		!strings.Contains(err.Error(), "no such table: following") {
+		t.Error("expected an error reading what zk follows:", err)
 	}
 
 	// A read failure inside acquireDiff (dropped pull requests).

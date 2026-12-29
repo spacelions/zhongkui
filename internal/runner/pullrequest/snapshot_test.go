@@ -404,3 +404,24 @@ func TestDiffCacheLookupAcquireAndBackoff(t *testing.T) {
 		t.Errorf("calls = %q, %v", string(data), err)
 	}
 }
+
+// TestBuildFactsFollowed checks that a pull request's repository counts as
+// followed whatever its case, and not when zk follows another repository.
+func TestBuildFactsFollowed(t *testing.T) {
+	followed := following.Following{{Repository: "o/r", Project: "p1", Name: "one"}}
+	for repository, want := range map[string]bool{"O/R": true, "o/s": false} {
+		snap := pullRequestSnapshot{
+			Following: followed, Found: true,
+			PullRequest: forge.PullRequest{
+				Number: 1, State: forge.PullRequestOpen, Repository: repository,
+			},
+		}
+		facts := buildFacts(
+			forge.MainBranches{}, snap, repository, 1, nil,
+			assemblepullrequest.DiffFact{},
+		)
+		if facts.Followed != want {
+			t.Errorf("%s: followed = %v", repository, facts.Followed)
+		}
+	}
+}

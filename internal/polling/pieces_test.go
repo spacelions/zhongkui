@@ -829,8 +829,9 @@ func TestProgressQuery(t *testing.T) {
 		t.Error("read without a table state")
 	}
 	apply(t, home, `drop table following`)
-	if _, err := q.Now(ctx); err == nil {
-		t.Error("read without a table following")
+	if _, err := q.Now(ctx); err == nil ||
+		!strings.Contains(err.Error(), "no such table: following") {
+		t.Error("read without a table following:", err)
 	}
 }
 
