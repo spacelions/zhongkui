@@ -20,6 +20,9 @@ import (
 	"github.com/spacelions/zhongkui/internal/store/tables"
 )
 
+// service names GitHub on the changes that this room keeps.
+const service = "github"
+
 // The rows of the table github_polls.
 const (
 	seenRow     = "seen"
@@ -62,7 +65,7 @@ func changeRows(
 	rows := make([]store.Change, 0, len(changed))
 	for _, c := range changed {
 		rows = append(rows, store.Change{
-			Service: store.GitHub, Item: c.Item, Kind: c.Kind,
+			Service: service, Item: c.Item, Kind: c.Kind,
 			New: c.New, Text: c.Text, Who: c.Who,
 			Happened: c.Happened, Noticed: noticed, Link: c.Link,
 		})

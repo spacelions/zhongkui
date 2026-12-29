@@ -2,7 +2,11 @@
 
 package schedule
 
-import "time"
+import (
+	"time"
+
+	"github.com/spacelions/zhongkui/internal/polling/internal/storage"
+)
 
 // longestWait is as far as the wait between refused polls grows.
 const longestWait = 30 * time.Minute
@@ -32,4 +36,15 @@ func (l *Loop) after(failed *Failure) time.Time {
 		l.wait = min(2*max(l.wait, l.interval), longestWait)
 	}
 	return time.Time{}
+}
+
+// laterWait returns when poll, made after last, says to ask again: last's
+// wait when it ends later and poll did not ask after it, so that a wait the
+// service asked for outlasts a record that did not ask, and otherwise poll's
+// own. A poll that did not ask has a zero Asked, which every wait ends after.
+func laterWait(last, poll storage.Poll) time.Time {
+	if last.Until.After(poll.Until) && last.Until.After(poll.Asked) {
+		return last.Until
+	}
+	return poll.Until
 }

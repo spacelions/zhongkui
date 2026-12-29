@@ -15,13 +15,11 @@ import (
 	"github.com/spacelions/zhongkui/internal/store/tables"
 )
 
-// The names of the rows of the table state.
+// The names of the store's own rows of the table state. Other rows are kept
+// by those who own them.
 const (
 	serviceRow = "service"
-	// Linear names the last poll of Linear, GitHub the one at GitHub, and
-	// Reviews the persisted pull request review decisions.
-	Linear  = "linear"
-	GitHub  = "github"
+	// Reviews names the persisted pull request review decisions.
 	Reviews = "reviews"
 )
 
@@ -46,27 +44,6 @@ type Service struct {
 	PID     int       `json:"pid"`
 	Version string    `json:"version"`
 	Started time.Time `json:"started"`
-}
-
-// Poll is the last poll of one outside service.
-type Poll struct {
-	// Service is when the service that polled started.
-	Service time.Time `json:"service"`
-	// Following is what zk followed then.
-	Following []Followed `json:"following"`
-	// Asked is when the poll began, or zero when one is due, and Answered
-	// when the outside service last answered.
-	Asked    time.Time `json:"asked"`
-	Answered time.Time `json:"answered"`
-	// Failure is why it gave no answer, or "", and Redirected whether that is
-	// a redirect, which zk does not follow.
-	Failure    string `json:"failure"`
-	Redirected bool   `json:"redirected,omitempty"`
-	// Until is when it may be asked again, when it said how long to wait.
-	Until time.Time `json:"until"`
-	// FollowedSince is the caller's time from which it writes down the changes
-	// of each thing that it follows, by the thing's key.
-	FollowedSince map[string]time.Time `json:"followedSince,omitempty"`
 }
 
 // ReviewAction is one persisted review step action for a pull request.
@@ -98,10 +75,6 @@ type State struct {
 	// Following is all that zk follows, in the order of the repositories.
 	Following []Followed
 	Service   Service
-	// Linear is the last poll of Linear, about issues, and GitHub the one at
-	// GitHub, about pull requests.
-	Linear Poll
-	GitHub Poll
 	// Reviews holds persisted review decisions by lower-case owner/name#number.
 	Reviews map[string]ReviewDecision
 }
@@ -153,10 +126,6 @@ func (v *State) read(ctx context.Context, tx bun.Tx) error {
 		switch row.Name {
 		case serviceRow:
 			err = errors.Join(err, decodeRow(row.Value, &v.Service))
-		case Linear:
-			err = errors.Join(err, decodeRow(row.Value, &v.Linear))
-		case GitHub:
-			err = errors.Join(err, decodeRow(row.Value, &v.GitHub))
 		case Reviews:
 			err = errors.Join(err, decodeRow(row.Value, &v.Reviews))
 		}
@@ -170,18 +139,6 @@ func decodeRow(text string, value any) error {
 		return fmt.Errorf("a stored JSON text: %w", err)
 	}
 	return nil
-}
-
-// readRow reads into value what the row name of the table state holds, and
-// leaves it as it is when there is no such row.
-func readRow(ctx context.Context, tx bun.Tx, name string, value any) error {
-	var texts []string
-	err := tx.NewSelect().Model((*stateRow)(nil)).Column("value").
-		Where("name = ?", name).Scan(ctx, &texts)
-	for _, text := range texts {
-		err = errors.Join(err, decodeRow(text, value))
-	}
-	return err
 }
 
 // rowWrite is the write that makes value the row name of the table state.
@@ -205,35 +162,4 @@ func (s Store) KeepReviews(
 			Model((*stateRow)(nil)).Where("name = ?", Reviews)))
 	}
 	return s.Keep(ctx, rowWrite(Reviews, reviews))
-}
-
-// KeepPoll writes the last poll of the outside service that name names, Linear
-// or GitHub. What the poll brought, its front door kept before. A stored
-// server wait deadline that is still later than the poll is preserved.
-func (s Store) KeepPoll(ctx context.Context, name string, poll Poll) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return s.failed(err)
-	}
-	if err := keepPollInTx(ctx, tx, name, poll); err != nil {
-		return s.failed(ended(ctx, errors.Join(err, tx.Rollback())))
-	}
-	if err := tx.Commit(); err != nil {
-		return s.failed(ended(ctx, err))
-	}
-	return nil
-}
-
-func keepPollInTx(
-	ctx context.Context, tx bun.Tx, name string, poll Poll,
-) error {
-	var current Poll
-	if err := readRow(ctx, tx, name, &current); err != nil {
-		return err
-	}
-	if current.Until.After(poll.Until) &&
-		(poll.Asked.IsZero() || current.Until.After(poll.Asked)) {
-		poll.Until = current.Until
-	}
-	return tables.Exec(ctx, tx, rowWrite(name, poll))
 }

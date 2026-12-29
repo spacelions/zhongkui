@@ -17,6 +17,7 @@ import (
 
 	"github.com/spacelions/zhongkui/internal/github"
 	"github.com/spacelions/zhongkui/internal/linear"
+	"github.com/spacelions/zhongkui/internal/polling"
 	"github.com/spacelions/zhongkui/internal/store"
 	"github.com/spacelions/zhongkui/internal/testutil"
 )
@@ -127,6 +128,7 @@ func flow(t *testing.T, home string) (Flow, string) {
 		Home:     home, Version: testVersion, Program: program,
 		Issues:       linear.NewIssuesQuery(s),
 		PullRequests: github.NewPullRequestsQuery(s),
+		Progress:     polling.NewProgressQuery(s),
 		Store:        s,
 	})
 	t.Cleanup(func() {
@@ -217,7 +219,7 @@ func TestShowWaitsForBoth(t *testing.T) {
 		want := "zk's background service gave no first response within " +
 			"2m0s; see " + store.LogFile(home)
 		if took := time.Since(before); err == nil || err.Error() != want ||
-			took != firstAnswers {
+			took != firstPolls {
 			t.Error(err, "after", took)
 		}
 	})
@@ -227,7 +229,7 @@ func TestShowWaitsForBoth(t *testing.T) {
 // service alone, or at another list of what zk follows, is waited for until
 // the person stops waiting.
 func TestShowHalfPolled(t *testing.T) {
-	for _, polls := range []string{store.Linear, store.GitHub} {
+	for _, polls := range []string{"linear", "github"} {
 		home := t.TempDir()
 		run(t, home, following)
 		write(t, home, looksFile, polls)
@@ -256,9 +258,9 @@ func TestShowEarlierPolls(t *testing.T) {
 	write(t, home, looksFile, "")
 	s := opened(t, home)
 	state, err := store.ReadState(t.Context(), s)
-	for _, name := range []string{store.Linear, store.GitHub} {
+	for _, name := range []string{"linear", "github"} {
 		if err == nil {
-			err = s.KeepPoll(t.Context(), name, store.Poll{
+			err = keepRecord(t.Context(), home, name, record{
 				Service:   time.Now().Add(-time.Hour).Round(0),
 				Following: state.Following,
 			})
@@ -424,8 +426,8 @@ func TestShowProjectsReviewLines(t *testing.T) {
 		err = errors.New(failure.Reason)
 	}
 	if err == nil {
-		err = s.KeepPoll(t.Context(), store.GitHub,
-			store.Poll{Asked: now, Answered: now})
+		err = keepRecord(t.Context(), home, "github",
+			record{Asked: now, Responded: now})
 	}
 	if err != nil {
 		t.Fatal(err)

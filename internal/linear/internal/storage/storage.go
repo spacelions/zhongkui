@@ -19,6 +19,9 @@ import (
 	"github.com/spacelions/zhongkui/internal/store/tables"
 )
 
+// service names Linear on the changes that this room keeps.
+const service = "linear"
+
 // issueRow is a row of the table issues. Its name gives the alias issue_row,
 // which the write that leaves a row alone names.
 type issueRow struct {
@@ -121,7 +124,7 @@ func changeRows(changed []changes.Change, noticed time.Time) []store.Change {
 	rows := make([]store.Change, 0, len(changed))
 	for _, c := range changed {
 		rows = append(rows, store.Change{
-			Service: store.Linear, Item: c.Item,
+			Service: service, Item: c.Item,
 			Kind: c.Kind, Old: c.Old, New: c.New, Text: c.Text,
 			Who: c.Who, ThroughProgram: c.ThroughProgram,
 			Happened: c.Happened, Noticed: noticed, Link: c.Link,

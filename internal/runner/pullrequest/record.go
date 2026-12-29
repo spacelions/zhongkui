@@ -19,31 +19,38 @@ import (
 	assemblepullrequest "github.com/spacelions/zhongkui/internal/assemble/pullrequest"
 	"github.com/spacelions/zhongkui/internal/github"
 	"github.com/spacelions/zhongkui/internal/linear"
+	"github.com/spacelions/zhongkui/internal/polling"
 	"github.com/spacelions/zhongkui/internal/store"
 	"github.com/spacelions/zhongkui/internal/workflow"
 )
 
-// sweepRead is what one sweep reads: zk's own snapshot, then the issues,
-// the open pull requests and the main branches from their doors.
+// sweepRead is what one sweep reads: the standing of each outside service
+// from polling, zk's own snapshot, then the issues, the open pull requests
+// and the main branches from their doors.
 type sweepRead struct {
 	store.Snapshot
 	Issues       []linear.Issue
 	PullRequests []github.PullRequest
 	Branches     github.MainBranches
+	Standings    polling.Standings
 }
 
-// read reads zk's own snapshot, then asks each door on its own.
+// read reads the standings first, then zk's own snapshot, then asks each
+// door on its own. The standings come first so that a poll that lands
+// between the reads only makes the rows read after them newer: a service
+// counted current is never paired with rows older than its poll.
 func (w *Worker) read(ctx context.Context) (sweepRead, error) {
+	standings, standingsErr := w.standings.Now(ctx)
 	snap, err := store.ReadSnapshot(ctx, w.store)
 	if err != nil {
 		return sweepRead{}, err
 	}
-	read := sweepRead{Snapshot: snap}
+	read := sweepRead{Snapshot: snap, Standings: standings}
 	var issuesErr, pullErr, branchesErr error
 	read.Issues, issuesErr = w.issues.All(ctx, snap.Projects())
 	read.PullRequests, pullErr = w.pullRequests.Open(ctx, snap.Repositories())
 	read.Branches, branchesErr = w.pullRequests.MainBranches(ctx)
-	return read, errors.Join(issuesErr, pullErr, branchesErr)
+	return read, errors.Join(standingsErr, issuesErr, pullErr, branchesErr)
 }
 
 func (w *Worker) refreshDecisions(
@@ -98,8 +105,8 @@ func (w *Worker) evaluateSnapshot(snap sweepRead, now time.Time) []Candidate {
 	for _, p := range pullRequests {
 		key := p.Key()
 		pSnap := pullRequestSnapshot{
-			State: snap.State, PullRequest: p, Found: true,
-			Issues: matchSnapIssues(p.Title, snap.Issues),
+			State: snap.State, Standings: snap.Standings, PullRequest: p,
+			Found: true, Issues: matchSnapIssues(p.Title, snap.Issues),
 		}
 		absent := assemblepullrequest.DiffFact{Presence: assemble.Absent}
 		facts := buildFacts(

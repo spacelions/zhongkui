@@ -12,13 +12,13 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/spacelions/zhongkui/internal/assemble"
 	assemblepullrequest "github.com/spacelions/zhongkui/internal/assemble/pullrequest"
 	"github.com/spacelions/zhongkui/internal/check/form"
 	"github.com/spacelions/zhongkui/internal/github"
 	"github.com/spacelions/zhongkui/internal/linear"
+	"github.com/spacelions/zhongkui/internal/polling"
 	"github.com/spacelions/zhongkui/internal/store"
 )
 
@@ -26,6 +26,7 @@ import (
 // state and the issues that it names.
 type pullRequestSnapshot struct {
 	State       store.State
+	Standings   polling.Standings
 	PullRequest github.PullRequest
 	Found       bool
 	Issues      []linear.Issue
@@ -42,13 +43,12 @@ func buildFacts(
 ) assemblepullrequest.Facts {
 	p := snap.PullRequest
 	name := cmp.Or(p.Repository, repo)
-	started := snap.State.Service.Started
 	facts := assemblepullrequest.Facts{
 		Repository: name, Number: number,
 		Followed:   followsRepository(snap.State.Following, name),
 		Removed:    !snap.Found || p.State == github.PullRequestGone,
-		GitHubPoll: pollHealth(snap.State.GitHub, snap.State.Following, started),
-		LinearPoll: pollHealth(snap.State.Linear, snap.State.Following, started),
+		GitHubPoll: pollHealth(snap.Standings.GitHub),
+		LinearPoll: pollHealth(snap.Standings.Linear),
 		Diff:       diff,
 		Runs:       toAssembleRuns(runs),
 	}
@@ -129,14 +129,10 @@ func followsRepository(following []store.Followed, repository string) bool {
 	})
 }
 
-func pollHealth(
-	poll store.Poll, following []store.Followed, started time.Time,
-) assemblepullrequest.PollHealth {
-	current := !started.IsZero() && poll.Service.Equal(started) &&
-		poll.Failure == "" && !poll.Answered.IsZero() &&
-		slices.Equal(poll.Following, following)
+// pollHealth is the judging part's reading of how s stands.
+func pollHealth(s polling.Standing) assemblepullrequest.PollHealth {
 	return assemblepullrequest.PollHealth{
-		Current: current, Failure: poll.Failure, Until: poll.Until,
+		Current: s.Current, Failure: s.Failure, Until: s.Until,
 	}
 }
 

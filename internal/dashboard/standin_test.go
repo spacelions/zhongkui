@@ -2,6 +2,8 @@ package dashboard
 
 import (
 	"context"
+	"database/sql"
+	"encoding/json"
 	"errors"
 	"os"
 	"os/signal"
@@ -42,7 +44,7 @@ func standIn() error {
 	if err != nil {
 		return errors.Join(err, s.Close())
 	}
-	version, looks := testVersion, store.Linear+" "+store.GitHub
+	version, looks := testVersion, "linear github"
 	if text, err := os.ReadFile(filepath.Join(home, versionFile)); err == nil {
 		version = string(text)
 	}
@@ -63,18 +65,44 @@ func standIn() error {
 	return errors.Join(err, lock.Close(), s.Close())
 }
 
-// look writes a look at each of the outside services that names has.
+// look writes a poll of each of the outside services that names has, as
+// polling keeps it.
 func look(
 	ctx context.Context, s store.Store, names []string, started time.Time,
 ) error {
 	state, err := store.ReadState(ctx, s)
 	for _, name := range names {
 		if err == nil {
-			err = s.KeepPoll(ctx, name, store.Poll{
+			err = keepRecord(ctx, os.Getenv("HOME"), name, record{
 				Service: started, Following: state.Following,
-				Asked: started, Answered: started,
+				Asked: started, Responded: started,
 			})
 		}
 	}
 	return err
+}
+
+// record is the record of a poll, as polling keeps it in the table state.
+type record struct {
+	Service   time.Time        `json:"service"`
+	Following []store.Followed `json:"following"`
+	Asked     time.Time        `json:"asked"`
+	Responded time.Time        `json:"answered"`
+}
+
+// keepRecord keeps r as the record in the row name of the database in home,
+// past the store, as polling does.
+func keepRecord(ctx context.Context, home, name string, r record) error {
+	text, err := json.Marshal(r)
+	if err != nil {
+		return err
+	}
+	db, err := sql.Open("sqlite", filepath.Join(home, "Library",
+		"Application Support", "zk", "zk.db")+"?_pragma=busy_timeout(5000)")
+	if err != nil {
+		return err
+	}
+	_, err = db.ExecContext(ctx,
+		`insert or replace into state values (?, ?)`, name, string(text))
+	return errors.Join(err, db.Close())
 }

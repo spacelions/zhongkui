@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -20,6 +21,7 @@ import (
 	"github.com/spacelions/zhongkui/internal/github"
 	"github.com/spacelions/zhongkui/internal/linear"
 	"github.com/spacelions/zhongkui/internal/polling/internal/schedule"
+	"github.com/spacelions/zhongkui/internal/polling/internal/storage"
 	"github.com/spacelions/zhongkui/internal/store"
 	"github.com/spacelions/zhongkui/internal/testutil"
 )
@@ -589,28 +591,40 @@ func TestBrokenStoredRows(t *testing.T) {
 const titled = `{"data":{"list":{"pageInfo":{},"nodes":[{"id":"a",` +
 	`"title":"new","project":{"id":"p","name":"one"}}]}}}`
 
+// responded is when the records of the record tests last responded.
+var responded = time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+
+// lastRecord is the statement that keeps, in row, the record of a poll that
+// responded then, about what these tests follow, whose thing with key has
+// been followed since then.
+func lastRecord(t *testing.T, row, key string) string {
+	t.Helper()
+	last, err := json.Marshal(storage.Poll{
+		Following: []storage.Followed{
+			{Repository: "o/r", Project: "p", Name: "one"},
+		},
+		Responded: responded, FollowedSince: map[string]time.Time{key: responded},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return `insert into state values ('` + row + `', '` + string(last) + `')`
+}
+
+// refuseState is the statement that makes the database refuse every record.
+const refuseState = `create trigger refuse_state before insert on state ` +
+	`begin select raise(abort, 'no'); end`
+
 // TestPollKeptBeforeRecord checks that the Linear part keeps what a poll
 // brought before the poll itself is kept, and that a poll that cannot be kept
 // loses nothing: the next poll asks again from the older time, and notes no
 // change twice.
 func TestPollKeptBeforeRecord(t *testing.T) {
 	home := t.TempDir()
-	answered := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
-	last, err := json.Marshal(store.Poll{
-		Following: []store.Followed{
-			{Repository: "o/r", Project: "p", Name: "one"},
-		},
-		Answered: answered, FollowedSince: map[string]time.Time{"p": answered},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
 	apply(t, home, following,
 		`insert into issues values ('a', 'SPA-1', 'p', '', `+
 			`'{"id":"a","identifier":"SPA-1","project":{"id":"p"}}')`,
-		`insert into state values ('linear', '`+string(last)+`')`,
-		`create trigger refuse_state before insert on state `+
-			`begin select raise(abort, 'no'); end`)
+		lastRecord(t, storage.Linear, "p"), refuseState)
 	s := opened(t, home)
 	api := testutil.NewFakeAPI(200, issues([3]string{
 		"a", "SPA-1",
@@ -625,14 +639,58 @@ func TestPollKeptBeforeRecord(t *testing.T) {
 		}
 		err := ranOnce(t, command, refused)
 		requests := api.Take()
-		state, readErr := store.ReadState(ctx, s)
+		kept, readErr := storage.Read(ctx, s)
 		changes := column(t, home, `select kind from changes`)
 		if (err != nil) != refused || readErr != nil ||
-			state.Linear.Answered.Equal(answered) == !refused ||
+			kept.Linear.Responded.Equal(responded) == !refused ||
 			len(requests) == 0 ||
 			!strings.Contains(requests[0].String(), "2026-01-02T02:04:05Z") ||
 			!slices.Equal(changes, []string{"comment"}) {
-			t.Error(i, err, readErr, state.Linear, changes, requests)
+			t.Error(i, err, readErr, kept.Linear, changes, requests)
+		}
+	}
+}
+
+// TestGitHubPollKeptBeforeRecord checks the same of the GitHub part: a poll
+// whose record cannot be kept has kept the pull requests and the marks of
+// what was seen, so the next poll asks for no pull request in full again,
+// and notes no change twice.
+func TestGitHubPollKeptBeforeRecord(t *testing.T) {
+	home := t.TempDir()
+	apply(t, home, following)
+	s := opened(t, home)
+	keyed(t)
+	api := &withholding{FakeGitHub: testutil.NewFakeGitHub()}
+	server := httptest.NewServer(api)
+	t.Cleanup(server.Close)
+	gh := github.NewPollCommand(server.URL, s)
+	pr := testutil.GitHubPullRequest{
+		Number: 1, Title: "feat[SPA-0]: one", Head: "h1", Created: responded,
+	}
+	api.Put("o/r", pr)
+	keptGitHub(t, gh, gitHubAsking)
+	apply(t, home, lastRecord(t, storage.GitHub, "o/r"), refuseState)
+	pr.Checks = []testutil.GitHubCheck{{
+		Name: "ci", Conclusion: "SUCCESS",
+		CompletedAt: time.Date(2099, 1, 1, 0, 0, 0, 0, time.UTC),
+	}}
+	api.Put("o/r", pr)
+	api.asked = nil
+	command := NewGitHub(gh, s)
+	for i, refused := range []bool{true, false} {
+		if !refused {
+			apply(t, home, `drop trigger refuse_state`)
+		}
+		err := ranOnce(t, command, refused)
+		kept, readErr := storage.Read(t.Context(), s)
+		changes := column(t, home, `select kind from changes`)
+		asked := len(api.asked)
+		api.asked = nil
+		if (err != nil) != refused || readErr != nil ||
+			kept.GitHub.Responded.Equal(responded) == !refused ||
+			asked != map[bool]int{true: 1, false: 0}[refused] ||
+			!slices.Equal(changes, []string{"check"}) {
+			t.Error(i, err, readErr, kept.GitHub, changes, asked)
 		}
 	}
 }
@@ -727,5 +785,84 @@ func TestAskFailure(t *testing.T) {
 				t.Error(name, side, failed, err)
 			}
 		}
+	}
+}
+
+// TestProgressQuery checks that zk dashboard reads whether the service that
+// started last has polled what zk follows, failed or not, and each service
+// whose last poll got no response, Linear first.
+func TestProgressQuery(t *testing.T) {
+	ctx := t.Context()
+	home := t.TempDir()
+	apply(t, home, following)
+	s := opened(t, home)
+	q := NewProgressQuery(s)
+	if got, err := q.Now(ctx); err != nil || got.Polled || got.Outages != nil {
+		t.Error("before any service:", got, err)
+	}
+	started := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	followed := []storage.Followed{{Repository: "o/r", Project: "p", Name: "one"}}
+	err := s.Started(ctx, store.Service{PID: 7, Started: started})
+	if err == nil {
+		err = storage.Keep(ctx, s, storage.GitHub, storage.Poll{
+			Service: started, Following: followed, Failure: "moved",
+			Redirected: true,
+		})
+	}
+	if err == nil {
+		err = storage.Keep(ctx, s, storage.Linear, storage.Poll{
+			Service: started, Following: followed, Failure: "slow down",
+			Responded: started,
+		})
+	}
+	got, readErr := q.Now(ctx)
+	want := Progress{Polled: true, Outages: []Outage{
+		{Service: "Linear", Reason: "slow down", Responded: started},
+		{Service: "GitHub", Reason: "moved", Redirected: true},
+	}}
+	if err != nil || readErr != nil || !reflect.DeepEqual(got, want) {
+		t.Error(got, err, readErr)
+	}
+	apply(t, home, `drop table state`)
+	if _, err := q.Now(ctx); err == nil {
+		t.Error("read without a table state")
+	}
+}
+
+// TestStandingsQuery checks that the review runner reads, for each service,
+// whether what zk knows from it is current, why it gave no response and
+// until when it said to wait.
+func TestStandingsQuery(t *testing.T) {
+	ctx := t.Context()
+	home := t.TempDir()
+	apply(t, home, following)
+	s := opened(t, home)
+	started := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	followed := []storage.Followed{{Repository: "o/r", Project: "p", Name: "one"}}
+	until := started.Add(time.Hour)
+	err := s.Started(ctx, store.Service{PID: 7, Started: started})
+	if err == nil {
+		err = storage.Keep(ctx, s, storage.Linear, storage.Poll{
+			Service: started, Following: followed, Responded: started,
+		})
+	}
+	if err == nil {
+		err = storage.Keep(ctx, s, storage.GitHub, storage.Poll{
+			Service: started, Following: followed, Responded: started,
+			Failure: "slow down", Until: until,
+		})
+	}
+	q := NewStandingsQuery(s)
+	got, readErr := q.Now(ctx)
+	want := Standings{
+		Linear: Standing{Current: true},
+		GitHub: Standing{Failure: "slow down", Until: until},
+	}
+	if err != nil || readErr != nil || !reflect.DeepEqual(got, want) {
+		t.Error(got, err, readErr)
+	}
+	apply(t, home, `drop table state`)
+	if _, err := q.Now(ctx); err == nil {
+		t.Error("read without a table state")
 	}
 }

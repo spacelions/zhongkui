@@ -134,12 +134,12 @@ func TestNothingFollowed(t *testing.T) {
 	l, m, asked, log := turned(t, started, responds)
 	ctx := t.Context()
 	m.follow()
-	m.kept.Linear = storage.Poll{Failure: "no", Answered: answered, Until: until}
+	m.kept.Linear = storage.Poll{Failure: "no", Responded: answered, Until: until}
 	err := l.turn(ctx)
 	poll := m.kept.Linear
 	if err != nil || *asked != 0 || log.Len() != 0 ||
 		!poll.Service.Equal(started) || poll.Failure != "" ||
-		poll.Asked.IsZero() || !poll.Answered.Equal(answered) ||
+		poll.Asked.IsZero() || !poll.Responded.Equal(answered) ||
 		!poll.Until.Equal(until) {
 		t.Error(*asked, poll, err, log.String())
 	}
@@ -185,11 +185,11 @@ func TestFailureKeeps(t *testing.T) {
 	l, m, _, log := turned(t, time.Now(), func() *Failure {
 		return &Failure{Reason: "no luck"}
 	})
-	m.kept.Linear = storage.Poll{Answered: answered}
+	m.kept.Linear = storage.Poll{Responded: answered}
 	err := l.turn(t.Context())
 	poll := m.kept.Linear
 	if err != nil || poll.Failure != "no luck" ||
-		!poll.Answered.Equal(answered) || !poll.Until.IsZero() ||
+		!poll.Responded.Equal(answered) || !poll.Until.IsZero() ||
 		!strings.Contains(log.String(), `error="no luck"`) {
 		t.Error(poll, err, log.String())
 	}

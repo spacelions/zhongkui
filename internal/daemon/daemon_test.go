@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -154,10 +155,34 @@ func apply(t *testing.T, home string, statements ...string) {
 	}
 }
 
+// record is the record of a poll, as polling keeps it in the table state.
+type record struct {
+	Service       time.Time            `json:"service"`
+	Following     []store.Followed     `json:"following"`
+	Asked         time.Time            `json:"asked"`
+	Failure       string               `json:"failure"`
+	Until         time.Time            `json:"until"`
+	FollowedSince map[string]time.Time `json:"followedSince,omitempty"`
+}
+
+// recordOf returns the record in the row name of the database in home, past
+// the store, or a zero one when there is none.
+func recordOf(t *testing.T, home, name string) record {
+	t.Helper()
+	var r record
+	for _, text := range column(t, home,
+		`select value from state where name = '`+name+`'`) {
+		if err := json.Unmarshal([]byte(text), &r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return r
+}
+
 // kept polls a Linear that answers with list, as the background service
 // polls project p for the first time, through the Linear part's PollCommand,
-// and keeps what it brought in s with poll.
-func kept(t *testing.T, s store.Store, list string, poll store.Poll) {
+// keeps what it brought in s, and keeps r as Linear's record in home.
+func kept(t *testing.T, s store.Store, home, list string, r record) {
 	t.Helper()
 	server := httptest.NewServer(testutil.NewFakeAPI(200, list))
 	t.Cleanup(server.Close)
@@ -167,12 +192,15 @@ func kept(t *testing.T, s store.Store, list string, poll store.Poll) {
 	if err == nil && failure != nil {
 		err = errors.New(failure.Reason)
 	}
-	if err == nil {
-		err = s.KeepPoll(t.Context(), store.Linear, poll)
-	}
 	if err != nil {
 		t.Fatal(err)
 	}
+	text, err := json.Marshal(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	apply(t, home, `insert or replace into state values ('linear', '`+
+		string(text)+`')`)
 }
 
 // titles returns the title of each issue of the followed projects that s
@@ -220,6 +248,7 @@ func served(
 		GitHub:       polling.NewGitHub(github.NewPollCommand(hub.URL, s), s),
 		Issues:       linear.NewIssuesQuery(s),
 		PullRequests: github.NewPullRequestsQuery(s),
+		Standings:    polling.NewStandingsQuery(s),
 		Store:        s, Version: "v1", Home: home,
 	})
 }
@@ -369,10 +398,11 @@ func TestRunStopped(t *testing.T) {
 		t.Error(err, r.log.String())
 	}
 	state, err := store.ReadState(t.Context(), opened(t, home))
+	lin, hub := recordOf(t, home, "linear"), recordOf(t, home, "github")
 	if err != nil || state.Service.PID != os.Getpid() ||
 		state.Service.Version != "v1" || state.Service.Started.IsZero() ||
-		!state.Linear.Service.IsZero() || !state.GitHub.Service.IsZero() {
-		t.Error(state, err)
+		!lin.Service.IsZero() || !hub.Service.IsZero() {
+		t.Error(state, lin, hub, err)
 	}
 }
 
@@ -407,6 +437,7 @@ func simulated(t *testing.T, w web) (Flow, string) {
 		),
 		Issues:       linear.NewIssuesQuery(s),
 		PullRequests: github.NewPullRequestsQuery(s),
+		Standings:    polling.NewStandingsQuery(s),
 		Store:        s,
 		Version:      "v1", Home: home,
 	}), home
@@ -558,12 +589,11 @@ func TestToldToWait(t *testing.T) {
 		until(10 * time.Minute)
 		apply(t, home, `insert into following values ('o/s', 'q', 'two')`)
 		until(10 * time.Second)
-		state, err := store.ReadState(t.Context(), opened(t, home))
-		poll := state.Linear
-		if err != nil || len(poll.Following) != 2 || !poll.Asked.IsZero() ||
+		poll := recordOf(t, home, "linear")
+		if len(poll.Following) != 2 || !poll.Asked.IsZero() ||
 			!strings.Contains(poll.Failure, "slow down") ||
 			!poll.Until.Equal(from.Add(30*time.Minute)) {
-			t.Error(poll, err)
+			t.Error(poll)
 		}
 		until(20 * time.Minute)
 		want := []time.Duration{0, 30 * time.Minute}
@@ -647,9 +677,9 @@ func TestStoppedAtHistory(t *testing.T) {
 	s := opened(t, home)
 	// Linear has a, titled old, which a first poll kept; the changes of p
 	// count since the start of 2026.
-	kept(t, s, `{"data":{"list":{"pageInfo":{},"nodes":[{"id":"a",`+
+	kept(t, s, home, `{"data":{"list":{"pageInfo":{},"nodes":[{"id":"a",`+
 		`"identifier":"SPA-1","title":"old","project":{"id":"p"}}]}}}`,
-		store.Poll{FollowedSince: map[string]time.Time{
+		record{FollowedSince: map[string]time.Time{
 			"p": time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
 		}})
 	asked := make(chan struct{}, 1)
@@ -683,11 +713,10 @@ func TestStoppedAtHistory(t *testing.T) {
 		r = start(t, f)
 		// Until this service has written a poll of its own.
 		for deadline := began.Add(20 * time.Second); ; {
-			state, err := store.ReadState(t.Context(), s)
-			if err != nil || time.Now().After(deadline) {
-				t.Fatal("no poll:", err)
+			if time.Now().After(deadline) {
+				t.Fatal("no poll")
 			}
-			if state.Linear.Service.After(began) {
+			if recordOf(t, home, "linear").Service.After(began) {
 				break
 			}
 			<-time.After(10 * time.Millisecond)

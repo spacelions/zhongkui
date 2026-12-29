@@ -40,7 +40,7 @@ func TestFrom(t *testing.T) {
 		"just after the first poll": {after, from},
 		"long after":                {"2026-12-27T10:00:00Z", "2026-12-27T09:00:00Z"},
 	} {
-		w := watching(poll, storage.Poll{Answered: at(t, c.answered)})
+		w := watching(poll, storage.Poll{Responded: at(t, c.answered)})
 		got, ok := w.from("p")
 		if _, other := w.from("q"); !ok || other || !got.Equal(at(t, c.want)) {
 			t.Error(name, got, ok, other)
@@ -56,7 +56,7 @@ func TestAsking(t *testing.T) {
 		Asked:         at(t, later),
 		FollowedSince: map[string]time.Time{"p": at(t, from)},
 	}
-	last := storage.Poll{Answered: at(t, "2026-12-27T10:00:00Z")}
+	last := storage.Poll{Responded: at(t, "2026-12-27T10:00:00Z")}
 	a := asking(poll, last, []string{"p"})
 	if !slices.Equal(a.Names, []string{"p"}) ||
 		!maps.Equal(a.From, map[string]time.Time{

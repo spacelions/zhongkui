@@ -91,7 +91,7 @@ func (l *Loop) turn(ctx context.Context) error {
 		now.Sub(last.Asked) >= max(l.wait, l.interval)
 	poll := storage.Poll{
 		Service: l.started, Following: kept.Following,
-		Answered: last.Answered, Until: last.Until,
+		Responded: last.Responded, Until: last.Until,
 		// One that is followed again is polled for the first time.
 		FollowedSince: stillFollowed(last.FollowedSince, keys),
 	}
@@ -116,6 +116,13 @@ func (l *Loop) turn(ctx context.Context) error {
 	default:
 		return nil
 	}
+	return l.keep(ctx, last, poll)
+}
+
+// keep keeps poll, made after last, the record read at the start of the
+// turn, with the later wait of the two, and wakes the workers.
+func (l *Loop) keep(ctx context.Context, last, poll storage.Poll) error {
+	poll.Until = laterWait(last, poll)
 	if err := l.records.Keep(ctx, poll); err != nil {
 		return err
 	}
@@ -137,7 +144,7 @@ func (l *Loop) poll(
 		return err
 	}
 	if failed == nil {
-		poll.Answered = poll.Asked
+		poll.Responded = poll.Asked
 		l.wait = 0
 		poll.FollowedSince = followedFrom(
 			poll.FollowedSince, l.keys(kept), poll.Asked,
@@ -146,10 +153,9 @@ func (l *Loop) poll(
 		poll.Failure, poll.Redirected = failed.Reason, failed.Redirected
 		poll.Until = l.after(failed)
 	}
-	if err := l.records.Keep(ctx, poll); err != nil {
+	if err := l.keep(ctx, last, poll); err != nil {
 		return err
 	}
-	l.notify()
 	switch {
 	case last.Failure == "" && poll.Failure != "":
 		l.log.Warn(l.title+" gives no response", "error", poll.Failure)

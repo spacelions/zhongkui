@@ -9,8 +9,9 @@ import (
 const odd = `'?0 ?'); drop table issues; --`
 
 // TestOddValues checks that values with quotes, ?, --, ; and a NUL byte are
-// kept in what zk follows, a poll and a change, and found whole. The storage
-// rooms' own tests check the same of issues and pull requests.
+// kept in what zk follows and a change, and found whole. The storage rooms'
+// own tests check the same of issues, pull requests and the record of a
+// poll.
 func TestOddValues(t *testing.T) {
 	ctx := t.Context()
 	s := opened(t, t.TempDir())
@@ -18,18 +19,11 @@ func TestOddValues(t *testing.T) {
 	following := []Followed{
 		{Repository: repository, Project: project, Name: odd},
 	}
-	err := s.Follow(ctx, repository, following)
-	if err == nil {
-		err = s.KeepPoll(ctx, Linear,
-			Poll{Following: following, Failure: odd + "\x00"})
-	}
-	if err != nil {
+	if err := s.Follow(ctx, repository, following); err != nil {
 		t.Fatal(err)
 	}
 	state, err := ReadState(ctx, s)
-	if err != nil || !slices.Equal(state.Following, following) ||
-		!slices.Equal(state.Linear.Following, following) ||
-		state.Linear.Failure != odd+"\x00" {
+	if err != nil || !slices.Equal(state.Following, following) {
 		t.Error("read:", state, err)
 	}
 	checkOddChange(t, s)
@@ -42,7 +36,7 @@ func checkOddChange(t *testing.T, s Store) {
 	t.Helper()
 	text := odd + "\x00 after"
 	err := s.Keep(t.Context(), ChangeWrite([]Change{{
-		Service: Linear, Item: "a" + odd, Kind: "title",
+		Service: "a service", Item: "a" + odd, Kind: "title",
 		Old: text, New: text, Who: text, Link: text,
 	}}))
 	got := column(t, s.db, `select item || kind || old_value || new_value ||
@@ -59,7 +53,7 @@ func checkOddChange(t *testing.T, s Store) {
 func checkNoNUL(t *testing.T, s Store) {
 	t.Helper()
 	err := s.Keep(t.Context(),
-		ChangeWrite([]Change{{Service: Linear, Item: "c\x00"}}))
+		ChangeWrite([]Change{{Service: "a service", Item: "c\x00"}}))
 	const items = `select item from changes`
 	if kept := column(t, s.db, items); err == nil || len(kept) != 1 {
 		t.Error("a NUL went through:", kept, err)

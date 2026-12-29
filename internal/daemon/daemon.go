@@ -31,6 +31,7 @@ const (
 // Flow runs the service. Use New; the zero value can do nothing.
 type Flow struct {
 	linear, github polling.PollCommand
+	standings      polling.StandingsQuery
 	issues         linear.IssuesQuery
 	pullRequests   github.PullRequestsQuery
 	store          store.Store
@@ -42,6 +43,8 @@ type Flow struct {
 type Options struct {
 	// Linear and GitHub poll each service and keep the record of each poll.
 	Linear, GitHub polling.PollCommand
+	// Standings reads how what zk knows from each service stands.
+	Standings polling.StandingsQuery
 	// Issues and PullRequests read what was kept of Linear and of GitHub.
 	Issues       linear.IssuesQuery
 	PullRequests github.PullRequestsQuery
@@ -55,7 +58,8 @@ type Options struct {
 // New returns a flow that asks Linear and GitHub as o says.
 func New(o Options) Flow {
 	return Flow{
-		linear: o.Linear, github: o.GitHub, issues: o.Issues,
+		linear: o.Linear, github: o.GitHub, standings: o.Standings,
+		issues:       o.Issues,
 		pullRequests: o.PullRequests, store: o.Store, version: o.Version,
 		home: o.Home,
 	}
@@ -97,9 +101,10 @@ func (f Flow) Run(ctx context.Context, stderr io.Writer) (err error) {
 				return c.Run(ctx, started, log, wake)
 			}
 		}
-		worker := pullrequest.NewWorker(
-			s, f.pullRequests, f.issues, f.home, log, wake,
-		)
+		worker := pullrequest.NewWorker(s, pullrequest.Reads{
+			PullRequests: f.pullRequests, Issues: f.issues,
+			Standings: f.standings,
+		}, f.home, log, wake)
 		err = run(ctx, polls(f.linear), polls(f.github), worker.Run)
 	}
 	if err != nil && ctx.Err() == nil {
