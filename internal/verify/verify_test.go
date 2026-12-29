@@ -15,6 +15,22 @@ import (
 	"github.com/spacelions/zhongkui/internal/testutil"
 )
 
+// runPart runs part, counting added lines from linesBase, and returns the
+// report. It fails the test when the result says that a check failed without
+// a report that says so, or the other way around.
+func runPart(
+	t *testing.T, flow Flow, linesBase, part string,
+) (string, error) {
+	t.Helper()
+	got, err := flow.Run(t.Context(), Options{
+		Base: "main", LinesBase: linesBase, Part: part,
+	})
+	if got.Failed != (got.Report != "") {
+		t.Errorf("Run(main, %q, %q) = %+v", linesBase, part, got)
+	}
+	return got.Report, err
+}
+
 func TestPartsAndPickLimits(t *testing.T) {
 	want := []string{
 		"build", "lint", "test", "security",
@@ -63,7 +79,7 @@ exclude = ["**/*_test.go"]
 	writeFile(t, dir, "a_test.go", strings.Repeat("x\n", 50))
 	runGit(t, dir, "add", ".")
 	runGit(t, dir, "commit", "-q", "-m", "small change")
-	out, err := flow.Run(t.Context(), "main", "main", "pull-request-lines")
+	out, err := runPart(t, flow, "main", "pull-request-lines")
 	if err != nil || out != "" {
 		t.Fatalf("Run(main, lines) small = %q, %v; want empty pass", out, err)
 	}
@@ -74,7 +90,7 @@ exclude = ["**/*_test.go"]
 	writeFile(t, dir, "b.go", "1\n2\n3\n4\n5\n6\n")
 	runGit(t, dir, "add", ".")
 	runGit(t, dir, "commit", "-q", "-m", "large change")
-	out, err = flow.Run(t.Context(), "main", "main", "pull-request-lines")
+	out, err = runPart(t, flow, "main", "pull-request-lines")
 	want := "product code too large: 7 added lines (limit 5)\n" +
 		"  b.go: +6\n" +
 		"  AGENTS.md: +1\n" +
@@ -86,7 +102,7 @@ exclude = ["**/*_test.go"]
 	// Orphan branch returns git diff-tree error.
 	runGit(t, dir, "checkout", "-q", "--orphan", "lonely")
 	runGit(t, dir, "commit", "-q", "--allow-empty", "-m", "lonely")
-	if _, err := flow.Run(t.Context(), "main", "main", "pull-request-lines"); err == nil ||
+	if _, err := runPart(t, flow, "main", "pull-request-lines"); err == nil ||
 		!strings.Contains(err.Error(), "no merge base found") {
 		t.Fatalf("Run(main, lines) orphan = %v, want no merge base found", err)
 	}
@@ -94,9 +110,7 @@ exclude = ["**/*_test.go"]
 	// Omitted [pull_request] passes with --only pull-request-lines.
 	noLimitDir := initRepo(t, "[commands]\nbuild = \"echo nope\"\n")
 	noLimitFlow := New(git.Repo{Dir: noLimitDir}, nix.Shell{})
-	out, err = noLimitFlow.Run(
-		t.Context(), "main", "main", "pull-request-lines",
-	)
+	out, err = runPart(t, noLimitFlow, "main", "pull-request-lines")
 	if err != nil || out != "" {
 		t.Fatalf("Run without [pull_request] = %q, %v; want empty pass",
 			out, err)
@@ -120,12 +134,12 @@ func TestRunLinesBase(t *testing.T) {
 	runGit(t, dir, "commit", "-q", "-m", "upper layer")
 
 	// From main both layers count; from lower, only the upper one.
-	out, err := flow.Run(t.Context(), "main", "main", "pull-request-lines")
+	out, err := runPart(t, flow, "main", "pull-request-lines")
 	want := "product code too large: 9 added lines (limit 5)\n"
 	if err != nil || !strings.HasPrefix(out, want) {
 		t.Fatalf("Run from main = %q, %v; want prefix %q", out, err, want)
 	}
-	out, err = flow.Run(t.Context(), "main", "lower", "pull-request-lines")
+	out, err = runPart(t, flow, "lower", "pull-request-lines")
 	if err != nil || out != "" {
 		t.Fatalf("Run from lower = %q, %v; want empty pass", out, err)
 	}
@@ -134,7 +148,7 @@ func TestRunLinesBase(t *testing.T) {
 	// before any check.
 	for _, part := range append(Parts(), "") {
 		for _, name := range []string{"nosuch", ""} {
-			out, err = flow.Run(t.Context(), "main", name, part)
+			out, err = runPart(t, flow, name, part)
 			want := fmt.Sprintf("lines base %q not found", name)
 			if err == nil || err.Error() != want || out != "" {
 				t.Errorf("Run(main, %q, %q) = %q, %v; want error %q",
@@ -145,9 +159,7 @@ func TestRunLinesBase(t *testing.T) {
 
 	// git's own error comes through.
 	runGit(t, dir, "update-ref", "refs/remotes/origin/tree", "main^{tree}")
-	_, err = flow.Run(
-		t.Context(), "main", "origin/tree", "pull-request-lines",
-	)
+	_, err = runPart(t, flow, "origin/tree", "pull-request-lines")
 	if err == nil || !strings.HasPrefix(err.Error(), "git rev-parse: ") {
 		t.Errorf("Run from a branch that is a tree = %v", err)
 	}
@@ -170,8 +182,9 @@ func TestRunLinesCountFromTheBaseCommitItFound(t *testing.T) {
 		"	exec '"+realGit+"' update-ref refs/heads/main topic ;;\n"+
 		"esac\n")
 
-	out, err := New(git.Repo{Dir: dir}, nix.Shell{}).
-		Run(t.Context(), "main", "main", "pull-request-lines")
+	out, err := runPart(
+		t, New(git.Repo{Dir: dir}, nix.Shell{}), "main", "pull-request-lines",
+	)
 	want := "product code too large: 6 added lines (limit 5)\n"
 	if err != nil || !strings.HasPrefix(out, want) {
 		t.Fatalf("Run = %q, %v; want prefix %q", out, err, want)
@@ -268,20 +281,20 @@ exclude = ["**/*_test.go"]
 		"pull-request-lines": lines,
 		"folder-files":       folders,
 	} {
-		out, err := flow.Run(t.Context(), "main", "main", part)
+		out, err := runPart(t, flow, "main", part)
 		if err != nil || out != want {
 			t.Errorf("Run(%s) =\n%q, %v\nwant:\n%q", part, out, err, want)
 		}
 	}
 	// A command part runs neither limit.
-	if out, err := flow.Run(t.Context(), "main", "main", "lint"); err != nil ||
+	if out, err := runPart(t, flow, "main", "lint"); err != nil ||
 		out != "" {
 		t.Errorf("Run(lint) = %q, %v; want empty pass", out, err)
 	}
 	// The count of files needs no commit in common with the base branch.
 	runGit(t, dir, "checkout", "-q", "--orphan", "lonely")
 	runGit(t, dir, "commit", "-q", "-m", "lonely")
-	out, err := flow.Run(t.Context(), "main", "main", "folder-files")
+	out, err := runPart(t, flow, "main", "folder-files")
 	if err != nil || out != folders {
 		t.Errorf("Run(folder-files) orphan = %q, %v; want %q",
 			out, err, folders)
@@ -302,7 +315,7 @@ func TestRunEveryCheckWithBothLimits(t *testing.T) {
 	runGit(t, dir, "commit", "-q", "-m", "topic")
 	flow := New(git.Repo{Dir: dir}, nix.Shell{})
 
-	out, err := flow.Run(t.Context(), "main", "main", "")
+	out, err := runPart(t, flow, "main", "")
 	want := "protected files changed:\n" +
 		"  AGENTS.md\n" +
 		"\n" +
@@ -324,7 +337,7 @@ func TestRunEveryCheckWithBothLimits(t *testing.T) {
 		"case $1 in hash-object) echo 'fatal: no tree' >&2; exit 128 ;; esac\n"+
 		"exec '"+realGit+"' \"$@\"\n")
 	for _, part := range []string{"", "folder-files"} {
-		out, err = flow.Run(t.Context(), "main", "main", part)
+		out, err = runPart(t, flow, "main", part)
 		if err == nil || err.Error() != "git hash-object: no tree" ||
 			out != "" {
 			t.Errorf("Run(%q) = %q, %v; want git's error", part, out, err)

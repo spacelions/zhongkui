@@ -70,16 +70,16 @@ func newVerify(flow verify.Flow) *cobra.Command {
 			if !cmd.Flags().Changed("lines-base") {
 				linesBase = base
 			}
-			report, err := flow.Run(
-				cmd.Context(), base, linesBase, string(only),
-			)
+			result, err := flow.Run(cmd.Context(), verify.Options{
+				Base: base, LinesBase: linesBase, Part: string(only),
+			})
 			if err != nil {
 				return err
 			}
-			if report == "" {
+			if !result.Failed {
 				return nil
 			}
-			_, err = io.WriteString(cmd.OutOrStdout(), report)
+			_, err = io.WriteString(cmd.OutOrStdout(), result.Report)
 			if err != nil {
 				// Exit code 1 still says that a check failed.
 				logger := newLogger(cmd.ErrOrStderr(), false)
