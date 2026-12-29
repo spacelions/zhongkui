@@ -143,7 +143,9 @@ func TestNothingFollowed(t *testing.T) {
 		!poll.Until.Equal(until) {
 		t.Error(*asked, poll, err, log.String())
 	}
-	// Just written, and nothing new: nothing is written.
+	// Just written, and nothing new: nothing is written, so a write that
+	// would fail is never tried.
+	m.keep = errors.New("written again")
 	if err := l.turn(ctx); err != nil {
 		t.Fatal(err)
 	}

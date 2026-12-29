@@ -657,7 +657,8 @@ func ranOnce(t *testing.T, command PollCommand, refused bool) error {
 
 // TestAskGitHubFollowed checks that GitHub is told since when zk has been
 // writing down each repository's changes, apart from the time from which
-// they count: a check run on a kept pull request counts from the former.
+// they count: a check run on a kept pull request counts from the former, and
+// a pull request opened between the two does not count.
 func TestAskGitHubFollowed(t *testing.T) {
 	home := t.TempDir()
 	apply(t, home, following)
@@ -678,6 +679,8 @@ func TestAskGitHubFollowed(t *testing.T) {
 		Checks: []testutil.GitHubCheck{
 			{Name: "ci", Conclusion: "SUCCESS", CompletedAt: ran},
 		},
+	}, testutil.GitHubPullRequest{
+		Number: 2, Title: "feat[SPA-0]: two", Head: "h2", Created: ran,
 	})
 	asking := gitHubAsking
 	asking.From = map[string]time.Time{"o/r": ran.Add(time.Hour)}
