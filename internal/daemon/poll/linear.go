@@ -6,7 +6,6 @@ package poll
 
 import (
 	"context"
-	"slices"
 	"time"
 
 	"github.com/spacelions/zhongkui/internal/linear"
@@ -71,10 +70,5 @@ func failed(why error) (got, error) {
 
 // projects returns the IDs of the projects in following, each once.
 func projects(following []store.Followed) []string {
-	ids := make([]string, 0, len(following))
-	for _, f := range following {
-		ids = append(ids, f.Project)
-	}
-	slices.Sort(ids)
-	return slices.Compact(ids)
+	return store.State{Following: following}.Projects()
 }

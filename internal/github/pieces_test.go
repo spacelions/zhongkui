@@ -163,6 +163,34 @@ func TestPullRequestsQuery(t *testing.T) {
 	}
 }
 
+// TestClosedPullRequest checks that a kept pull request that is no longer
+// open is left out of the open ones but read back on its own, with its state.
+func TestClosedPullRequest(t *testing.T) {
+	ctx := t.Context()
+	var merged response.GitHubPullRequest
+	if err := json.Unmarshal([]byte(stored), &merged); err != nil {
+		t.Fatal(err)
+	}
+	merged.ID, merged.Number, merged.State = "PR_merged", 8, "MERGED"
+	writes, err := storage.Keep([]response.GitHubPullRequest{merged}, nil,
+		time.Now(), nil, nil)
+	s := store.New(t.TempDir())
+	if err = errors.Join(err, s.Open(ctx)); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	if err = s.KeepPoll(ctx, store.GitHub, store.Poll{}, writes...); err != nil {
+		t.Fatal(err)
+	}
+	query := NewPullRequestsQuery(s)
+	open, err := query.Open(ctx, []string{"o/r"})
+	one, found, oneErr := query.One(ctx, "o/r", 8)
+	if err = errors.Join(err, oneErr); err != nil || len(open) != 0 ||
+		!found || one.State != PullRequestMerged {
+		t.Error(open, one.State, found, err)
+	}
+}
+
 // TestMainBranchOfAnyCase checks that a main branch kept under another case
 // of its repository's name still says how the required checks stand, through
 // every read.

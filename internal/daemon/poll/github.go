@@ -5,9 +5,7 @@
 package poll
 
 import (
-	"cmp"
 	"context"
-	"slices"
 	"strings"
 
 	"github.com/spacelions/zhongkui/internal/github"
@@ -62,12 +60,5 @@ func askGitHub(
 // repositories returns the repositories in following, each once, whatever
 // their case.
 func repositories(following []store.Followed) []string {
-	names := make([]string, 0, len(following))
-	for _, f := range following {
-		names = append(names, f.Repository)
-	}
-	slices.SortFunc(names, func(a, b string) int {
-		return cmp.Compare(strings.ToLower(a), strings.ToLower(b))
-	})
-	return slices.CompactFunc(names, strings.EqualFold)
+	return store.State{Following: following}.Repositories()
 }
