@@ -15,7 +15,7 @@ import (
 // testToken is the token that these tests put in GITHUB_TOKEN.
 const testToken = "token-for-tests"
 
-// fakeGitHub starts a fake GitHub that answers with status and body, and
+// fakeGitHub starts a fake GitHub that returns status and body, and
 // returns it and a client for it.
 func fakeGitHub(
 	t *testing.T, status int, body string,
@@ -28,12 +28,12 @@ func fakeGitHub(
 }
 
 // failed is the check run that these tests create.
-var failed = CheckRun{
+var failed = GitHubCheckRun{
 	Name:       "Protected files",
 	HeadSHA:    "0123456789abcdef0123456789abcdef01234567",
 	Status:     "completed",
 	Conclusion: "failure",
-	Output: Output{
+	Output: GitHubOutput{
 		Title:   "Protected files changed",
 		Summary: "These files changed:\n\n```\nAGENTS.md\n```",
 	},
@@ -81,9 +81,9 @@ Authorization: Bearer token-for-tests
 }
 
 // TestCreateCheckRunReusesConnection checks that a call reads GitHub's
-// whole answer, so the next call through the same client reuses the
+// whole response, so the next call through the same client reuses the
 // connection instead of opening another. Go's transport itself reads up to
-// 256 KiB of an answer left unread, in the background, so this answer is
+// 256 KiB of a response left unread, in the background, so this response is
 // longer: only the call's own reading lets the connection be reused.
 func TestCreateCheckRunReusesConnection(t *testing.T) {
 	t.Setenv("GITHUB_TOKEN", testToken)

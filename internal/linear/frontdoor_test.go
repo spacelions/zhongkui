@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/spacelions/zhongkui/internal/testutil"
 )
 
 // TestShapesLiveInTypes checks that every shape that crosses the front door
@@ -65,4 +67,17 @@ func pieceOf(file string) string {
 // pieces spells each file's stem as its type does.
 var pieces = map[string]string{
 	"poll": "Poll", "issues": "Issues", "user": "User", "projects": "Projects",
+}
+
+// TestNothingFromBehindTheDoor checks that nothing the front door exports
+// names a type from behind it, the packages under its internal/.
+func TestNothingFromBehindTheDoor(t *testing.T) {
+	leaks, err := testutil.BehindTheDoor(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, leak := range leaks {
+		t.Errorf("%s from behind the front door; "+
+			"translate it into a type of types.go", leak)
+	}
 }

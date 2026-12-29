@@ -1,6 +1,7 @@
-// Package pullrequest reads, in GitHub's words, how each check that main
+// This file reads, in GitHub's words, how each check that the main branch
 // requires stands on a pull request's latest commit: which runs and statuses
 // match it, which of them is the latest, and how that one ended.
+
 package pullrequest
 
 import (
@@ -8,7 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/spacelions/zhongkui/internal/github/internal/client"
+	"github.com/spacelions/zhongkui/internal/github/internal/mainbranch"
+	"github.com/spacelions/zhongkui/internal/github/internal/response"
 )
 
 // Outcome is how a required check stands, as GitHub reports it.
@@ -42,11 +44,13 @@ type Result struct {
 // Required returns how each check of required stands on p's latest commit,
 // in required's order. A check that names an app is met only by that app's
 // runs; one that names none, by any run or status of its name.
-func Required(p client.PullRequest, required []client.RequiredCheck) []Result {
+func Required(
+	p response.GitHubPullRequest, required []mainbranch.RequiredCheck,
+) []Result {
 	checks := headChecks(p)
 	results := make([]Result, 0, len(required))
 	for _, req := range required {
-		var matched []client.Check
+		var matched []response.GitHubCheck
 		for _, c := range checks {
 			if matches(req, c) {
 				matched = append(matched, c)
@@ -59,7 +63,7 @@ func Required(p client.PullRequest, required []client.RequiredCheck) []Result {
 
 // headChecks returns the runs and statuses of p's latest commit, none when
 // that commit is not known to be its head.
-func headChecks(p client.PullRequest) []client.Check {
+func headChecks(p response.GitHubPullRequest) []response.GitHubCheck {
 	nodes := p.Commits.Nodes
 	if len(nodes) == 0 {
 		return nil
@@ -73,10 +77,10 @@ func headChecks(p client.PullRequest) []client.Check {
 
 // isRun says whether c is a check run, which has a name, and not a commit
 // status, which has a context.
-func isRun(c client.Check) bool { return c.Name != "" }
+func isRun(c response.GitHubCheck) bool { return c.Name != "" }
 
 // matches says whether c counts for req.
-func matches(req client.RequiredCheck, c client.Check) bool {
+func matches(req mainbranch.RequiredCheck, c response.GitHubCheck) bool {
 	if isRun(c) {
 		return c.Name == req.Name &&
 			(req.AppID == 0 || c.CheckSuite.App.DatabaseID == req.AppID)
@@ -86,7 +90,7 @@ func matches(req client.RequiredCheck, c client.Check) bool {
 
 // result returns how the check name stands, from its matched runs and
 // statuses.
-func result(name string, matched []client.Check) Result {
+func result(name string, matched []response.GitHubCheck) Result {
 	switch {
 	case len(matched) == 0:
 		return Result{Name: name, Outcome: Missing}
@@ -117,7 +121,7 @@ func result(name string, matched []client.Check) Result {
 
 // allFinished says whether no run is queued or running and no status is
 // pending.
-func allFinished(checks []client.Check) bool {
+func allFinished(checks []response.GitHubCheck) bool {
 	for _, c := range checks {
 		if isRun(c) && !strings.EqualFold(c.Status, "COMPLETED") {
 			return false
@@ -133,7 +137,7 @@ func allFinished(checks []client.Check) bool {
 
 // latestOf returns the one of checks that finished after all the others,
 // and whether one did.
-func latestOf(checks []client.Check) (client.Check, bool) {
+func latestOf(checks []response.GitHubCheck) (response.GitHubCheck, bool) {
 	best := 0
 	for i := 1; i < len(checks); i++ {
 		if order, ok := compareFinished(checks[i], checks[best]); ok &&
@@ -147,7 +151,7 @@ func latestOf(checks []client.Check) (client.Check, bool) {
 		}
 		if order, ok := compareFinished(checks[best], checks[i]); !ok ||
 			order <= 0 {
-			return client.Check{}, false
+			return response.GitHubCheck{}, false
 		}
 	}
 	return checks[best], true
@@ -155,7 +159,7 @@ func latestOf(checks []client.Check) (client.Check, bool) {
 
 // compareFinished orders a and b by when they finished, then by the run's
 // ID, and says whether they can be ordered.
-func compareFinished(a, b client.Check) (int, bool) {
+func compareFinished(a, b response.GitHubCheck) (int, bool) {
 	ta, tb := finishedAt(a), finishedAt(b)
 	bothIDs := isRun(a) && isRun(b) &&
 		a.DatabaseID > 0 && b.DatabaseID > 0 && a.DatabaseID != b.DatabaseID
@@ -173,7 +177,7 @@ func compareFinished(a, b client.Check) (int, bool) {
 }
 
 // finishedAt is when c finished, or as near as GitHub says.
-func finishedAt(c client.Check) time.Time {
+func finishedAt(c response.GitHubCheck) time.Time {
 	switch {
 	case !isRun(c):
 		return c.CreatedAt
@@ -187,7 +191,7 @@ func finishedAt(c client.Check) time.Time {
 }
 
 // passed says whether c passed.
-func passed(c client.Check) bool {
+func passed(c response.GitHubCheck) bool {
 	if !isRun(c) {
 		return strings.EqualFold(c.State, "SUCCESS")
 	}
@@ -200,7 +204,7 @@ func passed(c client.Check) bool {
 }
 
 // failed says whether c ended in FAILURE.
-func failed(c client.Check) bool {
+func failed(c response.GitHubCheck) bool {
 	if !isRun(c) {
 		return strings.EqualFold(c.State, "FAILURE")
 	}
@@ -208,7 +212,7 @@ func failed(c client.Check) bool {
 }
 
 // outcomeText is how c ended, in GitHub's word.
-func outcomeText(c client.Check) string {
+func outcomeText(c response.GitHubCheck) string {
 	if !isRun(c) {
 		return strings.ToLower(c.State)
 	}

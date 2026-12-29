@@ -29,9 +29,11 @@ func (w CheckRunCommand) Run(
 	if result.Passed {
 		conclusion = "success"
 	}
-	return w.client.CreateCheckRun(ctx, repository, client.CheckRun{
+	return w.client.CreateCheckRun(ctx, repository, client.GitHubCheckRun{
 		Name: result.Name, HeadSHA: result.HeadSHA,
 		Status: "completed", Conclusion: conclusion,
-		Output: client.Output{Title: result.Title, Summary: result.Summary},
+		Output: client.GitHubOutput{
+			Title: result.Title, Summary: result.Summary,
+		},
 	})
 }

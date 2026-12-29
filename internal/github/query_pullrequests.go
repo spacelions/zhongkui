@@ -7,8 +7,9 @@ import (
 
 	"github.com/uptrace/bun"
 
-	"github.com/spacelions/zhongkui/internal/github/internal/client"
+	"github.com/spacelions/zhongkui/internal/github/internal/mainbranch"
 	"github.com/spacelions/zhongkui/internal/github/internal/pullrequest"
+	"github.com/spacelions/zhongkui/internal/github/internal/response"
 	"github.com/spacelions/zhongkui/internal/github/internal/storage"
 	"github.com/spacelions/zhongkui/internal/store"
 )
@@ -74,9 +75,9 @@ func (PullRequestsQuery) OneWithMainBranch(
 // m, and returns it as kept, by lower-case owner/name as m.
 func (m MainBranches) read(
 	ctx context.Context, db bun.IDB,
-) (map[string]client.RepositoryMain, error) {
+) (map[string]mainbranch.Summary, error) {
 	kept, err := storage.MainBranches(ctx, db)
-	lower := make(map[string]client.RepositoryMain, len(kept))
+	lower := make(map[string]mainbranch.Summary, len(kept))
 	for repository, branch := range kept {
 		lower[strings.ToLower(repository)] = branch
 		m[strings.ToLower(repository)] = translatedMainBranch(branch)
@@ -87,7 +88,7 @@ func (m MainBranches) read(
 // withChecks returns p in zk's words, with how each check that its main
 // branch, among mains, requires stands.
 func withChecks(
-	p client.PullRequest, mains map[string]client.RepositoryMain,
+	p response.GitHubPullRequest, mains map[string]mainbranch.Summary,
 ) PullRequest {
 	out := translated(p)
 	branch := mains[strings.ToLower(p.Repository.NameWithOwner)]
@@ -101,7 +102,7 @@ func withChecks(
 }
 
 // translatedMainBranch returns kept in zk's words.
-func translatedMainBranch(kept client.RepositoryMain) MainBranch {
+func translatedMainBranch(kept mainbranch.Summary) MainBranch {
 	return MainBranch{
 		SHA: kept.SHA, Settings: Settings(kept.SettingsStatus),
 		SettingsText: kept.SettingsText, Rules: Rules(kept.RulesStatus),
@@ -109,14 +110,14 @@ func translatedMainBranch(kept client.RepositoryMain) MainBranch {
 }
 
 // translated returns p in zk's words.
-func translated(p client.PullRequest) PullRequest {
+func translated(p response.GitHubPullRequest) PullRequest {
 	out := PullRequest{
 		Repository: p.Repository.NameWithOwner, Number: p.Number,
 		Title: p.Title, URL: p.URL, Body: p.Body, State: translatedState(p.State),
 		Draft: p.IsDraft, Author: p.Author.Login, Head: p.HeadRefOID,
 		Additions: p.Additions, Deletions: p.Deletions,
 		ChangedFiles: p.ChangedFiles, CreatedAt: p.CreatedAt,
-		UpdatedAt: p.UpdatedAt, CutShort: p.TruncatedLists(),
+		UpdatedAt: p.UpdatedAt, CutShort: pullrequest.TruncatedLists(p),
 	}
 	switch {
 	case p.IsCrossRepository == nil:
@@ -150,7 +151,7 @@ func translatedState(state string) PullRequestState {
 }
 
 // translatedComment returns c in zk's words.
-func translatedComment(c client.Comment) Comment {
+func translatedComment(c response.GitHubComment) Comment {
 	return Comment{
 		Author: c.Author.Login, Body: c.Body, Path: c.Path,
 		Line: c.Line, URL: c.URL, CreatedAt: c.CreatedAt,
@@ -158,7 +159,7 @@ func translatedComment(c client.Comment) Comment {
 }
 
 // translatedReview returns r in zk's words.
-func translatedReview(r client.Review) Review {
+func translatedReview(r response.GitHubReview) Review {
 	out := Review{
 		ID: r.ID, Author: r.Author.Login, State: r.State, Body: r.Body,
 		URL: r.URL, SubmittedAt: r.SubmittedAt, Ours: pullrequest.Ours(r),
@@ -173,7 +174,7 @@ func translatedReview(r client.Review) Review {
 }
 
 // translatedCommit returns c, with its checks, in zk's words.
-func translatedCommit(c client.Commit) Commit {
+func translatedCommit(c response.GitHubCommit) Commit {
 	out := Commit{
 		SHA: c.OID, URL: c.URL, Headline: c.MessageHeadline,
 		CommittedAt: c.CommittedDate, AuthorLogin: c.Author.User.Login,
@@ -190,7 +191,7 @@ func translatedCommit(c client.Commit) Commit {
 
 // translatedCheck returns c in zk's words: a check run when it has a name,
 // and a commit status otherwise.
-func translatedCheck(c client.Check) Check {
+func translatedCheck(c response.GitHubCheck) Check {
 	if c.Name == "" {
 		return Check{
 			Kind: CheckStatus, Name: c.Context, State: c.State,

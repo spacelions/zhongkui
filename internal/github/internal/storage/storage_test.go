@@ -11,7 +11,9 @@ import (
 
 	"github.com/uptrace/bun"
 
-	"github.com/spacelions/zhongkui/internal/github/internal/client"
+	"github.com/spacelions/zhongkui/internal/github/internal/changes"
+	"github.com/spacelions/zhongkui/internal/github/internal/mainbranch"
+	"github.com/spacelions/zhongkui/internal/github/internal/response"
 	"github.com/spacelions/zhongkui/internal/store"
 )
 
@@ -54,16 +56,16 @@ func TestKeepAndRead(t *testing.T) {
 		}
 		return nil
 	})
-	open := client.PullRequest{ID: "P1", Number: 1, State: "OPEN"}
+	open := response.GitHubPullRequest{ID: "P1", Number: 1, State: "OPEN"}
 	open.Repository.NameWithOwner = "o/r"
-	merged := client.PullRequest{ID: "P2", Number: 2, State: "MERGED"}
+	merged := response.GitHubPullRequest{ID: "P2", Number: 2, State: "MERGED"}
 	merged.Repository.NameWithOwner = "o/r"
 	writes, err := Keep(
-		[]client.PullRequest{open, merged},
-		[]client.Change{{Item: "P1", Kind: "comment", Text: "hello"}},
+		[]response.GitHubPullRequest{open, merged},
+		[]changes.Change{{Item: "P1", Kind: "comment", Text: "hello"}},
 		time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC),
 		map[string]string{"P1": "m1"},
-		map[string]client.RepositoryMain{"o/r": {SHA: "abc"}, "o/s": {}},
+		map[string]mainbranch.Summary{"o/r": {SHA: "abc"}, "o/s": {}},
 	)
 	if err == nil {
 		err = s.KeepPoll(ctx, store.GitHub, store.Poll{}, writes...)
@@ -94,7 +96,7 @@ func TestKeepAndRead(t *testing.T) {
 		if err != nil || found {
 			t.Errorf("One of a missing one: %v, %v", found, err)
 		}
-		these, err := These(ctx, db, []client.PullRequest{open, merged})
+		these, err := These(ctx, db, []response.GitHubPullRequest{open, merged})
 		if err != nil || len(these) != 2 {
 			t.Errorf("These: %+v, %v", these, err)
 		}
@@ -159,7 +161,7 @@ func TestBrokenRows(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	broken := client.PullRequest{Number: 1}
+	broken := response.GitHubPullRequest{Number: 1}
 	broken.Repository.NameWithOwner = "o/r"
 	read(t, s, func(ctx context.Context, db bun.IDB) error {
 		if _, err := Open(ctx, db, []string{"o/r"}); err == nil {
@@ -168,7 +170,8 @@ func TestBrokenRows(t *testing.T) {
 		if _, _, err := One(ctx, db, "o/r", 1); err == nil {
 			t.Error("One: no error")
 		}
-		if _, err := These(ctx, db, []client.PullRequest{broken}); err == nil {
+		_, err := These(ctx, db, []response.GitHubPullRequest{broken})
+		if err == nil {
 			t.Error("These: no error")
 		}
 		return nil
@@ -184,14 +187,16 @@ const odd = `'?0 ?'); drop table pull_requests; --`
 func TestOddValues(t *testing.T) {
 	ctx := t.Context()
 	s := opened(t)
-	var kept []client.PullRequest
+	var kept []response.GitHubPullRequest
 	for _, name := range []string{"o/r" + odd, "o/s"} {
-		p := client.PullRequest{ID: name, Number: 1, Title: odd + "\x00 after"}
+		p := response.GitHubPullRequest{
+			ID: name, Number: 1, Title: odd + "\x00 after",
+		}
 		p.Repository.NameWithOwner = name
 		kept = append(kept, p)
 	}
 	seen := map[string]string{odd + "\x00": odd + "\x00"}
-	branches := map[string]client.RepositoryMain{"o/r" + odd: {SHA: odd + "\x00"}}
+	branches := map[string]mainbranch.Summary{"o/r" + odd: {SHA: odd + "\x00"}}
 	writes, err := Keep(kept, nil, time.Now(), seen, branches)
 	if err == nil {
 		err = s.KeepPoll(ctx, store.GitHub, store.Poll{}, writes...)
@@ -213,7 +218,7 @@ func TestOddValues(t *testing.T) {
 		}
 		_, openNUL := Open(ctx, db, []string{"o/r" + odd + "\x00"})
 		_, _, oneNUL := One(ctx, db, "o/r"+odd+"\x00", 1)
-		_, theseNUL := These(ctx, db, []client.PullRequest{cut})
+		_, theseNUL := These(ctx, db, []response.GitHubPullRequest{cut})
 		if openNUL == nil || oneNUL == nil || theseNUL == nil {
 			t.Error("a NUL went through:", openNUL, oneNUL, theseNUL)
 		}
@@ -225,7 +230,9 @@ func TestOddValues(t *testing.T) {
 		}
 		return nil
 	})
-	writes, err = Keep([]client.PullRequest{cut}, nil, time.Now(), nil, nil)
+	writes, err = Keep(
+		[]response.GitHubPullRequest{cut}, nil, time.Now(), nil, nil,
+	)
 	if err != nil ||
 		s.KeepPoll(ctx, store.GitHub, store.Poll{}, writes...) == nil {
 		t.Error("a NUL was kept:", err)
@@ -233,4 +240,4 @@ func TestOddValues(t *testing.T) {
 }
 
 // sameSHA says whether a and b name one commit.
-func sameSHA(a, b client.RepositoryMain) bool { return a.SHA == b.SHA }
+func sameSHA(a, b mainbranch.Summary) bool { return a.SHA == b.SHA }

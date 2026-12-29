@@ -9,10 +9,13 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/spacelions/zhongkui/internal/github/internal/mainbranch"
+	"github.com/spacelions/zhongkui/internal/github/internal/repository"
 )
 
-// markVersion is bumped whenever new fields are added to PullRequest so the
-// first look after an upgrade refreshes every stored pull request.
+// markVersion is bumped whenever new fields are added to GitHubPullRequest so
+// the first poll after an upgrade refreshes every kept pull request.
 const markVersion = 2
 
 // marksQuery asks little about a repository's pull requests and main's pin,
@@ -82,11 +85,11 @@ type mark struct {
 			Commit countedCommit `json:"commit"`
 		} `json:"nodes"`
 	} `json:"commits"`
-	MergeCommit    *countedCommit  `json:"mergeCommit"`
-	SettingsStatus SettingsStatus  `json:"settingsStatus,omitempty"`
-	SettingsBlobID string          `json:"settingsBlobId,omitempty"`
-	RulesStatus    RulesStatus     `json:"rulesStatus,omitempty"`
-	RequiredChecks []RequiredCheck `json:"requiredChecks,omitempty"`
+	MergeCommit    *countedCommit             `json:"mergeCommit"`
+	SettingsStatus mainbranch.SettingsStatus  `json:"settingsStatus,omitempty"`
+	SettingsBlobID string                     `json:"settingsBlobId,omitempty"`
+	RulesStatus    mainbranch.RulesStatus     `json:"rulesStatus,omitempty"`
+	RequiredChecks []mainbranch.RequiredCheck `json:"requiredChecks,omitempty"`
 }
 
 // countedCommit is a commit, with how many checks are in each state.
@@ -120,13 +123,13 @@ func (c countedCommit) sort() {
 }
 
 // text returns the mark as a text that stays the same while the pull request
-// and main's settings and required checks stay the same.
-func (m *mark) text(main RepositoryMain) ([]byte, error) {
+// and the main branch's settings and required checks stay the same.
+func (m *mark) text(branch mainbranch.Summary) ([]byte, error) {
 	m.Version = markVersion
-	m.SettingsStatus = main.SettingsStatus
-	m.SettingsBlobID = main.SettingsBlobID
-	m.RulesStatus = main.RulesStatus
-	m.RequiredChecks = main.RequiredChecks
+	m.SettingsStatus = branch.SettingsStatus
+	m.SettingsBlobID = branch.SettingsBlobID
+	m.RulesStatus = branch.RulesStatus
+	m.RequiredChecks = branch.RequiredChecks
 	for _, n := range m.Commits.Nodes {
 		n.Commit.sort()
 	}
@@ -180,54 +183,54 @@ func (w *walk) on(
 		return nil
 	}
 	if info.EndCursor == "" || w.asked[info.EndCursor] {
-		return errors.New("the answer's next page has no new cursor")
+		return errors.New("the response's next page has no new cursor")
 	}
 	w.asked[info.EndCursor] = true
 	variables[w.variable] = info.EndCursor
 	return nil
 }
 
-// PullRequestMarks returns a mark of each open pull request of repository,
+// PullRequestMarks returns a mark of each open pull request of repo,
 // owner/name, and of each that changed since then, by its ID. With a zero since
 // the other ones are only the newest few. A mark is a text that stays the same
-// until the pull request or main's settings or required checks change. An
-// answer that is not whole is an error, never a shorter list: a flow would
-// take what is missing for closed.
+// until the pull request or its main branch's settings or required checks
+// change. A response that is not whole is an error, never a shorter list: a
+// flow would take what is missing for closed.
 func (c Client) PullRequestMarks(
-	ctx context.Context, repository string, since time.Time,
+	ctx context.Context, repo string, since time.Time,
 ) (map[string]string, error) {
-	marks, _, err := c.pullRequestMarks(ctx, repository, since)
+	marks, _, err := c.pullRequestMarks(ctx, repo, since)
 	return marks, err
 }
 
 // pullRequestMarks is the shared reader for PullRequestMarks and Query,
-// returning both the versioned marks and main's pin, settings and rules.
+// returning both the versioned marks and the summary of the main branch.
 func (c Client) pullRequestMarks(
-	ctx context.Context, repository string, since time.Time,
-) (map[string]string, RepositoryMain, error) {
-	if !repositoryPattern.MatchString(repository) {
-		return nil, RepositoryMain{}, fmt.Errorf("%q %w", repository,
+	ctx context.Context, repo string, since time.Time,
+) (map[string]string, mainbranch.Summary, error) {
+	if !repository.Valid(repo) {
+		return nil, mainbranch.Summary{}, fmt.Errorf("%q %w", repo,
 			ErrRepository)
 	}
-	doing := "asking GitHub for the pull requests of " + repository
-	owner, name, _ := strings.Cut(repository, "/")
+	doing := "asking GitHub for the pull requests of " + repo
+	owner, name, _ := strings.Cut(repo, "/")
 	variables := map[string]any{"owner": owner, "name": name}
 	marks := map[string]string{}
-	var repoMain RepositoryMain
+	var branch mainbranch.Summary
 	gotMain := false
 	open := walk{variable: "open", asked: map[string]bool{}}
 	recent := walk{variable: "recent", asked: map[string]bool{}}
 	for !open.done || !recent.done {
-		pages, err := c.markPages(ctx, repository, variables)
+		pages, err := c.markPages(ctx, repo, variables)
 		if err != nil {
-			return nil, RepositoryMain{}, err
+			return nil, mainbranch.Summary{}, err
 		}
 		if !gotMain {
-			repoMain, gotMain = pages.Main.parse(), true
+			branch, gotMain = pages.Main.parse(), true
 		}
-		err = addMarks(marks, pages.Open.Nodes, repoMain)
+		err = addMarks(marks, pages.Open.Nodes, branch)
 		if err == nil {
-			err = addMarks(marks, pages.Recent.Nodes, repoMain)
+			err = addMarks(marks, pages.Recent.Nodes, branch)
 		}
 		if err == nil {
 			err = open.on(variables, pages.Open, false)
@@ -236,17 +239,17 @@ func (c Client) pullRequestMarks(
 			err = recent.on(variables, pages.Recent, pages.reaches(since))
 		}
 		if err != nil {
-			return nil, RepositoryMain{}, fmt.Errorf("%s: %w", doing, err)
+			return nil, mainbranch.Summary{}, fmt.Errorf("%s: %w", doing, err)
 		}
 	}
-	return marks, repoMain, nil
+	return marks, branch, nil
 }
 
-// markPages asks for a page of each list of repository.
+// markPages asks for a page of each list of repo.
 func (c Client) markPages(
-	ctx context.Context, repository string, variables map[string]any,
+	ctx context.Context, repo string, variables map[string]any,
 ) (markPages, error) {
-	doing := "asking GitHub for the pull requests of " + repository
+	doing := "asking GitHub for the pull requests of " + repo
 	var data struct {
 		Repository *markPages `json:"repository"`
 	}
@@ -255,30 +258,30 @@ func (c Client) markPages(
 	}
 	if data.Repository == nil {
 		return markPages{}, errors.New("GitHub has no repository " +
-			repository + " that this login can read")
+			repo + " that this login can read")
 	}
 	pages := *data.Repository
 	if pages.Open == nil || pages.Open.Nodes == nil ||
 		pages.Recent == nil || pages.Recent.Nodes == nil {
-		return markPages{}, errors.New(doing + ": the answer has no list")
+		return markPages{}, errors.New(doing + ": the response has no list")
 	}
 	return pages, nil
 }
 
 // addMarks adds the mark of each of nodes to marks.
 func addMarks(
-	marks map[string]string, nodes []*mark, main RepositoryMain,
+	marks map[string]string, nodes []*mark, branch mainbranch.Summary,
 ) error {
 	var failed error
 	for _, m := range nodes {
 		// A null is not a pull request that is gone.
 		if m == nil {
-			return errors.New("the answer's list has a null")
+			return errors.New("the response's list has a null")
 		}
 		if m.ID == "" {
-			return errors.New("the answer has a pull request without an ID")
+			return errors.New("the response has a pull request without an ID")
 		}
-		text, err := m.text(main)
+		text, err := m.text(branch)
 		marks[m.ID], failed = string(text), errors.Join(failed, err)
 	}
 	return failed

@@ -1,11 +1,11 @@
-package client
+package repository
 
 import (
 	"strings"
 	"testing"
 )
 
-func TestRepositoryOf(t *testing.T) {
+func TestOf(t *testing.T) {
 	for _, address := range []string{
 		"https://github.com/owner/na.me",
 		"https://github.com/owner/na.me.git",
@@ -20,9 +20,9 @@ func TestRepositoryOf(t *testing.T) {
 		"github.com:owner/na.me",
 		"git@github.com:/owner/na.me",
 	} {
-		got, err := RepositoryOf(address)
+		got, err := Of(address)
 		if err != nil || got != "owner/na.me" {
-			t.Errorf("RepositoryOf(%q) = %q, %v", address, got, err)
+			t.Errorf("Of(%q) = %q, %v", address, got, err)
 		}
 	}
 	for _, address := range []string{
@@ -34,9 +34,9 @@ func TestRepositoryOf(t *testing.T) {
 		"https://github.com/owner/name/more", "https://github.com/../name",
 		"https://github.com/owner/na me", "https://github.com/owner/name?a",
 	} {
-		got, err := RepositoryOf(address)
+		got, err := Of(address)
 		if err == nil || got != "" || strings.Contains(err.Error(), "secret") {
-			t.Errorf("RepositoryOf(%q) = %q, %v", address, got, err)
+			t.Errorf("Of(%q) = %q, %v", address, got, err)
 		}
 	}
 }

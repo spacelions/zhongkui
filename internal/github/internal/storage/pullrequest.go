@@ -10,7 +10,8 @@ import (
 
 	"github.com/uptrace/bun"
 
-	"github.com/spacelions/zhongkui/internal/github/internal/client"
+	"github.com/spacelions/zhongkui/internal/github/internal/pullrequest"
+	"github.com/spacelions/zhongkui/internal/github/internal/response"
 	"github.com/spacelions/zhongkui/internal/store"
 )
 
@@ -32,7 +33,7 @@ func selected(db bun.IDB) *bun.SelectQuery {
 // scanned runs query and decodes the pull requests that it finds.
 func scanned(
 	ctx context.Context, query *bun.SelectQuery,
-) ([]client.PullRequest, error) {
+) ([]response.GitHubPullRequest, error) {
 	var texts []string
 	err := query.Scan(ctx, &texts)
 	pullRequests, broken := decoded(texts)
@@ -43,7 +44,7 @@ func scanned(
 // with these names, whatever their case, followed or not.
 func Open(
 	ctx context.Context, db bun.IDB, repositories []string,
-) ([]client.PullRequest, error) {
+) ([]response.GitHubPullRequest, error) {
 	return scanned(ctx, selected(db).Where("closed = ''").
 		Where("repository in (?)", bun.List(repositories)))
 }
@@ -52,11 +53,11 @@ func Open(
 // open or not, and whether it is stored.
 func One(
 	ctx context.Context, db bun.IDB, repository string, number int,
-) (client.PullRequest, bool, error) {
+) (response.GitHubPullRequest, bool, error) {
 	found, err := scanned(ctx, selected(db).
 		Where("repository = ? and number = ?", repository, number))
 	if err != nil || len(found) == 0 {
-		return client.PullRequest{}, false, err
+		return response.GitHubPullRequest{}, false, err
 	}
 	return found[0], true, nil
 }
@@ -65,8 +66,8 @@ func One(
 // the repository, whatever its case, and the number of one of these. With
 // none it does not ask the database.
 func These(
-	ctx context.Context, db bun.IDB, these []client.PullRequest,
-) ([]client.PullRequest, error) {
+	ctx context.Context, db bun.IDB, these []response.GitHubPullRequest,
+) ([]response.GitHubPullRequest, error) {
 	numbers := map[string][]int{}
 	for _, p := range these {
 		name := p.Repository.NameWithOwner
@@ -85,9 +86,9 @@ func These(
 }
 
 // keptPullRequests are the writes that keep pull requests, each whole, as
-// GitHub answered. A row that would stay the same is left alone.
+// GitHub returned them. A row that would stay the same is left alone.
 func keptPullRequests(
-	pullRequests []client.PullRequest,
+	pullRequests []response.GitHubPullRequest,
 ) ([]store.Write, error) {
 	writes := make([]store.Write, 0, len(pullRequests))
 	var failed error
@@ -96,7 +97,7 @@ func keptPullRequests(
 		failed = errors.Join(failed, err)
 		row := pullRequestRow{
 			Repository: p.Repository.NameWithOwner, Number: p.Number,
-			Closed: p.Closed(), PullRequest: string(text),
+			Closed: pullrequest.Closed(p), PullRequest: string(text),
 		}
 		writes = append(writes, store.Does(store.Queries().NewInsert().
 			Model(&row).On("CONFLICT (repository, number) DO UPDATE").
@@ -107,10 +108,10 @@ func keptPullRequests(
 }
 
 // decoded decodes stored pull requests.
-func decoded(texts []string) ([]client.PullRequest, error) {
-	pullRequests := make([]client.PullRequest, 0, len(texts))
+func decoded(texts []string) ([]response.GitHubPullRequest, error) {
+	pullRequests := make([]response.GitHubPullRequest, 0, len(texts))
 	for _, text := range texts {
-		var p client.PullRequest
+		var p response.GitHubPullRequest
 		if err := json.Unmarshal([]byte(text), &p); err != nil {
 			return nil, fmt.Errorf("a stored JSON text: %w", err)
 		}

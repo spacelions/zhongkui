@@ -85,7 +85,7 @@ func holdsToken(variable string) bool {
 // holds for host, a host name that a request goes to. gh takes the host from
 // GH_HOST. Without it, gh picks its only login, whichever server that is,
 // and one server's token would go to another. Blanks around the variable's
-// value are dropped: HTTP drops those at the end, so an answer that repeats
+// value are dropped: HTTP drops those at the end, so a response that repeats
 // the token without them would not be masked. The error for no token names
 // GITHUB_TOKEN. For the service's client no variable is read, and gh is run
 // without those that hold a token.

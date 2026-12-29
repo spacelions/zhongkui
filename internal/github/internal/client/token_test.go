@@ -310,7 +310,7 @@ func TestTokenPipeHeldOpen(t *testing.T) {
 	}
 }
 
-// refusedBody is GitHub's answer to a token that it refuses.
+// refusedBody is GitHub's response to a token that it refuses.
 const refusedBody = `{"message": "Bad credentials"}`
 
 // refused is the error for a call that GitHub refuses so.

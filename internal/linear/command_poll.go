@@ -44,7 +44,7 @@ func (c PollCommand) Run(
 		return nil, failure, nil
 	}
 	var broken error
-	answer, failure := c.client.Query(ctx, key, client.Poll{
+	result, failure := c.client.Query(ctx, key, client.Poll{
 		Projects: poll.Projects, From: poll.From,
 		ChangedSince: poll.ChangedSince, Open: open,
 		Stored: func(ids []string) ([]client.Issue, error) {
@@ -63,6 +63,6 @@ func (c PollCommand) Run(
 	if failure != nil {
 		return nil, failure, nil
 	}
-	writes, err = storage.Keep(answer.Issues, answer.Changes, poll.Asked)
+	writes, err = storage.Keep(result.Issues, result.Changes, poll.Asked)
 	return writes, nil, err
 }

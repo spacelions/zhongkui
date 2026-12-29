@@ -14,7 +14,8 @@ import (
 
 	"github.com/uptrace/bun"
 
-	"github.com/spacelions/zhongkui/internal/github/internal/client"
+	"github.com/spacelions/zhongkui/internal/github/internal/mainbranch"
+	"github.com/spacelions/zhongkui/internal/github/internal/response"
 	"github.com/spacelions/zhongkui/internal/github/internal/storage"
 	"github.com/spacelions/zhongkui/internal/store"
 	"github.com/spacelions/zhongkui/internal/testutil"
@@ -32,8 +33,8 @@ func TestReviewChecksFirst(t *testing.T) {
 }
 
 // TestReviewCommand checks that a review is posted with gh's token, not the
-// one of the environment, carries its commit and body, and returns what
-// GitHub answers.
+// one of the environment, carries its commit and body, and returns the
+// review that GitHub created.
 func TestReviewCommand(t *testing.T) {
 	t.Setenv("GITHUB_TOKEN", "token-from-env")
 	t.Setenv("WORK", t.TempDir())
@@ -67,7 +68,7 @@ func TestReviewCommand(t *testing.T) {
 	}
 }
 
-// stored is a pull request as GitHub answers it, with every field that zk
+// stored is a pull request as GitHub returns it, with every field that zk
 // reads set.
 const stored = `{
   "id": "P1", "number": 7, "title": "Title", "url": "https://p/7",
@@ -110,15 +111,15 @@ const stored = `{
 // are read back in zk's words with nothing lost.
 func TestPullRequestsQuery(t *testing.T) {
 	ctx := t.Context()
-	var kept client.PullRequest
+	var kept response.GitHubPullRequest
 	if err := json.Unmarshal([]byte(stored), &kept); err != nil {
 		t.Fatal(err)
 	}
-	writes, err := storage.Keep([]client.PullRequest{kept}, nil, time.Now(),
-		nil, map[string]client.RepositoryMain{"o/r": {
+	writes, err := storage.Keep([]response.GitHubPullRequest{kept}, nil,
+		time.Now(), nil, map[string]mainbranch.Summary{"o/r": {
 			SHA: "main", SettingsStatus: "present", SettingsText: "text",
 			RulesStatus:    "known",
-			RequiredChecks: []client.RequiredCheck{{Name: "Tests", AppID: 15}},
+			RequiredChecks: []mainbranch.RequiredCheck{{Name: "Tests", AppID: 15}},
 		}})
 	s, openErr := store.Open(ctx, t.TempDir())
 	if err = errors.Join(err, openErr); err != nil {
@@ -165,14 +166,14 @@ func TestPullRequestsQuery(t *testing.T) {
 // every read.
 func TestMainBranchOfAnyCase(t *testing.T) {
 	ctx := t.Context()
-	var kept client.PullRequest
+	var kept response.GitHubPullRequest
 	if err := json.Unmarshal([]byte(stored), &kept); err != nil {
 		t.Fatal(err)
 	}
-	writes, err := storage.Keep([]client.PullRequest{kept}, nil, time.Now(),
-		nil, map[string]client.RepositoryMain{"O/R": {
+	writes, err := storage.Keep([]response.GitHubPullRequest{kept}, nil,
+		time.Now(), nil, map[string]mainbranch.Summary{"O/R": {
 			SHA: "main", RulesStatus: "known",
-			RequiredChecks: []client.RequiredCheck{{Name: "Tests", AppID: 15}},
+			RequiredChecks: []mainbranch.RequiredCheck{{Name: "Tests", AppID: 15}},
 		}})
 	s, openErr := store.Open(ctx, t.TempDir())
 	if err = errors.Join(err, openErr); err != nil {
@@ -201,12 +202,12 @@ func TestMainBranchOfAnyCase(t *testing.T) {
 // fails the reads of the pull requests.
 func TestBrokenMainBranches(t *testing.T) {
 	ctx := t.Context()
-	var kept client.PullRequest
+	var kept response.GitHubPullRequest
 	if err := json.Unmarshal([]byte(stored), &kept); err != nil {
 		t.Fatal(err)
 	}
-	writes, err := storage.Keep([]client.PullRequest{kept}, nil, time.Now(),
-		nil, nil)
+	writes, err := storage.Keep([]response.GitHubPullRequest{kept}, nil,
+		time.Now(), nil, nil)
 	s, openErr := store.Open(ctx, t.TempDir())
 	if err = errors.Join(err, openErr); err != nil {
 		t.Fatal(err)
@@ -293,9 +294,9 @@ func wantPullRequest() PullRequest {
 // their fields are zero by meaning: a check that passed has no Text.
 var checkedWhole = map[string]bool{"PullRequest.RequiredChecks": true}
 
-// filled fails for each field of vs that is zero in all of them, looking
-// into every element of each list, so that a field that zk's words gain is
-// read too.
+// filled fails for each field of vs that is zero in all of them, reading
+// every element of each list, so that a field that zk's words gain is read
+// too.
 func filled(t *testing.T, path string, vs ...reflect.Value) {
 	t.Helper()
 	if checkedWhole[path] {

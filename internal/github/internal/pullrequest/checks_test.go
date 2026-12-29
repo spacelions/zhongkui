@@ -6,7 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/spacelions/zhongkui/internal/github/internal/client"
+	"github.com/spacelions/zhongkui/internal/github/internal/mainbranch"
+	"github.com/spacelions/zhongkui/internal/github/internal/response"
 )
 
 // attempt is one run (with a name) or status (with a context) on the head.
@@ -19,8 +20,8 @@ type attempt struct {
 }
 
 // headWith returns a pull request whose latest commit, its head, carries
-// these attempts, as GitHub answers it.
-func headWith(t *testing.T, attempts ...attempt) client.PullRequest {
+// these attempts, as GitHub returns it.
+func headWith(t *testing.T, attempts ...attempt) response.GitHubPullRequest {
 	t.Helper()
 	nodes := make([]map[string]any, 0, len(attempts))
 	for _, a := range attempts {
@@ -50,7 +51,7 @@ func headWith(t *testing.T, attempts ...attempt) client.PullRequest {
 			},
 		}}},
 	})
-	var p client.PullRequest
+	var p response.GitHubPullRequest
 	if err == nil {
 		err = json.Unmarshal(text, &p)
 	}
@@ -62,10 +63,10 @@ func headWith(t *testing.T, attempts ...attempt) client.PullRequest {
 
 // outcomeOf returns how the one required check req stands on p.
 func outcomeOf(
-	t *testing.T, p client.PullRequest, req client.RequiredCheck,
+	t *testing.T, p response.GitHubPullRequest, req mainbranch.RequiredCheck,
 ) Result {
 	t.Helper()
-	results := Required(p, []client.RequiredCheck{req})
+	results := Required(p, []mainbranch.RequiredCheck{req})
 	if len(results) != 1 || results[0].Name != req.Name {
 		t.Fatalf("results = %+v", results)
 	}
@@ -74,7 +75,7 @@ func outcomeOf(
 
 func TestRequiredInOrder(t *testing.T) {
 	t1 := time.Date(2026, 12, 27, 10, 0, 0, 0, time.UTC)
-	required := []client.RequiredCheck{
+	required := []mainbranch.RequiredCheck{
 		{Name: "Lint", AppID: 15368},
 		{Name: "Security", AppID: 15368},
 		{Name: "Tests", AppID: 15368},
@@ -123,7 +124,7 @@ func TestRequiredInOrder(t *testing.T) {
 
 func TestRequiredMatchesTheApp(t *testing.T) {
 	t1 := time.Date(2026, 12, 27, 10, 0, 0, 0, time.UTC)
-	lint := client.RequiredCheck{Name: "Lint", AppID: 15368}
+	lint := mainbranch.RequiredCheck{Name: "Lint", AppID: 15368}
 	for name, a := range map[string]attempt{
 		"a status for an app's check": {
 			name: "Lint", state: "SUCCESS",
@@ -138,7 +139,7 @@ func TestRequiredMatchesTheApp(t *testing.T) {
 			t.Errorf("%s: %+v", name, got)
 		}
 	}
-	protected := client.RequiredCheck{Name: "Protected files", AppID: 6324361}
+	protected := mainbranch.RequiredCheck{Name: "Protected files", AppID: 6324361}
 	running := headWith(t, attempt{
 		run: true, name: "Protected files",
 		app: 6324361, status: "IN_PROGRESS", started: t1,
@@ -160,7 +161,7 @@ func TestRequiredMatchesTheApp(t *testing.T) {
 		state: "FAILURE", created: t1,
 	})
 	if got := outcomeOf(t, statusFailed,
-		client.RequiredCheck{Name: "Protected files"}); got.Outcome != Failed {
+		mainbranch.RequiredCheck{Name: "Protected files"}); got.Outcome != Failed {
 		t.Errorf("a failed status: %+v", got)
 	}
 }
@@ -168,8 +169,8 @@ func TestRequiredMatchesTheApp(t *testing.T) {
 func TestRequiredReruns(t *testing.T) {
 	t1 := time.Date(2026, 12, 27, 10, 0, 0, 0, time.UTC)
 	t2 := t1.Add(time.Minute)
-	lint := client.RequiredCheck{Name: "Lint", AppID: 15368}
-	build := client.RequiredCheck{Name: "ci/build"}
+	lint := mainbranch.RequiredCheck{Name: "Lint", AppID: 15368}
+	build := mainbranch.RequiredCheck{Name: "ci/build"}
 	run := func(conclusion string, finished time.Time, id int64) attempt {
 		return attempt{
 			run: true, name: "Lint", app: 15368, id: id,
@@ -181,7 +182,7 @@ func TestRequiredReruns(t *testing.T) {
 	}
 	for _, c := range []struct {
 		name     string
-		req      client.RequiredCheck
+		req      mainbranch.RequiredCheck
 		attempts []attempt
 		want     Result
 	}{
@@ -275,7 +276,7 @@ func TestRequiredReruns(t *testing.T) {
 // TestRequiredOnlyOnTheHead checks that runs of another commit, or none at
 // all, leave every required check missing.
 func TestRequiredOnlyOnTheHead(t *testing.T) {
-	lint := client.RequiredCheck{Name: "Lint"}
+	lint := mainbranch.RequiredCheck{Name: "Lint"}
 	stale := headWith(t, attempt{
 		run: true, name: "Lint",
 		status: "COMPLETED", conclusion: "SUCCESS",
@@ -288,7 +289,7 @@ func TestRequiredOnlyOnTheHead(t *testing.T) {
 		status: "COMPLETED", conclusion: "SUCCESS",
 	})
 	noSHA.Commits.Nodes[0].Commit.OID = ""
-	for name, p := range map[string]client.PullRequest{
+	for name, p := range map[string]response.GitHubPullRequest{
 		"another commit": stale, "no checks": noRollup,
 		"a commit without its SHA": noSHA,
 		"no commit":                {HeadRefOID: "h"},
@@ -320,14 +321,14 @@ func TestRequiredOnTheLatestCommit(t *testing.T) {
 		text, err := json.Marshal(map[string]any{
 			"headRefOid": "h", "commits": map[string]any{"nodes": nodes},
 		})
-		var p client.PullRequest
+		var p response.GitHubPullRequest
 		if err == nil {
 			err = json.Unmarshal(text, &p)
 		}
 		if err != nil {
 			t.Fatal(err)
 		}
-		got := outcomeOf(t, p, client.RequiredCheck{Name: "Lint"})
+		got := outcomeOf(t, p, mainbranch.RequiredCheck{Name: "Lint"})
 		if got.Outcome != want {
 			t.Errorf("want %s: %+v", want, got)
 		}
