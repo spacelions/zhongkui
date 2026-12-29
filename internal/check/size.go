@@ -41,3 +41,5 @@ func Size(limit int, files []report.SizeFile) report.SizeReport {
 		Files:      counted,
 	}
 }
+
+// Throwaway probe layer 1.
