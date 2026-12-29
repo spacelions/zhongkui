@@ -89,16 +89,28 @@ type Branch struct {
 // refs/remotes/<name>. A tag, a commit or any other ref never counts, even
 // when git would take name for it. It fails when neither branch exists.
 func (r Repo) BaseBranch(ctx context.Context, name string) (Branch, error) {
+	sha, found, err := r.branchCommit(ctx, name)
+	if err != nil {
+		return Branch{}, err
+	}
+	if !found {
+		return Branch{}, fmt.Errorf("base branch %s not found", name)
+	}
+	return Branch{Name: name, SHA: sha}, nil
+}
+
+// branchCommit returns the full SHA of the latest commit of the branch name,
+// the local one or else the remote-tracking one, and whether there is one.
+func (r Repo) branchCommit(
+	ctx context.Context, name string,
+) (string, bool, error) {
 	for _, ref := range []string{"refs/heads/" + name, "refs/remotes/" + name} {
 		sha, found, err := r.refCommit(ctx, ref)
-		if err != nil {
-			return Branch{}, err
-		}
-		if found {
-			return Branch{Name: name, SHA: sha}, nil
+		if err != nil || found {
+			return sha, found, err
 		}
 	}
-	return Branch{}, fmt.Errorf("base branch %s not found", name)
+	return "", false, nil
 }
 
 // BaseFile returns the content of the file at path on base's latest

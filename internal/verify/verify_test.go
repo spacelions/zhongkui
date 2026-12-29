@@ -1,6 +1,7 @@
 package verify
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -55,7 +56,7 @@ exclude = ["**/*_test.go"]
 	writeFile(t, dir, "a_test.go", strings.Repeat("x\n", 50))
 	runGit(t, dir, "add", ".")
 	runGit(t, dir, "commit", "-q", "-m", "small change")
-	out, err := flow.Run(t.Context(), "main", "size")
+	out, err := flow.Run(t.Context(), "main", "main", "size")
 	if err != nil || out != "" {
 		t.Fatalf("Run(main, size) small = %q, %v; want empty pass", out, err)
 	}
@@ -66,7 +67,7 @@ exclude = ["**/*_test.go"]
 	writeFile(t, dir, "b.go", "1\n2\n3\n4\n5\n6\n")
 	runGit(t, dir, "add", ".")
 	runGit(t, dir, "commit", "-q", "-m", "large change")
-	out, err = flow.Run(t.Context(), "main", "size")
+	out, err = flow.Run(t.Context(), "main", "main", "size")
 	want := "product code too large: 7 added lines (limit 5)\n" +
 		"  b.go: +6\n" +
 		"  AGENTS.md: +1\n" +
@@ -78,7 +79,7 @@ exclude = ["**/*_test.go"]
 	// Orphan branch returns git diff-tree error.
 	runGit(t, dir, "checkout", "-q", "--orphan", "lonely")
 	runGit(t, dir, "commit", "-q", "--allow-empty", "-m", "lonely")
-	if _, err := flow.Run(t.Context(), "main", "size"); err == nil ||
+	if _, err := flow.Run(t.Context(), "main", "main", "size"); err == nil ||
 		!strings.Contains(err.Error(), "no merge base found") {
 		t.Fatalf("Run(main, size) orphan = %v, want no merge base found", err)
 	}
@@ -86,10 +87,85 @@ exclude = ["**/*_test.go"]
 	// Omitted [size] passes with --only size.
 	noSizeDir := initRepo(t, "[commands]\nbuild = \"echo nope\"\n")
 	noSizeFlow := New(git.Repo{Dir: noSizeDir}, nix.Shell{})
-	out, err = noSizeFlow.Run(t.Context(), "main", "size")
+	out, err = noSizeFlow.Run(t.Context(), "main", "main", "size")
 	if err != nil || out != "" {
 		t.Fatalf("Run without [size] = %q, %v; want empty pass", out, err)
 	}
+}
+
+func TestRunSizeBase(t *testing.T) {
+	dir := initRepo(t, "[commands]\nbuild = \"echo never\"\n\n"+
+		"[size]\nmax_added_lines = 5\n")
+	// With no nix, a build that starts would fail with another error.
+	t.Setenv("PATH", filepath.Join(t.TempDir(), "empty")+
+		string(os.PathListSeparator)+dirOfProgram(t, "git"))
+	flow := New(git.Repo{Dir: dir}, nix.Shell{})
+	runGit(t, dir, "checkout", "-q", "-b", "lower")
+	writeFile(t, dir, "low.go", "1\n2\n3\n4\n5\n")
+	runGit(t, dir, "add", ".")
+	runGit(t, dir, "commit", "-q", "-m", "lower layer")
+	runGit(t, dir, "checkout", "-q", "-b", "upper")
+	writeFile(t, dir, "up.go", "1\n2\n3\n4\n")
+	runGit(t, dir, "add", ".")
+	runGit(t, dir, "commit", "-q", "-m", "upper layer")
+
+	// From main both layers count; from lower, only the upper one.
+	out, err := flow.Run(t.Context(), "main", "main", "size")
+	want := "product code too large: 9 added lines (limit 5)\n"
+	if err != nil || !strings.HasPrefix(out, want) {
+		t.Fatalf("Run from main = %q, %v; want prefix %q", out, err, want)
+	}
+	out, err = flow.Run(t.Context(), "main", "lower", "size")
+	if err != nil || out != "" {
+		t.Fatalf("Run from lower = %q, %v; want empty pass", out, err)
+	}
+
+	// An unknown or empty size base stops the run, whatever the part,
+	// before any check.
+	for _, part := range append(Parts(), "") {
+		for _, name := range []string{"nosuch", ""} {
+			out, err = flow.Run(t.Context(), "main", name, part)
+			want := fmt.Sprintf("size base %q not found", name)
+			if err == nil || err.Error() != want || out != "" {
+				t.Errorf("Run(main, %q, %q) = %q, %v; want error %q",
+					name, part, out, err, want)
+			}
+		}
+	}
+
+	// git's own error comes through.
+	runGit(t, dir, "update-ref", "refs/remotes/origin/tree", "main^{tree}")
+	_, err = flow.Run(t.Context(), "main", "origin/tree", "size")
+	if err == nil || !strings.HasPrefix(err.Error(), "git rev-parse: ") {
+		t.Errorf("Run from a branch that is a tree = %v", err)
+	}
+}
+
+// A size base that is the base branch is the very commit the settings came
+// from, however the branch moves during the run.
+func TestRunSizeCountsFromTheBaseCommitItFound(t *testing.T) {
+	dir := initRepo(t, "[size]\nmax_added_lines = 5\n")
+	runGit(t, dir, "checkout", "-q", "-b", "topic")
+	writeFile(t, dir, "a.go", "1\n2\n3\n4\n5\n6\n")
+	runGit(t, dir, "add", ".")
+	runGit(t, dir, "commit", "-q", "-m", "topic")
+	// A git that moves main to topic once it has read main's commit, so
+	// that looking main up again would find nothing added.
+	realGit := filepath.Join(dirOfProgram(t, "git"), "git")
+	testutil.FakeProgram(t, "git", "#!/bin/sh\n"+
+		"'"+realGit+"' \"$@\" || exit\n"+
+		"case \"$*\" in *'refs/heads/main^{commit}')\n"+
+		"	exec '"+realGit+"' update-ref refs/heads/main topic ;;\n"+
+		"esac\n")
+
+	out, err := New(git.Repo{Dir: dir}, nix.Shell{}).
+		Run(t.Context(), "main", "main", "size")
+	want := "product code too large: 6 added lines (limit 5)\n"
+	if err != nil || !strings.HasPrefix(out, want) {
+		t.Fatalf("Run = %q, %v; want prefix %q", out, err, want)
+	}
+	// main did move.
+	runGit(t, dir, "merge-base", "--is-ancestor", "topic", "main")
 }
 
 func initRepo(t *testing.T, settings string) string {

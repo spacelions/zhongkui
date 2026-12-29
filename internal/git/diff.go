@@ -1,7 +1,8 @@
 // Per-file diff line statistics from git diff-tree: counts added and deleted
-// lines since the merge-base with rename detection and base-commit attributes,
-// excluding repository-top glob pathspecs and parsing NUL-delimited numstat
-// records strictly.
+// lines since the merge-base with rename detection and the attributes of a
+// commit the caller names, excluding repository-top glob pathspecs and parsing
+// NUL-delimited numstat records strictly. Also finds the commit that a name
+// given to count from stands for.
 
 package git
 
@@ -26,17 +27,36 @@ type FileDiffStat struct {
 	Binary bool
 }
 
+// BranchOrCommit returns the full SHA of the commit that name stands for, and
+// whether there is one: the latest commit of the branch of that name, found as
+// BaseBranch finds it, or else the commit that git takes name for. So a tag
+// never takes a branch's place. An empty name stands for none, and git is not
+// asked.
+func (r Repo) BranchOrCommit(
+	ctx context.Context, name string,
+) (string, bool, error) {
+	if name == "" {
+		return "", false, nil
+	}
+	sha, found, err := r.branchCommit(ctx, name)
+	if err != nil || found {
+		return sha, found, err
+	}
+	return r.Commit(ctx, name)
+}
+
 // DiffStats returns per-file line counts for commits reachable from head since
 // it forked from base. Renames are detected so moved files count only edited
-// lines, and git attributes come from base so the current branch cannot hide
-// files as binary with .gitattributes. Each pattern in exclude is applied as a
+// lines, and git attributes come from the commit attrs, which need not be
+// base, so that neither head nor base can hide files as binary with
+// .gitattributes unless attrs does. Each pattern in exclude is applied as a
 // case-sensitive repository-top glob exclusion.
 func (r Repo) DiffStats(
-	ctx context.Context, base, head string, exclude []string,
+	ctx context.Context, attrs, base, head string, exclude []string,
 ) ([]FileDiffStat, error) {
 	args := make([]string, 0, 14+len(exclude))
 	args = append(args,
-		"--attr-source="+base+"^{commit}",
+		"--attr-source="+attrs+"^{commit}",
 		"diff-tree", "-r", "-z", "--numstat", "-M",
 		"--no-ext-diff", "--no-textconv", "--merge-base",
 		"--end-of-options", base+"^{commit}", head+"^{commit}",
