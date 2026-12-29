@@ -850,16 +850,10 @@ linters:
           deny:
             - pkg: "github.com/spacelions/zhongkui/internal/keychain"
               desc: the Linear part's pieces fetch the key, handed a function by cmd/zk
-        daemon-poll-stays-sync-only:
-          list-mode: lax
-          files: ["${base-path}/internal/daemon/poll/**"]
-          deny:
-            - pkg: "github.com/spacelions/zhongkui/internal/runner"
-              desc: daemon/poll only syncs outside services into store
 
         # Polling: internal/polling, below the runner and above the store,
-        # judging and the outside world. It carries over every ban that
-        # guards daemon/poll. httpapi-only-in-clients and
+        # judging and the outside world. It imports no flow, cli, runner,
+        # keychain or other work. httpapi-only-in-clients and
         # processes-and-http-stay-outside keep HTTP and processes out of it.
         polling-alone:
           list-mode: lax
@@ -1119,8 +1113,8 @@ linters:
         #   internal/verdict. Flows never import each other: code that two
         #   commands both need moves down a layer. verify, verdict and auth
         #   never import runner, ai or sandbox; dashboard uses only the
-        #   generic runner root; daemon stays a thin service shell whose poll
-        #   subpackage only syncs outside services into store.
+        #   generic runner root; daemon stays a thin service shell that runs
+        #   polling's PollCommands and the review runner.
         # - Runner: internal/runner, AI step execution shared by flows (daemon,
         #   dashboard) and the gate command in cli. It sits below flows and
         #   above polling, the store, judging and the outside world, and never
