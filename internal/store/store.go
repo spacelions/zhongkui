@@ -38,11 +38,21 @@ import (
 	_ "modernc.org/sqlite" // the driver of the database
 )
 
-// Store is zk's database, one file in the user's Library. Use Open; the zero
-// value can do nothing.
-type Store struct {
+// Store is zk's database, one file in the user's Library. Use New, then Open;
+// the zero value can do nothing. Its copies share one connection.
+type Store struct{ *connection }
+
+// connection is the database that a store and its copies share.
+type connection struct {
 	db   *bun.DB
+	home string
 	path string
+	open bool
+}
+
+// New returns the store of the database below home, without opening it.
+func New(home string) Store {
+	return Store{&connection{home: home}}
 }
 
 // queries builds the statements of a write, which the write's transaction
@@ -96,21 +106,25 @@ func create(dir string) error {
 	return file.Close()
 }
 
-// Open opens the database below home, an absolute path, makes it when it is
-// missing, and runs the migrations that it has not run. Only the user can
-// enter the folder that Open makes, or read the file, whatever the folder's
-// mode is. A second zk waits for the first one's write, up to 5 seconds, and
-// for its migrations, as long as they take, instead of failing.
-func Open(ctx context.Context, home string) (Store, error) {
-	if !filepath.IsAbs(home) {
-		return Store{}, errors.New("HOME is not set to an absolute path: zk " +
+// Open opens the database below the store's home, an absolute path, makes it
+// when it is missing, and runs the migrations that it has not run. Only the
+// user can enter the folder that Open makes, or read the file, whatever the
+// folder's mode is. A second zk waits for the first one's write, up to 5
+// seconds, and for its migrations, as long as they take, instead of failing.
+// Open fails while the store is open; after Close it opens it again.
+func (s Store) Open(ctx context.Context) error {
+	if s.open {
+		return errors.New("zk's database is open already")
+	}
+	if !filepath.IsAbs(s.home) {
+		return errors.New("HOME is not set to an absolute path: zk " +
 			"keeps its database in the user's Library")
 	}
-	dir := folder(home)
+	dir := folder(s.home)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return Store{}, err
+		return err
 	}
-	s := Store{path: filepath.Join(dir, "zk.db")}
+	s.path = filepath.Join(dir, "zk.db")
 	// A database that was there already gets its mode before SQLite opens it,
 	// so that no file that SQLite makes beside it gets a wider one.
 	err := create(dir)
@@ -118,7 +132,7 @@ func Open(ctx context.Context, home string) (Store, error) {
 		err = os.Chmod(s.path, 0o600)
 	}
 	if err != nil {
-		return Store{}, s.failed(err)
+		return s.failed(err)
 	}
 	address := url.URL{
 		Scheme: "file", Path: s.path,
@@ -135,9 +149,10 @@ func Open(ctx context.Context, home string) (Store, error) {
 		}
 	}
 	if err != nil {
-		return Store{}, s.failed(err)
+		return s.failed(err)
 	}
-	return s, nil
+	s.open = true
+	return nil
 }
 
 // folder returns zk's own folder below home.
@@ -147,6 +162,7 @@ func folder(home string) string {
 
 // Close closes the database.
 func (s Store) Close() error {
+	s.open = false
 	return s.db.Close()
 }
 

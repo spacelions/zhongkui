@@ -13,10 +13,16 @@ import (
 	"github.com/uptrace/bun"
 )
 
-// opened returns the store in home.
+// openAt returns the store in home, after opening it.
+func openAt(ctx context.Context, home string) (Store, error) {
+	s := New(home)
+	return s, s.Open(ctx)
+}
+
+// opened returns the store in home, open.
 func opened(t *testing.T, home string) Store {
 	t.Helper()
-	s, err := Open(t.Context(), home)
+	s, err := openAt(t.Context(), home)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,15 +41,36 @@ type answer struct {
 	Comments [2]string `json:"comments"`
 }
 
-// readView returns the state and the open issues that ReadList gives.
-func readView(ctx context.Context, s Store) (View[answer], error) {
-	view, _, err := ReadList[answer, answer](ctx, s, openIssues[answer],
-		openPulls[answer])
-	return view, err
+// readOpenIssues returns the open issues of projects.
+func readOpenIssues(
+	ctx context.Context, s Store, projects []string,
+) ([]answer, error) {
+	var issues []answer
+	err := s.Read(ctx, func(ctx context.Context, db bun.IDB) error {
+		var err error
+		issues, err = openIssues[answer](ctx, db, projects)
+		return err
+	})
+	return issues, err
 }
 
-// TestAnswerComesBack checks that the list read gives back a kept answer
-// whole.
+// view is the state, and the open issues of the followed projects.
+type view struct {
+	State
+	Issues []answer
+}
+
+// readView reads the state, then the open issues of the followed projects.
+func readView(ctx context.Context, s Store) (view, error) {
+	state, err := ReadState(ctx, s)
+	if err != nil {
+		return view{}, err
+	}
+	issues, err := readOpenIssues(ctx, s, state.Projects())
+	return view{State: state, Issues: issues}, err
+}
+
+// TestAnswerComesBack checks that a read gives back what was kept, whole.
 func TestAnswerComesBack(t *testing.T) {
 	ctx := t.Context()
 	s := opened(t, t.TempDir())
@@ -60,69 +87,28 @@ func TestAnswerComesBack(t *testing.T) {
 	}
 	view, err := readView(ctx, s)
 	if err != nil || !slices.Equal(view.Issues, []answer{want}) {
-		t.Error("ReadList:", view.Issues, err)
+		t.Error("read:", view.Issues, err)
 	}
 }
 
-// TestIssuesOfFollowedProjects checks that each read hands the issue read the
-// followed projects, each once, and reads no issue when none is followed.
-func TestIssuesOfFollowedProjects(t *testing.T) {
-	ctx := t.Context()
-	s := opened(t, t.TempDir())
-	var handed [][]string
-	issues := func(
-		_ context.Context, _ bun.IDB, projects []string,
-	) ([]answer, error) {
-		handed = append(handed, projects)
-		return nil, nil
+// TestFollowedOnce checks that the state names each followed project once,
+// and each followed repository once whatever its case, both sorted.
+func TestFollowedOnce(t *testing.T) {
+	var none State
+	if len(none.Projects()) != 0 || len(none.Repositories()) != 0 {
+		t.Error("nothing followed:", none.Projects(), none.Repositories())
 	}
-	named := func(
-		_ context.Context, _ bun.IDB, projects []string, _ string,
-	) ([]answer, error) {
-		handed = append(handed, projects)
-		return nil, nil
+	state := State{Following: []Followed{
+		{Repository: "o/s", Project: "q"},
+		{Repository: "o/s", Project: "p"},
+		{Repository: "o/r", Project: "p"},
+		{Repository: "O/R", Project: "q"},
+	}}
+	if got := state.Projects(); !slices.Equal(got, []string{"p", "q"}) {
+		t.Error("Projects:", got)
 	}
-	read := func() {
-		t.Helper()
-		_, _, err := ReadList[answer, answer](ctx, s, issues, openPulls[answer])
-		_, snapErr := ReadSnapshot[answer, answer](ctx, s, issues,
-			openPulls[answer])
-		_, oneErr := ReadPullRequestSnapshot[answer, answer](ctx, s, "o/r", 1,
-			PullRequestReads[answer, answer]{
-				PullRequest: onePull[answer], Issues: named,
-				IdentifierOf: func(answer) string { return "SPA-1" },
-			})
-		if err = errors.Join(err, snapErr, oneErr); err != nil {
-			t.Fatal(err)
-		}
-	}
-	err := s.KeepPoll(ctx, GitHub, Poll{}, PullRequestWrite([]PullRequest{
-		{Repository: "o/r", Number: 1, Answer: answer{Title: "SPA-1"}},
-	}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	read()
-	if len(handed) != 0 {
-		t.Error("read issues with nothing followed:", handed)
-	}
-	err = errors.Join(
-		s.Follow(ctx, "o/r", []Followed{
-			{Repository: "o/r", Project: "q", Name: "two"},
-			{Repository: "o/r", Project: "p", Name: "one"},
-		}),
-		s.Follow(ctx, "o/s", []Followed{
-			{Repository: "o/s", Project: "p", Name: "one"},
-		}),
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	read()
-	want := []string{"p", "q"}
-	if len(handed) != 3 || !slices.Equal(handed[0], want) ||
-		!slices.Equal(handed[1], want) || !slices.Equal(handed[2], want) {
-		t.Error("handed:", handed)
+	if got := state.Repositories(); !slices.Equal(got, []string{"O/R", "o/s"}) {
+		t.Error("Repositories:", got)
 	}
 }
 
@@ -276,7 +262,7 @@ func TestOpenPrivate(t *testing.T) {
 	}
 	t.Chdir(t.TempDir())
 	for _, bad := range []string{"", "localhost"} {
-		_, err := Open(t.Context(), bad)
+		_, err := openAt(t.Context(), bad)
 		if err == nil || !strings.HasPrefix(err.Error(), "HOME is not set") {
 			t.Errorf("Open(%q): %v", bad, err)
 		}
@@ -319,12 +305,36 @@ func TestOpen(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, bad := range []string{home, database, locked} {
-		if _, err := Open(t.Context(), bad); err == nil {
+		if _, err := openAt(t.Context(), bad); err == nil {
 			t.Errorf("Open(%q) worked", bad)
 		}
 	}
-	_, err = Open(t.Context(), home)
+	_, err = openAt(t.Context(), home)
 	if err == nil || !strings.Contains(err.Error(), database) {
 		t.Errorf("a damaged database: %v", err)
+	}
+}
+
+// TestOpenOnce checks that a store that is open cannot be opened again, that
+// one that was closed opens again, and that its copies share it.
+func TestOpenOnce(t *testing.T) {
+	ctx := t.Context()
+	s := opened(t, t.TempDir())
+	copied := s
+	err := copied.Open(ctx)
+	if err == nil || err.Error() != "zk's database is open already" {
+		t.Error("a second Open:", err)
+	}
+	if err := copied.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReadState(ctx, s); err == nil {
+		t.Error("a closed copy still reads")
+	}
+	if err := s.Open(ctx); err != nil {
+		t.Fatal("Open after Close:", err)
+	}
+	if _, err := ReadState(ctx, copied); err != nil {
+		t.Error("a copy of the open store:", err)
 	}
 }

@@ -34,6 +34,7 @@ type Flow struct {
 	issues       linear.IssuesQuery
 	poll         github.PollCommand
 	pullRequests github.PullRequestsQuery
+	store        store.Store
 	version      string
 	home         string
 }
@@ -46,6 +47,8 @@ type Options struct {
 	// Poll polls GitHub, and PullRequests reads what was kept of it.
 	Poll         github.PollCommand
 	PullRequests github.PullRequestsQuery
+	// Store is zk's database, which Run opens and closes.
+	Store store.Store
 	// Version is that of this zk, and Home the value of HOME.
 	Version string
 	Home    string
@@ -55,7 +58,8 @@ type Options struct {
 func New(o Options) Flow {
 	return Flow{
 		linear: o.Linear, issues: o.Issues, poll: o.Poll,
-		pullRequests: o.PullRequests, version: o.Version, home: o.Home,
+		pullRequests: o.PullRequests, store: o.Store, version: o.Version,
+		home: o.Home,
 	}
 }
 
@@ -63,8 +67,8 @@ func New(o Options) Flow {
 // fails when another service runs or the database fails. stderr is where it
 // logs.
 func (f Flow) Run(ctx context.Context, stderr io.Writer) (err error) {
-	s, err := store.Open(ctx, f.home)
-	if err != nil {
+	s := f.store
+	if err := s.Open(ctx); err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, s.Close()) }()

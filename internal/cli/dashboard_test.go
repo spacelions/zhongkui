@@ -8,8 +8,8 @@ import (
 	"testing"
 
 	"github.com/spacelions/zhongkui/internal/dashboard"
-	"github.com/spacelions/zhongkui/internal/github"
 	"github.com/spacelions/zhongkui/internal/linear"
+	"github.com/spacelions/zhongkui/internal/store"
 )
 
 // unitKey is the Linear key of these tests.
@@ -33,7 +33,7 @@ func TestCleanedError(t *testing.T) {
 		Stderr: io.Discard,
 		Dashboard: dashboard.New(dashboard.Options{
 			Projects: linear.NewProjectsQuery("", unitKey), Home: home,
-			PullRequests: github.NewPullRequestsQuery(),
+			Store: store.New(home),
 		}),
 	})
 	want := "mkdir " + dir + "/home zk: forged[2J: not a directory"

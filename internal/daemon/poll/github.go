@@ -24,10 +24,8 @@ func githubSide(command github.PollCommand) side {
 		name: store.GitHub, title: "GitHub", interval: GitHubInterval,
 		last: func(s store.State) store.Poll { return s.GitHub },
 		keys: repositoryKeys,
-		ask: func(
-			ctx context.Context, s store.Store, poll, last store.Poll,
-		) (got, error) {
-			return askGitHub(ctx, command, s, poll, last)
+		ask: func(ctx context.Context, poll, last store.Poll) (got, error) {
+			return askGitHub(ctx, command, poll, last)
 		},
 	}
 }
@@ -45,11 +43,10 @@ func repositoryKeys(following []store.Followed) []string {
 // is one of reading or writing what is kept; that GitHub gave no answer is a
 // failure.
 func askGitHub(
-	ctx context.Context, command github.PollCommand,
-	s store.Store, poll, last store.Poll,
+	ctx context.Context, command github.PollCommand, poll, last store.Poll,
 ) (got, error) {
 	w := watching(poll, last)
-	writes, failure, err := command.Run(ctx, s, github.Poll{
+	writes, failure, err := command.Run(ctx, github.Poll{
 		Repositories: repositories(poll.Following), Watched: w.counted(),
 		ChangedSince: since(last), Asked: w.asked,
 	})

@@ -17,7 +17,8 @@ import (
 // opened returns a store in a home of its own.
 func opened(t *testing.T) store.Store {
 	t.Helper()
-	s, err := store.Open(t.Context(), t.TempDir())
+	s := store.New(t.TempDir())
+	err := s.Open(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,10 +76,9 @@ func titles(issues []client.Issue) []string {
 }
 
 // TestKeepAndRead checks that what Keep returns keeps the issues and the
-// changes in one write, and that Open, These, All and Named read them back:
-// the open ones of some projects, those with some IDs, open or not, all of
-// some projects, and those of some projects with an identifier, whatever its
-// case.
+// changes in one write, and that Open, These and All read them back: the open
+// ones of some projects, those with some IDs, open or not, and all of some
+// projects.
 func TestKeepAndRead(t *testing.T) {
 	ctx := t.Context()
 	s := opened(t)
@@ -94,18 +94,13 @@ func TestKeepAndRead(t *testing.T) {
 		open, openErr := Open(ctx, db, []string{"p"})
 		these, theseErr := These(ctx, db, []string{"2", "3", "none"})
 		all, allErr := All(ctx, db, []string{"p", "q"})
-		named, namedErr := Named(ctx, db, []string{"p"}, "spa-2")
-		other, otherErr := Named(ctx, db, []string{"p"}, "SPA-3")
-		if err := errors.Join(openErr, theseErr, allErr, namedErr,
-			otherErr); err != nil {
+		if err := errors.Join(openErr, theseErr, allErr); err != nil {
 			t.Fatal(err)
 		}
 		for name, c := range map[string]struct{ got, want []string }{
-			"Open":                     {titles(open), []string{"one"}},
-			"These":                    {titles(these), []string{"two", "three"}},
-			"All":                      {titles(all), []string{"one", "two", "three"}},
-			"Named":                    {titles(named), []string{"two"}},
-			"Named in another project": {titles(other), []string{}},
+			"Open":  {titles(open), []string{"one"}},
+			"These": {titles(these), []string{"two", "three"}},
+			"All":   {titles(all), []string{"one", "two", "three"}},
 		} {
 			if !slices.Equal(c.got, c.want) {
 				t.Errorf("%s: %q, want %q", name, c.got, c.want)
@@ -205,9 +200,8 @@ func TestBrokenRows(t *testing.T) {
 		_, openErr := Open(ctx, db, []string{"p"})
 		_, theseErr := These(ctx, db, []string{"b"})
 		_, allErr := All(ctx, db, []string{"p"})
-		_, namedErr := Named(ctx, db, []string{"p"}, "SPA-2")
 		for name, err := range map[string]error{
-			"Open": openErr, "These": theseErr, "All": allErr, "Named": namedErr,
+			"Open": openErr, "These": theseErr, "All": allErr,
 		} {
 			if err == nil || !strings.Contains(err.Error(), "a stored JSON text") {
 				t.Errorf("%s: %v", name, err)
@@ -236,18 +230,15 @@ func TestOddValues(t *testing.T) {
 	read(t, s, func(ctx context.Context, db bun.IDB) error {
 		got, err := Open(ctx, db, []string{project})
 		byID, idErr := These(ctx, db, []string{"a" + odd, "b"})
-		named, namedErr := Named(ctx, db, []string{project}, "SPA-1"+odd)
-		if err = errors.Join(err, idErr, namedErr); err != nil ||
+		if err = errors.Join(err, idErr); err != nil ||
 			len(got) != 1 || got[0].ID != "a"+odd ||
-			got[0].Title != odd+"\x00 after" || len(byID) != 2 ||
-			len(named) != 1 {
-			t.Error(got, byID, named, err)
+			got[0].Title != odd+"\x00 after" || len(byID) != 2 {
+			t.Error(got, byID, err)
 		}
 		_, openNUL := Open(ctx, db, []string{project + "\x00"})
 		_, idNUL := These(ctx, db, []string{"b\x00"})
-		_, namedNUL := Named(ctx, db, []string{project}, "SPA-1\x00")
-		if openNUL == nil || idNUL == nil || namedNUL == nil {
-			t.Error("a NUL went through:", openNUL, idNUL, namedNUL)
+		if openNUL == nil || idNUL == nil {
+			t.Error("a NUL went through:", openNUL, idNUL)
 		}
 		return nil
 	})

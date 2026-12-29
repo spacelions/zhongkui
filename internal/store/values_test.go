@@ -1,6 +1,7 @@
 package store
 
 import (
+	"errors"
 	"slices"
 	"testing"
 )
@@ -38,12 +39,12 @@ func TestOddValues(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	view, pullRequests, err := ReadList[answer, answer](ctx, s,
-		openIssues[answer], openPulls[answer])
-	if err != nil || !slices.Equal(view.Following, following) ||
-		!slices.Equal(view.Issues, []answer{want}) ||
-		!slices.Equal(pullRequests, []answer{want}) {
-		t.Error("ReadList:", view, pullRequests, err)
+	state, err := ReadState(ctx, s)
+	issues, issuesErr := readOpenIssues(ctx, s, []string{project})
+	if err = errors.Join(err, issuesErr); err != nil ||
+		!slices.Equal(state.Following, following) ||
+		!slices.Equal(issues, []answer{want}) {
+		t.Error("read:", state, issues, err)
 	}
 	// What the reads of the open ones leave out, as it is in its column.
 	for query, stored := range map[string]string{
@@ -103,13 +104,6 @@ func checkNoNUL(t *testing.T, s Store, repository string) {
 	_, asked := ReadOpenPullRequests[answer](ctx, s, []string{repository + "\x00"})
 	_, byNumber := ReadPullRequests[answer](ctx, s,
 		[]PullRequest{{Repository: repository + "\x00", Number: 1}})
-	_, bySnapRepo := ReadPullRequestSnapshot[answer, answer](
-		ctx, s, repository+"\x00", 1, reads(nil),
-	)
-	_, bySnapIdent := ReadPullRequestSnapshot[answer, answer](
-		ctx, s, repository, 1,
-		reads(func(answer) string { return "SPA-1\x00" }),
-	)
 	for name, err := range map[string]error{
 		"a pull request": s.KeepPoll(ctx, GitHub, Poll{},
 			PullRequestWrite([]PullRequest{{Repository: "o/r\x00", Number: 3}})),
@@ -117,8 +111,6 @@ func checkNoNUL(t *testing.T, s Store, repository string) {
 			ChangeWrite([]Change{{Service: Linear, Item: "c\x00"}})),
 		"a repository polled up": asked,
 		"a pull request's key":   byNumber,
-		"a snapshot repository":  bySnapRepo,
-		"a snapshot identifier":  bySnapIdent,
 	} {
 		if err == nil {
 			t.Error("a NUL went through:", name)

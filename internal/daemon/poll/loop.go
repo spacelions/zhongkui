@@ -54,9 +54,7 @@ type side struct {
 	// keys returns the key of each thing of the service's that is followed.
 	keys func([]store.Followed) []string
 	// ask asks it for the poll that is being made, after the one before.
-	ask func(
-		ctx context.Context, s store.Store, poll, last store.Poll,
-	) (got, error)
+	ask func(ctx context.Context, poll, last store.Poll) (got, error)
 }
 
 // got is what came of asking an outside service.
@@ -161,7 +159,7 @@ func (l *Loop) turn(ctx context.Context) error {
 // poll asks the outside service, and keeps what came of it. poll is what is
 // written when it writes, but for what the answer holds.
 func (l *Loop) poll(ctx context.Context, last, poll store.Poll) error {
-	answer, err := l.ask(ctx, l.store, poll, last)
+	answer, err := l.ask(ctx, poll, last)
 	// A poll that was cut off writes and logs nothing.
 	if err != nil || ctx.Err() != nil {
 		return err

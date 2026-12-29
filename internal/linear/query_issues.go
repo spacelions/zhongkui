@@ -7,42 +7,52 @@ import (
 
 	"github.com/spacelions/zhongkui/internal/linear/internal/client"
 	"github.com/spacelions/zhongkui/internal/linear/internal/storage"
+	"github.com/spacelions/zhongkui/internal/store"
 )
 
-// IssuesQuery reads the kept issues, in zk's words, inside a read of the
-// store; the review runner and the dashboard get one. Its reads have the
-// shapes of the store's read functions, so that a caller hands the store the
-// read and never holds the database.
-type IssuesQuery struct{}
-
-// NewIssuesQuery returns an IssuesQuery.
-func NewIssuesQuery() IssuesQuery {
-	return IssuesQuery{}
+// IssuesQuery reads the issues that the Linear part kept, in zk's words; the
+// review runner and the dashboard get one.
+type IssuesQuery struct {
+	store store.Store
 }
 
-// Open returns, inside db, the kept open issues of projects.
-func (IssuesQuery) Open(
-	ctx context.Context, db bun.IDB, projects []string,
-) ([]Issue, error) {
-	kept, err := storage.Open(ctx, db, projects)
-	return translated(kept), err
+// NewIssuesQuery returns an IssuesQuery that reads what s keeps.
+func NewIssuesQuery(s store.Store) IssuesQuery {
+	return IssuesQuery{store: s}
 }
 
-// All returns, inside db, the kept issues of projects, open or not, by ID.
-func (IssuesQuery) All(
-	ctx context.Context, db bun.IDB, projects []string,
+// Open returns the kept open issues of projects. With no project it reads
+// nothing.
+func (q IssuesQuery) Open(
+	ctx context.Context, projects []string,
 ) ([]Issue, error) {
-	kept, err := storage.All(ctx, db, projects)
-	return translated(kept), err
+	return q.read(ctx, projects, storage.Open)
 }
 
-// Named returns, inside db, the kept issues of projects, open or not, whose
-// identifier is identifier, whatever its case, by ID.
-func (IssuesQuery) Named(
-	ctx context.Context, db bun.IDB, projects []string, identifier string,
+// All returns the kept issues of projects, open or not, by ID. With no
+// project it reads nothing.
+func (q IssuesQuery) All(
+	ctx context.Context, projects []string,
 ) ([]Issue, error) {
-	kept, err := storage.Named(ctx, db, projects, identifier)
-	return translated(kept), err
+	return q.read(ctx, projects, storage.All)
+}
+
+// read returns the issues of projects that kept reads, in zk's words, and
+// none without asking when there is no project.
+func (q IssuesQuery) read(
+	ctx context.Context, projects []string,
+	kept func(context.Context, bun.IDB, []string) ([]client.Issue, error),
+) ([]Issue, error) {
+	if len(projects) == 0 {
+		return nil, nil
+	}
+	var issues []client.Issue
+	err := q.store.Read(ctx, func(ctx context.Context, db bun.IDB) error {
+		var rErr error
+		issues, rErr = kept(ctx, db, projects)
+		return rErr
+	})
+	return translated(issues), err
 }
 
 // translated returns kept in zk's words.

@@ -1,7 +1,8 @@
 // record.go refreshes and persists pull request review decisions in zk's
-// database from unified store snapshots, evaluates stored pull requests and
-// prior runs into candidates, and keeps waiting start times steady across
-// sweeps while a pull request's input, action and reason stay equal.
+// database from zk's own snapshot and what each door keeps, evaluates stored
+// pull requests and prior runs into candidates, and keeps waiting start times
+// steady across sweeps while a pull request's input, action and reason stay
+// equal.
 
 package pullrequest
 
@@ -22,19 +23,38 @@ import (
 	"github.com/spacelions/zhongkui/internal/workflow"
 )
 
+// sweepRead is what one sweep reads: zk's own snapshot, then the issues,
+// the open pull requests and the main branches from their doors.
+type sweepRead struct {
+	store.Snapshot
+	Issues       []linear.Issue
+	PullRequests []github.PullRequest
+	Branches     github.MainBranches
+}
+
+// read reads zk's own snapshot, then asks each door on its own.
+func (w *Worker) read(ctx context.Context) (sweepRead, error) {
+	snap, err := store.ReadSnapshot(ctx, w.store)
+	if err != nil {
+		return sweepRead{}, err
+	}
+	read := sweepRead{Snapshot: snap}
+	var issuesErr, pullErr, branchesErr error
+	read.Issues, issuesErr = w.issues.All(ctx, snap.Projects())
+	read.PullRequests, pullErr = w.pullRequests.Open(ctx, snap.Repositories())
+	read.Branches, branchesErr = w.pullRequests.MainBranches(ctx)
+	return read, errors.Join(issuesErr, pullErr, branchesErr)
+}
+
 func (w *Worker) refreshDecisions(
 	ctx context.Context,
 ) ([]Candidate, time.Time, error) {
-	branches := github.MainBranches{}
-	snap, err := store.ReadSnapshot[linear.Issue, github.PullRequest](
-		ctx, w.store, w.issues.All,
-		w.pullRequests.OpenWithMainBranches(branches),
-	)
+	snap, err := w.read(ctx)
 	if err != nil {
 		return nil, time.Time{}, err
 	}
 	now := time.Now().UTC().Round(0)
-	cands := w.evaluateSnapshot(snap, branches, now)
+	cands := w.evaluateSnapshot(snap, now)
 	openKeys := map[string]bool{}
 	merged := map[string]store.ReviewDecision{}
 	var earliest time.Time
@@ -62,10 +82,7 @@ func (w *Worker) refreshDecisions(
 	return cands, earliest, w.persist(ctx, snap.Reviews, merged)
 }
 
-func (w *Worker) evaluateSnapshot(
-	snap store.Snapshot[linear.Issue, github.PullRequest],
-	branches github.MainBranches, now time.Time,
-) []Candidate {
+func (w *Worker) evaluateSnapshot(snap sweepRead, now time.Time) []Candidate {
 	pullRequests := slices.Clone(snap.PullRequests)
 	slices.SortFunc(pullRequests, func(a, b github.PullRequest) int {
 		return cmp.Or(
@@ -80,13 +97,14 @@ func (w *Worker) evaluateSnapshot(
 	cands := make([]Candidate, 0, len(pullRequests))
 	for _, p := range pullRequests {
 		key := p.Key()
-		pSnap := store.PullRequestSnapshot[linear.Issue, github.PullRequest]{
+		pSnap := pullRequestSnapshot{
 			State: snap.State, PullRequest: p, Found: true,
 			Issues: matchSnapIssues(p.Title, snap.Issues),
 		}
 		absent := assemblepullrequest.DiffFact{Presence: assemble.Absent}
 		facts := buildFacts(
-			branches, pSnap, p.Repository, p.Number, runsByPull[key], absent,
+			snap.Branches, pSnap, p.Repository, p.Number, runsByPull[key],
+			absent,
 		)
 		facts.Diff = w.diffs.lookup(now, diffTarget{
 			key, facts.Repository, facts.MainSHA, facts.HeadSHA,

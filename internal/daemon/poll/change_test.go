@@ -147,13 +147,13 @@ func TestFirstPollAfterUpdate(t *testing.T) {
 		`{"createdAt":"2099-01-01T00:00:00Z","comments":{"nodes":[`+
 			`{"id":"c","createdAt":"2099-01-01T00:00:00Z"}]},`, 1)
 	api := &hub{marks: []string{`{"id":"P1"}`}, pullRequests: []string{whole}}
-	_, gh := served(t, api, api)
 	s := opened(t, home)
-	marks := polledOnce(t, gh)
+	_, gh := served(t, s, api, api)
+	marks := polledOnce(t, api)
 	apply(t, home, seenRow(t, map[string]string{"P1": marks["P1"]}))
 	api.asked = nil
 	last := store.Poll{Answered: time.Now()}
-	answer, err := askGitHub(t.Context(), gh, s, followed, last)
+	answer, err := askGitHub(t.Context(), gh, followed, last)
 	if err == nil && answer.failure == nil {
 		err = s.KeepPoll(t.Context(), store.GitHub, last, answer.writes...)
 	}
@@ -182,13 +182,13 @@ func TestBrokenStoredRows(t *testing.T) {
 	api := &hub{
 		marks: []string{`{"id":"P1"}`}, pullRequests: []string{pull("1", "OPEN")},
 	}
-	lin, gh := served(t, linAPI, api)
 	s := opened(t, home)
-	if _, err := askLinear(t.Context(), lin, s, followed, store.Poll{}); err ==
+	lin, gh := served(t, s, linAPI, api)
+	if _, err := askLinear(t.Context(), lin, followed, store.Poll{}); err ==
 		nil {
 		t.Error("read a broken issue")
 	}
-	if _, err := askGitHub(t.Context(), gh, s, followed, store.Poll{}); err ==
+	if _, err := askGitHub(t.Context(), gh, followed, store.Poll{}); err ==
 		nil {
 		t.Error("read a broken pull request")
 	}

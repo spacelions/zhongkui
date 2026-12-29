@@ -45,6 +45,7 @@ import (
 	"github.com/spacelions/zhongkui/internal/linear"
 	"github.com/spacelions/zhongkui/internal/nix"
 	"github.com/spacelions/zhongkui/internal/runner"
+	"github.com/spacelions/zhongkui/internal/store"
 	"github.com/spacelions/zhongkui/internal/verdict"
 	"github.com/spacelions/zhongkui/internal/verify"
 )
@@ -65,6 +66,9 @@ func main() {
 	// zk verdict posts to the GitHub that zk's background service asks.
 	githubURL := os.Getenv("GITHUB_API_URL")
 	home := os.Getenv("HOME")
+	// One store for the process, opened by the flows that need it; every
+	// piece that reads or keeps what zk saw gets it when it is made.
+	database := store.New(home)
 	err = cli.Execute(ctx, cli.Options{
 		Version: info.Main.Version,
 		Args:    os.Args[1:],
@@ -85,16 +89,18 @@ func main() {
 			Home:         home,
 			Version:      info.Main.Version,
 			Program:      program,
-			Issues:       linear.NewIssuesQuery(),
-			PullRequests: github.NewPullRequestsQuery(),
+			Issues:       linear.NewIssuesQuery(database),
+			PullRequests: github.NewPullRequestsQuery(database),
+			Store:        database,
 		}),
 		Daemon: daemon.New(daemon.Options{
 			// The service has no LINEAR_API_KEY: launchd passes on nothing.
 			Linear: linear.NewPollCommand(linearURL,
-				keychain.Keychain{}.KeptLinearKey),
-			Issues:       linear.NewIssuesQuery(),
-			Poll:         github.NewPollCommand(githubURL),
-			PullRequests: github.NewPullRequestsQuery(),
+				keychain.Keychain{}.KeptLinearKey, database),
+			Issues:       linear.NewIssuesQuery(database),
+			Poll:         github.NewPollCommand(githubURL, database),
+			PullRequests: github.NewPullRequestsQuery(database),
+			Store:        database,
 			Version:      info.Main.Version,
 			Home:         home,
 		}),

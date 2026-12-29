@@ -40,7 +40,7 @@ func TestPrivateFromTheStart(t *testing.T) {
 		if err := os.Mkdir(lock, 0o700); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := Open(t.Context(), home); err == nil {
+		if _, err := openAt(t.Context(), home); err == nil {
 			t.Fatal("Open worked")
 		}
 		private(t, path)
@@ -110,7 +110,7 @@ func TestNoFolderAccess(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	if _, err := Open(t.Context(), home); err == nil {
+	if _, err := openAt(t.Context(), home); err == nil {
 		t.Error("Open worked")
 	}
 	missing := filepath.Join(t.TempDir(), "missing")

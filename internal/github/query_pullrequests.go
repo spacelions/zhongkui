@@ -14,73 +14,89 @@ import (
 	"github.com/spacelions/zhongkui/internal/store"
 )
 
-// PullRequestsQuery reads the kept pull requests and main metadata, in zk's
-// words, inside a read of the store; the review runner and the dashboard
-// get one.
-type PullRequestsQuery struct{}
-
-// NewPullRequestsQuery returns a PullRequestsQuery.
-func NewPullRequestsQuery() PullRequestsQuery {
-	return PullRequestsQuery{}
+// PullRequestsQuery reads the pull requests and main branches that the
+// GitHub part kept, in zk's words; the review runner and the dashboard get
+// one.
+type PullRequestsQuery struct {
+	store store.Store
 }
 
-// Open returns, inside db, the kept open pull requests of repositories,
-// with how each check that their main branch requires stands.
+// NewPullRequestsQuery returns a PullRequestsQuery that reads what s keeps.
+func NewPullRequestsQuery(s store.Store) PullRequestsQuery {
+	return PullRequestsQuery{store: s}
+}
+
+// Open returns the kept open pull requests of repositories, with how each
+// check that their main branch requires stands. With no repository it reads
+// nothing.
 func (q PullRequestsQuery) Open(
-	ctx context.Context, db bun.IDB, repositories []string,
+	ctx context.Context, repositories []string,
 ) ([]PullRequest, error) {
-	return q.OpenWithMainBranches(MainBranches{})(ctx, db, repositories)
-}
-
-// OpenWithMainBranches returns the read of the kept open pull requests of
-// the repositories that the store hands it, with how each check that their
-// main branch requires stands, which also puts what was kept of each
-// repository's main branch into branches, in the same read.
-func (PullRequestsQuery) OpenWithMainBranches(
-	branches MainBranches,
-) store.OpenPullRequests[PullRequest] {
-	return func(
-		ctx context.Context, db bun.IDB, repositories []string,
-	) ([]PullRequest, error) {
-		kept, err := storage.Open(ctx, db, repositories)
-		mains, mainsErr := branches.read(ctx, db)
-		pullRequests := make([]PullRequest, 0, len(kept))
-		for _, p := range kept {
-			pullRequests = append(pullRequests, withChecks(p, mains))
-		}
-		return pullRequests, errors.Join(err, mainsErr)
+	if len(repositories) == 0 {
+		return nil, nil
 	}
-}
-
-// OneWithMainBranch returns the read of the kept pull request of a
-// repository and number, open or not, with how each check that its main
-// branch requires stands, which also puts what was kept of its repository's
-// main branch into branches, in the same read.
-func (PullRequestsQuery) OneWithMainBranch(
-	branches MainBranches,
-) store.OnePullRequest[PullRequest] {
-	return func(
-		ctx context.Context, db bun.IDB, repository string, number int,
-	) (PullRequest, bool, error) {
-		kept, ok, err := storage.One(ctx, db, repository, number)
-		if !ok || err != nil {
-			return PullRequest{}, ok, err
-		}
-		mains, err := branches.read(ctx, db)
-		return withChecks(kept, mains), true, err
+	var kept []response.GitHubPullRequest
+	var mains map[string]mainbranch.Summary
+	err := q.store.Read(ctx, func(ctx context.Context, db bun.IDB) error {
+		var openErr, mainsErr error
+		kept, openErr = storage.Open(ctx, db, repositories)
+		mains, mainsErr = keptMainBranches(ctx, db)
+		return errors.Join(openErr, mainsErr)
+	})
+	pullRequests := make([]PullRequest, 0, len(kept))
+	for _, p := range kept {
+		pullRequests = append(pullRequests, withChecks(p, mains))
 	}
+	return pullRequests, err
 }
 
-// read puts, inside db, what was kept of each repository's main branch into
-// m, and returns it as kept, by lower-case owner/name as m.
-func (m MainBranches) read(
+// One returns the kept pull request of repository and number, open or not,
+// with how each check that its main branch requires stands, and whether it
+// is kept.
+func (q PullRequestsQuery) One(
+	ctx context.Context, repository string, number int,
+) (PullRequest, bool, error) {
+	var kept response.GitHubPullRequest
+	var found bool
+	var mains map[string]mainbranch.Summary
+	err := q.store.Read(ctx, func(ctx context.Context, db bun.IDB) error {
+		var oneErr, mainsErr error
+		kept, found, oneErr = storage.One(ctx, db, repository, number)
+		mains, mainsErr = keptMainBranches(ctx, db)
+		return errors.Join(oneErr, mainsErr)
+	})
+	if err != nil || !found {
+		return PullRequest{}, false, err
+	}
+	return withChecks(kept, mains), true, nil
+}
+
+// MainBranches returns what was kept of each repository's main branch.
+func (q PullRequestsQuery) MainBranches(
+	ctx context.Context,
+) (MainBranches, error) {
+	var kept map[string]mainbranch.Summary
+	err := q.store.Read(ctx, func(ctx context.Context, db bun.IDB) error {
+		var mainsErr error
+		kept, mainsErr = keptMainBranches(ctx, db)
+		return mainsErr
+	})
+	branches := make(MainBranches, len(kept))
+	for repository, branch := range kept {
+		branches[repository] = translatedMainBranch(branch)
+	}
+	return branches, err
+}
+
+// keptMainBranches returns, inside db, what was kept of each repository's
+// main branch, by lower-case owner/name.
+func keptMainBranches(
 	ctx context.Context, db bun.IDB,
 ) (map[string]mainbranch.Summary, error) {
 	kept, err := storage.MainBranches(ctx, db)
 	lower := make(map[string]mainbranch.Summary, len(kept))
 	for repository, branch := range kept {
 		lower[strings.ToLower(repository)] = branch
-		m[strings.ToLower(repository)] = translatedMainBranch(branch)
 	}
 	return lower, err
 }

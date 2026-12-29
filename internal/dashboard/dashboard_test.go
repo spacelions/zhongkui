@@ -48,7 +48,8 @@ func broken(project string) string {
 // opened returns the store in home.
 func opened(t *testing.T, home string) store.Store {
 	t.Helper()
-	s, err := store.Open(t.Context(), home)
+	s := store.New(home)
+	err := s.Open(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,8 +88,8 @@ func keptIssues(t *testing.T, s store.Store, list string) {
 	t.Helper()
 	server := httptest.NewServer(testutil.NewFakeAPI(200, list))
 	t.Cleanup(server.Close)
-	writes, failure, err := linear.NewPollCommand(server.URL, unitKey).Run(
-		t.Context(), s, linear.Poll{Projects: []string{"p"}},
+	writes, failure, err := linear.NewPollCommand(server.URL, unitKey, s).Run(
+		t.Context(), linear.Poll{Projects: []string{"p"}},
 	)
 	if err == nil {
 		err = failure
@@ -126,11 +127,13 @@ func flow(t *testing.T, home string) (Flow, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	s := store.New(home)
 	f := New(Options{
 		Projects: linear.NewProjectsQuery("http://127.0.0.1:9", unitKey),
 		Home:     home, Version: testVersion, Program: program,
-		Issues:       linear.NewIssuesQuery(),
-		PullRequests: github.NewPullRequestsQuery(),
+		Issues:       linear.NewIssuesQuery(s),
+		PullRequests: github.NewPullRequestsQuery(s),
+		Store:        s,
 	})
 	t.Cleanup(func() {
 		if err := f.Stop(context.Background()); err != nil {
@@ -291,7 +294,7 @@ func TestShowErrors(t *testing.T) {
 	}
 	f, _ := flow(t, t.TempDir())
 	nowhere := f
-	nowhere.home = ""
+	nowhere.home, nowhere.store = "", store.New("")
 	fails(nowhere, "HOME is not set")
 
 	run(t, f.home, following)
@@ -421,7 +424,7 @@ func TestShowProjectsReviewLines(t *testing.T) {
 		Number: 1, Title: "feat[SPA-0]: ok", Head: "h1",
 	})
 	now := time.Now().UTC().Round(0)
-	writes, failure, err := github.NewPollCommand(url).Run(t.Context(), s,
+	writes, failure, err := github.NewPollCommand(url, s).Run(t.Context(),
 		github.Poll{Repositories: []string{"o/r"}, Asked: now})
 	if err == nil {
 		err = failure

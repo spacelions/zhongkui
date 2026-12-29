@@ -25,9 +25,7 @@ func turned(
 	var log bytes.Buffer
 	asked := new(int)
 	s := linearSide(linear.PollCommand{})
-	s.ask = func(
-		context.Context, store.Store, store.Poll, store.Poll,
-	) (got, error) {
+	s.ask = func(context.Context, store.Poll, store.Poll) (got, error) {
 		*asked++
 		return answer(), nil
 	}

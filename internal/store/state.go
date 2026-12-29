@@ -1,10 +1,13 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/uptrace/bun"
@@ -101,15 +104,6 @@ type State struct {
 	Reviews map[string]ReviewDecision
 }
 
-// PullRequestSnapshot holds the consistent state, pull request row and linked
-// issue rows read together in one read-only transaction.
-type PullRequestSnapshot[I, P any] struct {
-	State       State
-	PullRequest P
-	Found       bool
-	Issues      []I
-}
-
 // ReadState returns the state, read at one moment.
 func ReadState(ctx context.Context, s Store) (State, error) {
 	var state State
@@ -117,54 +111,30 @@ func ReadState(ctx context.Context, s Store) (State, error) {
 	return state, err
 }
 
-// PullRequestReads are the reads of one pull request's snapshot: PullRequest
-// reads the pull request, IdentifierOf finds the identifier of the issue
-// that it names, or "", and Issues reads the issues with that identifier.
-type PullRequestReads[I, P any] struct {
-	PullRequest  OnePullRequest[P]
-	IdentifierOf func(P) string
-	Issues       NamedIssues[I]
+// Projects returns the IDs of the followed projects, each once, sorted.
+func (v State) Projects() []string {
+	ids := make([]string, 0, len(v.Following))
+	for _, f := range v.Following {
+		ids = append(ids, f.Project)
+	}
+	slices.Sort(ids)
+	return slices.Compact(ids)
 }
 
-// ReadPullRequestSnapshot reads State, the pull request (open or not) for
-// repository and number, and the issues of followed projects that it names,
-// through reads, all in one read transaction.
-func ReadPullRequestSnapshot[I, P any](
-	ctx context.Context, s Store, repository string, number int,
-	reads PullRequestReads[I, P],
-) (PullRequestSnapshot[I, P], error) {
-	var snap PullRequestSnapshot[I, P]
-	err := s.reading(ctx, func(ctx context.Context, tx bun.Tx) error {
-		if err := snap.State.read(ctx, tx); err != nil {
-			return err
-		}
-		pull, found, err := reads.PullRequest(ctx, tx, repository, number)
-		if err != nil || !found {
-			return err
-		}
-		snap.Found, snap.PullRequest = true, pull
-		return readLinkedIssues(ctx, tx, reads, &snap)
+// Repositories returns the followed repositories, each once whatever its
+// case, sorted.
+func (v State) Repositories() []string {
+	names := make([]string, 0, len(v.Following))
+	for _, f := range v.Following {
+		names = append(names, f.Repository)
+	}
+	slices.SortFunc(names, func(a, b string) int {
+		return cmp.Or(
+			cmp.Compare(strings.ToLower(a), strings.ToLower(b)),
+			cmp.Compare(a, b),
+		)
 	})
-	return snap, err
-}
-
-// readLinkedIssues reads, inside tx, through reads the issues of followed
-// projects that snap's pull request names.
-func readLinkedIssues[I, P any](
-	ctx context.Context, tx bun.Tx, reads PullRequestReads[I, P],
-	snap *PullRequestSnapshot[I, P],
-) error {
-	var id string
-	if reads.IdentifierOf != nil {
-		id = reads.IdentifierOf(snap.PullRequest)
-	}
-	projects := snap.State.projects()
-	if id == "" || len(projects) == 0 {
-		return nil
-	}
-	var err error
-	snap.Issues, err = reads.Issues(ctx, tx, projects, id)
-	return err
+	return slices.CompactFunc(names, strings.EqualFold)
 }
 
 // read reads the state inside tx.

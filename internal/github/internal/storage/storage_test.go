@@ -20,7 +20,8 @@ import (
 // opened returns a store in a home of its own.
 func opened(t *testing.T) store.Store {
 	t.Helper()
-	s, err := store.Open(t.Context(), t.TempDir())
+	s := store.New(t.TempDir())
+	err := s.Open(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
