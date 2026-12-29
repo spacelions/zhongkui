@@ -18,8 +18,8 @@ import (
 // repository's main branch and pull requests in plain fields, and polls it
 // through zk's own GitHub part, which keeps what it answered the way it
 // always does. Each Put is a change on GitHub: it moves the pull requests'
-// update time on, so that the next poll sees it. It is safe for concurrent
-// use.
+// update time on, so that the next poll sees it; Remove deletes pull requests
+// from GitHub. It is safe for concurrent use.
 type FakeGitHub struct {
 	mu sync.Mutex
 	// repositories are by lower-case owner/name: GitHub does not tell
@@ -144,6 +144,25 @@ func (f *FakeGitHub) Put(
 		f.last = updated
 		r.pullRequests[p.Number] = fakePullRequest{p, updated}
 	}
+}
+
+// Remove deletes these pull requests from repository, owner/name: GitHub
+// lists them no more, and gives null for their IDs.
+func (f *FakeGitHub) Remove(repository string, numbers ...int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	r := f.repository(repository)
+	for _, n := range numbers {
+		delete(r.pullRequests, n)
+	}
+}
+
+// ID returns GitHub's ID of the pull request number of repository,
+// owner/name.
+func (f *FakeGitHub) ID(repository string, number int) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.repository(repository).id(number)
 }
 
 // repository returns the repository named name, which it adds when f has

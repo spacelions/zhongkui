@@ -1,12 +1,12 @@
 package poll
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"io"
-	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -38,10 +38,16 @@ var followed = store.Poll{Following: []store.Followed{
 	{Repository: "o/r", Project: "p", Name: "one"},
 }}
 
-// issue is an answer with one issue, whose ID is id.
-func issue(id string) string {
-	return `{"data":{"list":{"pageInfo":{},"nodes":[{"id":"` + id +
-		`","identifier":"SPA-1","project":{"id":"p","name":"one"}}]}}}`
+// issues is an answer of Linear's with these issues of project p, each as its
+// ID, its identifier and what else Linear says of it.
+func issues(each ...[3]string) string {
+	nodes := make([]string, 0, len(each))
+	for _, i := range each {
+		nodes = append(nodes, `{"id":"`+i[0]+`","identifier":"`+i[1]+
+			`","project":{"id":"p","name":"one"}`+i[2]+`}`)
+	}
+	return `{"data":{"list":{"pageInfo":{},"nodes":[` +
+		strings.Join(nodes, ",") + `]}}}`
 }
 
 // opened returns the store in home.
@@ -185,26 +191,58 @@ func seenRow(t *testing.T, seen map[string]string) string {
 }
 
 // TestAskLinear checks that a poll of Linear asks for the changes since an
-// hour before the last answer, about the followed projects, and brings what
-// to keep, and that without an answer it has its reason and nothing to keep.
-// What the Linear part's PollCommand brings is tested with it.
+// hour before the last answer, about the followed projects, and keeps what it
+// brings, and that without an answer it has its reason and nothing to keep.
+// What the Linear part's PollCommand brings, and why each issue that it brings
+// is no longer open, is tested with it.
 func TestAskLinear(t *testing.T) {
 	home := t.TempDir()
-	apply(t, home,
-		`insert into issues values ('a', 'SPA-1', 'p', '', '{"id":"a"}')`,
-		`insert into issues values ('b', 'SPA-2', 'p', '', `+
-			`'{"id":"b","identifier":"SPA-2","project":{"id":"p"}}')`,
-		`insert into issues values ('c', 'SPA-3', 'p', '', '{"id":"c"}')`)
-	api := testutil.NewFakeAPI(500, "{}")
-	api.RespondOnce(200, issue("c"))
-	api.RespondOnce(200, `{"data":{"list":{"pageInfo":{},"nodes":[{"id":"a",`+
-		`"identifier":"SPA-1","project":{"id":"p"},`+
-		`"state":{"type":"completed"}}]}}}`)
-	lin, _ := served(t, api, api)
+	apply(t, home, following)
 	s := opened(t, home)
+	api := testutil.NewFakeAPI(500, "{}")
+	lin, _ := served(t, api, api)
+	// A first poll keeps SPA-1, SPA-2 and SPA-3 of p, all open.
+	api.RespondOnce(200, issues(
+		[3]string{"a", "SPA-1"}, [3]string{"b", "SPA-2"},
+		[3]string{"c", "SPA-3"},
+	))
+	keptLinear(t, lin, s, store.Poll{})
+	if open := openIssues(t, s); !slices.Equal(
+		open, []string{"SPA-1", "SPA-2", "SPA-3"},
+	) {
+		t.Fatal("kept by the first poll:", open)
+	}
+	api.Take()
+	// Now SPA-3 changed, SPA-1 is finished, and Linear has no SPA-2.
+	api.RespondOnce(200, issues([3]string{"c", "SPA-3"}))
+	api.RespondOnce(200, issues(
+		[3]string{"a", "SPA-1", `,"state":{"type":"completed"}`},
+	))
 	last := store.Poll{
 		Answered: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC),
 	}
+	keptLinear(t, lin, s, last)
+	requests := api.Take()
+	if len(requests) != 2 ||
+		!strings.Contains(requests[0].String(), "2026-01-02T02:04:05Z") {
+		t.Error("requests:", requests)
+	}
+	if open := openIssues(t, s); !slices.Equal(open, []string{"SPA-3"}) {
+		t.Error("open:", open)
+	}
+	answer, err := askLinear(t.Context(), lin, s, followed, last)
+	if err != nil || answer.failure == nil || answer.writes != nil ||
+		!strings.Contains(answer.failure.Error(), "500") {
+		t.Error(answer, err)
+	}
+}
+
+// keptLinear polls Linear through lin about the followed project p, after
+// last, and keeps what it brought in s.
+func keptLinear(
+	t *testing.T, lin linear.PollCommand, s store.Store, last store.Poll,
+) {
+	t.Helper()
 	answer, err := askLinear(t.Context(), lin, s, followed, last)
 	if err == nil && answer.failure == nil {
 		err = s.KeepPoll(t.Context(), store.Linear, last, answer.writes...)
@@ -212,28 +250,23 @@ func TestAskLinear(t *testing.T) {
 	if err != nil || answer.failure != nil {
 		t.Fatal(err, answer.failure)
 	}
-	requests := api.Take()
-	if len(requests) != 2 ||
-		!strings.Contains(requests[0].String(), "2026-01-02T02:04:05Z") {
-		t.Error("requests:", requests)
-	}
-	gone := closedIssues(t, home)
-	want := []string{"a finished", "b archived or deleted"}
-	if !slices.Equal(gone, want) {
-		t.Error(gone)
-	}
-	answer, err = askLinear(t.Context(), lin, s, followed, last)
-	if err != nil || answer.failure == nil || answer.writes != nil ||
-		!strings.Contains(answer.failure.Error(), "500") {
-		t.Error(answer, err)
-	}
 }
 
-// closedIssues returns the ID of each stored issue that is not open, with why.
-func closedIssues(t *testing.T, home string) []string {
+// openIssues returns the identifier of each open issue of the followed
+// projects that s keeps, as the Linear part's IssuesQuery reads them.
+func openIssues(t *testing.T, s store.Store) []string {
 	t.Helper()
-	return column(t, home, `select id || ' ' || closed from issues
-		where closed <> '' order by id`)
+	view, _, err := store.ReadList(t.Context(), s,
+		linear.NewIssuesQuery().Open, github.NewPullRequestsQuery().Open)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var identifiers []string
+	for _, i := range view.Issues {
+		identifiers = append(identifiers, i.Identifier)
+	}
+	slices.Sort(identifiers)
+	return identifiers
 }
 
 // pull is a pull request of GitHub's in the state given, whose ID ends in its
@@ -270,61 +303,136 @@ func (h *hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	_, _ = io.WriteString(w, answer)
 }
 
-// TestAskGitHub checks that only the pull requests whose mark changed, and the
-// stored open ones without a mark, are asked for in full, that one of the
-// latter that GitHub does not return counts as gone, and that a changed one
-// that it does not return is asked for again.
+// withholding is a fake GitHub that notes the IDs that each question for
+// pull requests in full asks for, and gives none of those in withheld, as
+// GitHub does with one that it listed and then no longer has.
+type withholding struct {
+	*testutil.FakeGitHub
+	withheld []string
+	asked    [][]string
+}
+
+func (w *withholding) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
+	var sent struct {
+		Query     string `json:"query"`
+		Variables struct {
+			IDs []string `json:"ids"`
+		} `json:"variables"`
+	}
+	body, err := io.ReadAll(r.Body)
+	if err == nil {
+		err = json.Unmarshal(body, &sent)
+	}
+	if err != nil {
+		http.Error(rw, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if ids := sent.Variables.IDs; ids != nil {
+		w.asked = append(w.asked, ids)
+		sent.Variables.IDs = slices.DeleteFunc(slices.Clone(ids),
+			func(id string) bool { return slices.Contains(w.withheld, id) })
+		body, _ = json.Marshal(sent)
+	}
+	r.Body = io.NopCloser(bytes.NewReader(body))
+	w.FakeGitHub.ServeHTTP(rw, r)
+}
+
+// TestAskGitHub checks that once a repository has been polled, only the pull
+// requests whose mark changed, and the stored open ones without a mark, are
+// asked for in full, that one of the latter that GitHub does not return
+// counts as gone, and that a changed one that it does not return is asked for
+// again.
 func TestAskGitHub(t *testing.T) {
 	home := t.TempDir()
-	api := &hub{
-		marks:        []string{`{"id":"P1"}`, `{"id":"P2"}`, `{"id":"P3"}`},
-		pullRequests: []string{pull("2", "OPEN"), pull("5", "MERGED")},
-	}
-	_, gh := served(t, api, api)
-	// The same marks, kept by a poll that got every pull request in full.
-	full := &hub{marks: api.marks, pullRequests: []string{
-		pull("1", "OPEN"), pull("2", "OPEN"), pull("3", "OPEN"),
-	}}
-	_, ghFull := served(t, full, full)
-	first := polledOnce(t, ghFull)
-	stored := []string{
-		seenRow(t, map[string]string{"P1": first["P1"], "P2": "old"}),
-	}
-	for _, number := range []string{"1", "5", "6"} {
-		stored = append(stored, `insert into pull_requests values ('o/r', `+
-			number+`, '', '`+pull(number, "OPEN")+`')`)
-	}
-	apply(t, home, stored...)
+	apply(t, home, following)
 	s := opened(t, home)
-	last := store.Poll{}
+	keyed(t)
+	api := &withholding{FakeGitHub: testutil.NewFakeGitHub()}
+	server := httptest.NewServer(api)
+	t.Cleanup(server.Close)
+	gh := github.NewPollCommand(server.URL)
+	// A first poll keeps o/r's open #1, #2, #5 and #6.
+	for _, number := range []int{1, 2, 5, 6} {
+		api.Put("o/r", testutil.GitHubPullRequest{
+			Number: number, Title: "feat[SPA-0]: one",
+		})
+	}
+	keptGitHub(t, gh, s, followed)
+	api.asked = nil
+	// Then #2 changed, #3 came, which GitHub lists and does not return, #5
+	// was merged, and GitHub no longer has #6.
+	api.Put("o/r",
+		testutil.GitHubPullRequest{Number: 2, Title: "feat[SPA-0]: two"},
+		testutil.GitHubPullRequest{Number: 3, Title: "feat[SPA-0]: three"},
+		testutil.GitHubPullRequest{
+			Number: 5, Title: "feat[SPA-0]: one", State: "MERGED",
+		})
+	api.Remove("o/r", 6)
+	api.withheld = []string{api.ID("o/r", 3)}
 	// Its repository has been polled before, so what was seen counts.
 	poll := followed
 	poll.FollowedSince = map[string]time.Time{"o/r": {}}
-	answer, err := askGitHub(t.Context(), gh, s, poll, last)
+	keptGitHub(t, gh, s, poll)
+	ids := func(numbers ...int) []string {
+		all := make([]string, 0, len(numbers))
+		for _, n := range numbers {
+			all = append(all, api.ID("o/r", n))
+		}
+		return all
+	}
+	want := [][]string{ids(2, 3, 5, 6)}
+	if !slices.EqualFunc(api.asked, want, slices.Equal) {
+		t.Error("asked in full for", api.asked)
+	}
+	states := keptStates(t, s, 1, 2, 3, 5, 6)
+	if want := []string{"OPEN", "OPEN", "", "MERGED", "GONE"}; !slices.Equal(
+		states, want,
+	) {
+		t.Errorf("%q", states)
+	}
+	// GitHub now returns #3, which nothing changed since.
+	api.withheld, api.asked = nil, nil
+	keptGitHub(t, gh, s, poll)
+	if want := [][]string{ids(3)}; !slices.EqualFunc(
+		api.asked, want, slices.Equal,
+	) {
+		t.Error("asked in full again for", api.asked)
+	}
+}
+
+// keptGitHub polls GitHub through gh, as poll, after a last poll that gave no
+// answer, and keeps what it brought in s.
+func keptGitHub(
+	t *testing.T, gh github.PollCommand, s store.Store, poll store.Poll,
+) {
+	t.Helper()
+	answer, err := askGitHub(t.Context(), gh, s, poll, store.Poll{})
 	if err == nil && answer.failure == nil {
-		err = s.KeepPoll(t.Context(), store.GitHub, last, answer.writes...)
+		err = s.KeepPoll(t.Context(), store.GitHub, poll, answer.writes...)
 	}
 	if err != nil || answer.failure != nil {
 		t.Fatal(err, answer.failure)
 	}
-	want := [][]string{{"P2", "P3", "P5", "P6"}}
-	if !slices.EqualFunc(api.asked, want, slices.Equal) {
-		t.Error("asked in full for", api.asked)
+}
+
+// keptStates returns the state of each of these pull requests of o/r that s
+// keeps, open or not, as the GitHub part's PullRequestsQuery reads them, or ""
+// for one that it does not keep.
+func keptStates(t *testing.T, s store.Store, numbers ...int) []string {
+	t.Helper()
+	states := make([]string, 0, len(numbers))
+	for _, number := range numbers {
+		snap, err := store.ReadPullRequestSnapshot(t.Context(), s, "o/r", number,
+			store.PullRequestReads[linear.Issue, github.PullRequest]{
+				PullRequest: github.NewPullRequestsQuery().
+					OneWithMainBranch(github.MainBranches{}),
+			})
+		if err != nil {
+			t.Fatal(err)
+		}
+		states = append(states, string(snap.PullRequest.State))
 	}
-	if got := slices.Sorted(maps.Keys(keptSeen(t, home))); !slices.Equal(
-		got, []string{"P1", "P2"},
-	) {
-		t.Error("seen:", got)
-	}
-	rows := column(t, home, `select number || ' ' || closed || ' ' ||
-		json_extract(pull_request, '$.state') from pull_requests
-		order by number`)
-	wantRows := []string{
-		"1  OPEN", "2  OPEN", "5 merged MERGED", "6 gone from GitHub GONE",
-	}
-	if !slices.Equal(rows, wantRows) {
-		t.Errorf("%q", rows)
-	}
+	return states
 }
 
 // TestAskGitHubFails checks that without an answer to either question, a poll
@@ -384,6 +492,7 @@ func TestAskDatabaseErrorsAndMain(t *testing.T) {
 	}
 
 	home2 := t.TempDir()
+	apply(t, home2, following)
 	sha := strings.Repeat("a", 40)
 	mainAPI := testutil.NewFakeAPI(200, `{"data":{"repository":{`+
 		`"main":{"target":{"oid":"`+sha+`","settings":null},`+
@@ -396,10 +505,12 @@ func TestAskDatabaseErrorsAndMain(t *testing.T) {
 	if err == nil && ans.failure == nil {
 		err = s2.KeepPoll(t.Context(), store.GitHub, followed, ans.writes...)
 	}
-	branches := column(t, home2,
-		`select value from github_polls where name = 'main_branches'`)
-	if err != nil || ans.failure != nil || len(branches) != 1 ||
-		!strings.Contains(branches[0], sha) {
-		t.Fatalf("askGitHub main branches = %q, err = %v", branches, err)
+	branches := github.MainBranches{}
+	if err == nil && ans.failure == nil {
+		_, _, err = store.ReadList(t.Context(), s2, linear.NewIssuesQuery().Open,
+			github.NewPullRequestsQuery().OpenWithMainBranches(branches))
+	}
+	if err != nil || ans.failure != nil || branches.Of("o/r").SHA != sha {
+		t.Fatalf("askGitHub main branches = %+v, err = %v", branches, err)
 	}
 }

@@ -220,7 +220,7 @@ func TestRenderFullPullRequestIssueAndQuoting(t *testing.T) {
 	if strings.Contains(issueMD, "\n## Fake section") {
 		t.Errorf("untrusted issue heading was not quoted:\n%s", issueMD)
 	}
-	// The same text as before the Linear part handed over its own shape.
+	// The whole issue.md, line for line.
 	if issueMD != wantIssueMD {
 		t.Errorf("issue.md =\n%s\nwant\n%s", issueMD, wantIssueMD)
 	}
@@ -240,8 +240,7 @@ func TestRenderFullPullRequestIssueAndQuoting(t *testing.T) {
 	}
 }
 
-// wantIssueMD is the issue.md that main rendered, before the Linear part
-// handed over its own shape, for the linked issue of
+// wantIssueMD is the whole issue.md for the linked issue of
 // TestRenderFullPullRequestIssueAndQuoting.
 const wantIssueMD = `# Issue SPA-283: Automated reviews
 
