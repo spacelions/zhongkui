@@ -16,7 +16,7 @@ import (
 
 // TestFrontDoors checks every front door of the repository: a package right
 // under internal/ with rooms under an internal/ of its own, such as
-// internal/github. In a front door, only types.go declares types, a
+// internal/forge. In a front door, only types.go declares types, a
 // command_xxx.go file declares only XxxCommand and a query_xxx.go file only
 // XxxQuery, and nothing the door exports names a type from behind it, the
 // packages under its internal/ (AGENTS.md rule 25, SPA-294), or of the
