@@ -163,8 +163,8 @@ func kept(t *testing.T, s store.Store, list string, poll store.Poll) {
 	failure, err := linear.NewPollCommand(server.URL, unitKey, s).Run(
 		t.Context(), linear.Poll{Projects: []string{"p"}},
 	)
-	if err == nil {
-		err = failure
+	if err == nil && failure != nil {
+		err = errors.New(failure.Reason)
 	}
 	if err == nil {
 		err = s.KeepPoll(t.Context(), store.Linear, poll)
@@ -568,8 +568,8 @@ func TestToldToWait(t *testing.T) {
 			t.Error(err)
 		}
 		log := r.log.String()
-		if strings.Count(log, `level=WARN msg="Linear gives no answer"`) != 1 ||
-			strings.Count(log, `level=INFO msg="Linear answers again"`) != 1 {
+		if strings.Count(log, `level=WARN msg="Linear gives no response"`) != 1 ||
+			strings.Count(log, `level=INFO msg="Linear responds again"`) != 1 {
 			t.Error(log)
 		}
 	})

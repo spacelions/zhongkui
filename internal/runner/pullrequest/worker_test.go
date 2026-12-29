@@ -102,8 +102,8 @@ func (g gitHub) keep(
 ) error {
 	failure, err := github.NewPollCommand(g.url, s).Run(ctx,
 		github.Poll{Repositories: []string{"o/r"}, Asked: poll.Asked})
-	if err == nil {
-		err = failure
+	if err == nil && failure != nil {
+		err = errors.New(failure.Reason)
 	}
 	if err != nil {
 		return err
@@ -564,8 +564,8 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 	failure, err := linear.NewPollCommand(linServer.URL,
 		func(context.Context) (string, error) { return "a-key", nil }, sU,
 	).Run(t.Context(), linear.Poll{Projects: []string{"p1"}, Asked: nowU})
-	if err == nil {
-		err = failure
+	if err == nil && failure != nil {
+		err = errors.New(failure.Reason)
 	}
 	// The poll is of the service that seedRepo started, so it is current.
 	stateU, stateErr := store.ReadState(t.Context(), sU)

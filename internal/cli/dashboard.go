@@ -33,7 +33,7 @@ var printed = template.Must(template.New("").Parse(
 		`{{.Version}}. It asks Linear every {{.LinearInterval}} and GitHub ` +
 		`every {{.GitHubInterval}}.
 
-{{range .Failures}}{{.Service}} gave no answer: {{.Reason}}
+{{range .Failures}}{{.Service}} gave no response: {{.Reason}}
 {{if .Since}}Its {{.Kind}} below are from {{.Since}}, when it last did.` +
 		`{{else}}zk has no {{.Kind}} from it yet.{{end}}
 
@@ -59,14 +59,14 @@ type screen struct {
 	// GitHubInterval are how often it asks.
 	Version                        string
 	LinearInterval, GitHubInterval time.Duration
-	// Failures are the services that gave no answer the last time.
+	// Failures are the services that gave no response the last time.
 	Failures  []failureScreen
 	Following []dashboard.Followed
 	// Rows are the lines of the list, their cells parted by tabs.
 	Rows []string
 }
 
-// failureScreen is a service that gave no answer: why, what zk keeps of its
+// failureScreen is a service that gave no response: why, what zk keeps of its
 // answers, and when it last gave one, or "".
 type failureScreen struct{ Service, Reason, Kind, Since string }
 
@@ -84,13 +84,13 @@ func newDashboard(
 			"every open pull request of its repositories on GitHub, the latest " +
 			"update first.\n\n" +
 			"zk's background service asks Linear every 2 minutes and GitHub " +
-			"every minute, and writes the answers down in " +
+			"every minute, and writes the responses down in " +
 			"Library/Application Support/zk in your home folder. zk dashboard " +
 			"starts it when it does not run, and shows what is written down; " +
 			"zk dashboard stop stops it. It only reads from Linear and GitHub, " +
 			"Linear with the key that zk auth login keeps and GitHub with the " +
 			"token that gh has: it does not see LINEAR_API_KEY or " +
-			"GITHUB_TOKEN. When one gives no answer, zk says why, and shows " +
+			"GITHUB_TOKEN. When one gives no response, zk says why, and shows " +
 			"what it knew last. The service logs to " +
 			"Library/Logs/zk/service.log.\n\n" +
 			"After you install or move gh or zk, type zk dashboard stop and " +

@@ -103,6 +103,19 @@ func (e *StatusError) StatusCode() int { return e.Code }
 // the zero time when it does not say.
 func (e *StatusError) RetryAt() time.Time { return e.retryAt }
 
+// Wait reads the refusal in err, when it holds a *StatusError: until is when
+// the server said to ask again, or the zero time, and backOff is whether to
+// wait longer each time, as after a limit on requests (429) or a server error
+// (500 and above).
+func Wait(err error) (until time.Time, backOff bool) {
+	status, ok := errors.AsType[*StatusError](err)
+	if !ok {
+		return time.Time{}, false
+	}
+	return status.retryAt, status.Code == http.StatusTooManyRequests ||
+		status.Code >= http.StatusInternalServerError
+}
+
 // retryAt reads when header says that the server may be asked again: after
 // the seconds in Retry-After, or at the time in X-RateLimit-Reset when no
 // request remains. A value that is not a number, names no time after now, or is

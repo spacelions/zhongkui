@@ -12,9 +12,10 @@
 // internal/launchd start one when none does: the one that runs is the one that
 // the service's lock and its row in the database both name. It then waits until
 // that service has polled both Linear and GitHub for all that zk follows
-// now, whether they answered or not. When one gave no answer, Show hands back
-// what is stored and why. A redirect is different: the clients follow none, and
-// Show returns it as an error. With nothing to follow it starts nothing.
+// now, whether they responded or not. When one gave no response, Show hands
+// back what is stored and why. A redirect is different: the clients follow
+// none, and Show returns it as an error. With nothing to follow it starts
+// nothing.
 //
 // Only Add asks an outside service, Linear, for the projects to follow, through
 // the ProjectsQuery it is handed, which gets the key itself; the key is never
@@ -159,7 +160,7 @@ func (f Flow) serve(ctx context.Context, s store.Store) error {
 			return err
 		}
 		if !time.Now().Before(deadline) {
-			return fmt.Errorf("zk's background service gave no first answer "+
+			return fmt.Errorf("zk's background service gave no first response "+
 				"within %v; see %s", firstAnswers, store.LogFile(f.home))
 		}
 		select {

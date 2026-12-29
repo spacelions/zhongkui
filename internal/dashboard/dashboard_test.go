@@ -91,8 +91,8 @@ func keptIssues(t *testing.T, s store.Store, list string) {
 	failure, err := linear.NewPollCommand(server.URL, unitKey, s).Run(
 		t.Context(), linear.Poll{Projects: []string{"p"}},
 	)
-	if err = errors.Join(err, failure); err != nil {
-		t.Fatal(err)
+	if err != nil || failure != nil {
+		t.Fatal(err, failure)
 	}
 }
 
@@ -214,7 +214,7 @@ func TestShowWaitsForBoth(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		before := time.Now()
 		_, err := f.Show(t.Context())
-		want := "zk's background service gave no first answer within " +
+		want := "zk's background service gave no first response within " +
 			"2m0s; see " + store.LogFile(home)
 		if took := time.Since(before); err == nil || err.Error() != want ||
 			took != firstAnswers {
@@ -420,8 +420,8 @@ func TestShowProjectsReviewLines(t *testing.T) {
 	now := time.Now().UTC().Round(0)
 	failure, err := github.NewPollCommand(url, s).Run(t.Context(),
 		github.Poll{Repositories: []string{"o/r"}, Asked: now})
-	if err == nil {
-		err = failure
+	if err == nil && failure != nil {
+		err = errors.New(failure.Reason)
 	}
 	if err == nil {
 		err = s.KeepPoll(t.Context(), store.GitHub,

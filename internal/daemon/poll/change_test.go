@@ -88,8 +88,9 @@ func TestLongText(t *testing.T) {
 // later one and a failed one keep it, and that one that is removed and added
 // again, also while the service gives no answer, gets a first poll.
 func TestFollowedSince(t *testing.T) {
-	var answer got
-	l, _, _ := turned(t, t.TempDir(), time.Now(), func() got { return answer })
+	var outcome *failure
+	l, _, _ := turned(t, t.TempDir(), time.Now(),
+		func() *failure { return outcome })
 	ctx := t.Context()
 	turn := func() map[string]time.Time {
 		t.Helper()
@@ -117,7 +118,7 @@ func TestFollowedSince(t *testing.T) {
 	if again := turn(); !again["p"].Equal(first["p"]) {
 		t.Error("a second poll:", again)
 	}
-	answer = got{failure: io.ErrUnexpectedEOF}
+	outcome = &failure{reason: io.ErrUnexpectedEOF.Error()}
 	if failed := turn(); !failed["p"].Equal(first["p"]) {
 		t.Error("a failed poll:", failed)
 	}
@@ -129,7 +130,7 @@ func TestFollowedSince(t *testing.T) {
 	if added := turn(); err != nil || len(added) != 0 {
 		t.Error("added during an outage:", added, err)
 	}
-	answer = got{}
+	outcome = nil
 	if back := turn(); back["p"].IsZero() || back["p"].Equal(first["p"]) {
 		t.Error("answering again:", back)
 	}
@@ -152,9 +153,9 @@ func TestFirstPollAfterUpdate(t *testing.T) {
 	apply(t, home, seenRow(t, map[string]string{"P1": marks["P1"]}))
 	api.asked = nil
 	last := store.Poll{Answered: time.Now()}
-	answer, err := askGitHub(t.Context(), gh, followed, last)
-	if err != nil || answer.failure != nil {
-		t.Fatal(err, answer.failure)
+	failed, err := askGitHub(t.Context(), gh, followed, last)
+	if err != nil || failed != nil {
+		t.Fatal(err, failed)
 	}
 	if !slices.EqualFunc(api.asked, [][]string{{"P1"}}, slices.Equal) {
 		t.Error("asked in full for", api.asked)

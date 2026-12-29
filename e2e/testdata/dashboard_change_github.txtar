@@ -27,7 +27,7 @@ store
 github on 'open: pullRequests' marks2.json
 github on 'nodes(' after.json
 exitcode 0 zk dashboard
-! stdout 'gave no answer'
+! stdout 'gave no response'
 ! stdout 'Looks good'
 store
 stdout '^changes: 1\|github\|spacelions/zhongkui#1\|commit\|\|fix it\|Ada L\|0\|2099-01-02T09:00:00Z\|[0-9TZ:-]+\|https://gh/commit/h2$'

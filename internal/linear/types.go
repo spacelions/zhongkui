@@ -17,8 +17,6 @@ import (
 	"context"
 	"errors"
 	"time"
-
-	"github.com/spacelions/zhongkui/internal/httpapi"
 )
 
 // Key is how a piece gets Linear's key when a question to Linear needs it:
@@ -28,9 +26,18 @@ type Key func(context.Context) (string, error)
 // ErrRefused means that Linear refused the key as unauthorized.
 var ErrRefused = errors.New("the key was refused by Linear")
 
-// ErrRedirect is wrapped by the error for a redirect from Linear, which no
-// piece follows. It is the same error as GitHub's.
-var ErrRedirect = httpapi.ErrRedirect
+// Failure is why a poll of Linear got no response, in zk's words.
+type Failure struct {
+	// Reason is the failure's text.
+	Reason string
+	// Until is when Linear said to ask again, or zero.
+	Until time.Time
+	// BackOff is whether to wait longer each time: after a limit on requests
+	// or a server error.
+	BackOff bool
+	// Redirected is whether Linear sent zk elsewhere, which zk does not follow.
+	Redirected bool
+}
 
 // User is the user that a key belongs to. It holds the name only: zk auth
 // login's output goes on public pull requests.

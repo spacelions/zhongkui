@@ -27,7 +27,7 @@ func linearSide(command linear.PollCommand) side {
 		name: store.Linear, title: "Linear", interval: LinearInterval,
 		last: func(s store.State) store.Poll { return s.Linear },
 		keys: projects,
-		ask: func(ctx context.Context, poll, last store.Poll) (got, error) {
+		ask: func(ctx context.Context, poll, last store.Poll) (*failure, error) {
 			return askLinear(ctx, command, poll, last)
 		},
 	}
@@ -43,29 +43,23 @@ func since(last store.Poll) time.Time {
 }
 
 // askLinear polls Linear about the projects that poll follows. Its error is
-// one of reading or writing what is kept; that Linear gave no answer, or
+// one of reading or writing what is kept; that Linear gave no response, or
 // that there is no key, is a failure.
 func askLinear(
 	ctx context.Context, command linear.PollCommand, poll, last store.Poll,
-) (got, error) {
+) (*failure, error) {
 	w := watching(poll, last)
-	failure, err := command.Run(ctx, linear.Poll{
+	failed, err := command.Run(ctx, linear.Poll{
 		Projects: projects(poll.Following), From: w.froms(),
 		ChangedSince: since(last), Asked: w.asked,
 	})
-	if err != nil {
-		return got{}, err
+	if err != nil || failed == nil {
+		return nil, err
 	}
-	if failure != nil {
-		return failed(failure)
-	}
-	return got{}, nil
-}
-
-// failed is what a poll comes to when an outside service gives no answer: no
-// failure of the database.
-func failed(why error) (got, error) {
-	return got{failure: why}, nil
+	return &failure{
+		reason: failed.Reason, until: failed.Until,
+		backOff: failed.BackOff, redirected: failed.Redirected,
+	}, nil
 }
 
 // projects returns the IDs of the projects in following, each once.

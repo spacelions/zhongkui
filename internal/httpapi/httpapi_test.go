@@ -388,6 +388,56 @@ func retryAtOf(t *testing.T, status int, headers []string) time.Time {
 	return refusal.RetryAt()
 }
 
+// TestWait checks that Wait backs off after a limit on requests or a server
+// error, and after nothing else, that it gives when the server said to ask
+// again, and that it finds a refusal that another error wraps.
+func TestWait(t *testing.T) {
+	for code, backOff := range map[int]bool{
+		http.StatusTooManyRequests: true, http.StatusInternalServerError: true,
+		http.StatusBadGateway: true, http.StatusServiceUnavailable: true,
+		http.StatusBadRequest: false, http.StatusUnauthorized: false,
+		http.StatusForbidden: false, http.StatusNotFound: false, 499: false,
+		http.StatusMovedPermanently: false,
+	} {
+		refused := statusError(t, code, nil)
+		until, got := Wait(fmt.Errorf("asking: %w", refused))
+		if got != backOff || !until.IsZero() {
+			t.Error(code, until, got)
+		}
+	}
+	before := time.Now()
+	until, backOff := Wait(statusError(t, http.StatusTooManyRequests,
+		http.Header{"Retry-After": {"90"}}))
+	if !backOff || until.Before(before.Add(90*time.Second)) ||
+		until.After(time.Now().Add(90*time.Second)) {
+		t.Error("asked to wait:", until, backOff)
+	}
+	for _, err := range []error{nil, errors.New("no"), ErrRedirect} {
+		if until, backOff := Wait(err); backOff || !until.IsZero() {
+			t.Error(err, until, backOff)
+		}
+	}
+}
+
+// statusError returns the error that Post returns for an answer with status
+// and header.
+func statusError(t *testing.T, status int, header http.Header) error {
+	t.Helper()
+	client := &http.Client{Transport: transport(
+		func(*http.Request) (*http.Response, error) {
+			return &http.Response{
+				StatusCode: status, Header: header,
+				Body: io.NopCloser(strings.NewReader("no")),
+			}, nil
+		},
+	)}
+	_, err := Post(t.Context(), client, call("http://127.0.0.1"))
+	if _, ok := errors.AsType[*StatusError](err); !ok {
+		t.Fatal(err)
+	}
+	return err
+}
+
 func TestHost(t *testing.T) {
 	for address, want := range map[string]string{
 		"https://api.github.com":  "api.github.com",

@@ -19,7 +19,7 @@ exec git -C infra remote add origin git@github.com:spacelions/infra.git
 linear answers projects.json
 exitcode 0 zk dashboard add zhongkui --project zhongkui
 exitcode 0 zk dashboard
-! stdout 'gave no answer'
+! stdout 'gave no response'
 store
 stdout '^issues: i1\|'
 stdout '^pull_requests: spacelions/zhongkui\|1\|\|'
@@ -34,7 +34,7 @@ exitcode 0 zk dashboard add infra --project infra
 exitcode 0 zk dashboard
 stdout '^SPA-2 '
 stdout '^infra#1 '
-! stdout 'gave no answer'
+! stdout 'gave no response'
 store
 stdout '^issues: i2\|'
 stdout '^pull_requests: spacelions/infra\|1\|\|'
@@ -48,7 +48,7 @@ github on 'open: pullRequests' marks2.json
 github on '"name":"infra"' marks-infra2.json
 github on 'nodes(' pushed.json
 exitcode 0 zk dashboard
-! stdout 'gave no answer'
+! stdout 'gave no response'
 # Nothing prints the changes.
 ! stdout 'fix it'
 store

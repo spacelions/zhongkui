@@ -370,3 +370,50 @@ func TestStates(t *testing.T) {
 		}
 	}
 }
+
+// TestPollFailure checks that a poll that got no response tells, in zk's
+// words, when GitHub said to ask again, whether to back off, and a redirect,
+// and that a refusal to read does neither.
+func TestPollFailure(t *testing.T) {
+	t.Setenv("WORK", t.TempDir())
+	t.Setenv("FAKE_GH_TOKEN", "token-from-gh")
+	t.Setenv("FAKE_GH_HOSTS", "127.0.0.1")
+	testutil.FakeProgram(t, "gh", testutil.FakeGh)
+	for name, c := range map[string]struct {
+		status int
+		// wait is GitHub's Retry-After, and reason a part of the failure's.
+		wait, reason        string
+		backOff, redirected bool
+	}{
+		"limited":       {status: 429, reason: "429", backOff: true},
+		"broken":        {status: 502, reason: "502", backOff: true},
+		"forbidden":     {status: 403, reason: "403"},
+		"asked to wait": {status: 429, wait: "90", reason: "429", backOff: true},
+		"redirected":    {status: 301, reason: "redirect", redirected: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := keeping(t, t.TempDir(), client.Result{})
+			api := testutil.NewFakeAPI(c.status, `{"message":"no"}`)
+			if c.redirected {
+				api.Redirect(c.status, "https://example.com/graphql", `{}`)
+			}
+			api.Header("Retry-After", c.wait)
+			server := httptest.NewServer(api)
+			t.Cleanup(server.Close)
+			before := time.Now()
+			failure, err := NewPollCommand(server.URL, s).Run(t.Context(),
+				Poll{Repositories: []string{"o/r"}, Asked: before})
+			if err != nil || failure == nil ||
+				!strings.Contains(failure.Reason, c.reason) ||
+				failure.BackOff != c.backOff ||
+				failure.Redirected != c.redirected ||
+				failure.Until.IsZero() != (c.wait == "") {
+				t.Fatal(failure, err)
+			}
+			if c.wait != "" && (failure.Until.Before(before.Add(90*time.Second)) ||
+				failure.Until.After(time.Now().Add(90*time.Second))) {
+				t.Error("asked to wait until", failure.Until)
+			}
+		})
+	}
+}

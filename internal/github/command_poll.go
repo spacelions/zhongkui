@@ -2,10 +2,12 @@ package github
 
 import (
 	"context"
+	"errors"
 
 	"github.com/spacelions/zhongkui/internal/github/internal/changes"
 	"github.com/spacelions/zhongkui/internal/github/internal/client"
 	"github.com/spacelions/zhongkui/internal/github/internal/storage"
+	"github.com/spacelions/zhongkui/internal/httpapi"
 	"github.com/spacelions/zhongkui/internal/store"
 )
 
@@ -28,7 +30,9 @@ func NewPollCommand(baseURL string, s store.Store) PollCommand {
 // of what was seen and the summaries of the main branches. It returns
 // failure, why GitHub gave no response, or err, a failure to read or keep
 // what is kept.
-func (c PollCommand) Run(ctx context.Context, poll Poll) (failure, err error) {
+func (c PollCommand) Run(
+	ctx context.Context, poll Poll,
+) (failure *Failure, err error) {
 	open, seen, err := storage.Known(ctx, c.store, poll.Repositories)
 	if err != nil {
 		return nil, err
@@ -39,12 +43,12 @@ func (c PollCommand) Run(ctx context.Context, poll Poll) (failure, err error) {
 		watched[key] = changes.Watch{Followed: w.Followed, From: w.From}
 		polled[key] = true
 	}
-	result, failure := c.client.Query(ctx, client.Poll{
+	result, why := c.client.Query(ctx, client.Poll{
 		Repositories: poll.Repositories, Watched: polled,
 		ChangedSince: poll.ChangedSince, Seen: seen, Open: open,
 	})
-	if failure != nil {
-		return failure, nil
+	if why != nil {
+		return failed(why), nil
 	}
 	kept, err := storage.These(ctx, c.store, result.PullRequests)
 	if err != nil {
@@ -53,4 +57,13 @@ func (c PollCommand) Run(ctx context.Context, poll Poll) (failure, err error) {
 	changed := changes.Of(kept, result.PullRequests, watched)
 	changes.KeepMergeable(kept, result.PullRequests)
 	return nil, storage.Keep(ctx, c.store, result, changed, poll.Asked)
+}
+
+// failed tells why GitHub gave no response in zk's words.
+func failed(why error) *Failure {
+	until, backOff := httpapi.Wait(why)
+	return &Failure{
+		Reason: why.Error(), Until: until, BackOff: backOff,
+		Redirected: errors.Is(why, httpapi.ErrRedirect),
+	}
 }

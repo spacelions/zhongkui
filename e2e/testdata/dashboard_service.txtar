@@ -66,7 +66,7 @@ exitcode 2 zk dashboard run
 stderr '^zk: zk''s background service runs already$'
 
 # A zk of another version takes the service's place and keeps what is stored,
-# here while Linear gives no answer.
+# here while Linear gives no response.
 linear on 'issues(' slow.json 429
 exitcode 0 $ZK_NEXT dashboard
 stdout '^zk''s background service runs, version \(devel\)\. '
@@ -106,10 +106,10 @@ zk's background service is stopped. zk dashboard starts it again.
 -- nokeys.txt --
 zk's background service runs, version $ZK_VERSION. It asks Linear every 2m0s and GitHub every 1m0s.
 
-Linear gave no answer: no Linear key: the keychain holds none; see zk auth login --help
+Linear gave no response: no Linear key: the keychain holds none; see zk auth login --help
 zk has no issues from it yet.
 
-GitHub gave no answer: asking GitHub for the pull requests of spacelions/zhongkui: no GitHub token: gh auth token failed: exit status 1
+GitHub gave no response: asking GitHub for the pull requests of spacelions/zhongkui: no GitHub token: gh auth token failed: exit status 1
 zk has no pull requests from it yet.
 
 zk follows spacelions/zhongkui with the Linear project zhongkui
