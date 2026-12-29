@@ -1,4 +1,4 @@
-package testutil
+package analyzers_test
 
 import (
 	"bytes"
@@ -17,22 +17,22 @@ import (
 	"strings"
 )
 
-// BehindTheDoor lists each name that the package in the current directory, a
-// front door, exports and that names a type from behind the door: from the
-// package at the door's own path and /internal, or one below it. Each entry
-// reads "Name names path.Type". It walks the door's exported types, with
-// what each of its own types is defined as, their exported fields, the fields
-// and methods promoted from embedded ones and their exported methods, and its
-// functions, variables and constants, down to the door's own unexported types
-// that they reach. It runs go list
-// once, for the door's path and the compiled export data of what it imports,
-// and type-checks the door's Go files that are not tests.
-func BehindTheDoor(ctx context.Context) ([]string, error) {
-	door, exports, err := listed(ctx)
+// behindTheDoor lists each name that the front door in dir exports and that
+// names a type from behind the door: from the package at the door's own path
+// and /internal, or one below it. Each entry reads "Name names path.Type".
+// It walks the door's exported types, with what each of its own types is
+// defined as, their exported fields, the fields and methods promoted from
+// embedded ones and their exported methods, and its functions, variables and
+// constants, down to the door's own unexported types that they reach. It
+// runs go list once in dir, for the door's path and the compiled export data
+// of what it imports, and type-checks the door's Go files that are not
+// tests.
+func behindTheDoor(ctx context.Context, dir string) ([]string, error) {
+	door, exports, err := listed(ctx, dir)
 	if err != nil {
 		return nil, err
 	}
-	pkg, defined, err := checked(door, exports)
+	pkg, defined, err := checked(dir, door, exports)
 	if err != nil {
 		return nil, err
 	}
@@ -48,11 +48,14 @@ func BehindTheDoor(ctx context.Context) ([]string, error) {
 	return w.found, nil
 }
 
-// listed runs go list on the package in the current directory, and returns
-// its path, the last line, and the export data file of each package by path.
-func listed(ctx context.Context) (string, map[string]string, error) {
+// listed runs go list on the package in dir, and returns its path, the last
+// line, and the export data file of each package by path.
+func listed(
+	ctx context.Context, dir string,
+) (string, map[string]string, error) {
 	cmd := exec.CommandContext(ctx, "go", "list", "-buildvcs=false",
 		"-export", "-deps", "-f", "{{.ImportPath}}\t{{.Export}}", ".")
+	cmd.Dir = dir
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
@@ -68,14 +71,14 @@ func listed(ctx context.Context) (string, map[string]string, error) {
 	return door, exports, nil
 }
 
-// checked type-checks the Go files of the current directory that are not
-// tests as the package door, importing from the export data in exports. It
-// also returns what each type that the door defines, not as an alias, is
-// defined as: the type on the right of its declaration.
+// checked type-checks the Go files in dir that are not tests as the package
+// door, importing from the export data in exports. It also returns what each
+// type that the door defines, not as an alias, is defined as: the type on
+// the right of its declaration.
 func checked(
-	door string, exports map[string]string,
+	dir, door string, exports map[string]string,
 ) (*types.Package, map[*types.TypeName]types.Type, error) {
-	names, err := filepath.Glob("*.go")
+	names, err := filepath.Glob(filepath.Join(dir, "*.go"))
 	if err != nil {
 		return nil, nil, err
 	}
