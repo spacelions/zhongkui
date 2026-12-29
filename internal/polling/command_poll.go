@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/spacelions/zhongkui/internal/following"
 	"github.com/spacelions/zhongkui/internal/forge"
 	"github.com/spacelions/zhongkui/internal/polling/internal/schedule"
 	"github.com/spacelions/zhongkui/internal/polling/internal/storage"
@@ -21,22 +22,31 @@ const (
 // PollCommand polls one outside service, time after time, and keeps the
 // record of each poll. Only the background service gets one of each.
 type PollCommand struct {
-	side  schedule.Side
-	store store.Store
+	side     schedule.Side
+	followed following.FollowedQuery
+	store    store.Store
 }
 
 // NewTracker returns a PollCommand that polls the tracker through command,
-// which keeps what it brought, and keeps the record of each poll in s.
-func NewTracker(command tracker.PollCommand, s store.Store) PollCommand {
+// which keeps what it brought, for what followed tells that zk follows, and
+// keeps the record of each poll in s.
+func NewTracker(
+	command tracker.PollCommand, followed following.FollowedQuery,
+	s store.Store,
+) PollCommand {
 	side := schedule.TrackerSide(askTracker(command), tracker.Service)
-	return PollCommand{side: side, store: s}
+	return PollCommand{side: side, followed: followed, store: s}
 }
 
 // NewForge returns a PollCommand that polls the forge through command, which
-// keeps what it brought, and keeps the record of each poll in s.
-func NewForge(command forge.PollCommand, s store.Store) PollCommand {
+// keeps what it brought, for what followed tells that zk follows, and keeps
+// the record of each poll in s.
+func NewForge(
+	command forge.PollCommand, followed following.FollowedQuery,
+	s store.Store,
+) PollCommand {
 	side := schedule.ForgeSide(askForge(command), forge.Service)
-	return PollCommand{side: side, store: s}
+	return PollCommand{side: side, followed: followed, store: s}
 }
 
 // Run polls the service, time after time, for the background service that
@@ -50,13 +60,31 @@ func (c PollCommand) Run(
 	row := c.side.Row()
 	records := schedule.Records{
 		Read: func(ctx context.Context) (storage.Kept, error) {
-			return storage.Read(ctx, c.store)
+			return read(ctx, c.followed, c.store)
 		},
 		Keep: func(ctx context.Context, p storage.Poll) error {
 			return storage.Keep(ctx, c.store, row, p)
 		},
 	}
 	return schedule.New(c.side, records, started, log, wake).Run(ctx)
+}
+
+// read reads what zk follows through followed, then what s keeps of the
+// background service and of each poll, as today's order has it: what is
+// followed is read before what it is compared with.
+func read(
+	ctx context.Context, followed following.FollowedQuery, s store.Store,
+) (storage.Kept, error) {
+	now, err := followed.Now(ctx)
+	if err != nil {
+		return storage.Kept{}, err
+	}
+	k, err := storage.Read(ctx, s)
+	for _, f := range now {
+		k.Following = append(k.Following, storage.Followed(f))
+	}
+	k.Projects, k.Repositories = now.Projects(), now.Repositories()
+	return k, err
 }
 
 // askTracker asks the tracker through command about the projects of asking,

@@ -1,8 +1,8 @@
 // Package storage keeps the record of each poll, in the rows linear and
 // github of zk's table state, in reads and writes of the store that it is
-// handed; the store runs the table's upgrades. It also reads what zk follows
-// and when the background service started, as the store gives them. It is
-// the one room behind the polling door that uses the store.
+// handed; the store runs the table's upgrades. It also reads when the
+// background service started, as the store gives it. It is the one room
+// behind the polling door that uses the store.
 package storage
 
 import (
@@ -55,8 +55,9 @@ type Poll struct {
 	FollowedSince map[string]time.Time `json:"followedSince,omitempty"`
 }
 
-// Kept is what polling reads: what zk follows, when the background service
-// started, and the record of the last poll of each service.
+// Kept is what polling reads: what zk follows, which the door reads from
+// following, when the background service started, and the record of the
+// last poll of each service.
 type Kept struct {
 	// Following is all that zk follows, only to be compared and copied.
 	Following []Followed
@@ -96,21 +97,15 @@ func (e encoded) Value() (driver.Value, error) {
 	return string(text), err
 }
 
-// Read returns what s keeps of what zk follows and of the background
-// service, then, in a second read, the record of each poll. A record that is
-// not kept is a zero Poll.
+// Read returns what s keeps of the background service, then, in a second
+// read, the record of each poll. A record that is not kept is a zero Poll.
+// What zk follows stays empty.
 func Read(ctx context.Context, s store.Store) (Kept, error) {
 	state, err := store.ReadState(ctx, s)
 	if err != nil {
 		return Kept{}, err
 	}
-	k := Kept{
-		Projects: state.Projects(), Repositories: state.Repositories(),
-		Started: state.Service.Started,
-	}
-	for _, f := range state.Following {
-		k.Following = append(k.Following, Followed(f))
-	}
+	k := Kept{Started: state.Service.Started}
 	err = s.Read(ctx, func(ctx context.Context, tx store.Tx) error {
 		var rows []row
 		err := tables.DB(tx).NewSelect().Model(&rows).

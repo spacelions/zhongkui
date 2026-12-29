@@ -21,6 +21,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/spacelions/zhongkui/internal/following"
 	"github.com/spacelions/zhongkui/internal/forge"
 	"github.com/spacelions/zhongkui/internal/polling"
 	"github.com/spacelions/zhongkui/internal/store"
@@ -99,8 +100,8 @@ func TestMain(m *testing.M) {
 	}))
 }
 
-// following is a stored row that follows project p.
-const following = `insert into following values ('o/r', 'p', 'one')`
+// followRow is a stored row that follows project p.
+const followRow = `insert into following values ('o/r', 'p', 'one')`
 
 // The answers of a Linear and a GitHub that have nothing.
 const (
@@ -158,11 +159,19 @@ func apply(t *testing.T, home string, statements ...string) {
 // record is the record of a poll, as polling keeps it in the table state.
 type record struct {
 	Service       time.Time            `json:"service"`
-	Following     []store.Followed     `json:"following"`
+	Following     []recordFollowed     `json:"following"`
 	Asked         time.Time            `json:"asked"`
 	Failure       string               `json:"failure"`
 	Until         time.Time            `json:"until"`
 	FollowedSince map[string]time.Time `json:"followedSince,omitempty"`
+}
+
+// recordFollowed is what a record keeps of each repository and project that
+// zk follows, as polling keeps it.
+type recordFollowed struct {
+	Repository string `json:"repository"`
+	Project    string `json:"project"`
+	Name       string `json:"name"`
 }
 
 // recordOf returns the record in the row name of the database in home, past
@@ -207,11 +216,11 @@ func kept(t *testing.T, s store.Store, home, list string, r record) {
 // keeps, as the Linear part's IssuesQuery reads them.
 func titles(t *testing.T, s store.Store) []string {
 	t.Helper()
-	state, err := store.ReadState(t.Context(), s)
+	followed, err := following.NewFollowedQuery(s).Now(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
-	issues, err := tracker.NewIssuesQuery(s).All(t.Context(), state.Projects())
+	issues, err := tracker.NewIssuesQuery(s).All(t.Context(), followed.Projects())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -242,13 +251,17 @@ func served(
 	hub := httptest.NewServer(onGitHub)
 	t.Cleanup(hub.Close)
 	s := store.New(home)
+	followed := following.NewFollowedQuery(s)
 	trackerPoll := tracker.NewPollCommand(lin.URL, unitKey, s)
 	return New(Options{
-		Tracker:      polling.NewTracker(trackerPoll, s),
-		Forge:        polling.NewForge(forge.NewPollCommand(hub.URL, s), s),
+		Tracker: polling.NewTracker(trackerPoll, followed, s),
+		Forge: polling.NewForge(
+			forge.NewPollCommand(hub.URL, s), followed, s,
+		),
 		Issues:       tracker.NewIssuesQuery(s),
 		PullRequests: forge.NewPullRequestsQuery(s),
-		Standings:    polling.NewStandingsQuery(s),
+		Standings:    polling.NewStandingsQuery(followed, s),
+		Followed:     followed,
 		Store:        s, Version: "v1", Home: home,
 	})
 }
@@ -320,7 +333,7 @@ func TestDatabaseFails(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			home := t.TempDir()
-			apply(t, home, following)
+			apply(t, home, followRow)
 			if c.before != "" {
 				apply(t, home, c.before)
 			}
@@ -379,7 +392,7 @@ func TestRunCannotStart(t *testing.T) {
 func TestRunStopped(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
-	apply(t, home, following)
+	apply(t, home, followRow)
 	asked := make(chan struct{}, 1)
 	hang := http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		if _, err := io.ReadAll(r.Body); err != nil {
@@ -426,18 +439,20 @@ func simulated(t *testing.T, w web) (Flow, string) {
 		router.handlers.Delete(hubHost)
 	})
 	home := t.TempDir()
-	apply(t, home, following)
+	apply(t, home, followRow)
 	s := store.New(home)
+	followed := following.NewFollowedQuery(s)
 	return New(Options{
 		Tracker: polling.NewTracker(
-			tracker.NewPollCommand("http://"+linHost, unitKey, s), s,
+			tracker.NewPollCommand("http://"+linHost, unitKey, s), followed, s,
 		),
 		Forge: polling.NewForge(
-			forge.NewPollCommand("http://"+hubHost, s), s,
+			forge.NewPollCommand("http://"+hubHost, s), followed, s,
 		),
 		Issues:       tracker.NewIssuesQuery(s),
 		PullRequests: forge.NewPullRequestsQuery(s),
-		Standings:    polling.NewStandingsQuery(s),
+		Standings:    polling.NewStandingsQuery(followed, s),
+		Followed:     followed,
 		Store:        s,
 		Version:      "v1", Home: home,
 	}), home
@@ -673,7 +688,7 @@ func TestStoppedAtHistory(t *testing.T) {
 			`"history":{"nodes":[]}}]}}}`
 	)
 	home := t.TempDir()
-	apply(t, home, following)
+	apply(t, home, followRow)
 	s := opened(t, home)
 	// Linear has a, titled old, which a first poll kept; the changes of p
 	// count since the start of 2026.

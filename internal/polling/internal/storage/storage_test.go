@@ -45,20 +45,6 @@ func database(t *testing.T, home string) *sql.DB {
 	return db
 }
 
-// TestReadLists checks that each followed project and repository is listed
-// once, whatever the case of a repository, beside all that is followed.
-func TestReadLists(t *testing.T) {
-	s, _ := opened(t, `insert into following values
-		('o/r', 'q', 'two'), ('a/b', 'p', 'one'), ('O/R', 'p', 'one')`)
-	kept, err := Read(t.Context(), s)
-	if err != nil || len(kept.Following) != 3 ||
-		!slices.Equal(kept.Projects, []string{"p", "q"}) ||
-		len(kept.Repositories) != 2 || kept.Repositories[0] != "a/b" ||
-		!strings.EqualFold(kept.Repositories[1], "o/r") {
-		t.Error(kept, err)
-	}
-}
-
 // TestKeepOnlyItsRow checks that a kept record reads back as the record of
 // its own service, and that keeping it changes no row of the GitHub part's,
 // such as what was seen and the main branches.
@@ -107,7 +93,8 @@ func TestReadFails(t *testing.T) {
 }
 
 // TestRecordComesBack checks that each record is read again whole, beside
-// what zk follows and when the background service started.
+// when the background service started, and that what zk follows, which the
+// door reads from following, stays empty.
 func TestRecordComesBack(t *testing.T) {
 	ctx := t.Context()
 	s, _ := opened(t, `insert into following values ('o/r', 'p', 'one')`)
@@ -128,11 +115,7 @@ func TestRecordComesBack(t *testing.T) {
 		err = Keep(ctx, s, Forge, hub)
 	}
 	got, readErr := Read(ctx, s)
-	want := Kept{
-		Following: following, Projects: []string{"p"},
-		Repositories: []string{"o/r"}, Started: started, Tracker: lin,
-		Forge: hub,
-	}
+	want := Kept{Started: started, Tracker: lin, Forge: hub}
 	if err != nil || readErr != nil || !reflect.DeepEqual(got, want) {
 		t.Error(got, err, readErr)
 	}

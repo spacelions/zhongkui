@@ -14,10 +14,8 @@ func TestStateComesBack(t *testing.T) {
 	ctx := t.Context()
 	s := opened(t, t.TempDir())
 	started := time.Date(2026, 1, 2, 3, 4, 5, 6, time.UTC)
-	following := []Followed{{Repository: "o/r", Project: "p", Name: "one"}}
 	want := State{
-		Following: following,
-		Service:   Service{PID: 7, Version: "v1", Started: started},
+		Service: Service{PID: 7, Version: "v1", Started: started},
 		Reviews: map[string]ReviewDecision{
 			"o/r#1": {
 				HeadSHA: "abc", Criteria: "## Acceptance criteria\n- AC1",
@@ -30,18 +28,9 @@ func TestStateComesBack(t *testing.T) {
 			},
 		},
 	}
-	// Nothing followed is no list at all, as a poll's record keeps it.
-	if empty, err := ReadState(ctx, s); err != nil || empty.Following != nil {
-		t.Error("nothing followed:", empty.Following, err)
-	}
-	err := s.Follow(ctx, "o/r", following)
-	for _, write := range []func() error{
-		func() error { return s.Started(ctx, want.Service) },
-		func() error { return s.KeepReviews(ctx, want.Reviews) },
-	} {
-		if err == nil {
-			err = write()
-		}
+	err := s.Started(ctx, want.Service)
+	if err == nil {
+		err = s.KeepReviews(ctx, want.Reviews)
 	}
 	got, readErr := ReadState(ctx, s)
 	if err != nil || readErr != nil || !reflect.DeepEqual(got, want) {

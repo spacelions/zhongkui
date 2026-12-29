@@ -1,8 +1,8 @@
-// Package store is zk's own database, which the flows share: what zk follows,
-// the issues and pull requests that it has seen and each change of them, which
-// background service runs
-// and how its last poll of each outside service went. Beside the database lies
-// the lock that the service holds as long as it runs. All of zk's SQL is here.
+// Package store is zk's own database, which the flows share: the issues and
+// pull requests that zk has seen and each change of them, which background
+// service runs and how its last poll of each outside service went. Beside the
+// database lies the lock that the service holds as long as it runs. All of
+// zk's SQL is here.
 // It asks no service and does not choose what to ask one: a flow
 // does that, and hands what to keep to this package, which imports nothing else
 // of zk.

@@ -3,6 +3,7 @@ package polling
 import (
 	"context"
 
+	"github.com/spacelions/zhongkui/internal/following"
 	"github.com/spacelions/zhongkui/internal/forge"
 	"github.com/spacelions/zhongkui/internal/polling/internal/schedule"
 	"github.com/spacelions/zhongkui/internal/polling/internal/storage"
@@ -12,17 +13,23 @@ import (
 
 // ProgressQuery reads how far the background service's polls have come.
 // Only zk dashboard gets one.
-type ProgressQuery struct{ store store.Store }
+type ProgressQuery struct {
+	followed following.FollowedQuery
+	store    store.Store
+}
 
-// NewProgressQuery returns a ProgressQuery that reads the records kept in s.
-func NewProgressQuery(s store.Store) ProgressQuery {
-	return ProgressQuery{store: s}
+// NewProgressQuery returns a ProgressQuery that reads the records kept in s,
+// for what followed tells that zk follows.
+func NewProgressQuery(
+	followed following.FollowedQuery, s store.Store,
+) ProgressQuery {
+	return ProgressQuery{followed: followed, store: s}
 }
 
 // Now returns whether the background service that started last has polled
 // what zk follows now, and each service whose last poll got no response.
 func (q ProgressQuery) Now(ctx context.Context) (Progress, error) {
-	k, err := storage.Read(ctx, q.store)
+	k, err := read(ctx, q.followed, q.store)
 	if err != nil {
 		return Progress{}, err
 	}
