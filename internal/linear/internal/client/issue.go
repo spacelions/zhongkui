@@ -6,6 +6,8 @@ import (
 	"maps"
 	"slices"
 	"time"
+
+	"github.com/spacelions/zhongkui/internal/linear/internal/response"
 )
 
 const projectsQuery = `query($after: String) {
@@ -77,8 +79,10 @@ const (
 )
 
 // Projects returns all projects.
-func (c Client) Projects(ctx context.Context, key string) ([]Project, error) {
-	return pages[Project](ctx, c, key, question{
+func (c Client) Projects(
+	ctx context.Context, key string,
+) ([]response.LinearProject, error) {
+	return pages[response.LinearProject](ctx, c, key, question{
 		doing: "asking Linear for projects", query: projectsQuery,
 	})
 }
@@ -87,11 +91,11 @@ func (c Client) Projects(ctx context.Context, key string) ([]Project, error) {
 // which is owner/name: each one's project, by the issue's ID.
 func (c Client) LinkingIssues(
 	ctx context.Context, key, repository string,
-) (map[string]Project, error) {
+) (map[string]response.LinearProject, error) {
 	type link struct {
 		Issue struct {
-			ID      string  `json:"id"`
-			Project Project `json:"project"`
+			ID      string                 `json:"id"`
+			Project response.LinearProject `json:"project"`
 		} `json:"issue"`
 	}
 	links, err := pages[link](ctx, c, key, question{
@@ -104,7 +108,7 @@ func (c Client) LinkingIssues(
 	if err != nil {
 		return nil, err
 	}
-	projects := map[string]Project{}
+	projects := map[string]response.LinearProject{}
 	for _, l := range links {
 		projects[l.Issue.ID] = l.Issue.Project
 	}
@@ -115,7 +119,7 @@ func (c Client) LinkingIssues(
 // is zero, those that changed or got a comment, or a change to one, since then.
 func (c Client) OpenIssues(
 	ctx context.Context, key string, projectIDs []string, since time.Time,
-) ([]Issue, error) {
+) ([]response.LinearIssue, error) {
 	filter := map[string]any{
 		"project": map[string]any{"id": map[string]any{"in": projectIDs}},
 	}
@@ -140,7 +144,7 @@ func (c Client) OpenIssues(
 // too. One that Linear no longer has is left out.
 func (c Client) IssuesByID(
 	ctx context.Context, key string, ids ...string,
-) ([]Issue, error) {
+) ([]response.LinearIssue, error) {
 	return c.wholeIssues(ctx, key, byID(ids...), true)
 }
 
@@ -152,7 +156,7 @@ func byID(ids ...string) map[string]any {
 // wholeIssues returns the issues that filter takes, each with its whole lists.
 func (c Client) wholeIssues(
 	ctx context.Context, key string, filter map[string]any, archived bool,
-) ([]Issue, error) {
+) ([]response.LinearIssue, error) {
 	all, err := c.issues(
 		ctx, key, filter, archived, issuesPerPage, entriesEach,
 	)
@@ -160,7 +164,7 @@ func (c Client) wholeIssues(
 		return nil, err
 	}
 	for i := range all {
-		if !all[i].goesOn() {
+		if !goesOn(all[i]) {
 			continue
 		}
 		whole, err := c.wholeIssue(ctx, key, all[i])
@@ -175,40 +179,42 @@ func (c Client) wholeIssues(
 // wholeIssue asks for one issue alone with larger limits, and pages its
 // comments when more than entriesAlone exist and Linear returned a cursor.
 func (c Client) wholeIssue(
-	ctx context.Context, key string, issue Issue,
-) (Issue, error) {
+	ctx context.Context, key string, i response.LinearIssue,
+) (response.LinearIssue, error) {
 	again, err := c.issues(
-		ctx, key, byID(issue.ID), true, 1, entriesAlone,
+		ctx, key, byID(i.ID), true, 1, entriesAlone,
 	)
 	if err != nil {
-		return Issue{}, err
+		return response.LinearIssue{}, err
 	}
 	notWhole := errors.New(
-		"asking Linear for issues: cannot get all of " + issue.Identifier,
+		"asking Linear for issues: cannot get all of " + i.Identifier,
 	)
-	if len(again) != 1 || again[0].otherListsGoOn() {
-		return Issue{}, notWhole
+	if len(again) != 1 || otherListsGoOn(again[0]) {
+		return response.LinearIssue{}, notWhole
 	}
 	whole := again[0]
 	if !whole.Comments.PageInfo.HasNextPage {
 		return whole, nil
 	}
 	if whole.Comments.PageInfo.EndCursor == "" {
-		return Issue{}, notWhole
+		return response.LinearIssue{}, notWhole
 	}
 	comments, err := c.comments(ctx, key, whole.ID)
 	if err != nil {
-		return Issue{}, err
+		return response.LinearIssue{}, err
 	}
-	whole.Comments = page[Comment]{Nodes: comments}
+	whole.Comments = response.LinearPage[response.LinearComment]{
+		Nodes: comments,
+	}
 	return whole, nil
 }
 
 // comments returns all comments of the issue with this ID, page after page.
 func (c Client) comments(
 	ctx context.Context, key, id string,
-) ([]Comment, error) {
-	return pages[Comment](ctx, c, key, question{
+) ([]response.LinearComment, error) {
+	return pages[response.LinearComment](ctx, c, key, question{
 		doing:     "asking Linear for comments",
 		query:     commentsQuery,
 		variables: map[string]any{"id": id},
@@ -217,13 +223,13 @@ func (c Client) comments(
 
 // issues asks for the issues that filter takes, first at a time, with each
 // entries of each of their lists. An issue that is null or has no ID makes the
-// answer not whole, which is an error.
+// response not whole, which is an error.
 func (c Client) issues(
 	ctx context.Context, key string, filter map[string]any,
 	archived bool, first, each int,
-) ([]Issue, error) {
+) ([]response.LinearIssue, error) {
 	const doing = "asking Linear for issues"
-	all, err := pages[Issue](ctx, c, key, question{
+	all, err := pages[response.LinearIssue](ctx, c, key, question{
 		doing: doing,
 		query: issuesQuery,
 		variables: map[string]any{
@@ -232,8 +238,27 @@ func (c Client) issues(
 		},
 	})
 	// A null is decoded as an issue with nothing in it.
-	if slices.ContainsFunc(all, func(i Issue) bool { return i.ID == "" }) {
-		return nil, errors.New(doing + ": the answer has an issue without an ID")
+	if slices.ContainsFunc(all, func(i response.LinearIssue) bool {
+		return i.ID == ""
+	}) {
+		return nil, errors.New(
+			doing + ": the response has an issue without an ID",
+		)
 	}
 	return all, err
+}
+
+// goesOn reports whether one of the lists of i has more than came.
+func goesOn(i response.LinearIssue) bool {
+	return otherListsGoOn(i) ||
+		i.Comments.PageInfo.HasNextPage ||
+		i.StateHistory.PageInfo.HasPreviousPage
+}
+
+// otherListsGoOn reports whether the relations, inverse relations or
+// attachments of i have more than came.
+func otherListsGoOn(i response.LinearIssue) bool {
+	return i.Relations.PageInfo.HasNextPage ||
+		i.InverseRelations.PageInfo.HasNextPage ||
+		i.Attachments.PageInfo.HasNextPage
 }

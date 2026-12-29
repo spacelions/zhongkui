@@ -1,14 +1,20 @@
-package client
+// Package changes says what changed in issues since the last poll, by
+// comparing what Linear returns now with what was kept, and which issues need
+// their history for that.
+package changes
 
 import (
 	"cmp"
 	"maps"
 	"slices"
 	"time"
+
+	"github.com/spacelions/zhongkui/internal/linear/internal/issue"
+	"github.com/spacelions/zhongkui/internal/linear/internal/response"
 )
 
-// Change is one change of an issue, as a comparison of Linear's answer with
-// the issue as it was stored finds it.
+// Change is one change of an issue, as a comparison of what Linear returns
+// with the issue as it was kept finds it.
 type Change struct {
 	// Item is the issue's ID.
 	Item string
@@ -25,30 +31,32 @@ type Change struct {
 	Link     string
 }
 
-// diff compares one issue as Linear answers it with how it was stored.
+// diff compares one issue as Linear returns it with how it was kept.
 type diff struct {
-	now Issue
-	// before is nil for an issue that is not stored.
-	before *Issue
+	now response.LinearIssue
+	// before is nil for an issue that is not kept.
+	before *response.LinearIssue
 	// history is what Linear's history says since from, newest first.
-	history []Entry
+	history []response.LinearHistoryEntry
 	// from is the time from which a change of the issue counts.
 	from    time.Time
 	changes []Change
 }
 
-// diffs returns what is to be compared of issues: each one once, those of the
-// projects in from. An issue in stored under another project counts as not
-// stored: its row may be old, also for a project that is added again.
-func diffs(stored, issues []Issue, from map[string]time.Time) []*diff {
-	before := map[string]*Issue{}
-	for _, i := range stored {
+// diffs returns what is to be compared of came: each issue once, those of the
+// projects in from. An issue in kept under another project counts as not
+// kept: its row may be old, also for a project that is added again.
+func diffs(
+	kept, came []response.LinearIssue, from map[string]time.Time,
+) []*diff {
+	before := map[string]*response.LinearIssue{}
+	for _, i := range kept {
 		if _, ok := from[i.Project.ID]; ok {
 			before[i.ID] = &i
 		}
 	}
-	now := map[string]Issue{}
-	for _, i := range issues {
+	now := map[string]response.LinearIssue{}
+	for _, i := range came {
 		now[i.ID] = i
 	}
 	var all []*diff
@@ -61,14 +69,15 @@ func diffs(stored, issues []Issue, from map[string]time.Time) []*diff {
 	return all
 }
 
-// historyNeeded returns the IDs of those of issues whose history is needed to
-// say who made the changes: one that is not stored, and one with a change of
-// anything but a comment. from is as in Poll.
-func historyNeeded(
-	stored, issues []Issue, from map[string]time.Time,
+// HistoryNeeded returns the IDs of those of came whose history is needed to
+// say who made the changes: one that is not kept, and one with a change of
+// anything but a comment. from has, by its ID, the time from which a change
+// in each project counts; a project that it does not have gives no change.
+func HistoryNeeded(
+	kept, came []response.LinearIssue, from map[string]time.Time,
 ) []string {
 	var ids []string
-	for _, d := range diffs(stored, issues, from) {
+	for _, d := range diffs(kept, came, from) {
 		if d.asks() {
 			ids = append(ids, d.now.ID)
 		}
@@ -76,15 +85,16 @@ func historyNeeded(
 	return ids
 }
 
-// changesOf returns what changed in issues since they were stored as stored,
-// with who and when from history, the entries of each issue's history by its
-// ID, newest first. from is as in Poll.
-func changesOf(
-	stored, issues []Issue, history map[string][]Entry,
+// Of returns what changed in came since they were kept as kept, with who and
+// when from history, the entries of each issue's history by its ID, newest
+// first. from is as in HistoryNeeded.
+func Of(
+	kept, came []response.LinearIssue,
+	history map[string][]response.LinearHistoryEntry,
 	from map[string]time.Time,
 ) []Change {
 	var changes []Change
-	for _, d := range diffs(stored, issues, from) {
+	for _, d := range diffs(kept, came, from) {
 		for _, e := range history[d.now.ID] {
 			if counts(e.CreatedAt, d.from) {
 				d.history = append(d.history, e)
@@ -100,7 +110,7 @@ func counts(at, from time.Time) bool {
 	return !at.IsZero() && !at.Before(from)
 }
 
-// asks reports whether the history is needed: for an issue that is not stored,
+// asks reports whether the history is needed: for an issue that is not kept,
 // and for a change of anything but a comment.
 func (d *diff) asks() bool {
 	if d.before == nil {
@@ -115,7 +125,7 @@ func (d *diff) asks() bool {
 // compare returns the changes of the issue.
 func (d *diff) compare() []Change {
 	d.changes = nil
-	before := Issue{}
+	before := response.LinearIssue{}
 	if d.before != nil {
 		before = *d.before
 	}
@@ -142,7 +152,9 @@ func (d *diff) add(kind, was, is string, by Change) {
 // entry returns who made a change and when, from the newest entry of the
 // history that match takes, and whether there is one. Without one, nobody and
 // no time.
-func (d *diff) entry(match func(Entry) bool) (Change, bool) {
+func (d *diff) entry(
+	match func(response.LinearHistoryEntry) bool,
+) (Change, bool) {
 	i := slices.IndexFunc(d.history, match)
 	if i < 0 {
 		return Change{}, false
@@ -155,7 +167,7 @@ func (d *diff) entry(match func(Entry) bool) (Change, bool) {
 }
 
 // arrival notes a new issue, or one that moved into the project.
-func (d *diff) arrival(before Issue) {
+func (d *diff) arrival(before response.LinearIssue) {
 	now := d.now
 	moved := d.before != nil && before.Project.ID != now.Project.ID
 	if d.before == nil {
@@ -170,7 +182,7 @@ func (d *diff) arrival(before Issue) {
 	if !moved {
 		return
 	}
-	by, _ := d.entry(func(e Entry) bool {
+	by, _ := d.entry(func(e response.LinearHistoryEntry) bool {
 		return e.ToProject.ID == now.Project.ID
 	})
 	by.Happened = now.AddedToProjectAt
@@ -178,29 +190,33 @@ func (d *diff) arrival(before Issue) {
 }
 
 // fields notes the changes of the title, description, priority and milestone.
-// On a stored issue each is noted when it differs; on one that is not, when the
+// On a kept issue each is noted when it differs; on one that is not, when the
 // history says that it changed.
-func (d *diff) fields(before Issue) {
+func (d *diff) fields(before response.LinearIssue) {
 	now := d.now
 	for _, f := range []struct {
 		kind, was, is string
 		differs       bool
-		changed       func(Entry) bool
+		changed       func(response.LinearHistoryEntry) bool
 	}{
 		{
 			"title", before.Title, now.Title, before.Title != now.Title,
-			func(e Entry) bool {
+			func(e response.LinearHistoryEntry) bool {
 				return e.ToTitle != "" && e.ToTitle == now.Title
 			},
 		},
 		{
 			"description", "", "", before.Description != now.Description,
-			func(e Entry) bool { return e.UpdatedDescription },
+			func(e response.LinearHistoryEntry) bool {
+				return e.UpdatedDescription
+			},
 		},
 		{
 			"priority", before.PriorityLabel, now.PriorityLabel,
 			before.PriorityLabel != now.PriorityLabel,
-			func(e Entry) bool { return e.ToPriority != nil },
+			func(e response.LinearHistoryEntry) bool {
+				return e.ToPriority != nil
+			},
 		},
 		{
 			// A renamed milestone keeps its ID, and is no change of the issue.
@@ -208,7 +224,7 @@ func (d *diff) fields(before Issue) {
 			now.ProjectMilestone.Name,
 			before.ProjectMilestone.ID != now.ProjectMilestone.ID &&
 				before.ProjectMilestone.Name != now.ProjectMilestone.Name,
-			func(e Entry) bool {
+			func(e response.LinearHistoryEntry) bool {
 				return e.FromProjectMilestone != nil ||
 					e.ToProjectMilestone != nil
 			},
@@ -223,11 +239,11 @@ func (d *diff) fields(before Issue) {
 
 // status notes a change of the status, at the time from Linear's history of
 // statuses: the time of the history's entry can be later.
-func (d *diff) status(before Issue) {
+func (d *diff) status(before response.LinearIssue) {
 	now := d.now
-	started := now.Since()
+	started := issue.Since(now)
 	changed := before.State.Name != now.State.Name &&
-		(started.IsZero() || !started.Equal(before.Since()))
+		(started.IsZero() || !started.Equal(issue.Since(before)))
 	if d.before == nil {
 		// The first status starts as the issue is created.
 		changed = counts(started, d.from) && started.After(now.CreatedAt)
@@ -235,12 +251,12 @@ func (d *diff) status(before Issue) {
 	if !changed {
 		return
 	}
-	// An entry from before the stored status started is of an earlier change
+	// An entry from before the kept status started is of an earlier change
 	// to this one. Linear merges entries made close together, under the time of
 	// the first, so the start of the new status is no such bound.
-	by, _ := d.entry(func(e Entry) bool {
+	by, _ := d.entry(func(e response.LinearHistoryEntry) bool {
 		return e.ToState.Name == now.State.Name &&
-			!e.CreatedAt.Before(before.Since())
+			!e.CreatedAt.Before(issue.Since(before))
 	})
 	by.Happened = started
 	d.add("status", before.State.Name, now.State.Name, by)

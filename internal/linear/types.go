@@ -1,8 +1,11 @@
-// Package linear is zk's one front door to Linear, an anti-corruption layer:
-// behind it, internal/linear/internal/ speaks only Linear's words (client,
-// storage); in front of it, zk sees only this file's shapes, in zk's words.
-// Each command_ and query_ file is one piece that translates; cmd/zk hands
-// each piece only to the part that needs it. It only reads Linear.
+// Package linear is zk's one front door to Linear, an anti-corruption layer.
+// Behind it, internal/linear/internal/ speaks only Linear's words: client
+// calls Linear and decodes its responses; response holds Linear's own
+// structs; issue holds zk's readings of an issue; changes says what changed
+// since the last poll; and storage keeps rows. In front of it, zk sees only
+// this file's types, in zk's words. Each command_ and query_ file is one
+// piece that translates; cmd/zk hands each piece only to the part that needs
+// it. It only reads Linear.
 //
 // No piece reads the keychain or the environment. UserQuery, zk auth's piece,
 // is handed the key that it checks; PollCommand and ProjectsQuery get the key
@@ -54,7 +57,7 @@ type Poll struct {
 	Asked        time.Time
 }
 
-// Issue is an issue as Linear last answered for it, in zk's words.
+// Issue is an issue as Linear last returned it, in zk's words.
 type Issue struct {
 	// Identifier is the ID that people use, such as SPA-1.
 	Identifier  string

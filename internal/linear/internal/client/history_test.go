@@ -6,9 +6,9 @@ import (
 	"testing"
 )
 
-// TestHistories checks that the history of each issue is read, and that an
-// answer that leaves out an issue, its ID or its entries, or that is no answer,
-// is an error.
+// TestHistories checks that the history of each issue is read, and that a
+// response that leaves out an issue, its ID or its entries, or that is no
+// response, is an error.
 func TestHistories(t *testing.T) {
 	list := func(nodes string) string {
 		return `{"data":{"list":{"pageInfo":{},"nodes":[` + nodes + `]}}}`
@@ -39,8 +39,9 @@ func TestHistories(t *testing.T) {
 		got, err := client.Histories(
 			t.Context(), "lin_api_fake", []string{"a", "b"},
 		)
-		if got != nil || err == nil || !strings.HasPrefix(err.Error(),
-			"asking Linear for the history of issues: ") {
+		if got != nil || err == nil || err.Error() != "asking Linear for "+
+			"the history of issues: the response leaves out an issue or its "+
+			"history" {
 			t.Error(name, got, err)
 		}
 	}

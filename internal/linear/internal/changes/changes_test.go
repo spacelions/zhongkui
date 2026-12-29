@@ -1,4 +1,4 @@
-package client
+package changes
 
 import (
 	"encoding/json"
@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/spacelions/zhongkui/internal/linear/internal/response"
 )
 
 // The time from which the changes of these tests count, and times about it.
@@ -42,9 +44,9 @@ func decode[T any](t *testing.T, text string) T {
 
 // said returns each change as its kind, what from and to with the long text,
 // who and when.
-func said(changes []Change) []string {
+func said(changed []Change) []string {
 	var all []string
-	for _, c := range changes {
+	for _, c := range changed {
 		when := ""
 		if !c.Happened.IsZero() {
 			when = c.Happened.UTC().Format(time.RFC3339)
@@ -56,22 +58,22 @@ func said(changes []Change) []string {
 	return all
 }
 
-// compared returns the changes of an issue, stored as was or not at all when
-// was is "", that Linear answers as is with these entries of history. The
+// compared returns the changes of an issue, kept as was or not at all when
+// was is "", that Linear returns as is with these entries of history. The
 // changes of projects p and q are written down, all since from.
 func compared(t *testing.T, was, is, history string) []string {
 	t.Helper()
-	var stored []Issue
+	var kept []response.LinearIssue
 	if was != "" {
-		stored = append(stored, decode[Issue](t, was))
+		kept = append(kept, decode[response.LinearIssue](t, was))
 	}
-	now := decode[Issue](t, is)
-	entries := map[string][]Entry{}
+	now := decode[response.LinearIssue](t, is)
+	entries := map[string][]response.LinearHistoryEntry{}
 	if history != "" {
-		entries[now.ID] = decode[[]Entry](t, history)
+		entries[now.ID] = decode[[]response.LinearHistoryEntry](t, history)
 	}
 	since := at(t, from)
-	return said(changesOf(stored, []Issue{now}, entries,
+	return said(Of(kept, []response.LinearIssue{now}, entries,
 		map[string]time.Time{"p": since, "q": since}))
 }
 
@@ -256,5 +258,27 @@ func TestIssueRules(t *testing.T) {
 		if !slices.Equal(got, c.want) {
 			t.Errorf("%s: %q, want %q", name, got, c.want)
 		}
+	}
+}
+
+// TestAddedAgain checks that an issue kept under a project that is added
+// again, and has had no poll since, is not compared with that old row: its
+// history is needed, and no change is found.
+func TestAddedAgain(t *testing.T) {
+	// Kept under p, which is followed again, and found in q.
+	kept := []response.LinearIssue{
+		decode[response.LinearIssue](t,
+			`{"id":"a","title":"old","project":{"id":"p"}}`),
+	}
+	came := []response.LinearIssue{
+		decode[response.LinearIssue](t,
+			`{"id":"a","title":"new","project":{"id":"q","name":"two"}}`),
+	}
+	from := map[string]time.Time{"q": {}}
+	needed := HistoryNeeded(kept, came, from)
+	changed := Of(kept, came,
+		map[string][]response.LinearHistoryEntry{"a": {}}, from)
+	if !slices.Equal(needed, []string{"a"}) || len(changed) != 0 {
+		t.Error(needed, changed)
 	}
 }

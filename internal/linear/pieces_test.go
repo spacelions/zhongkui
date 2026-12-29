@@ -18,7 +18,7 @@ import (
 	"github.com/spacelions/zhongkui/internal/testutil"
 )
 
-// list is an answer with a page of nodes, and what follows the list.
+// list is a response with a page of nodes, and what follows the list.
 func list(nodes, pageInfo string) string {
 	return `{"data":{"list":{"pageInfo":` + pageInfo +
 		`,"nodes":[` + nodes + `]}}}`
@@ -221,7 +221,7 @@ func TestPollCommand(t *testing.T) {
 	}
 }
 
-// TestPollCommandFails checks that without a key, or an answer to either
+// TestPollCommandFails checks that without a key, or a response to either
 // question, a poll has its reason and nothing to keep.
 func TestPollCommandFails(t *testing.T) {
 	s, home := opened(t, [5]string{"a", "SPA-1", "p", "", `{"id":"a"}`})
@@ -237,7 +237,7 @@ func TestPollCommandFails(t *testing.T) {
 			t.Error(failure, err)
 		}
 	}
-	// An answer that is not whole keeps nothing, not even its good issue,
+	// A response that is not whole keeps nothing, not even its good issue,
 	// and is no failure of the database.
 	api.RespondOnce(200, list(`{"id":"b"},null`, last))
 	failure, err := command.Run(t.Context(), following)
@@ -258,16 +258,16 @@ func TestPollCommandFails(t *testing.T) {
 	if ids := column(t, home, `select id from issues`); !slices.Equal(
 		ids, []string{"a"},
 	) {
-		t.Error("kept without an answer:", ids)
+		t.Error("kept without a response:", ids)
 	}
 }
 
-// titled is an answer with the kept issue a, renamed.
+// titled is a response with the kept issue a, renamed.
 var titled = list(`{"id":"a","title":"new","project":{"id":"p",`+
 	`"name":"one"}}`, last)
 
 // TestPollCommandHistory checks that a change asks for the history, that a
-// poll without an answer to it keeps nothing, and that a comment asks for
+// poll without a response to it keeps nothing, and that a comment asks for
 // none.
 func TestPollCommandHistory(t *testing.T) {
 	s, home := opened(t, [5]string{
@@ -314,7 +314,7 @@ func TestPollCommandBrokenRows(t *testing.T) {
 	}
 }
 
-const keptByMain = `{"id":"I1","identifier":"SPA-7","title":"Title",` +
+const keptBefore = `{"id":"I1","identifier":"SPA-7","title":"Title",` +
 	`"url":"https:/` +
 	`/linear.app/i/SPA-7","description":"Description","priorityLabe` +
 	`l":"High","archivedAt":"","state":{"name":"In Progress","type"` +
@@ -341,10 +341,10 @@ const keptByMain = `{"id":"I1","identifier":"SPA-7","title":"Title",` +
 	`0:00:00Z","addedToProjectAt":"2026-01-01T00:00:00Z","creator":` +
 	`{"name":"Ada"}}`
 
-// TestIssuesQuery checks that an issue kept by main's code, before the front
-// door, is read back by each read in zk's words with nothing lost.
+// TestIssuesQuery checks that an issue kept by the code from before the front
+// door is read back by each read in zk's words with nothing lost.
 func TestIssuesQuery(t *testing.T) {
-	s, _ := opened(t, [5]string{"I1", "SPA-7", "p", "", keptByMain})
+	s, _ := opened(t, [5]string{"I1", "SPA-7", "p", "", keptBefore})
 	query := NewIssuesQuery(s)
 	open, err := query.Open(t.Context(), []string{"p"})
 	all, allErr := query.All(t.Context(), []string{"p"})
@@ -451,7 +451,7 @@ func wantIssue() Issue {
 	}
 }
 
-// filled fails for each field of vs that is zero in all of them, looking
+// filled fails for each field of vs that is zero in all of them, going
 // into every element of each list, so that a field that zk's words gain is
 // read too.
 func filled(t *testing.T, path string, vs ...reflect.Value) {

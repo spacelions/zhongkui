@@ -46,11 +46,11 @@ linear respond 200 '{"errors":[{"message":"something broke"}]}'
 exitcode 0 zk dashboard
 stdout '^Linear gave no answer: asking Linear for issues: something broke$'
 
-# An answer without a list is not an empty list.
+# A response without a list is not an empty list.
 exitcode 0 zk dashboard stop
 linear respond 200 '{"data":{}}'
 exitcode 0 zk dashboard
-stdout '^Linear gave no answer: asking Linear for issues: the answer has no list$'
+stdout '^Linear gave no answer: asking Linear for issues: the response has no list$'
 stdout '^SPA-1 '
 store
 cp stdout store.txt
@@ -64,7 +64,7 @@ cmp stdout answered.txt
 exitcode 0 zk dashboard stop
 linear answers none.json
 exitcode 0 zk dashboard
-stdout '^Linear gave no answer: asking Linear for issues: the answer has no list$'
+stdout '^Linear gave no answer: asking Linear for issues: the response has no list$'
 stdout '^SPA-1 '
 store
 cp stdout store.txt

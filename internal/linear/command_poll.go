@@ -3,7 +3,9 @@ package linear
 import (
 	"context"
 
+	"github.com/spacelions/zhongkui/internal/linear/internal/changes"
 	"github.com/spacelions/zhongkui/internal/linear/internal/client"
+	"github.com/spacelions/zhongkui/internal/linear/internal/response"
 	"github.com/spacelions/zhongkui/internal/linear/internal/storage"
 	"github.com/spacelions/zhongkui/internal/store"
 )
@@ -23,9 +25,9 @@ func NewPollCommand(baseURL string, key Key, s store.Store) PollCommand {
 	return PollCommand{client: client.New(baseURL), key: key, store: s}
 }
 
-// Run asks Linear about poll's projects, compares the answer with what was
-// kept, and keeps the issues and the changes in them. It returns failure, why
-// Linear gave no answer, which is also that there is no key, or err, a
+// Run asks Linear about poll's projects, compares what it returns with what
+// was kept, and keeps the issues and the changes in them. It returns failure,
+// why Linear gave no response, which is also that there is no key, or err, a
 // failure to read or keep what is kept.
 func (c PollCommand) Run(ctx context.Context, poll Poll) (failure, err error) {
 	open, err := storage.Open(ctx, c.store, poll.Projects)
@@ -36,22 +38,28 @@ func (c PollCommand) Run(ctx context.Context, poll Poll) (failure, err error) {
 	if failure != nil {
 		return failure, nil
 	}
-	var broken error
 	result, failure := c.client.Query(ctx, key, client.Poll{
-		Projects: poll.Projects, From: poll.From,
-		ChangedSince: poll.ChangedSince, Open: open,
-		Stored: func(ids []string) ([]client.Issue, error) {
-			var stored []client.Issue
-			stored, broken = storage.These(ctx, c.store, ids)
-			return stored, broken
-		},
+		Projects: poll.Projects, ChangedSince: poll.ChangedSince, Open: open,
 	})
-	if broken != nil {
-		return nil, broken
-	}
 	if failure != nil {
 		return failure, nil
 	}
-	return nil, storage.Keep(ctx, c.store, result.Issues, result.Changes,
-		poll.Asked)
+	came := make([]string, 0, len(result.Issues))
+	for _, i := range result.Issues {
+		came = append(came, i.ID)
+	}
+	kept, err := storage.These(ctx, c.store, came)
+	if err != nil {
+		return nil, err
+	}
+	var history map[string][]response.LinearHistoryEntry
+	needed := changes.HistoryNeeded(kept, result.Issues, poll.From)
+	if len(needed) > 0 {
+		history, failure = c.client.Histories(ctx, key, needed)
+		if failure != nil {
+			return failure, nil
+		}
+	}
+	changed := changes.Of(kept, result.Issues, history, poll.From)
+	return nil, storage.Keep(ctx, c.store, result.Issues, changed, poll.Asked)
 }

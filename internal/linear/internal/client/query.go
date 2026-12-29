@@ -3,6 +3,8 @@ package client
 import (
 	"context"
 	"time"
+
+	"github.com/spacelions/zhongkui/internal/linear/internal/response"
 )
 
 // Poll is what a poll of Linear is made with: what to ask about, and what was
@@ -10,30 +12,21 @@ import (
 type Poll struct {
 	// Projects are the IDs of the projects followed, each once.
 	Projects []string
-	// From has, by its ID, the time from which a change in each project counts.
-	// A project that it does not have is polled for the first time, and
-	// gives no change.
-	From map[string]time.Time
 	// ChangedSince is from when to ask for the issues that changed, or the zero
 	// time.
 	ChangedSince time.Time
-	// Open are the stored open issues of Projects.
-	Open []Issue
-	// Stored returns the stored issues with these IDs, open or not.
-	Stored func(ids []string) ([]Issue, error)
+	// Open are the kept open issues of Projects.
+	Open []response.LinearIssue
 }
 
 // Result is what a poll of Linear brings.
 type Result struct {
-	// Issues are those to keep, and Changes what changed in them.
-	Issues  []Issue
-	Changes []Change
+	// Issues are those to keep.
+	Issues []response.LinearIssue
 }
 
 // Query asks Linear for the open issues of the projects and those that changed,
-// and for what became of the stored open ones that are not among them, and
-// compares them with what is stored. It asks Linear who made the changes, when
-// there is one to ask about. An error of Stored is returned as it is.
+// and for what became of the kept open ones that are not among them.
 func (c Client) Query(
 	ctx context.Context, key string, poll Poll,
 ) (Result, error) {
@@ -41,32 +34,14 @@ func (c Client) Query(
 	if err != nil {
 		return Result{}, err
 	}
-	came := make([]string, 0, len(issues))
-	for _, i := range issues {
-		came = append(came, i.ID)
-	}
-	stored, err := poll.Stored(came)
-	if err != nil {
-		return Result{}, err
-	}
-	var history map[string][]Entry
-	if ask := historyNeeded(stored, issues, poll.From); len(ask) > 0 {
-		history, err = c.Histories(ctx, key, ask)
-		if err != nil {
-			return Result{}, err
-		}
-	}
-	return Result{
-		Issues:  issues,
-		Changes: changesOf(stored, issues, history, poll.From),
-	}, nil
+	return Result{Issues: issues}, nil
 }
 
-// current returns the issues that poll asks for, and by ID those of its stored
+// current returns the issues that poll asks for, and by ID those of its kept
 // open ones that are not among them.
 func (c Client) current(
 	ctx context.Context, key string, poll Poll,
-) ([]Issue, error) {
+) ([]response.LinearIssue, error) {
 	issues, err := c.OpenIssues(ctx, key, poll.Projects, poll.ChangedSince)
 	if err != nil {
 		return nil, err
@@ -93,28 +68,16 @@ func (c Client) current(
 }
 
 // without returns those of a whose ID none of b has.
-func without(a, b []Issue) []Issue {
+func without(a, b []response.LinearIssue) []response.LinearIssue {
 	there := map[string]bool{}
 	for _, i := range b {
 		there[i.ID] = true
 	}
-	var rest []Issue
+	var rest []response.LinearIssue
 	for _, i := range a {
 		if !there[i.ID] {
 			rest = append(rest, i)
 		}
 	}
 	return rest
-}
-
-// Closed says why the issue is not an open one any more, or "".
-func (i Issue) Closed() string {
-	switch i.State.Type {
-	case "completed", "canceled", "duplicate":
-		return "finished"
-	}
-	if i.ArchivedAt != "" {
-		return "archived or deleted"
-	}
-	return ""
 }

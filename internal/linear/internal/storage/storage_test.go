@@ -9,7 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/spacelions/zhongkui/internal/linear/internal/client"
+	"github.com/spacelions/zhongkui/internal/linear/internal/changes"
+	"github.com/spacelions/zhongkui/internal/linear/internal/response"
 	"github.com/spacelions/zhongkui/internal/store"
 	"github.com/spacelions/zhongkui/internal/store/tables"
 )
@@ -45,19 +46,19 @@ func column(t *testing.T, s store.Store, query string) []string {
 
 // kept keeps these issues and changes with s, as a poll that began at asked.
 func kept(
-	t *testing.T, s store.Store, issues []client.Issue,
-	changes []client.Change, asked time.Time,
+	t *testing.T, s store.Store, issues []response.LinearIssue,
+	changed []changes.Change, asked time.Time,
 ) {
 	t.Helper()
-	if err := Keep(t.Context(), s, issues, changes, asked); err != nil {
+	if err := Keep(t.Context(), s, issues, changed, asked); err != nil {
 		t.Fatal(err)
 	}
 }
 
 // made returns an issue of project with this ID and title, finished when
 // done.
-func made(id, project, title string, done bool) client.Issue {
-	i := client.Issue{ID: id, Identifier: "SPA-" + id, Title: title}
+func made(id, project, title string, done bool) response.LinearIssue {
+	i := response.LinearIssue{ID: id, Identifier: "SPA-" + id, Title: title}
 	i.Project.ID = project
 	if done {
 		i.State.Type = "completed"
@@ -66,7 +67,7 @@ func made(id, project, title string, done bool) client.Issue {
 }
 
 // titles returns the title of each issue, in order.
-func titles(issues []client.Issue) []string {
+func titles(issues []response.LinearIssue) []string {
 	all := []string{}
 	for _, i := range issues {
 		all = append(all, i.Title)
@@ -82,10 +83,10 @@ func TestKeepAndRead(t *testing.T) {
 	ctx := t.Context()
 	s := opened(t)
 	whole := strings.Repeat("a", 201) + "\nb\nc"
-	kept(t, s, []client.Issue{
+	kept(t, s, []response.LinearIssue{
 		made("1", "p", "one", false), made("2", "p", "two", true),
 		made("3", "q", "three", false),
-	}, []client.Change{
+	}, []changes.Change{
 		{Item: "1", Kind: "title", Old: whole, New: whole, Who: "Ada"},
 		{Item: "1", Kind: "comment", Text: "\n one\n\ntwo\nthree"},
 	}, time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC))
@@ -112,14 +113,14 @@ func TestKeepAndRead(t *testing.T) {
 	}
 	// A long text's first lines go into the new value; the old one is kept
 	// whole.
-	changes := column(t, s, `select service || item || kind || old_value ||
+	written := column(t, s, `select service || item || kind || old_value ||
 		'|' || new_value || who || noticed from changes order by id`)
 	wantChanges := []string{
 		"linear1title" + whole + "|" + whole + "Ada2026-01-02T03:04:05Z",
 		"linear1comment|one\ntwo2026-01-02T03:04:05Z",
 	}
-	if !slices.Equal(changes, wantChanges) {
-		t.Errorf("changes: %q", changes)
+	if !slices.Equal(written, wantChanges) {
+		t.Errorf("changes: %q", written)
 	}
 	// With no ID, These does not ask the database.
 	none, err := These(ctx, s, nil)
@@ -142,8 +143,8 @@ func TestKeepNothingOnError(t *testing.T) {
 	bad := made("2", "p", "two", false)
 	bad.CreatedAt = time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC)
 	err := Keep(t.Context(), s,
-		[]client.Issue{made("1", "p", "one", false), bad},
-		[]client.Change{{Item: "1", Kind: "comment"}}, time.Now())
+		[]response.LinearIssue{made("1", "p", "one", false), bad},
+		[]changes.Change{{Item: "1", Kind: "comment"}}, time.Now())
 	rows := column(t, s, `select count(*) from issues
 		union all select count(*) from changes`)
 	if err == nil || !slices.Equal(rows, []string{"0", "0"}) {
@@ -158,13 +159,13 @@ func TestSameRowsStay(t *testing.T) {
 	issue := made("a", "p", "one", false)
 	keep := func() int {
 		t.Helper()
-		kept(t, s, []client.Issue{issue}, nil, time.Time{})
+		kept(t, s, []response.LinearIssue{issue}, nil, time.Time{})
 		// The count is that of the store's one connection, since it opened.
-		changes, err := strconv.Atoi(column(t, s, "select total_changes()")[0])
+		total, err := strconv.Atoi(column(t, s, "select total_changes()")[0])
 		if err != nil {
 			t.Fatal(err)
 		}
-		return changes
+		return total
 	}
 	before := keep()
 	var written []int
@@ -221,11 +222,11 @@ func TestOddValues(t *testing.T) {
 	ctx := t.Context()
 	s := opened(t)
 	project := "p" + odd
-	// A NUL travels in an answer, which is JSON text.
+	// A NUL travels in a response, which is JSON text.
 	open := made("a"+odd, project, odd+"\x00 after", false)
 	open.Identifier = "SPA-1" + odd
 	closed := made("b", "q", odd+"\x00 after", true)
-	kept(t, s, []client.Issue{open, closed}, nil, time.Now())
+	kept(t, s, []response.LinearIssue{open, closed}, nil, time.Now())
 	got, err := Open(ctx, s, []string{project})
 	byID, idErr := These(ctx, s, []string{"a" + odd, "b"})
 	if err = errors.Join(err, idErr); err != nil ||
@@ -243,7 +244,7 @@ func TestOddValues(t *testing.T) {
 	if openNUL == nil || idNUL == nil {
 		t.Error("a NUL went through:", openNUL, idNUL)
 	}
-	err = Keep(ctx, s, []client.Issue{made("c\x00", "p", "", false)}, nil,
+	err = Keep(ctx, s, []response.LinearIssue{made("c\x00", "p", "", false)}, nil,
 		time.Now())
 	if err == nil {
 		t.Error("a NUL was kept")
