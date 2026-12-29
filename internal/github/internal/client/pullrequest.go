@@ -1,7 +1,6 @@
 package client
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -11,14 +10,11 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/spacelions/zhongkui/internal/github/internal/pullrequest"
+	"github.com/spacelions/zhongkui/internal/github/internal/repository"
+	"github.com/spacelions/zhongkui/internal/github/internal/response"
 	"github.com/spacelions/zhongkui/internal/httpapi"
 )
-
-// SubmittedStates are the states of a review that has been submitted; zk
-// asks GitHub for reviews in these states only.
-var SubmittedStates = []string{
-	"APPROVED", "CHANGES_REQUESTED", "COMMENTED", "DISMISSED",
-}
 
 // pullRequestFields is all that zk asks about a pull request.
 var pullRequestFields = `
@@ -39,7 +35,7 @@ fragment pullRequest on PullRequest {
     nodes { createdAt body author { login } id url }
   }
   reviews(last: 100,
-    states: [` + strings.Join(SubmittedStates, ", ") + `]) {
+    states: [` + strings.Join(pullrequest.SubmittedStates, ", ") + `]) {
     totalCount pageInfo { hasPreviousPage }
     nodes {
       submittedAt state body author { login } id url
@@ -90,16 +86,16 @@ const atOnce = 10
 // or not. One that GitHub does not return is left out.
 func (c Client) PullRequestsByID(
 	ctx context.Context, ids []string,
-) ([]PullRequest, error) {
+) ([]response.GitHubPullRequest, error) {
 	const doing = "asking GitHub for pull requests"
-	var all []PullRequest
+	var all []response.GitHubPullRequest
 	for some := range slices.Chunk(ids, atOnce) {
 		var data struct {
-			Nodes []*PullRequest `json:"nodes"`
+			Nodes []*response.GitHubPullRequest `json:"nodes"`
 		}
 		err := c.ask(ctx, byIDQuery, map[string]any{"ids": some}, &data)
 		if err == nil && data.Nodes == nil {
-			err = errors.New("the answer has no list")
+			err = errors.New("the response has no list")
 		}
 		if err == nil {
 			all, err = whole(all, data.Nodes)
@@ -113,14 +109,16 @@ func (c Client) PullRequestsByID(
 
 // whole adds nodes to all, but for each that is nil. One without an ID, a
 // number or a repository is an error.
-func whole(all []PullRequest, nodes []*PullRequest) ([]PullRequest, error) {
+func whole(
+	all []response.GitHubPullRequest, nodes []*response.GitHubPullRequest,
+) ([]response.GitHubPullRequest, error) {
 	for _, p := range nodes {
 		if p == nil {
 			continue
 		}
 		if p.ID == "" || p.Number < 1 ||
-			!repositoryPattern.MatchString(p.Repository.NameWithOwner) {
-			return nil, errors.New("the answer has a pull request without " +
+			!repository.Valid(p.Repository.NameWithOwner) {
+			return nil, errors.New("the response has a pull request without " +
 				"an ID, a number or a repository")
 		}
 		all = append(all, *p)
@@ -128,14 +126,15 @@ func whole(all []PullRequest, nodes []*PullRequest) ([]PullRequest, error) {
 	return all, nil
 }
 
-// ask sends question with variables, and decodes the data of GitHub's answer
-// into data. GitHub gives a thing that is not there as null, with an error of
-// the type NOT_FOUND, so that type alone is passed over. Any other error fails
-// the whole answer, even when data came with it: it may be a part only.
+// ask sends question with variables, and decodes the data of GitHub's
+// response into data. GitHub gives a thing that is not there as null, with an
+// error of the type NOT_FOUND, so that type alone is passed over. Any other
+// error fails the whole response, even when data came with it: it may be a
+// part only.
 func (c Client) ask(
 	ctx context.Context, question string, variables map[string]any, data any,
 ) error {
-	answer, err := c.call(ctx, httpapi.Call{
+	body, err := c.call(ctx, httpapi.Call{
 		Path: "/graphql",
 		Body: struct {
 			Query     string         `json:"query"`
@@ -151,22 +150,22 @@ func (c Client) ask(
 	reply := struct {
 		Data any `json:"data"`
 	}{Data: data}
-	if err := json.Unmarshal(answer, &reply); err != nil {
-		return errors.New("the answer is not GitHub's JSON")
+	if err := json.Unmarshal(body, &reply); err != nil {
+		return errors.New("the response is not GitHub's JSON")
 	}
 	return nil
 }
 
 // carriedError returns the message of the first error in GitHub's GraphQL
-// answer that fails it, and whether there is one.
-func carriedError(answer []byte) (string, bool) {
+// response that fails it, and whether there is one.
+func carriedError(body []byte) (string, bool) {
 	var reply struct {
 		Errors []struct {
 			Type    string `json:"type"`
 			Message string `json:"message"`
 		} `json:"errors"`
 	}
-	if err := json.Unmarshal(answer, &reply); err != nil {
+	if err := json.Unmarshal(body, &reply); err != nil {
 		return "", false
 	}
 	for _, e := range reply.Errors {
@@ -175,124 +174,4 @@ func carriedError(answer []byte) (string, bool) {
 		}
 	}
 	return "", false
-}
-
-// parseSettings decodes main's .zhongkui/config.toml tree entry.
-func parseSettings(raw json.RawMessage) (SettingsStatus, string, string) {
-	trimmed := bytes.TrimSpace(raw)
-	if len(trimmed) == 0 {
-		return SettingsUnknown, "", ""
-	}
-	if string(trimmed) == "null" {
-		return SettingsMissing, "", ""
-	}
-	var entry struct {
-		Type   string `json:"type"`
-		OID    string `json:"oid"`
-		Object *struct {
-			OID         string  `json:"oid"`
-			Text        *string `json:"text"`
-			IsBinary    bool    `json:"isBinary"`
-			IsTruncated bool    `json:"isTruncated"`
-		} `json:"object"`
-	}
-	if err := json.Unmarshal(trimmed, &entry); err != nil ||
-		entry.Type != "blob" || entry.Object == nil ||
-		entry.Object.IsBinary || entry.Object.IsTruncated ||
-		entry.Object.Text == nil {
-		return SettingsUnreadable, "", ""
-	}
-	blobID := cmp.Or(entry.Object.OID, entry.OID)
-	if blobID == "" {
-		return SettingsUnreadable, "", ""
-	}
-	return SettingsPresent, blobID, *entry.Object.Text
-}
-
-// extractRefChecks collects required status checks from active ruleset rules.
-func extractRefChecks(nodes []*refRule) ([]RequiredCheck, bool) {
-	var checks []RequiredCheck
-	for _, n := range nodes {
-		if n == nil {
-			return nil, false
-		}
-		if n.Type != "REQUIRED_STATUS_CHECKS" {
-			continue
-		}
-		if n.Parameters == nil || n.Parameters.RequiredStatusChecks == nil {
-			return nil, false
-		}
-		for _, sc := range *n.Parameters.RequiredStatusChecks {
-			if sc.Context == "" {
-				return nil, false
-			}
-			var appID int64
-			if sc.IntegrationID != nil && *sc.IntegrationID > 0 {
-				appID = *sc.IntegrationID
-			}
-			checks = append(checks, RequiredCheck{
-				Name: sc.Context, AppID: appID,
-			})
-		}
-	}
-	return checks, true
-}
-
-// mergeBranchProtection adds classic branch protection checks when readable,
-// or reports false if classic protection could add unreadable checks.
-func mergeBranchProtection(
-	checks []RequiredCheck, bp *branchProtectionRule, ref *refUpdateRule,
-) ([]RequiredCheck, bool) {
-	if bp == nil {
-		return checks, ref == nil || len(ref.RequiredStatusCheckContexts) == 0
-	}
-	if !bp.RequiresStatusChecks {
-		return checks, true
-	}
-	if bp.RequiredStatusChecks == nil && bp.Contexts == nil {
-		return nil, false
-	}
-	checks, seen, ok := appendClassicChecks(checks, bp.RequiredStatusChecks)
-	if !ok {
-		return nil, false
-	}
-	return appendClassicContexts(checks, seen, bp.Contexts)
-}
-
-func appendClassicChecks(
-	checks []RequiredCheck, list *[]classicCheck,
-) ([]RequiredCheck, map[string]bool, bool) {
-	seen := map[string]bool{}
-	if list == nil {
-		return checks, seen, true
-	}
-	for _, sc := range *list {
-		if sc.Context == "" {
-			return nil, nil, false
-		}
-		var appID int64
-		if sc.App != nil && sc.App.DatabaseID > 0 {
-			appID = sc.App.DatabaseID
-		}
-		checks = append(checks, RequiredCheck{Name: sc.Context, AppID: appID})
-		seen[sc.Context] = true
-	}
-	return checks, seen, true
-}
-
-func appendClassicContexts(
-	checks []RequiredCheck, seen map[string]bool, contexts *[]string,
-) ([]RequiredCheck, bool) {
-	if contexts == nil {
-		return checks, true
-	}
-	for _, name := range *contexts {
-		if name == "" {
-			return nil, false
-		}
-		if !seen[name] {
-			checks = append(checks, RequiredCheck{Name: name})
-		}
-	}
-	return checks, true
 }

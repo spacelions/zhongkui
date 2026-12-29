@@ -11,17 +11,20 @@ import (
 	"testing"
 	"time"
 
+	"github.com/spacelions/zhongkui/internal/github/internal/mainbranch"
+	"github.com/spacelions/zhongkui/internal/github/internal/pullrequest"
+	"github.com/spacelions/zhongkui/internal/github/internal/response"
 	"github.com/spacelions/zhongkui/internal/testutil"
 )
 
-// page is GitHub's answer with one page of open pull requests, and no recent
+// page is GitHub's response with one page of open pull requests, and no recent
 // ones.
 func page(info, nodes string) string {
 	return pages(info, nodes, "{}", "[]")
 }
 
-// pages is GitHub's answer with a page of open pull requests and one of recent
-// ones.
+// pages is GitHub's response with a page of open pull requests and one of
+// recent ones.
 func pages(openInfo, open, recentInfo, recent string) string {
 	return `{"data":{"repository":{"open":{"pageInfo":` + openInfo +
 		`,"nodes":` + open + `},"recent":{"pageInfo":` + recentInfo +
@@ -51,7 +54,7 @@ func node(id string) string {
 }
 
 // ids returns the IDs of pullRequests.
-func ids(pullRequests []PullRequest) []string {
+func ids(pullRequests []response.GitHubPullRequest) []string {
 	var all []string
 	for _, p := range pullRequests {
 		all = append(all, p.ID)
@@ -107,7 +110,7 @@ func TestMarksSince(t *testing.T) {
 	more := func(cursor string) string {
 		return `{"hasNextPage":true,"endCursor":"` + cursor + `"}`
 	}
-	answers := []string{
+	responses := []string{
 		pages(more("o1"), "[]", more("r1"), "["+updated("a", 30)+"]"),
 		pages(more("o2"), "[]", more("r2"),
 			"["+updated("b", 20)+","+updated("c", 10)+"]"),
@@ -115,8 +118,8 @@ func TestMarksSince(t *testing.T) {
 		pages("{}", "[]", more("r2"), "["+updated("c", 10)+"]"),
 	}
 	api, client := fakeGitHub(t, http.StatusOK, "{}")
-	for _, answer := range answers {
-		api.RespondOnce(http.StatusOK, answer)
+	for _, body := range responses {
+		api.RespondOnce(http.StatusOK, body)
 	}
 	marks, err := client.PullRequestMarks(t.Context(), "o/r", since)
 	if err != nil || !slices.Equal(marked(marks), []string{"a", "b", "c"}) {
@@ -131,7 +134,7 @@ func TestMarksSince(t *testing.T) {
 	if variables := variablesSent(t, api); !slices.Equal(variables, want) {
 		t.Errorf("GitHub got %q, want %q", variables, want)
 	}
-	api.RespondOnce(http.StatusOK, answers[0])
+	api.RespondOnce(http.StatusOK, responses[0])
 	api.RespondOnce(http.StatusOK, page("{}", "[]"))
 	marks, err = client.PullRequestMarks(t.Context(), "o/r", time.Time{})
 	if err != nil || !slices.Equal(marked(marks), []string{"a"}) {
@@ -160,9 +163,9 @@ func TestMarkStays(t *testing.T) {
 	mark := func(counts, rest string) string {
 		t.Helper()
 		of := fmt.Sprintf(commit, counts, counts)
-		answer := page("{}", `[{"id":"p","commits":{"nodes":[{"commit":`+
+		body := page("{}", `[{"id":"p","commits":{"nodes":[{"commit":`+
 			of+`}]}`+strings.ReplaceAll(rest, "COMMIT", of)+`}]`)
-		_, client := fakeGitHub(t, http.StatusOK, answer)
+		_, client := fakeGitHub(t, http.StatusOK, body)
 		marks, err := client.PullRequestMarks(t.Context(), "o/r", time.Time{})
 		if err != nil {
 			t.Fatal(err)
@@ -241,14 +244,14 @@ func TestQueryBadSettings(t *testing.T) {
 	checkLog(t, log, ghLog)
 }
 
-// TestMarksNotWhole checks the error for each answer that is not a whole list
+// TestMarksNotWhole checks the error for each response that is not a whole list
 // of the pull requests. No marks come with any.
 func TestMarksNotWhole(t *testing.T) {
 	const doing = "asking GitHub for the pull requests of o/r: "
-	const unnamed = "the answer has a pull request without an ID"
+	const unnamed = "the response has a pull request without an ID"
 	next := `{"hasNextPage":true,"endCursor":"same"}`
-	for name, c := range map[string]struct{ answer, want string }{
-		"not JSON": {"<html>", doing + "the answer is not GitHub's JSON"},
+	for name, c := range map[string]struct{ body, want string }{
+		"not JSON": {"<html>", doing + "the response is not GitHub's JSON"},
 		"no repository": {
 			`{"data":{}}`,
 			"GitHub has no repository o/r that this login can read",
@@ -269,43 +272,43 @@ func TestMarksNotWhole(t *testing.T) {
 			`{"errors":[{}]}`, doing + "an unnamed error",
 		},
 		"no list": {
-			`{"data":{"repository":{}}}`, doing + "the answer has no list",
+			`{"data":{"repository":{}}}`, doing + "the response has no list",
 		},
-		"no nodes": {page("{}", "null"), doing + "the answer has no list"},
+		"no nodes": {page("{}", "null"), doing + "the response has no list"},
 		"a null": {
-			page("{}", "[null]"), doing + "the answer's list has a null",
+			page("{}", "[null]"), doing + "the response's list has a null",
 		},
 		"no ID": {page("{}", `[{"number":1}]`), doing + unnamed},
 		"no recent list": {
 			`{"data":{"repository":{"open":{"nodes":[]}}}}`,
-			doing + "the answer has no list",
+			doing + "the response has no list",
 		},
 		"no recent nodes": {
-			pages("{}", "[]", "{}", "null"), doing + "the answer has no list",
+			pages("{}", "[]", "{}", "null"), doing + "the response has no list",
 		},
 		"a recent null": {
 			pages("{}", "[]", "{}", "[null]"),
-			doing + "the answer's list has a null",
+			doing + "the response's list has a null",
 		},
 		"a recent one without an ID": {
 			pages("{}", "[]", "{}", "[{}]"), doing + unnamed,
 		},
 		"a recent page with no cursor": {
 			pages("{}", "[]", `{"hasNextPage":true}`, "[]"),
-			doing + "the answer's next page has no new cursor",
+			doing + "the response's next page has no new cursor",
 		},
 		"no cursor": {
 			page(`{"hasNextPage":true}`, "[]"),
-			doing + "the answer's next page has no new cursor",
+			doing + "the response's next page has no new cursor",
 		},
 		"the same cursor": {
 			page(next, "[]"),
-			doing + "the answer's next page has no new cursor",
+			doing + "the response's next page has no new cursor",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv("GITHUB_TOKEN", testToken)
-			_, client := fakeGitHub(t, http.StatusOK, c.answer)
+			_, client := fakeGitHub(t, http.StatusOK, c.body)
 			since := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 			marks, err := client.PullRequestMarks(t.Context(), "o/r", since)
 			if err == nil || err.Error() != c.want || marks != nil {
@@ -347,15 +350,15 @@ func TestPullRequestsByID(t *testing.T) {
 	}
 }
 
-// TestPullRequestsByIDNotWhole checks that an answer by ID without a list, or
+// TestPullRequestsByIDNotWhole checks that a response by ID without a list, or
 // with a pull request that is not whole, is an error.
 func TestPullRequestsByIDNotWhole(t *testing.T) {
 	t.Setenv("GITHUB_TOKEN", testToken)
-	const unnamed = "asking GitHub for pull requests: the answer has a pull " +
+	const unnamed = "asking GitHub for pull requests: the response has a pull " +
 		"request without an ID, a number or a repository"
-	for answer, want := range map[string]string{
+	for body, want := range map[string]string{
 		`{"data":{}}`: "asking GitHub for pull requests: " +
-			"the answer has no list",
+			"the response has no list",
 		`{"data":{"nodes":[{}]}}`:           unnamed,
 		`{"data":{"nodes":[{"number":1}]}}`: unnamed,
 		`{"data":{"nodes":[{"id":"a",` +
@@ -363,7 +366,7 @@ func TestPullRequestsByIDNotWhole(t *testing.T) {
 		`{"data":{"nodes":[{"id":"a","number":1,` +
 			`"repository":{"nameWithOwner":"o"}}]}}`: unnamed,
 	} {
-		_, client := fakeGitHub(t, http.StatusOK, answer)
+		_, client := fakeGitHub(t, http.StatusOK, body)
 		_, err := client.PullRequestsByID(t.Context(), []string{"a"})
 		if err == nil || err.Error() != want {
 			t.Errorf("PullRequestsByID: %v; want %q", err, want)
@@ -379,9 +382,9 @@ func mainResponse(mainJSON, openNodes string) string {
 		`]},"recent":{"pageInfo":{},"nodes":[]}}}}`
 }
 
-// TestRepositoryMainAndVersionedMarks checks main pin, settings status,
+// TestMainBranchAndVersionedMarks checks main pin, settings status,
 // rulesets, classic branch protection, truncation and versioned mark behavior.
-func TestRepositoryMainAndVersionedMarks(t *testing.T) {
+func TestMainBranchAndVersionedMarks(t *testing.T) {
 	t.Setenv("GITHUB_TOKEN", testToken)
 	sha1 := strings.Repeat("a", 40)
 	sha2 := strings.Repeat("b", 40)
@@ -414,7 +417,7 @@ func TestRepositoryMainAndVersionedMarks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantChecks := []RequiredCheck{
+	wantChecks := []mainbranch.RequiredCheck{
 		{Name: "Any", AppID: 0},
 		{Name: "Classic", AppID: 99},
 		{Name: "ClassicAny", AppID: 0},
@@ -423,9 +426,10 @@ func TestRepositoryMainAndVersionedMarks(t *testing.T) {
 		{Name: "Protected files", AppID: 6324361},
 		{Name: "Tests", AppID: 15368},
 	}
-	if gotMain.SHA != sha1 || gotMain.SettingsStatus != SettingsPresent ||
+	if gotMain.SHA != sha1 ||
+		gotMain.SettingsStatus != mainbranch.SettingsPresent ||
 		gotMain.SettingsBlobID != "b2" || gotMain.SettingsText != cfgText ||
-		gotMain.RulesStatus != RulesKnown ||
+		gotMain.RulesStatus != mainbranch.RulesKnown ||
 		!slices.Equal(gotMain.RequiredChecks, wantChecks) {
 		t.Fatalf("gotMain = %+v", gotMain)
 	}
@@ -478,87 +482,93 @@ func TestRepositoryMainAndVersionedMarks(t *testing.T) {
 	cases := []struct {
 		name     string
 		mainJSON string
-		wantSet  SettingsStatus
-		wantRule RulesStatus
+		wantSet  mainbranch.SettingsStatus
+		wantRule mainbranch.RulesStatus
 		wantLen  int
 	}{
-		{"null main", "null", SettingsUnknown, RulesUnknown, 0},
-		{"empty target", `{"target":{}}`, SettingsUnknown, RulesUnknown, 0},
+		{
+			"null main", "null",
+			mainbranch.SettingsUnknown, mainbranch.RulesUnknown, 0,
+		},
+		{
+			"empty target", `{"target":{}}`,
+			mainbranch.SettingsUnknown, mainbranch.RulesUnknown, 0,
+		},
 		{
 			"missing settings & known empty rules",
 			`{"target":{"oid":"` + sha1 + `","settings":null},` +
 				`"rules":{"totalCount":0,"nodes":[]},` +
 				`"branchProtectionRule":{"requiresStatusChecks":false}}`,
-			SettingsMissing, RulesKnown, 0,
+			mainbranch.SettingsMissing, mainbranch.RulesKnown, 0,
 		},
 		{
 			"omitted settings & missing rules",
 			`{"target":{"oid":"` + sha1 + `"}}`,
-			SettingsUnknown, RulesUnknown, 0,
+			mainbranch.SettingsUnknown, mainbranch.RulesUnknown, 0,
 		},
 		{
 			"settings not object",
 			`{"target":{"oid":"` + sha1 + `","settings":"bad"},` +
 				`"rules":{"totalCount":0,"nodes":[]}}`,
-			SettingsUnreadable, RulesKnown, 0,
+			mainbranch.SettingsUnreadable, mainbranch.RulesKnown, 0,
 		},
 		{
 			"settings directory",
 			`{"target":{"oid":"` + sha1 + `","settings":{"type":"tree","oid":"x"}},` +
 				`"rules":{"totalCount":0,"nodes":[]}}`,
-			SettingsUnreadable, RulesKnown, 0,
+			mainbranch.SettingsUnreadable, mainbranch.RulesKnown, 0,
 		},
 		{
 			"settings binary",
 			`{"target":{"oid":"` + sha1 + `","settings":{"type":"blob","oid":"x",` +
 				`"object":{"oid":"x","text":"a","isBinary":true}}},` +
 				`"rules":{"totalCount":0,"nodes":[]}}`,
-			SettingsUnreadable, RulesKnown, 0,
+			mainbranch.SettingsUnreadable, mainbranch.RulesKnown, 0,
 		},
 		{
 			"settings truncated",
 			`{"target":{"oid":"` + sha1 + `","settings":{"type":"blob","oid":"x",` +
 				`"object":{"oid":"x","text":"a","isTruncated":true}}},` +
 				`"rules":{"totalCount":0,"nodes":[]}}`,
-			SettingsUnreadable, RulesKnown, 0,
+			mainbranch.SettingsUnreadable, mainbranch.RulesKnown, 0,
 		},
 		{
 			"settings missing oid",
 			`{"target":{"oid":"` + sha1 + `","settings":{"type":"blob",` +
 				`"object":{"text":"a"}}},` +
 				`"rules":{"totalCount":0,"nodes":[]}}`,
-			SettingsUnreadable, RulesKnown, 0,
+			mainbranch.SettingsUnreadable, mainbranch.RulesKnown, 0,
 		},
 		{
 			"rules truncated via pageInfo",
 			`{"target":{"oid":"` + sha1 + `","settings":null},` +
 				`"rules":{"totalCount":1,"pageInfo":{"hasNextPage":true},"nodes":[{}]}}`,
-			SettingsMissing, RulesTruncated, 0,
+			mainbranch.SettingsMissing, mainbranch.RulesTruncated, 0,
 		},
 		{
 			"rules truncated via totalCount",
 			`{"target":{"oid":"` + sha1 + `","settings":null},` +
 				`"rules":{"totalCount":5,"nodes":[]}}`,
-			SettingsMissing, RulesTruncated, 0,
+			mainbranch.SettingsMissing, mainbranch.RulesTruncated, 0,
 		},
 		{
 			"rules nil node",
 			`{"target":{"oid":"` + sha1 + `","settings":null},` +
 				`"rules":{"totalCount":1,"nodes":[null]}}`,
-			SettingsMissing, RulesUnknown, 0,
+			mainbranch.SettingsMissing, mainbranch.RulesUnknown, 0,
 		},
 		{
 			"required checks missing parameters",
 			`{"target":{"oid":"` + sha1 + `","settings":null},` +
 				`"rules":{"totalCount":1,"nodes":[{"type":"REQUIRED_STATUS_CHECKS"}]}}`,
-			SettingsMissing, RulesUnknown, 0,
+			mainbranch.SettingsMissing, mainbranch.RulesUnknown, 0,
 		},
 		{
 			"required checks empty context",
 			`{"target":{"oid":"` + sha1 + `","settings":null},` +
 				`"rules":{"totalCount":1,"nodes":[{"type":"REQUIRED_STATUS_CHECKS",` +
 				`"parameters":{"requiredStatusChecks":[{"context":""}]}}]}}`,
-			SettingsMissing, RulesUnknown, 0,
+			mainbranch.SettingsMissing, mainbranch.RulesUnknown, 0,
 		},
 		{
 			"classic protection unreadable via refUpdateRule",
@@ -566,14 +576,14 @@ func TestRepositoryMainAndVersionedMarks(t *testing.T) {
 				`"rules":{"totalCount":0,"nodes":[]},` +
 				`"branchProtectionRule":null,` +
 				`"refUpdateRule":{"requiredStatusCheckContexts":["ci"]}}`,
-			SettingsMissing, RulesUnknown, 0,
+			mainbranch.SettingsMissing, mainbranch.RulesUnknown, 0,
 		},
 		{
 			"classic protection requires checks with nil lists",
 			`{"target":{"oid":"` + sha1 + `","settings":null},` +
 				`"rules":{"totalCount":0,"nodes":[]},` +
 				`"branchProtectionRule":{"requiresStatusChecks":true}}`,
-			SettingsMissing, RulesUnknown, 0,
+			mainbranch.SettingsMissing, mainbranch.RulesUnknown, 0,
 		},
 		{
 			"classic protection empty check context",
@@ -581,7 +591,7 @@ func TestRepositoryMainAndVersionedMarks(t *testing.T) {
 				`"rules":{"totalCount":0,"nodes":[]},` +
 				`"branchProtectionRule":{"requiresStatusChecks":true,` +
 				`"requiredStatusChecks":[{"context":""}]}}`,
-			SettingsMissing, RulesUnknown, 0,
+			mainbranch.SettingsMissing, mainbranch.RulesUnknown, 0,
 		},
 		{
 			"classic protection contexts only with empty name",
@@ -589,7 +599,7 @@ func TestRepositoryMainAndVersionedMarks(t *testing.T) {
 				`"rules":{"totalCount":0,"nodes":[]},` +
 				`"branchProtectionRule":{"requiresStatusChecks":true,` +
 				`"requiredStatusCheckContexts":[""]}}`,
-			SettingsMissing, RulesUnknown, 0,
+			mainbranch.SettingsMissing, mainbranch.RulesUnknown, 0,
 		},
 		{
 			"classic protection contexts only valid",
@@ -597,7 +607,7 @@ func TestRepositoryMainAndVersionedMarks(t *testing.T) {
 				`"rules":{"totalCount":0,"nodes":[]},` +
 				`"branchProtectionRule":{"requiresStatusChecks":true,` +
 				`"requiredStatusCheckContexts":["ci"]}}`,
-			SettingsMissing, RulesKnown, 1,
+			mainbranch.SettingsMissing, mainbranch.RulesKnown, 1,
 		},
 		{
 			"classic protection checks without legacy contexts",
@@ -605,7 +615,7 @@ func TestRepositoryMainAndVersionedMarks(t *testing.T) {
 				`"rules":{"totalCount":0,"nodes":[]},` +
 				`"branchProtectionRule":{"requiresStatusChecks":true,` +
 				`"requiredStatusChecks":[{"context":"ci","app":{"databaseId":15368}}]}}`,
-			SettingsMissing, RulesKnown, 1,
+			mainbranch.SettingsMissing, mainbranch.RulesKnown, 1,
 		},
 	}
 	for _, tc := range cases {
@@ -627,7 +637,7 @@ func TestRepositoryMainAndVersionedMarks(t *testing.T) {
 	}
 }
 
-// TestQueryMainPinAndIncompleteRefresh checks that Query updates Answer.Main
+// TestQueryMainPinAndIncompleteRefresh checks that Query updates Result.Main
 // when cached bodies are reused and refreshes legacy or incomplete open pull
 // requests.
 func TestQueryMainPinAndIncompleteRefresh(t *testing.T) {
@@ -647,21 +657,22 @@ func TestQueryMainPinAndIncompleteRefresh(t *testing.T) {
 	api.Take()
 
 	// Cached pull request with IsCrossRepository != nil and matching mark: main
-	// moves to sha2, body is NOT re-fetched, Answer.Main gets sha2.
+	// moves to sha2, body is NOT re-fetched, Result.Main gets sha2.
 	notFork := false
-	cachedComplete := PullRequest{
+	cachedComplete := response.GitHubPullRequest{
 		ID: "p1", Number: 1, State: "OPEN", HeadRefOID: "abc",
-		Repository:        Repository{NameWithOwner: "O/R"},
+		Repository:        response.GitHubRepository{NameWithOwner: "O/R"},
 		IsCrossRepository: &notFork,
-		Commits:           List[headCommit]{Nodes: []headCommit{{}}},
+		Commits: response.GitHubList[response.GitHubHeadCommit]{
+			Nodes: []response.GitHubHeadCommit{{}},
+		},
 	}
 	api.RespondOnce(http.StatusOK, mainResponse(main2, `{"id":"p1"}`))
-	ans, err := client.Query(t.Context(), Look{
+	ans, err := client.Query(t.Context(), Poll{
 		Repositories: []string{"O/R"},
-		Watched:      map[string]Watch{"o/r": {}},
+		Watched:      map[string]bool{"o/r": true},
 		Seen:         firstMarks,
-		Open:         []PullRequest{cachedComplete},
-		Stored:       func([]PullRequest) ([]PullRequest, error) { return nil, nil },
+		Open:         []response.GitHubPullRequest{cachedComplete},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -674,20 +685,19 @@ func TestQueryMainPinAndIncompleteRefresh(t *testing.T) {
 
 	// Legacy cached pull request (IsCrossRepository == nil) with matching mark
 	// IS refreshed once main is known.
-	legacyPullRequest := PullRequest{
+	legacyPullRequest := response.GitHubPullRequest{
 		ID: "p1", Number: 1, State: "OPEN",
-		Repository: Repository{NameWithOwner: "O/R"},
+		Repository: response.GitHubRepository{NameWithOwner: "O/R"},
 	}
 	api.RespondOnce(http.StatusOK, mainResponse(main2, `{"id":"p1"}`))
 	api.RespondOnce(http.StatusOK, `{"data":{"nodes":[`+
 		`{"id":"p1","number":1,"state":"OPEN","isCrossRepository":false,`+
 		`"repository":{"nameWithOwner":"O/R"}}]}}`)
-	ans, err = client.Query(t.Context(), Look{
+	ans, err = client.Query(t.Context(), Poll{
 		Repositories: []string{"O/R"},
-		Watched:      map[string]Watch{"o/r": {}},
+		Watched:      map[string]bool{"o/r": true},
 		Seen:         firstMarks,
-		Open:         []PullRequest{legacyPullRequest},
-		Stored:       func([]PullRequest) ([]PullRequest, error) { return nil, nil },
+		Open:         []response.GitHubPullRequest{legacyPullRequest},
 	})
 	if err != nil || len(ans.PullRequests) != 1 ||
 		ans.PullRequests[0].IsCrossRepository == nil ||
@@ -697,7 +707,7 @@ func TestQueryMainPinAndIncompleteRefresh(t *testing.T) {
 }
 
 // TestPullRequestOriginReviewsChecksAndTruncation checks decoding of the new
-// PullRequest fields and TruncatedLists reporting.
+// GitHubPullRequest fields and TruncatedLists reporting.
 func TestPullRequestOriginReviewsChecksAndTruncation(t *testing.T) {
 	t.Setenv("GITHUB_TOKEN", testToken)
 	body := `{"data":{"nodes":[{` +
@@ -734,14 +744,16 @@ func TestPullRequestOriginReviewsChecksAndTruncation(t *testing.T) {
 		t.Errorf("check = %+v", chk)
 	}
 	wantCut := []string{"checks", "reviews", "review comments", "comments"}
-	if got := p.TruncatedLists(); !slices.Equal(got, wantCut) {
+	if got := pullrequest.TruncatedLists(p); !slices.Equal(got, wantCut) {
 		t.Errorf("TruncatedLists = %q, want %q", got, wantCut)
 	}
 	// Clean pull request has no truncated lists.
-	clean := PullRequest{
-		Reviews: List[Review]{TotalCount: 1, Nodes: []Review{{}}},
+	clean := response.GitHubPullRequest{
+		Reviews: response.GitHubList[response.GitHubReview]{
+			TotalCount: 1, Nodes: []response.GitHubReview{{}},
+		},
 	}
-	if got := clean.TruncatedLists(); len(got) != 0 {
+	if got := pullrequest.TruncatedLists(clean); len(got) != 0 {
 		t.Errorf("clean TruncatedLists = %q", got)
 	}
 }

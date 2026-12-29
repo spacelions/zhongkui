@@ -1,6 +1,6 @@
 // Package client talks to GitHub over its REST and GraphQL APIs. It sends what
-// the flows give it, asks what they ask, and reports what GitHub answers; it
-// decides nothing beyond telling an answer that is not whole from one that is.
+// the flows give it, asks what they ask, and reports what GitHub returns; it
+// decides nothing beyond telling a whole response from one that is not.
 // What it asks over GraphQL are queries only: there is no code for a mutation.
 //
 // A Client calls the API at the address it is built with, which GitHub
@@ -33,14 +33,14 @@
 // signs App JWTs or handles the App's private key. The token goes into the
 // Authorization header and nowhere else: never into a log or an error, and
 // neither does anything that gh prints. Where a server repeats the token in
-// its answer, the error has *** in its place.
+// its response, the error has *** in its place.
 //
 // Every request asks for API version 2026-03-10 and sends its body as
 // JSON, through internal/httpapi, which checks the address, reads the whole
-// answer and hides the token. Each request gives up after 30 seconds, so a
-// stalled connection cannot hang zk. A call whose answer cannot be read to
+// response and hides the token. Each request gives up after 30 seconds, so a
+// stalled connection cannot hang zk. A call whose response cannot be read to
 // its end fails with that error, even after 201 Created, and so does one
-// whose value cannot be sent as JSON. When GitHub answers with a status other
+// whose value cannot be sent as JSON. When GitHub returns a status other
 // than the one the call expects, the error gives the status and the message
 // from GitHub's JSON reply, if it has one. No redirect is followed, such as
 // the one for a repository that was renamed: the error for one wraps
@@ -54,9 +54,9 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"regexp"
 	"strings"
 
+	"github.com/spacelions/zhongkui/internal/github/internal/repository"
 	"github.com/spacelions/zhongkui/internal/httpapi"
 )
 
@@ -72,13 +72,6 @@ var ErrRepository = errors.New("is not a repository like owner/name")
 
 // ErrRedirect is wrapped by the error for a redirect from GitHub.
 var ErrRedirect = httpapi.ErrRedirect
-
-// repositoryPattern matches owner/name. Neither part may be empty or made of
-// dots only, since that would change the path of the request: each needs a
-// character other than a dot.
-var repositoryPattern = regexp.MustCompile(
-	`^\.*[\w-][\w.-]*/\.*[\w-][\w.-]*$`,
-)
 
 // Client calls GitHub's REST and GraphQL APIs. New makes one; the calls of a
 // Client that New did not make return an error.
@@ -105,11 +98,11 @@ func New(baseURL string) Client {
 }
 
 // post sends body, as JSON, to path under the repository repo, and returns
-// the answer when GitHub answers with status and the whole answer can be read.
+// the response when GitHub returns status and the whole response can be read.
 func (c Client) post(
 	ctx context.Context, repo, path string, status int, body any,
 ) ([]byte, error) {
-	if !repositoryPattern.MatchString(repo) {
+	if !repository.Valid(repo) {
 		return nil, fmt.Errorf("%q %w", repo, ErrRepository)
 	}
 	return c.call(ctx, httpapi.Call{
@@ -120,9 +113,9 @@ func (c Client) post(
 	})
 }
 
-// call makes call at the client's address, and returns the answer. It gets the
-// token only once the settings are known to be good. When GitHub refuses the
-// token as unauthorized, it gets the token once more and, when it is a new
+// call makes call at the client's address, and returns the response. It gets
+// the token only once the settings are known to be good. When GitHub refuses
+// the token as unauthorized, it gets the token once more and, when it is a new
 // one, sends the request once more. GitHub did not act on a refused request,
 // so sending it again cannot create anything twice.
 func (c Client) call(
@@ -142,9 +135,9 @@ func (c Client) call(
 	if err != nil {
 		return nil, err
 	}
-	answer, refusal := c.send(ctx, call, token)
+	body, refusal := c.send(ctx, call, token)
 	if !unauthorized(refusal) {
-		return answer, refusal
+		return body, refusal
 	}
 	renewed, err := c.token.renew(ctx, host, token)
 	if err != nil {
@@ -176,11 +169,11 @@ func (c Client) send(
 
 // message returns the message in GitHub's JSON reply, or "" when there is
 // none.
-func message(answer []byte) string {
+func message(body []byte) string {
 	var reply struct {
 		Message string `json:"message"`
 	}
-	err := json.NewDecoder(bytes.NewReader(answer)).Decode(&reply)
+	err := json.NewDecoder(bytes.NewReader(body)).Decode(&reply)
 	if err != nil {
 		return ""
 	}

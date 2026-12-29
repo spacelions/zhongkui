@@ -3,7 +3,7 @@ package pullrequest
 import (
 	"testing"
 
-	"github.com/spacelions/zhongkui/internal/github/internal/client"
+	"github.com/spacelions/zhongkui/internal/github/internal/response"
 )
 
 // TestOurs checks that a review is ours only when zk's account wrote it and
@@ -24,7 +24,7 @@ func TestOurs(t *testing.T) {
 		{"", true, false},
 		{"SOMETHING_NEW", true, false},
 	} {
-		r := client.Review{State: c.state, ViewerDidAuthor: c.viewer}
+		r := response.GitHubReview{State: c.state, ViewerDidAuthor: c.viewer}
 		if got := Ours(r); got != c.want {
 			t.Errorf("%q written by zk's account %v: %v", c.state, c.viewer, got)
 		}

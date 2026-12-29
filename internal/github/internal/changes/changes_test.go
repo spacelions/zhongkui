@@ -1,4 +1,4 @@
-package client
+package changes
 
 import (
 	"encoding/json"
@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/spacelions/zhongkui/internal/github/internal/response"
 )
 
 // The time from which the changes of these tests count, and times about it.
@@ -51,16 +53,16 @@ func said(changes []Change) []string {
 	return all
 }
 
-// changedPullRequests returns the changes of a pull request of o/r, stored
-// as was or not at all when was is "", that GitHub answers as is. The changes
+// changedPullRequests returns the changes of a pull request of o/r, kept
+// as was or not at all when was is "", that GitHub returns as is. The changes
 // of o/r are written down since from.
 func changedPullRequests(t *testing.T, was, is string) []string {
 	t.Helper()
-	whole := func(fields string) PullRequest {
-		return decode[PullRequest](t, `{"number":1,"repository":`+
-			`{"nameWithOwner":"O/R"}`+fields+`}`)
+	whole := func(fields string) response.GitHubPullRequest {
+		return decode[response.GitHubPullRequest](t, `{"number":1,`+
+			`"repository":{"nameWithOwner":"O/R"}`+fields+`}`)
 	}
-	var stored []PullRequest
+	var stored []response.GitHubPullRequest
 	if was != "" {
 		stored = append(stored, whole(was))
 	}
@@ -68,7 +70,7 @@ func changedPullRequests(t *testing.T, was, is string) []string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return said(changesOf(stored, []PullRequest{whole(is)},
+	return said(Of(stored, []response.GitHubPullRequest{whole(is)},
 		map[string]Watch{"o/r": {Followed: since, From: since}}))
 }
 
@@ -128,7 +130,7 @@ func TestPullRequestRules(t *testing.T) {
 		"a run without a time, not stored": {
 			"", old + runs(run("SUCCESS", "")), nil,
 		},
-		"a run from before the first look": {
+		"a run from before the first poll": {
 			old, old + runs(run("SUCCESS", `,"completedAt":"BEFORE"`)), nil,
 		},
 		"a run with the same result again": {
@@ -191,5 +193,44 @@ func TestPullRequestRules(t *testing.T) {
 		if !slices.Equal(got, c.want) {
 			t.Errorf("%s: %q, want %q", name, got, c.want)
 		}
+	}
+}
+
+// TestKeepMergeable checks that an open pull request that GitHub does not yet
+// know to be mergeable keeps what was kept of it, matched by its key whatever
+// the case, and that nothing else changes.
+func TestKeepMergeable(t *testing.T) {
+	pull := func(
+		name string, number int, state, mergeable string,
+	) response.GitHubPullRequest {
+		p := response.GitHubPullRequest{
+			Number: number, State: state, Mergeable: mergeable,
+		}
+		p.Repository.NameWithOwner = name
+		return p
+	}
+	kept := []response.GitHubPullRequest{
+		pull("o/r", 1, "OPEN", "CONFLICTING"),
+		pull("o/r", 2, "OPEN", "MERGEABLE"),
+		pull("o/r", 3, "OPEN", "MERGEABLE"),
+		pull("o/r", 4, "OPEN", ""),
+	}
+	came := []response.GitHubPullRequest{
+		pull("O/R", 1, "OPEN", "UNKNOWN"),
+		pull("o/r", 2, "OPEN", "CONFLICTING"),
+		pull("o/r", 3, "MERGED", "UNKNOWN"),
+		pull("o/r", 4, "OPEN", "UNKNOWN"),
+		pull("o/r", 5, "OPEN", "UNKNOWN"),
+	}
+	KeepMergeable(kept, came)
+	var got []string
+	for _, p := range came {
+		got = append(got, p.Mergeable)
+	}
+	want := []string{
+		"CONFLICTING", "CONFLICTING", "UNKNOWN", "UNKNOWN", "UNKNOWN",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("mergeable = %q, want %q", got, want)
 	}
 }

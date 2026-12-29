@@ -14,13 +14,15 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/spacelions/zhongkui/internal/github/internal/repository"
 )
 
 // commitSHAPattern matches a full lowercase Git commit SHA (SHA-1 or SHA-256).
 var commitSHAPattern = regexp.MustCompile(`^[0-9a-f]{40}(?:[0-9a-f]{24})?$`)
 
-// CreatedReview is the review that GitHub created on a pull request.
-type CreatedReview struct {
+// GitHubCreatedReview is the review that GitHub created on a pull request.
+type GitHubCreatedReview struct {
 	ID  int64  `json:"id"`
 	URL string `json:"html_url"`
 }
@@ -38,10 +40,10 @@ type commentReview struct {
 // token lookup or request.
 func (c Client) CreateReview(
 	ctx context.Context, repo string, number int, commitID, body string,
-) (CreatedReview, error) {
+) (GitHubCreatedReview, error) {
 	const doing = "creating the pull request review"
 	if err := validateReviewInput(repo, number, commitID, body); err != nil {
-		return CreatedReview{}, fmt.Errorf("%s: %w", doing, err)
+		return GitHubCreatedReview{}, fmt.Errorf("%s: %w", doing, err)
 	}
 	path := "/pulls/" + strconv.Itoa(number) + "/reviews"
 	payload := commentReview{
@@ -49,19 +51,19 @@ func (c Client) CreateReview(
 		Body:     body,
 		Event:    "COMMENT",
 	}
-	answer, err := c.post(ctx, repo, path, http.StatusOK, payload)
+	raw, err := c.post(ctx, repo, path, http.StatusOK, payload)
 	if err != nil {
-		return CreatedReview{}, fmt.Errorf("%s: %w", doing, err)
+		return GitHubCreatedReview{}, fmt.Errorf("%s: %w", doing, err)
 	}
-	var created CreatedReview
-	if err := json.Unmarshal(answer, &created); err != nil {
-		return CreatedReview{}, fmt.Errorf(
-			"%s: the answer is not GitHub's JSON", doing,
+	var created GitHubCreatedReview
+	if err := json.Unmarshal(raw, &created); err != nil {
+		return GitHubCreatedReview{}, fmt.Errorf(
+			"%s: the response is not GitHub's JSON", doing,
 		)
 	}
 	if created.ID <= 0 || strings.TrimSpace(created.URL) == "" {
-		return CreatedReview{}, fmt.Errorf(
-			"%s: the answer has no review ID or URL", doing,
+		return GitHubCreatedReview{}, fmt.Errorf(
+			"%s: the response has no review ID or URL", doing,
 		)
 	}
 	return created, nil
@@ -71,7 +73,7 @@ func (c Client) CreateReview(
 func validateReviewInput(
 	repo string, number int, commitID, body string,
 ) error {
-	if !repositoryPattern.MatchString(repo) {
+	if !repository.Valid(repo) {
 		return fmt.Errorf("%q %w", repo, ErrRepository)
 	}
 	if number < 1 {

@@ -12,7 +12,9 @@ import (
 
 	"github.com/uptrace/bun"
 
-	"github.com/spacelions/zhongkui/internal/github/internal/client"
+	"github.com/spacelions/zhongkui/internal/github/internal/changes"
+	"github.com/spacelions/zhongkui/internal/github/internal/mainbranch"
+	"github.com/spacelions/zhongkui/internal/github/internal/response"
 	"github.com/spacelions/zhongkui/internal/store"
 )
 
@@ -36,13 +38,13 @@ type pollRow struct {
 // and what was kept of each repository's main branch. With an error,
 // nothing of them is to be kept.
 func Keep(
-	pullRequests []client.PullRequest, changes []client.Change,
+	pullRequests []response.GitHubPullRequest, changed []changes.Change,
 	asked time.Time, seen map[string]string,
-	branches map[string]client.RepositoryMain,
+	branches map[string]mainbranch.Summary,
 ) ([]store.Write, error) {
 	writes, failed := keptPullRequests(pullRequests)
 	rows, err := pollRows(seen, branches)
-	return append(writes, store.ChangeWrite(changeRows(changes, asked)),
+	return append(writes, store.ChangeWrite(changeRows(changed, asked)),
 		store.Does(store.Queries().NewInsert().Model(&rows).
 			On("CONFLICT (name) DO UPDATE").Set("value = excluded.value")),
 	), errors.Join(failed, err)
@@ -50,10 +52,10 @@ func Keep(
 
 // changeRows returns the changes of pull requests as the store takes them.
 func changeRows(
-	changes []client.Change, noticed time.Time,
+	changed []changes.Change, noticed time.Time,
 ) []store.Change {
-	rows := make([]store.Change, 0, len(changes))
-	for _, c := range changes {
+	rows := make([]store.Change, 0, len(changed))
+	for _, c := range changed {
 		rows = append(rows, store.Change{
 			Service: store.GitHub, Item: c.Item, Kind: c.Kind,
 			New: c.New, Text: c.Text, Who: c.Who,
@@ -67,9 +69,9 @@ func changeRows(
 // branch that has a known SHA. Both are written each time, so that a poll
 // replaces the last one whole.
 func pollRows(
-	seen map[string]string, branches map[string]client.RepositoryMain,
+	seen map[string]string, branches map[string]mainbranch.Summary,
 ) ([]pollRow, error) {
-	known := map[string]client.RepositoryMain{}
+	known := map[string]mainbranch.Summary{}
 	for repo, m := range branches {
 		if m.SHA != "" {
 			known[repo] = m
@@ -108,8 +110,8 @@ func decodedRow(ctx context.Context, db bun.IDB, name string, v any) error {
 // branch, by lower-case owner/name.
 func MainBranches(
 	ctx context.Context, db bun.IDB,
-) (map[string]client.RepositoryMain, error) {
-	var branches map[string]client.RepositoryMain
+) (map[string]mainbranch.Summary, error) {
+	var branches map[string]mainbranch.Summary
 	if err := decodedRow(ctx, db, branchesRow, &branches); err != nil {
 		return nil, fmt.Errorf("reading the stored main branches: %w", err)
 	}

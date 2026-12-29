@@ -1,8 +1,11 @@
-package client
+package changes
 
 import (
 	"strings"
 	"time"
+
+	"github.com/spacelions/zhongkui/internal/github/internal/pullrequest"
+	"github.com/spacelions/zhongkui/internal/github/internal/response"
 )
 
 // The changes of a pull request's lists: its checks, reviews and comments.
@@ -15,7 +18,7 @@ type result struct {
 
 // results returns the checks of commit that have their result: a run that has
 // completed, and a commit status that is not pending.
-func results(commit *Commit) []result {
+func results(commit *response.GitHubCommit) []result {
 	if commit == nil || commit.StatusCheckRollup == nil {
 		return nil
 	}
@@ -37,31 +40,25 @@ func results(commit *Commit) []result {
 	return all
 }
 
-// latest returns the latest commit of p, or nil.
-func latest(p PullRequest) *Commit {
-	if len(p.Commits.Nodes) == 0 {
-		return nil
-	}
-	return &p.Commits.Nodes[0].Commit
-}
-
 // checks notes each result of a check on the latest commit and on the merge
-// commit that was not stored. On a stored pull request it counts from when its
-// repository was first looked at: a run that ran again with the same result is
+// commit that was not kept. On a kept pull request it counts from when its
+// repository was first polled: a run that ran again with the same result is
 // seen only when something else changes.
-func (d *diff) checks(before PullRequest) {
+func (d *diff) checks(before response.GitHubPullRequest) {
 	type known struct{ id, result string }
 	stored := map[known]bool{}
-	for _, commit := range []*Commit{latest(before), before.MergeCommit} {
+	for _, commit := range []*response.GitHubCommit{
+		pullrequest.Latest(before), before.MergeCommit,
+	} {
 		for _, r := range results(commit) {
 			stored[known{r.id, r.result}] = true
 		}
 	}
 	for _, on := range []struct {
 		kind   string
-		commit *Commit
+		commit *response.GitHubCommit
 	}{
-		{"check", latest(d.now)},
+		{"check", pullrequest.Latest(d.now)},
 		{"check after merge", d.now.MergeCommit},
 	} {
 		for _, r := range results(on.commit) {
@@ -82,7 +79,7 @@ func (d *diff) checks(before PullRequest) {
 // reviews notes each new review and each new comment on code. A review that
 // only comments and says nothing gives nothing of its own: GitHub wraps each
 // reply on a line of code in one.
-func (d *diff) reviews(before PullRequest) {
+func (d *diff) reviews(before response.GitHubPullRequest) {
 	stored := map[string]bool{}
 	for _, r := range before.Reviews.Nodes {
 		stored[r.ID] = true
@@ -115,7 +112,7 @@ func (d *diff) reviews(before PullRequest) {
 }
 
 // comments notes each new comment.
-func (d *diff) comments(before PullRequest) {
+func (d *diff) comments(before response.GitHubPullRequest) {
 	stored := map[string]bool{}
 	for _, c := range before.Comments.Nodes {
 		stored[c.ID] = true

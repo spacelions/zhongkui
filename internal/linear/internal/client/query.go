@@ -23,8 +23,8 @@ type Poll struct {
 	Stored func(ids []string) ([]Issue, error)
 }
 
-// Answer is what a poll of Linear brings.
-type Answer struct {
+// Result is what a poll of Linear brings.
+type Result struct {
 	// Issues are those to keep, and Changes what changed in them.
 	Issues  []Issue
 	Changes []Change
@@ -36,10 +36,10 @@ type Answer struct {
 // there is one to ask about. An error of Stored is returned as it is.
 func (c Client) Query(
 	ctx context.Context, key string, poll Poll,
-) (Answer, error) {
+) (Result, error) {
 	issues, err := c.current(ctx, key, poll)
 	if err != nil {
-		return Answer{}, err
+		return Result{}, err
 	}
 	came := make([]string, 0, len(issues))
 	for _, i := range issues {
@@ -47,16 +47,16 @@ func (c Client) Query(
 	}
 	stored, err := poll.Stored(came)
 	if err != nil {
-		return Answer{}, err
+		return Result{}, err
 	}
 	var history map[string][]Entry
 	if ask := historyNeeded(stored, issues, poll.From); len(ask) > 0 {
 		history, err = c.Histories(ctx, key, ask)
 		if err != nil {
-			return Answer{}, err
+			return Result{}, err
 		}
 	}
-	return Answer{
+	return Result{
 		Issues:  issues,
 		Changes: changesOf(stored, issues, history, poll.From),
 	}, nil

@@ -25,7 +25,7 @@ func TestNew(t *testing.T) {
 	}
 }
 
-// recorder answers every request with 201 Created and notes its address,
+// recorder returns 201 Created for every request and notes its address,
 // so nothing leaves the machine.
 type recorder struct{ addresses []string }
 

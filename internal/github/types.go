@@ -1,8 +1,12 @@
-// Package github is zk's one front door to GitHub, an anti-corruption layer:
-// behind it, internal/github/internal/ speaks only GitHub's words (client,
-// storage); in front of it, zk sees only this file's shapes, in zk's words.
-// Each command_ and query_ file is one piece that translates; cmd/zk hands
-// each piece only to the part that needs it.
+// Package github is zk's one front door to GitHub, an anti-corruption layer.
+// Behind it, internal/github/internal/ speaks only GitHub's words: client
+// calls GitHub and decodes its responses; response holds GitHub's own
+// structs; pullrequest holds zk's readings of a pull request; mainbranch
+// holds zk's summary of a repository's main branch; changes says what changed
+// since the last poll; repository knows owner/name; and storage keeps rows.
+// In front of it, zk sees only this file's types, in zk's words. Each
+// command_ and query_ file is one piece that translates; cmd/zk hands each
+// piece only to the part that needs it.
 package github
 
 import (
@@ -29,7 +33,7 @@ type Poll struct {
 	Asked        time.Time
 }
 
-// PullRequest is a pull request as GitHub last answered for it, in zk's words.
+// PullRequest is a pull request as GitHub last returned it, in zk's words.
 type PullRequest struct {
 	// Repository is owner/name, as GitHub spells it.
 	Repository string

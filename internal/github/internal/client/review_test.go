@@ -25,7 +25,7 @@ func TestCreateReview(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateReview: %v", err)
 	}
-	wantReview := CreatedReview{
+	wantReview := GitHubCreatedReview{
 		ID:  80,
 		URL: "https://github.com/owner/name/pull/42#pullrequestreview-80",
 	}
@@ -68,7 +68,7 @@ Authorization: Bearer token-for-tests
 }
 
 // TestCreateReviewValidationBeforeToken checks that invalid inputs and client
-// settings fail before looking up a token or sending any request.
+// settings fail before fetching a token or sending any request.
 func TestCreateReviewValidationBeforeToken(t *testing.T) {
 	log := fakeGh(t, "token-from-gh")
 	api, client := fakeGitHub(t, http.StatusOK, `{"id":1,"html_url":"u"}`)
@@ -126,8 +126,8 @@ func TestCreateReviewValidationBeforeToken(t *testing.T) {
 }
 
 // TestCreateReviewErrorsAndRetry checks HTTP 200 requirement, Retry-After
-// propagation, redirect refusal, token masking, 401 token renewal, and answer
-// validation.
+// propagation, redirect refusal, token masking, 401 token renewal, and
+// response validation.
 func TestCreateReviewErrorsAndRetry(t *testing.T) {
 	// 201 Created is rejected because review creation expects 200 OK.
 	t.Setenv("GITHUB_TOKEN", testToken)
@@ -170,17 +170,23 @@ func TestCreateReviewErrorsAndRetry(t *testing.T) {
 		t.Errorf("redirect error = %v, want ErrRedirect", err)
 	}
 
-	// Malformed JSON and missing ID/URL fail cleanly.
-	for name, body := range map[string]string{
-		"not json":    "not json",
-		"missing id":  `{"id": 0, "html_url": "https://github.com/o/r/pull/1"}`,
-		"missing url": `{"id": 9, "html_url": "   "}`,
+	// Malformed JSON and missing ID/URL fail cleanly, each with its message.
+	const doing = "creating the pull request review: "
+	const notJSON = doing + "the response is not GitHub's JSON"
+	const noID = doing + "the response has no review ID or URL"
+	for name, c := range map[string]struct{ body, want string }{
+		"not json": {"not json", notJSON},
+		"missing id": {
+			`{"id": 0, "html_url": "https://github.com/o/r/pull/1"}`, noID,
+		},
+		"missing url": {`{"id": 9, "html_url": "   "}`, noID},
 	} {
-		api.Respond(http.StatusOK, body)
-		if _, err := client.CreateReview(
+		api.Respond(http.StatusOK, c.body)
+		_, err := client.CreateReview(
 			t.Context(), "owner/name", 1, sampleCommit, "text",
-		); err == nil {
-			t.Errorf("%s: expected error", name)
+		)
+		if err == nil || err.Error() != c.want {
+			t.Errorf("%s: %v; want %q", name, err, c.want)
 		}
 	}
 
