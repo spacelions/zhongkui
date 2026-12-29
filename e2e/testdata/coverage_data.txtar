@@ -1,0 +1,208 @@
+# SPA-309 AC1: missing, empty or unreadable coverage data never passes. zk
+# verify --only coverage then exits 2, leaves stdout empty and says why, with
+# the file and the line's number but never the line, since a pull request's
+# tests write it. So it does when nothing is left to judge, when the base
+# branch has no go.mod, when --only coverage and --coverage-data are not given
+# together, and when a passing report cannot be written.
+
+exec git init -q -b main
+mkdir .zhongkui
+cp settings.toml .zhongkui/config.toml
+exec git add .zhongkui go.mod
+exec git commit -q -m 'settings'
+
+# The data that the files below are given beside passes by itself.
+exitcode 0 zk verify --base main --only coverage --coverage-data good.out
+cmp stdout want_good.txt
+! stderr .
+
+# A comma does not split a file's name.
+cp good.out a,b.out
+exitcode 0 zk verify --base main --only coverage --coverage-data a,b.out
+cmp stdout want_good.txt
+
+# Blocks without a statement are fine, as in a function with an empty body.
+exitcode 0 zk verify --base main --only coverage --coverage-data good.out --coverage-data no_statement.out
+cmp stdout want_good.txt
+
+# A file that is not there, or that no name was typed for.
+exitcode 2 zk verify --base main --only coverage --coverage-data good.out --coverage-data gone.out
+! stdout .
+cmp stderr want_gone.txt
+exitcode 2 zk verify --base main --only coverage --coverage-data ''
+! stdout .
+cmp stderr want_no_name.txt
+
+# A file with nothing in it, alone or beside a good one, or with only the
+# first line.
+exitcode 2 zk verify --base main --only coverage --coverage-data empty.out
+! stdout .
+cmp stderr want_empty.txt
+exitcode 2 zk verify --base main --only coverage --coverage-data good.out --coverage-data empty.out
+! stdout .
+cmp stderr want_empty.txt
+exitcode 2 zk verify --base main --only coverage --coverage-data good.out --coverage-data only_mode.out
+! stdout .
+cmp stderr want_only_mode.txt
+
+# Lines that are not blocks, a negative number of statements or of runs among
+# them.
+exitcode 2 zk verify --base main --only coverage --coverage-data malformed.out
+! stdout .
+cmp stderr want_malformed.txt
+exitcode 2 zk verify --base main --only coverage --coverage-data negative_statements.out
+! stdout .
+cmp stderr want_negative_statements.txt
+exitcode 2 zk verify --base main --only coverage --coverage-data negative_runs.out
+! stdout .
+cmp stderr want_negative_runs.txt
+
+# A file outside the module: another module's, one whose name only starts the
+# same, one that climbs out, and one whose name a terminal would act on.
+exitcode 2 zk verify --base main --only coverage --coverage-data other_module.out
+! stdout .
+cmp stderr want_other_module.txt
+exitcode 2 zk verify --base main --only coverage --coverage-data longer_module.out
+! stdout .
+cmp stderr want_longer_module.txt
+exitcode 2 zk verify --base main --only coverage --coverage-data climbs.out
+! stdout .
+cmp stderr want_climbs.txt
+exec sh escape.sh
+exitcode 2 zk verify --base main --only coverage --coverage-data escape.out
+! stdout .
+cmp stderr want_escape.txt
+
+# Two files that give one block different numbers of statements.
+exitcode 2 zk verify --base main --only coverage --coverage-data good.out --coverage-data disagrees.out
+! stdout .
+cmp stderr want_disagrees.txt
+
+# The exclusions leave nothing to judge.
+exitcode 2 zk verify --base main --only coverage --coverage-data excluded.out
+! stdout .
+cmp stderr want_nothing.txt
+
+# Either option without the other, whatever part runs.
+exitcode 2 zk verify --base main --only coverage
+! stdout .
+cmp stderr want_together.txt
+exitcode 2 zk verify --base main --coverage-data good.out
+! stdout .
+cmp stderr want_together.txt
+exitcode 2 zk verify --base main --only folder-files --coverage-data good.out
+! stdout .
+cmp stderr want_together.txt
+
+# An unknown --lines-base stops this part too, as the help says.
+exitcode 2 zk verify --base main --only coverage --coverage-data good.out --lines-base nosuch
+! stdout .
+stderr '^zk: lines base "nosuch" not found$'
+
+# zk's stdout is open for reading only here, so writing to it fails. A pass
+# that nobody could read is none; a failure still exits 1.
+exitcode 2 sh -c 'exec zk verify --base main --only coverage --coverage-data good.out 1</dev/null'
+! stdout .
+cmp stderr want_not_written.txt
+exitcode 1 sh -c 'exec zk verify --base main --only coverage --coverage-data low.out 1</dev/null'
+! stdout .
+stderr '\Atime=\S+ level=ERROR msg="cannot write the report" error="write /dev/stdout: bad file descriptor"\n\z'
+
+# No go.mod on the base branch, or one that does not name the module.
+exec git checkout -q -b unnamed
+cp unnamed.mod go.mod
+exec git commit -q -am 'no module line'
+exitcode 2 zk verify --base unnamed --only coverage --coverage-data good.out
+! stdout .
+stderr '\Azk: go\.mod on unnamed: cannot find the module''s name\n\z'
+exec git checkout -q -b no-module
+exec git rm -q go.mod
+exec git commit -q -m 'remove go.mod'
+exitcode 2 zk verify --base no-module --only coverage --coverage-data good.out
+! stdout .
+stderr '\Azk: no go\.mod on no-module\n\z'
+
+-- go.mod --
+// The name can be quoted, with a comment after it.
+module "example.com/m" // the module
+
+go 1.27
+-- unnamed.mod --
+go 1.27
+-- settings.toml --
+[coverage]
+threshold = 100
+exclude = ["./left/out/..."]
+-- good.out --
+mode: set
+example.com/m/a.go:1.2,3.4 5 1
+-- low.out --
+mode: set
+example.com/m/a.go:1.2,3.4 5 0
+-- no_statement.out --
+mode: set
+example.com/m/a.go:9.14,9.14 0 0
+-- empty.out --
+-- only_mode.out --
+mode: set
+-- malformed.out --
+mode: set
+example.com/m/a.go:1.2,3.4 5 1
+SECRET a.go:1.2,3.4
+-- negative_statements.out --
+mode: set
+example.com/m/a.go:1.2,3.4 5 1
+example.com/m/a.go:5.6,7.8 -5 0
+-- negative_runs.out --
+mode: set
+example.com/m/a.go:1.2,3.4 5 -1
+-- other_module.out --
+mode: set
+example.org/SECRET/a.go:1.2,3.4 5 1
+-- longer_module.out --
+mode: set
+example.com/mm/a.go:1.2,3.4 5 1
+-- climbs.out --
+mode: set
+example.com/m/../a.go:1.2,3.4 5 1
+-- escape.sh --
+printf 'mode: set\nexample.com/m/\033[2Ja.go:1.2,3.4 5 0\n' > escape.out
+-- disagrees.out --
+mode: set
+example.com/m/a.go:1.2,3.4 6 1
+-- excluded.out --
+mode: set
+example.com/m/left/out/a.go:1.2,3.4 5 1
+-- want_good.txt --
+coverage:
+  default: 5 of 5 statements, 100.0% (threshold 100%)
+-- want_gone.txt --
+zk: cannot read coverage data: open gone.out: no such file or directory
+-- want_no_name.txt --
+zk: cannot read coverage data: open : no such file or directory
+-- want_empty.txt --
+zk: cannot read coverage data: empty.out, line 1: Go's coverage data starts with a line such as mode: set
+-- want_only_mode.txt --
+zk: cannot read coverage data: only_mode.out holds no block
+-- want_malformed.txt --
+zk: cannot read coverage data: malformed.out, line 3: malformed block
+-- want_negative_statements.txt --
+zk: cannot read coverage data: negative_statements.out, line 3: malformed block
+-- want_negative_runs.txt --
+zk: cannot read coverage data: negative_runs.out, line 2: malformed block
+-- want_other_module.txt --
+zk: cannot read coverage data: other_module.out, line 2: not a file in module example.com/m
+-- want_longer_module.txt --
+zk: cannot read coverage data: longer_module.out, line 2: not a file in module example.com/m
+-- want_climbs.txt --
+zk: cannot read coverage data: climbs.out, line 2: not a file in module example.com/m
+-- want_escape.txt --
+zk: cannot read coverage data: escape.out, line 2: not a file in module example.com/m
+-- want_disagrees.txt --
+zk: cannot read coverage data: disagrees.out, line 2: another number of statements than before
+-- want_nothing.txt --
+zk: the coverage data has no statement outside coverage.exclude
+-- want_together.txt --
+zk: --only coverage and --coverage-data go together: give both or neither
+-- want_not_written.txt --
+zk: cannot write the report: write /dev/stdout: bad file descriptor

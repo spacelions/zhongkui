@@ -245,7 +245,7 @@ zk: lines base "nosuch" not found
 -- want_empty.txt --
 zk: lines base "" not found
 -- want_old_part.txt --
-zk: invalid argument "size" for "--only" flag: must be build, lint, test, security, pull-request-lines or folder-files
+zk: invalid argument "size" for "--only" flag: must be build, lint, test, security, pull-request-lines, folder-files or coverage
 -- want_old_option.txt --
 zk: unknown flag: --size-base
 -- want_old_table.txt --

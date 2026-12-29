@@ -2,6 +2,7 @@ package cli
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"slices"
 	"strings"
@@ -42,23 +43,32 @@ const verifyHelp = "zk verify reads zk's settings, .zhongkui/config.toml, " +
 	"linter: message, sorted by place. When golangci-lint cannot lint, or " +
 	"its results cannot be read, zk verify cannot finish.\n\n" +
 	"With --only, it runs one part alone: build, lint, test, security, " +
-	"pull-request-lines or folder-files. Command parts (build, lint, test " +
-	"and security) run their commands as above, and nothing for a part with " +
-	"none declared; they skip the protected-files check and both limits and " +
-	"never look for where the current commit forked from the base branch, " +
-	"so they run even in a shallow clone. The pull-request-lines part runs " +
-	"only the pull request line check without starting Nix, skips protected " +
-	"files and commands, and needs the merge-base with the base branch, or " +
-	"with --lines-base's commit. The folder-files part runs only the folder " +
-	"limit check, without starting Nix or needing a merge-base. Each part's " +
-	"output and exit code are its own."
+	"pull-request-lines, folder-files or coverage. Command parts (build, " +
+	"lint, test and security) run their commands as above, and nothing for a " +
+	"part with none declared; they skip the protected-files check and both " +
+	"limits and never look for where the current commit forked from the base " +
+	"branch, so they run even in a shallow clone. The pull-request-lines " +
+	"part runs only the pull request line check without starting Nix, skips " +
+	"protected files and commands, and needs the merge-base with the base " +
+	"branch, or with --lines-base's commit. The folder-files part runs only " +
+	"the folder limit check, without starting Nix or needing a merge-base. " +
+	"Each part's output and exit code are its own.\n\n" +
+	"With --only coverage, it judges coverage data that the tests already " +
+	"wrote: the Go coverage profiles that --coverage-data names. It runs no " +
+	"test, no command and no Nix. The thresholds and the folders left out " +
+	"come from [coverage] on the base branch. It prints every group with its " +
+	"covered statements, its percentage and its threshold, and fails when " +
+	"one is too low. Without --only, zk verify leaves coverage out until M4, " +
+	"when zk runs the tests with coverage itself, so a pass there says " +
+	"nothing about coverage."
 
 // newVerify builds zk verify, which runs flow against the base branch and
-// prints the report of the checks that failed.
+// prints its report.
 func newVerify(flow verify.Flow) *cobra.Command {
 	var (
 		base, linesBase string
 		only            part
+		coverageData    []string
 	)
 	cmd := &cobra.Command{
 		Use:   "verify",
@@ -66,26 +76,25 @@ func newVerify(flow verify.Flow) *cobra.Command {
 		Long:  verifyHelp,
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			// Without data there is nothing to judge, and data that no part
+			// judges could be taken for a coverage check.
+			if cmd.Flags().Changed("coverage-data") !=
+				(only == verify.CoveragePart) {
+				return errors.New("--only coverage and --coverage-data go " +
+					"together: give both or neither")
+			}
 			// A typed empty value is kept, and is not found.
 			if !cmd.Flags().Changed("lines-base") {
 				linesBase = base
 			}
-			report, err := flow.Run(
-				cmd.Context(), base, linesBase, string(only),
-			)
+			result, err := flow.Run(cmd.Context(), verify.Options{
+				Base: base, LinesBase: linesBase, Part: string(only),
+				CoverageData: coverageData,
+			})
 			if err != nil {
 				return err
 			}
-			if report == "" {
-				return nil
-			}
-			_, err = io.WriteString(cmd.OutOrStdout(), report)
-			if err != nil {
-				// Exit code 1 still says that a check failed.
-				logger := newLogger(cmd.ErrOrStderr(), false)
-				logger.Error("cannot write the report", "error", err)
-			}
-			return ErrChecksFailed
+			return printResult(cmd, result)
 		},
 	}
 	cmd.Flags().StringVar(&base, "base", "origin/main",
@@ -101,7 +110,33 @@ func newVerify(flow verify.Flow) *cobra.Command {
 			"it is not given, it is --base")
 	cmd.Flags().Var(&only, "only",
 		"run only this part of the checks: "+oneOf(verify.Parts()))
+	// A file's name may hold a comma, so no value is split.
+	cmd.Flags().StringArrayVar(&coverageData, "coverage-data", nil,
+		"with --only coverage, judge the Go coverage profile in this `FILE`; "+
+			"may be given more than once")
 	return cmd
+}
+
+// printResult writes the report in result, and returns ErrChecksFailed when a
+// check failed.
+func printResult(cmd *cobra.Command, result verify.Result) error {
+	var err error
+	if result.Report != "" {
+		_, err = io.WriteString(cmd.OutOrStdout(), result.Report)
+	}
+	if !result.Failed {
+		if err != nil {
+			// What passed reached nobody, so the run does not pass.
+			return fmt.Errorf("cannot write the report: %w", err)
+		}
+		return nil
+	}
+	if err != nil {
+		// Exit code 1 still says that a check failed.
+		logger := newLogger(cmd.ErrOrStderr(), false)
+		logger.Error("cannot write the report", "error", err)
+	}
+	return ErrChecksFailed
 }
 
 // part is the value of zk verify's --only flag: the part to run alone, or
