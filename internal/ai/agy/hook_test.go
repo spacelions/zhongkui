@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/spacelions/zhongkui/internal/ai"
+	"github.com/spacelions/zhongkui/internal/testutil"
 )
 
 func TestRewriteCommand(t *testing.T) {
@@ -396,7 +397,7 @@ func TestRenderHookAndWrapperBehavior(t *testing.T) {
 			t.Fatal(err)
 		}
 		hookPath := filepath.Join(t.TempDir(), "hook.sh")
-		if err := os.WriteFile(hookPath, script, 0o700); err != nil {
+		if err := testutil.WriteProgram(hookPath, script, 0o700); err != nil {
 			t.Fatal(err)
 		}
 		cmd := exec.CommandContext(t.Context(), hookPath)
@@ -429,7 +430,7 @@ func TestRenderHookAndWrapperBehavior(t *testing.T) {
 			"\"overwrite\":{\"CommandLine\":\"ok\",\"BypassSandbox\":true}}' ;;\n" +
 			"*) printf '%s\\n' '{\"decision\":\"deny\",\"reason\":\"no\"}' ;;\n" +
 			"esac\n"
-		if err := os.WriteFile(helper, []byte(src), 0o700); err != nil {
+		if err := testutil.WriteProgram(helper, []byte(src), 0o700); err != nil {
 			t.Fatal(err)
 		}
 		if got := runHook(t, helper, policy, `{"mode":"allow"}`); got !=
@@ -466,7 +467,7 @@ func TestRenderHookAndWrapperBehavior(t *testing.T) {
 		helper := filepath.Join(dir, "zk")
 		src := "#!/bin/sh\n" +
 			"printf '%s\\n' '{\"decision\":\"allow\"}'\nexit 2\n"
-		if err := os.WriteFile(helper, []byte(src), 0o700); err != nil {
+		if err := testutil.WriteProgram(helper, []byte(src), 0o700); err != nil {
 			t.Fatal(err)
 		}
 		got := runHook(t, helper, filepath.Join(dir, "gate.json"), `{}`)
@@ -480,7 +481,7 @@ func TestRenderHookAndWrapperBehavior(t *testing.T) {
 		dir := t.TempDir()
 		helper := filepath.Join(dir, "zk")
 		src := []byte("#!/bin/sh\nexit 0\n")
-		if err := os.WriteFile(helper, src, 0o700); err != nil {
+		if err := testutil.WriteProgram(helper, src, 0o700); err != nil {
 			t.Fatal(err)
 		}
 		got := runHook(t, helper, filepath.Join(dir, "gate.json"), `{}`)
@@ -494,7 +495,7 @@ func TestRenderHookAndWrapperBehavior(t *testing.T) {
 		dir := t.TempDir()
 		helper := filepath.Join(dir, "zk")
 		src := "#!/bin/sh\nprintf '   \\n'\nexit 0\n"
-		if err := os.WriteFile(helper, []byte(src), 0o700); err != nil {
+		if err := testutil.WriteProgram(helper, []byte(src), 0o700); err != nil {
 			t.Fatal(err)
 		}
 		got := runHook(t, helper, filepath.Join(dir, "gate.json"), `{}`)

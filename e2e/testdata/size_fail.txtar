@@ -6,7 +6,7 @@
 # directory name, move code out of excluded testdata, or hide Go files with
 # .gitattributes all fail; missing merge-base exits 2.
 
-chmod 755 bin/go
+program bin/go
 fakenix
 fakelint
 

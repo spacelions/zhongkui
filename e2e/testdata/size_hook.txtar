@@ -5,7 +5,7 @@
 # exits 0 on a branch-deletion push, and fails closed when origin/main or the
 # merge-base is missing.
 
-chmod 755 bin/go
+program bin/go
 env HOME=$WORK/home
 env PATH=$WORK/bin${:}$PATH
 

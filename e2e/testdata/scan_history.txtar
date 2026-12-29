@@ -7,7 +7,7 @@
 # fake nix runs the command without Nix, and govulncheck, which needs the
 # network, is a fake that passes.
 
-chmod 755 bin/govulncheck
+program bin/govulncheck
 fakenix
 
 exec git init -q -b main

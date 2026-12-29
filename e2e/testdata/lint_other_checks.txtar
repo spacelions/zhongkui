@@ -14,7 +14,7 @@
 # names and the stderr that LINT_STDERR names, and exits with LINT_CODE.
 # The fake go fails when BUILD_FAILS is 1.
 
-chmod 755 bin/go
+program bin/go
 fakenix
 fakelint
 

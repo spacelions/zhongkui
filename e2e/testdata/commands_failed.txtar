@@ -9,7 +9,7 @@
 # The fake nix notes its arguments in nix.log, fails unless it runs in the
 # top directory, and runs the command without Nix.
 
-chmod 755 bin/go
+program bin/go
 fakenix
 
 exec git init -q -b main
