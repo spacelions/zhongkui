@@ -38,7 +38,7 @@ store
 stdout '^issues: i7\|SPA-7\|p1\|\|\{"id":"i7","identifier":"SPA-7",'
 stdout '"title":"A\\ttitle\\r\\nSPA-99  forged\\u001b\[2J'
 stdout '"url":"https://linear.app/x/issue/SPA-7"'
-stdout '"description":"First line\\r\\n\\tindented\\rhidden\\u001b\[31m\\nLinear gave no answer: forged\\n\\n"'
+stdout '"description":"First line\\r\\n\\tindented\\rhidden\\u001b\[31m\\nLinear gave no response: forged\\n\\n"'
 stdout '"priorityLabel":"High"'
 stdout '"state":\{"name":"Back\\tlog","type":"backlog"\}'
 stdout '"project":\{"id":"p1","name":"zhong\\nkui"\}'
@@ -63,7 +63,7 @@ cp stdout answered.txt
 exitcode 0 zk dashboard stop
 linear answers cut.json cut.json
 exitcode 0 zk dashboard
-stdout '^Linear gave no answer: asking Linear for issues: cannot get all of SPA-7 $'
+stdout '^Linear gave no response: asking Linear for issues: cannot get all of SPA-7 $'
 store
 cp stdout store.txt
 exec grep -v '^state:' store.txt
@@ -96,7 +96,7 @@ lin_api_fake_kept
 {"id":"i7","identifier":"SPA-7\n","project":{"id":"p1","name":"zhongkui"},"state":{"name":"Backlog","type":"backlog"},"comments":{"pageInfo":{"hasNextPage":true},"nodes":[{"body":"only one"}]}}]}}}
 -- whole.json --
 {"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[
-{"id":"i7","identifier":"SPA-7","title":"A\ttitle\r\nSPA-99  forged\u001b[2J\u202e","url":"https://linear.app/x/issue/SPA-7","description":"First line\r\n\tindented\rhidden\u001b[31m\nLinear gave no answer: forged\n\n","priorityLabel":"High","archivedAt":null,"state":{"name":"Back\tlog","type":"backlog"},"project":{"id":"p1","name":"zhong\nkui"},"projectMilestone":{"name":"M3\u0007"},"stateHistory":{"nodes":[{"startedAt":"2026-12-25T22:34:00Z"}]},
+{"id":"i7","identifier":"SPA-7","title":"A\ttitle\r\nSPA-99  forged\u001b[2J\u202e","url":"https://linear.app/x/issue/SPA-7","description":"First line\r\n\tindented\rhidden\u001b[31m\nLinear gave no response: forged\n\n","priorityLabel":"High","archivedAt":null,"state":{"name":"Back\tlog","type":"backlog"},"project":{"id":"p1","name":"zhong\nkui"},"projectMilestone":{"name":"M3\u0007"},"stateHistory":{"nodes":[{"startedAt":"2026-12-25T22:34:00Z"}]},
 "relations":{"nodes":[{"type":"blocks","relatedIssue":{"identifier":"SPA-8"}},{"type":"blocks","relatedIssue":{"identifier":"SPA-9"}},{"type":"related","relatedIssue":{"identifier":"SPA-10"}}]},
 "inverseRelations":{"nodes":[{"type":"blocks","issue":{"identifier":"SPA-5"}},{"type":"related","issue":{"identifier":"SPA-6"}}]},
 "attachments":{"nodes":[{"url":"https://github.com/spacelions/zhongkui/pull/1"},{"url":"https://figma.com/x"},{"url":"https://github.com/spacelions/zhongkui/pull/2"}]},

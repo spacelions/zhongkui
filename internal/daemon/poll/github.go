@@ -22,7 +22,7 @@ func githubSide(command github.PollCommand) side {
 		name: store.GitHub, title: "GitHub", interval: GitHubInterval,
 		last: func(s store.State) store.Poll { return s.GitHub },
 		keys: repositoryKeys,
-		ask: func(ctx context.Context, poll, last store.Poll) (got, error) {
+		ask: func(ctx context.Context, poll, last store.Poll) (*failure, error) {
 			return askGitHub(ctx, command, poll, last)
 		},
 	}
@@ -38,23 +38,23 @@ func repositoryKeys(following []store.Followed) []string {
 }
 
 // askGitHub polls GitHub about the repositories that poll follows. Its error
-// is one of reading or writing what is kept; that GitHub gave no answer is a
-// failure.
+// is one of reading or writing what is kept; that GitHub gave no response is
+// a failure.
 func askGitHub(
 	ctx context.Context, command github.PollCommand, poll, last store.Poll,
-) (got, error) {
+) (*failure, error) {
 	w := watching(poll, last)
-	failure, err := command.Run(ctx, github.Poll{
+	failed, err := command.Run(ctx, github.Poll{
 		Repositories: repositories(poll.Following), Watched: w.counted(),
 		ChangedSince: since(last), Asked: w.asked,
 	})
-	if err != nil {
-		return got{}, err
+	if err != nil || failed == nil {
+		return nil, err
 	}
-	if failure != nil {
-		return failed(failure)
-	}
-	return got{}, nil
+	return &failure{
+		reason: failed.Reason, until: failed.Until,
+		backOff: failed.BackOff, redirected: failed.Redirected,
+	}, nil
 }
 
 // repositories returns the repositories in following, each once, whatever

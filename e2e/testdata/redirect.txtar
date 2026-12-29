@@ -147,7 +147,7 @@ stdout '^SPA-1 '
 github requests
 linear requests
 
-# A redirect is not a service that gives no answer: zk dashboard stops, and
+# A redirect is not a service that gives no response: zk dashboard stops, and
 # lists nothing.
 exitcode 0 zk dashboard stop
 linear redirect 302 $GITHUB_API_URL/elsewhere ''

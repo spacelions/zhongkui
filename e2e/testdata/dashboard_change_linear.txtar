@@ -26,7 +26,7 @@ linear on 'issues(' after.json
 linear on 'history(' history.json
 linear requests
 exitcode 0 zk dashboard
-! stdout 'gave no answer'
+! stdout 'gave no response'
 ! stdout 'Looks good'
 linear requests
 stdout '"in": \[\n +"i1",\n +"i2",\n +"i3"\n'
@@ -69,7 +69,7 @@ cmp stdout changes.txt
 exitcode 0 zk dashboard stop
 linear on 'issues(' gone.json 400
 exitcode 0 zk dashboard
-stdout '^Linear gave no answer: asking Linear for issues: 400 Bad Request: Cannot query field "sourceActor" on type "Comment"\.$'
+stdout '^Linear gave no response: asking Linear for issues: 400 Bad Request: Cannot query field "sourceActor" on type "Comment"\.$'
 stdout '^SPA-1 .*New$'
 store
 cp stdout store.txt
@@ -81,7 +81,7 @@ exitcode 0 zk dashboard stop
 linear on 'issues(' renamed.json
 linear on 'history(' gone.json 400
 exitcode 0 zk dashboard
-stdout '^Linear gave no answer: asking Linear for the history of issues: 400 Bad Request: Cannot query field'
+stdout '^Linear gave no response: asking Linear for the history of issues: 400 Bad Request: Cannot query field'
 stdout '^SPA-1 .*New$'
 store
 cp stdout store.txt

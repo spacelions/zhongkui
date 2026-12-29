@@ -156,8 +156,8 @@ func served(t *testing.T, api *testutil.FakeAPI, s store.Store) PollCommand {
 func polled(t *testing.T, command PollCommand, poll Poll) {
 	t.Helper()
 	failure, err := command.Run(t.Context(), poll)
-	if err = errors.Join(err, failure); err != nil {
-		t.Fatal(err)
+	if err != nil || failure != nil {
+		t.Fatal(err, failure)
 	}
 }
 
@@ -233,7 +233,7 @@ func TestPollCommandFails(t *testing.T) {
 		}
 		failure, err := command.Run(t.Context(), following)
 		if err != nil || failure == nil ||
-			!strings.Contains(failure.Error(), "500") {
+			!strings.Contains(failure.Reason, "500") {
 			t.Error(failure, err)
 		}
 	}
@@ -242,14 +242,14 @@ func TestPollCommandFails(t *testing.T) {
 	api.RespondOnce(200, list(`{"id":"b"},null`, last))
 	failure, err := command.Run(t.Context(), following)
 	if err != nil || failure == nil ||
-		!strings.Contains(failure.Error(), "without an ID") {
+		!strings.Contains(failure.Reason, "without an ID") {
 		t.Error(failure, err)
 	}
 	api.Take()
 	none := errors.New("no Linear key")
 	command.key = func(context.Context) (string, error) { return "", none }
 	failure, err = command.Run(t.Context(), following)
-	if err != nil || !errors.Is(failure, none) {
+	if err != nil || failure == nil || failure.Reason != none.Error() {
 		t.Error(failure, err)
 	}
 	if requests := api.Take(); len(requests) != 0 {
@@ -281,7 +281,7 @@ func TestPollCommandHistory(t *testing.T) {
 	command := served(t, api, s)
 	failure, err := command.Run(t.Context(), poll)
 	if err != nil || failure == nil ||
-		!strings.HasPrefix(failure.Error(),
+		!strings.HasPrefix(failure.Reason,
 			"asking Linear for the history of issues: ") ||
 		len(column(t, home, `select kind from changes`)) != 0 {
 		t.Error(failure, err)
@@ -482,5 +482,56 @@ func filled(t *testing.T, path string, vs ...reflect.Value) {
 			fields = append(fields, v.Field(i))
 		}
 		filled(t, path+"."+flat[0].Type().Field(i).Name, fields...)
+	}
+}
+
+// TestPollFailure checks that a poll that got no response tells, in zk's
+// words, when Linear said to ask again, whether to back off, and a redirect,
+// and that a refused key, a refusal to read and a missing key do neither.
+func TestPollFailure(t *testing.T) {
+	for name, c := range map[string]struct {
+		status int
+		// wait is Linear's Retry-After, and reason a part of the failure's.
+		wait, reason        string
+		backOff, redirected bool
+	}{
+		"limited":       {status: 429, reason: "429", backOff: true},
+		"broken":        {status: 502, reason: "502", backOff: true},
+		"forbidden":     {status: 403, reason: "403"},
+		"refused key":   {status: 401, reason: "the key was refused by Linear"},
+		"asked to wait": {status: 429, wait: "90", reason: "429", backOff: true},
+		"redirected":    {status: 301, reason: "redirect", redirected: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, _ := opened(t)
+			api := testutil.NewFakeAPI(c.status, `{}`)
+			if c.redirected {
+				api.Redirect(c.status, "https://example.com/graphql", `{}`)
+			}
+			api.Header("Retry-After", c.wait)
+			before := time.Now()
+			failure, err := served(t, api, s).Run(t.Context(), following)
+			if err != nil || failure == nil ||
+				!strings.Contains(failure.Reason, c.reason) ||
+				failure.BackOff != c.backOff ||
+				failure.Redirected != c.redirected ||
+				failure.Until.IsZero() != (c.wait == "") {
+				t.Fatal(failure, err)
+			}
+			if c.wait != "" && (failure.Until.Before(before.Add(90*time.Second)) ||
+				failure.Until.After(time.Now().Add(90*time.Second))) {
+				t.Error("asked to wait until", failure.Until)
+			}
+		})
+	}
+	s, _ := opened(t)
+	command := served(t, testutil.NewFakeAPI(200, list("", last)), s)
+	command.key = func(context.Context) (string, error) {
+		return "", errors.New("no Linear key")
+	}
+	failure, err := command.Run(t.Context(), following)
+	if err != nil || failure == nil ||
+		*failure != (Failure{Reason: "no Linear key"}) {
+		t.Error("without a key:", failure, err)
 	}
 }

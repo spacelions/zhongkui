@@ -19,16 +19,16 @@ import (
 // turned is a loop on the database in home whose outside service is a
 // function, for one turn at a time.
 func turned(
-	t *testing.T, home string, started time.Time, answer func() got,
+	t *testing.T, home string, started time.Time, outcome func() *failure,
 ) (*Loop, *int, *bytes.Buffer) {
 	t.Helper()
 	apply(t, home, following)
 	var log bytes.Buffer
 	asked := new(int)
 	s := linearSide(linear.PollCommand{})
-	s.ask = func(context.Context, store.Poll, store.Poll) (got, error) {
+	s.ask = func(context.Context, store.Poll, store.Poll) (*failure, error) {
 		*asked++
-		return answer(), nil
+		return outcome(), nil
 	}
 	return newLoop(s, Options{
 		Store:   opened(t, home),
@@ -75,7 +75,7 @@ func TestWhenToPoll(t *testing.T) {
 			Service: started, Following: one, Asked: now.Add(time.Hour),
 		}, 1},
 	} {
-		l, asked, _ := turned(t, t.TempDir(), started, func() got { return got{} })
+		l, asked, _ := turned(t, t.TempDir(), started, func() *failure { return nil })
 		err := l.store.KeepPoll(t.Context(), store.Linear, c.last)
 		if err == nil {
 			err = l.turn(t.Context())
@@ -93,7 +93,8 @@ func TestNothingFollowed(t *testing.T) {
 	answered := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	until := answered.Add(time.Hour)
 	started := time.Now().Round(0)
-	l, asked, log := turned(t, t.TempDir(), started, func() got { return got{} })
+	l, asked, log := turned(t, t.TempDir(), started,
+		func() *failure { return nil })
 	ctx := t.Context()
 	err := l.store.Unfollow(ctx, "o/r")
 	if err == nil {
@@ -128,7 +129,7 @@ func TestNothingFollowed(t *testing.T) {
 func TestWaitOutlastsTheList(t *testing.T) {
 	until := time.Now().Add(time.Hour).Round(0)
 	started := time.Now().Round(0)
-	l, asked, _ := turned(t, t.TempDir(), started, func() got { return got{} })
+	l, asked, _ := turned(t, t.TempDir(), started, func() *failure { return nil })
 	ctx := t.Context()
 	err := l.store.KeepPoll(ctx, store.Linear,
 		store.Poll{Failure: "slow down", Redirected: true, Until: until})
@@ -160,8 +161,8 @@ func TestFailureKeeps(t *testing.T) {
 	answered := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	home := t.TempDir()
 	apply(t, home, `insert into github_polls values ('seen', '{"a":"b"}')`)
-	l, _, log := turned(t, home, time.Now(), func() got {
-		return got{failure: errors.New("no luck")}
+	l, _, log := turned(t, home, time.Now(), func() *failure {
+		return &failure{reason: "no luck"}
 	})
 	ctx := t.Context()
 	err := l.store.KeepPoll(ctx, store.Linear, store.Poll{Answered: answered})
@@ -199,7 +200,7 @@ func TestLoopNotifiesWorker(t *testing.T) {
 	home := t.TempDir()
 	apply(t, home,
 		`insert into github_polls values ('main_branches', '`+branches+`')`)
-	l, _, _ := turned(t, home, started, func() got { return got{} })
+	l, _, _ := turned(t, home, started, func() *failure { return nil })
 	wake := make(chan struct{}, 1)
 	l.wake = wake
 	ctx := t.Context()

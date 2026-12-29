@@ -7,12 +7,10 @@ package poll
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 	"slices"
 	"time"
 
-	"github.com/spacelions/zhongkui/internal/linear"
 	"github.com/spacelions/zhongkui/internal/store"
 )
 
@@ -27,13 +25,6 @@ const (
 	pause = time.Second
 	// longestWait is as far as the wait between refused polls grows.
 	longestWait = 30 * time.Minute
-)
-
-// The statuses of a server that is asked too often, and the lowest of one that
-// is broken. They are HTTP's, and only the outside-world packages import that.
-const (
-	tooManyRequests = 429
-	serverError     = 500
 )
 
 // Options is the shared state a polling loop needs to write polls and wake
@@ -54,15 +45,21 @@ type side struct {
 	last func(store.State) store.Poll
 	// keys returns the key of each thing of the service's that is followed.
 	keys func([]store.Followed) []string
-	// ask asks it for the poll that is being made, after the one before.
-	ask func(ctx context.Context, poll, last store.Poll) (got, error)
+	// ask asks it for the poll that is being made, after the one before, and
+	// returns why it gave no response, or nil.
+	ask func(ctx context.Context, poll, last store.Poll) (*failure, error)
 }
 
-// got is what came of asking an outside service, whose front door kept what
-// it brought.
-type got struct {
-	// failure is why it gave no answer, or nil.
-	failure error
+// failure is why an outside service gave no response, as its front door told
+// it: all that the loop decides from.
+type failure struct {
+	reason string
+	// until is when the service said to ask again, or zero.
+	until time.Time
+	// backOff is whether to wait longer each time.
+	backOff bool
+	// redirected is whether the service sent zk elsewhere.
+	redirected bool
 }
 
 // Loop asks one outside service, time after time.
@@ -159,26 +156,24 @@ func (l *Loop) turn(ctx context.Context) error {
 
 // poll asks the outside service, whose front door keeps what it brought,
 // and then keeps the poll. poll is what is written when it writes, but for
-// what the answer holds. When the poll cannot be kept, nothing is lost: the
+// what the response holds. When the poll cannot be kept, nothing is lost: the
 // next poll asks again from the older time, and compares with what the door
 // kept.
 func (l *Loop) poll(ctx context.Context, last, poll store.Poll) error {
-	answer, err := l.ask(ctx, poll, last)
+	failed, err := l.ask(ctx, poll, last)
 	// A poll that was cut off writes and logs nothing more.
 	if err != nil || ctx.Err() != nil {
 		return err
 	}
-	if answer.failure == nil {
+	if failed == nil {
 		poll.Answered = poll.Asked
 		l.wait = 0
 		poll.FollowedSince = followedFrom(
 			poll.FollowedSince, l.keys(poll.Following), poll.Asked,
 		)
 	} else {
-		poll.Failure = answer.failure.Error()
-		// github.ErrRedirect is the same error, so this finds GitHub's too.
-		poll.Redirected = errors.Is(answer.failure, linear.ErrRedirect)
-		poll.Until = l.after(answer.failure)
+		poll.Failure, poll.Redirected = failed.reason, failed.redirected
+		poll.Until = l.after(failed)
 	}
 	if err := l.store.KeepPoll(ctx, l.name, poll); err != nil {
 		return err
@@ -186,33 +181,21 @@ func (l *Loop) poll(ctx context.Context, last, poll store.Poll) error {
 	l.notify()
 	switch {
 	case last.Failure == "" && poll.Failure != "":
-		l.log.Warn(l.title+" gives no answer", "error", poll.Failure)
+		l.log.Warn(l.title+" gives no response", "error", poll.Failure)
 	case last.Failure != "" && poll.Failure == "":
-		l.log.Info(l.title + " answers again")
+		l.log.Info(l.title + " responds again")
 	}
 	return nil
 }
 
-// refusal is an error that gives the server's answer, as the clients return
-// for one.
-type refusal interface {
-	error
-	StatusCode() int
-	RetryAt() time.Time
-}
-
-// after returns when failure says to ask again, or the zero time, and then
-// makes the wait longer for a server that is asked too often or is broken.
-func (l *Loop) after(failure error) time.Time {
-	refused, ok := errors.AsType[refusal](failure)
-	if !ok {
-		return time.Time{}
+// after returns when failed says to ask again, or the zero time. A wait the
+// service asked for wins; otherwise, when failed says to back off, the wait
+// grows.
+func (l *Loop) after(failed *failure) time.Time {
+	if !failed.until.IsZero() {
+		return failed.until
 	}
-	if at := refused.RetryAt(); !at.IsZero() {
-		return at
-	}
-	code := refused.StatusCode()
-	if code == tooManyRequests || code >= serverError {
+	if failed.backOff {
 		l.wait = min(2*max(l.wait, l.interval), longestWait)
 	}
 	return time.Time{}

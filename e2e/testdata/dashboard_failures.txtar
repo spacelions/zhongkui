@@ -30,7 +30,7 @@ cp stdout answered.txt
 exitcode 0 zk dashboard stop
 linear respond 401 '{}'
 exitcode 0 zk dashboard
-stdout '^Linear gave no answer: the key was refused by Linear$'
+stdout '^Linear gave no response: the key was refused by Linear$'
 stdout '^Its issues below are from \d{4}-\d\d-\d\d \d\d:\d\d, when it last did\.\n\nzk follows spacelions/zhongkui with the Linear project zhongkui$'
 stdout '^SPA-1  zhongkui  Backlog    First$'
 ! stderr .
@@ -38,19 +38,19 @@ stdout '^SPA-1  zhongkui  Backlog    First$'
 exitcode 0 zk dashboard stop
 linear respond 429 '{"errors":[{"message":"Rate\nlimit\u001b exceeded"}]}'
 exitcode 0 zk dashboard
-stdout '^Linear gave no answer: asking Linear for issues: 429 Too Many Requests: Rate limit exceeded$'
+stdout '^Linear gave no response: asking Linear for issues: 429 Too Many Requests: Rate limit exceeded$'
 stdout '^SPA-1 '
 
 exitcode 0 zk dashboard stop
 linear respond 200 '{"errors":[{"message":"something broke"}]}'
 exitcode 0 zk dashboard
-stdout '^Linear gave no answer: asking Linear for issues: something broke$'
+stdout '^Linear gave no response: asking Linear for issues: something broke$'
 
 # A response without a list is not an empty list.
 exitcode 0 zk dashboard stop
 linear respond 200 '{"data":{}}'
 exitcode 0 zk dashboard
-stdout '^Linear gave no answer: asking Linear for issues: the response has no list$'
+stdout '^Linear gave no response: asking Linear for issues: the response has no list$'
 stdout '^SPA-1 '
 store
 cp stdout store.txt
@@ -64,7 +64,7 @@ cmp stdout answered.txt
 exitcode 0 zk dashboard stop
 linear answers none.json
 exitcode 0 zk dashboard
-stdout '^Linear gave no answer: asking Linear for issues: the response has no list$'
+stdout '^Linear gave no response: asking Linear for issues: the response has no list$'
 stdout '^SPA-1 '
 store
 cp stdout store.txt
@@ -75,12 +75,12 @@ cmp stdout before.txt
 exitcode 0 zk dashboard stop
 mv keychain kept
 exitcode 0 zk dashboard
-stdout '^Linear gave no answer: no Linear key: the keychain holds none; see zk auth login --help$'
+stdout '^Linear gave no response: no Linear key: the keychain holds none; see zk auth login --help$'
 stdout '^SPA-1 '
 exitcode 0 zk dashboard stop
 env FAKE_SECURITY_FAIL=1
 exitcode 0 zk dashboard
-stdout '^Linear gave no answer: reading the Linear key from the keychain: security failed: exit status 1$'
+stdout '^Linear gave no response: reading the Linear key from the keychain: security failed: exit status 1$'
 stdout '^SPA-1 '
 env FAKE_SECURITY_FAIL=
 env LINEAR_API_KEY=
@@ -94,7 +94,7 @@ mv kept keychain
 exitcode 0 zk dashboard stop
 linear stop
 exitcode 0 zk dashboard
-stdout '^Linear gave no answer: asking Linear for issues: Post .*refused'
+stdout '^Linear gave no response: asking Linear for issues: Post .*refused'
 stdout '^SPA-1 '
 exitcode 2 zk dashboard add zhongkui
 stderr '^zk: asking Linear which issues link the pull requests: Post '

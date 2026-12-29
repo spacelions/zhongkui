@@ -2,7 +2,9 @@ package linear
 
 import (
 	"context"
+	"errors"
 
+	"github.com/spacelions/zhongkui/internal/httpapi"
 	"github.com/spacelions/zhongkui/internal/linear/internal/changes"
 	"github.com/spacelions/zhongkui/internal/linear/internal/client"
 	"github.com/spacelions/zhongkui/internal/linear/internal/response"
@@ -29,20 +31,22 @@ func NewPollCommand(baseURL string, key Key, s store.Store) PollCommand {
 // was kept, and keeps the issues and the changes in them. It returns failure,
 // why Linear gave no response, which is also that there is no key, or err, a
 // failure to read or keep what is kept.
-func (c PollCommand) Run(ctx context.Context, poll Poll) (failure, err error) {
+func (c PollCommand) Run(
+	ctx context.Context, poll Poll,
+) (failure *Failure, err error) {
 	open, err := storage.Open(ctx, c.store, poll.Projects)
 	if err != nil {
 		return nil, err
 	}
-	key, failure := c.key(ctx)
-	if failure != nil {
-		return failure, nil
+	key, why := c.key(ctx)
+	if why != nil {
+		return failed(why), nil
 	}
-	result, failure := c.client.Query(ctx, key, client.Poll{
+	result, why := c.client.Query(ctx, key, client.Poll{
 		Projects: poll.Projects, ChangedSince: poll.ChangedSince, Open: open,
 	})
-	if failure != nil {
-		return failure, nil
+	if why != nil {
+		return failed(why), nil
 	}
 	came := make([]string, 0, len(result.Issues))
 	for _, i := range result.Issues {
@@ -55,11 +59,20 @@ func (c PollCommand) Run(ctx context.Context, poll Poll) (failure, err error) {
 	var history map[string][]response.LinearHistoryEntry
 	needed := changes.HistoryNeeded(kept, result.Issues, poll.From)
 	if len(needed) > 0 {
-		history, failure = c.client.Histories(ctx, key, needed)
-		if failure != nil {
-			return failure, nil
+		history, why = c.client.Histories(ctx, key, needed)
+		if why != nil {
+			return failed(why), nil
 		}
 	}
 	changed := changes.Of(kept, result.Issues, history, poll.From)
 	return nil, storage.Keep(ctx, c.store, result.Issues, changed, poll.Asked)
+}
+
+// failed tells why Linear gave no response in zk's words.
+func failed(why error) *Failure {
+	until, backOff := httpapi.Wait(why)
+	return &Failure{
+		Reason: why.Error(), Until: until, BackOff: backOff,
+		Redirected: errors.Is(why, httpapi.ErrRedirect),
+	}
 }

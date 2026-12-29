@@ -1,4 +1,4 @@
-# SPA-264 AC3: when Linear or GitHub gives no answer, zk dashboard shows what
+# SPA-264 AC3: when Linear or GitHub gives no response, zk dashboard shows what
 # the other one answered now and what the store has of the failed one, naming
 # it, the reason and since when. Nothing of a failed answer is written, and
 # zk dashboard add writes nothing at all when Linear fails.
@@ -17,7 +17,7 @@ sql old.sql
 github respond 502 ''
 linear on 'issues(' one.json
 exitcode 0 zk dashboard
-stdout '^GitHub gave no answer: asking GitHub for the pull requests of spacelions/zhongkui: 502 Bad Gateway\nzk has no pull requests from it yet\.\n\nzk follows spacelions/zhongkui with the Linear project zhongkui$'
+stdout '^GitHub gave no response: asking GitHub for the pull requests of spacelions/zhongkui: 502 Bad Gateway\nzk has no pull requests from it yet\.\n\nzk follows spacelions/zhongkui with the Linear project zhongkui$'
 stdout '^SPA-1 '
 ! stdout 'below'
 
@@ -27,9 +27,9 @@ github on 'open: pullRequests' notfound.json
 linear answers projects.json
 exitcode 0 zk dashboard add zhongkui --project zhongkui
 exitcode 0 zk dashboard
-stdout '^GitHub gave no answer: GitHub has no repository spacelions/zhongkui that this login can read$'
+stdout '^GitHub gave no response: GitHub has no repository spacelions/zhongkui that this login can read$'
 
-# add writes nothing when Linear gives no answer.
+# add writes nothing when Linear gives no response.
 exitcode 0 zk dashboard stop
 store
 cp stdout before.txt
@@ -44,7 +44,7 @@ cmp stdout before.txt
 github on 'open: pullRequests' marks1.json
 github on 'nodes(' first.json
 exitcode 0 zk dashboard
-! stdout 'gave no answer'
+! stdout 'gave no response'
 stdout '^zhongkui#1 '
 
 # GitHub without a login: Linear's new issue is there.
@@ -53,7 +53,7 @@ env FAKE_GH_TOKEN=
 linear on 'issues(' two.json
 linear on 'history(' history.json
 exitcode 0 zk dashboard
-stdout '^GitHub gave no answer: asking GitHub for the pull requests of spacelions/zhongkui: no GitHub token: gh auth token failed: exit status 1\nIts pull requests below are from \d{4}-\d\d-\d\d \d\d:\d\d, when it last did\.\n\nzk follows'
+stdout '^GitHub gave no response: asking GitHub for the pull requests of spacelions/zhongkui: no GitHub token: gh auth token failed: exit status 1\nIts pull requests below are from \d{4}-\d\d-\d\d \d\d:\d\d, when it last did\.\n\nzk follows'
 stdout '^SPA-1 '
 stdout '^SPA-2 '
 stdout '^zhongkui#1 '
@@ -63,17 +63,17 @@ env FAKE_GH_TOKEN=token-for-tests
 exitcode 0 zk dashboard stop
 github on 'open: pullRequests' credentials.json 401
 exitcode 0 zk dashboard
-stdout '^GitHub gave no answer: .*401 Unauthorized: Bad credentials\nIts pull requests below are from '
+stdout '^GitHub gave no response: .*401 Unauthorized: Bad credentials\nIts pull requests below are from '
 stdout '^zhongkui#1 '
 exitcode 0 zk dashboard stop
 github on 'open: pullRequests' inaccessible.json 403
 exitcode 0 zk dashboard
-stdout '^GitHub gave no answer: .*403 Forbidden: Resource not accessible$'
+stdout '^GitHub gave no response: .*403 Forbidden: Resource not accessible$'
 stdout '^zhongkui#1 '
 exitcode 0 zk dashboard stop
 github on 'open: pullRequests' limited.json
 exitcode 0 zk dashboard
-stdout '^GitHub gave no answer: asking GitHub for the pull requests of spacelions/zhongkui: API rate limit exceeded$'
+stdout '^GitHub gave no response: asking GitHub for the pull requests of spacelions/zhongkui: API rate limit exceeded$'
 stdout '^zhongkui#1 '
 
 # The second question, by ID, fails: the first answer is not written either.
@@ -82,7 +82,7 @@ exitcode 0 zk dashboard stop
 github on 'open: pullRequests' empty.json
 github on 'nodes(' nothing.json 502
 exitcode 0 zk dashboard
-stdout '^GitHub gave no answer: asking GitHub for pull requests: 502 Bad Gateway$'
+stdout '^GitHub gave no response: asking GitHub for pull requests: 502 Bad Gateway$'
 stdout '^zhongkui#1 '
 store
 stdout '^pull_requests: spacelions/zhongkui\|1\|\|'
@@ -94,7 +94,7 @@ linear on 'issues(' slow.json 429
 github on 'open: pullRequests' marks2.json
 github on 'nodes(' second.json
 exitcode 0 zk dashboard
-stdout '^Linear gave no answer: asking Linear for issues: 429 Too Many Requests: Rate limit exceeded\nIts issues below are from \d{4}-\d\d-\d\d \d\d:\d\d, when it last did\.\n\nzk follows'
+stdout '^Linear gave no response: asking Linear for issues: 429 Too Many Requests: Rate limit exceeded\nIts issues below are from \d{4}-\d\d-\d\d \d\d:\d\d, when it last did\.\n\nzk follows'
 ! stdout 'GitHub gave'
 stdout '^zhongkui#1 '
 stdout '^zhongkui#2 '
@@ -110,7 +110,7 @@ exec sh -c 'grep "^state: [lg]" store.txt | grep -o "\"answered\":\"[^\"]*\""'
 cp stdout answered.txt
 github on 'open: pullRequests' nothing.json 502
 exitcode 0 zk dashboard
-stdout '^Linear gave no answer: .*429.*\nIts issues below are from .*\n\nGitHub gave no answer: .*502 Bad Gateway\nIts pull requests below are from .*\n\nzk follows'
+stdout '^Linear gave no response: .*429.*\nIts issues below are from .*\n\nGitHub gave no response: .*502 Bad Gateway\nIts pull requests below are from .*\n\nzk follows'
 stdout '^zhongkui#2 '
 stdout '^SPA-2 '
 ! stderr .
@@ -119,7 +119,7 @@ stdout '^SPA-2 '
 exitcode 0 zk dashboard stop
 github stop
 exitcode 0 zk dashboard
-stdout '^GitHub gave no answer: asking GitHub for the pull requests of spacelions/zhongkui: Post .*refused'
+stdout '^GitHub gave no response: asking GitHub for the pull requests of spacelions/zhongkui: Post .*refused'
 store
 cp stdout store.txt
 exec grep -v '^state:' store.txt

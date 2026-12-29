@@ -32,7 +32,7 @@ linear release
 wait
 stdout '^SPA-1 +zhongkui +Todo +First$'
 stdout '^zhongkui#1 +ada +Open +One$'
-! stdout 'gave no answer'
+! stdout 'gave no response'
 
 # Linear refuses, while GitHub brings a new pull request.
 exitcode 0 zk dashboard stop
@@ -40,20 +40,20 @@ linear on 'issues(' refusal.json 401
 github on 'open: pullRequests' marks2.json
 github on 'nodes(' second.json
 exitcode 0 zk dashboard
-stdout '^Linear gave no answer: the key was refused by Linear\nIts issues below are from \d{4}-\d\d-\d\d \d\d:\d\d, when it last did\.$'
+stdout '^Linear gave no response: the key was refused by Linear\nIts issues below are from \d{4}-\d\d-\d\d \d\d:\d\d, when it last did\.$'
 ! stdout 'GitHub gave'
 stdout '^SPA-1 '
 stdout '^zhongkui#2 '
-grep -count=1 'level=WARN msg="Linear gives no answer" error="the key was refused by Linear"' home/Library/Logs/zk/service.log
+grep -count=1 'level=WARN msg="Linear gives no response" error="the key was refused by Linear"' home/Library/Logs/zk/service.log
 
-# Linear answers again, and the service catches up.
+# Linear responds again, and the service catches up.
 exitcode 0 zk dashboard stop
 linear on 'issues(' two.json
 linear on 'history(' history.json
 exitcode 0 zk dashboard
-! stdout 'gave no answer'
+! stdout 'gave no response'
 stdout '^SPA-2 '
-grep -count=1 'level=INFO msg="Linear answers again"' home/Library/Logs/zk/service.log
+grep -count=1 'level=INFO msg="Linear responds again"' home/Library/Logs/zk/service.log
 
 # GitHub refuses, while Linear brings a new issue.
 exitcode 0 zk dashboard stop
@@ -61,16 +61,16 @@ linear on 'issues(' three.json
 linear on 'history(' history.json
 github on 'open: pullRequests' refusal.json 403
 exitcode 0 zk dashboard
-stdout '^GitHub gave no answer: .*403 Forbidden: not yours\nIts pull requests below are from \d{4}-'
+stdout '^GitHub gave no response: .*403 Forbidden: not yours\nIts pull requests below are from \d{4}-'
 ! stdout 'Linear gave'
 stdout '^SPA-3 '
 stdout '^zhongkui#2 '
-grep -count=1 'level=WARN msg="GitHub gives no answer"' home/Library/Logs/zk/service.log
+grep -count=1 'level=WARN msg="GitHub gives no response"' home/Library/Logs/zk/service.log
 exitcode 0 zk dashboard stop
 github on 'open: pullRequests' marks2.json
 exitcode 0 zk dashboard
-! stdout 'gave no answer'
-grep -count=1 'level=INFO msg="GitHub answers again"' home/Library/Logs/zk/service.log
+! stdout 'gave no response'
+grep -count=1 'level=INFO msg="GitHub responds again"' home/Library/Logs/zk/service.log
 
 # Linear holds its answer back: GitHub is kept up with all the same.
 exitcode 0 zk dashboard stop
@@ -91,7 +91,7 @@ exitcode 0 zk dashboard stop
 linear header Retry-After 3600
 linear on 'issues(' slow.json 429
 exitcode 0 zk dashboard
-stdout '^Linear gave no answer: asking Linear for issues: 429 Too Many Requests: slow down$'
+stdout '^Linear gave no response: asking Linear for issues: 429 Too Many Requests: slow down$'
 linear header Retry-After ''
 linear requests
 github requests
@@ -99,7 +99,7 @@ linear answers projects.json
 exitcode 0 zk dashboard add infra --project infra
 github wait 2
 exitcode 0 zk dashboard
-stdout '^Linear gave no answer: asking Linear for issues: 429 Too Many Requests: slow down$'
+stdout '^Linear gave no response: asking Linear for issues: 429 Too Many Requests: slow down$'
 stdout '^zk follows spacelions/infra with the Linear project infra$'
 linear requests
 stdout 'projects\(first: 250'
@@ -114,7 +114,7 @@ linear requests
 exitcode 0 zk dashboard stop
 github stop
 exitcode 0 zk dashboard
-stdout '^GitHub gave no answer: asking GitHub for the pull requests of .*refused'
+stdout '^GitHub gave no response: asking GitHub for the pull requests of .*refused'
 stdout '^zhongkui#3 '
 
 -- keychain/zk:linear --

@@ -33,6 +33,19 @@ type Poll struct {
 	Asked        time.Time
 }
 
+// Failure is why a poll of GitHub got no response, in zk's words.
+type Failure struct {
+	// Reason is the failure's text.
+	Reason string
+	// Until is when GitHub said to ask again, or zero.
+	Until time.Time
+	// BackOff is whether to wait longer each time: after a limit on requests
+	// or a server error.
+	BackOff bool
+	// Redirected is whether GitHub sent zk elsewhere, which zk does not follow.
+	Redirected bool
+}
+
 // PullRequest is a pull request as GitHub last returned it, in zk's words.
 type PullRequest struct {
 	// Repository is owner/name, as GitHub spells it.
