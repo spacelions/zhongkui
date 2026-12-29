@@ -137,6 +137,9 @@ hooks {
           fi
           """
       }
+      // In a stack, only the branch's own lines count: from the nearest lower
+      // layer that has not merged, its parent. The limit, the excluded paths
+      // and the git attributes still come from main. Only CI's result counts.
       ["size"] {
         shell = "bash -euo pipefail -c"
         glob = everything
@@ -146,7 +149,35 @@ hooks {
           if [[ ${HK_TO_REF-} =~ ^0+$ ]]; then
             exit 0
           fi
-          go run ./cmd/zk verify --only size --base origin/main
+          from=origin/main
+          # gh stack keeps this file once it has been used in this clone.
+          # Without it no branch is stacked, and gh is not run.
+          if [ -e "$(git rev-parse --git-common-dir)/gh-stack" ]; then
+            status=0
+            view=$(gh stack view --json) || status=$?
+            case $status in
+            0) from=$(jq -er '
+                 def text: if type == "string" and . != "" then .
+                   else error("gh stack: a name is missing") end;
+                 def flag: if type == "boolean" then .
+                   else error("gh stack: a true or false field is missing") end;
+                 (.trunk | text) as $trunk
+                 | (.currentBranch | text) as $current
+                 | (.branches | map(.isCurrent | flag) | index(true)) as $at
+                 | if $at then
+                     [.branches[:$at][] | select(.isMerged | flag | not)] | last
+                     | if . then (.name | text) else "origin/main" end
+                   elif $current == $trunk then "origin/main"
+                   else error("the current branch is not in the stack") end
+               ' <<< "$view") ;;
+            2 | 6) ;; # in no stack, or on the trunk that several stacks share
+            *)
+              echo "size: gh stack view failed, so the stack parent is unknown" >&2
+              exit 2
+              ;;
+            esac
+          fi
+          go run ./cmd/zk verify --only size --base origin/main --size-base "$from"
           """#
       }
       ["golangci-lint"] {
