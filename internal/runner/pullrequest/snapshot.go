@@ -10,22 +10,22 @@ package pullrequest
 import (
 	"cmp"
 	"encoding/json"
-	"slices"
 	"strings"
 
 	"github.com/spacelions/zhongkui/internal/assemble"
 	assemblepullrequest "github.com/spacelions/zhongkui/internal/assemble/pullrequest"
 	"github.com/spacelions/zhongkui/internal/check/form"
+	"github.com/spacelions/zhongkui/internal/following"
 	"github.com/spacelions/zhongkui/internal/forge"
 	"github.com/spacelions/zhongkui/internal/polling"
 	"github.com/spacelions/zhongkui/internal/store"
 	"github.com/spacelions/zhongkui/internal/tracker"
 )
 
-// pullRequestSnapshot is one pull request as a sweep read it, with zk's own
-// state and the issues that it names.
+// pullRequestSnapshot is one pull request as a sweep read it, with what zk
+// follows and the issues that it names.
 type pullRequestSnapshot struct {
-	State       store.State
+	Following   following.Following
 	Standings   polling.Standings
 	PullRequest forge.PullRequest
 	Found       bool
@@ -45,7 +45,7 @@ func buildFacts(
 	name := cmp.Or(p.Repository, repo)
 	facts := assemblepullrequest.Facts{
 		Repository: name, Number: number,
-		Followed:    followsRepository(snap.State.Following, name),
+		Followed:    snap.Following.Follows(name),
 		Removed:     !snap.Found || p.State == forge.PullRequestGone,
 		ForgePoll:   pollHealth(snap.Standings.Forge),
 		TrackerPoll: pollHealth(snap.Standings.Tracker),
@@ -121,12 +121,6 @@ func matchSnapIssues(title string, all []tracker.Issue) []tracker.Issue {
 		}
 	}
 	return matched
-}
-
-func followsRepository(following []store.Followed, repository string) bool {
-	return slices.ContainsFunc(following, func(f store.Followed) bool {
-		return strings.EqualFold(f.Repository, repository)
-	})
 }
 
 // pollHealth is the judging part's reading of how s stands.

@@ -1,13 +1,10 @@
 package store
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
-	"strings"
 	"time"
 
 	"github.com/uptrace/bun"
@@ -70,11 +67,9 @@ type ReviewDecision struct {
 	WaitSince     map[string]time.Time `json:"waitSince,omitempty"`
 }
 
-// State is what zk follows and how its service stands.
+// State is how zk's background service stands, and the review decisions.
 type State struct {
-	// Following is all that zk follows, in the order of the repositories.
-	Following []Followed
-	Service   Service
+	Service Service
 	// Reviews holds persisted review decisions by lower-case owner/name#number.
 	Reviews map[string]ReviewDecision
 }
@@ -86,42 +81,10 @@ func ReadState(ctx context.Context, s Store) (State, error) {
 	return state, err
 }
 
-// Projects returns the IDs of the followed projects, each once, sorted.
-func (v State) Projects() []string {
-	ids := make([]string, 0, len(v.Following))
-	for _, f := range v.Following {
-		ids = append(ids, f.Project)
-	}
-	slices.Sort(ids)
-	return slices.Compact(ids)
-}
-
-// Repositories returns the followed repositories, each once whatever its
-// case, sorted.
-func (v State) Repositories() []string {
-	names := make([]string, 0, len(v.Following))
-	for _, f := range v.Following {
-		names = append(names, f.Repository)
-	}
-	slices.SortFunc(names, func(a, b string) int {
-		return cmp.Or(
-			cmp.Compare(strings.ToLower(a), strings.ToLower(b)),
-			cmp.Compare(a, b),
-		)
-	})
-	return slices.CompactFunc(names, strings.EqualFold)
-}
-
-// read reads the state inside tx. With nothing followed, Following stays nil.
+// read reads the state inside tx.
 func (v *State) read(ctx context.Context, tx bun.Tx) error {
-	var followed []followedRow
-	err := tx.NewSelect().Model(&followed).
-		Order("repository", "name", "project").Scan(ctx)
-	for _, f := range followed {
-		v.Following = append(v.Following, f.Followed)
-	}
 	var rows []stateText
-	err = errors.Join(err, tx.NewSelect().Model(&rows).Scan(ctx))
+	err := tx.NewSelect().Model(&rows).Scan(ctx)
 	for _, row := range rows {
 		switch row.Name {
 		case serviceRow:

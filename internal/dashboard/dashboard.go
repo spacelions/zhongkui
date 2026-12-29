@@ -1,7 +1,8 @@
 // Package dashboard is the flow behind zk dashboard: it changes what zk
-// follows, sees that zk's background service runs, and returns what zk's
-// database, internal/store, holds. The service, internal/daemon, is what asks
-// the tracker and the forge and keeps their answers; this flow reads them.
+// follows, through internal/following, sees that zk's background service
+// runs, and returns what zk follows and what zk's database, internal/store,
+// holds. The service, internal/daemon, is what asks the tracker and the
+// forge and keeps their answers; this flow reads them.
 //
 // zk follows a repository on the forge together with projects of the tracker.
 // The issues shown are those of the followed projects that are open as the
@@ -30,6 +31,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/spacelions/zhongkui/internal/following"
 	"github.com/spacelions/zhongkui/internal/forge"
 	"github.com/spacelions/zhongkui/internal/launchd"
 	"github.com/spacelions/zhongkui/internal/polling"
@@ -55,6 +57,8 @@ type Flow struct {
 	issues       tracker.IssuesQuery
 	pullRequests forge.PullRequestsQuery
 	progress     polling.ProgressQuery
+	followed     following.FollowedQuery
+	follow       following.FollowCommand
 	store        store.Store
 	// home is the value of HOME.
 	home    string
@@ -78,6 +82,9 @@ type Options struct {
 	PullRequests forge.PullRequestsQuery
 	// Progress reads how far the background service's polls have come.
 	Progress polling.ProgressQuery
+	// Followed reads what zk follows, and Follow changes it.
+	Followed following.FollowedQuery
+	Follow   following.FollowCommand
 	// Store is zk's database, which Show, Add and Remove open and close.
 	Store store.Store
 }
@@ -86,12 +93,13 @@ type Options struct {
 func New(o Options) Flow {
 	return Flow{
 		projects: o.Projects, issues: o.Issues, pullRequests: o.PullRequests,
-		progress: o.Progress, store: o.Store, home: o.Home, version: o.Version, program: o.Program,
+		progress: o.Progress, followed: o.Followed, follow: o.Follow,
+		store: o.Store, home: o.Home, version: o.Version, program: o.Program,
 	}
 }
 
 // Followed is a repository that zk follows, with one project of the tracker.
-type Followed = store.Followed
+type Followed = following.Followed
 
 // PullRequest is a pull request as the forge answered it.
 type PullRequest = forge.PullRequest
@@ -103,6 +111,8 @@ type Outage = polling.Outage
 // change first, and its pull requests with the latest update first.
 type View struct {
 	store.State
+	// Following is all that zk follows, in the order of the repositories.
+	Following []Followed
 	// Issues are the open ones of the followed projects.
 	Issues []tracker.Issue
 	// PullRequests are the open ones of the followed repositories.
@@ -124,11 +134,11 @@ func (f Flow) Show(ctx context.Context) (view View, err error) {
 		return View{}, err
 	}
 	defer func() { err = errors.Join(err, s.Close()) }()
-	state, err := store.ReadState(ctx, s)
+	followed, err := f.followed.Now(ctx)
 	if err != nil {
 		return View{}, err
 	}
-	if len(state.Following) == 0 {
+	if len(followed) == 0 {
 		return View{}, ErrNothingAdded
 	}
 	if err := f.serve(ctx, s); err != nil {
@@ -209,13 +219,14 @@ func (f Flow) service(
 		errors.Join(stateErr, holderErr, progressErr)
 }
 
-// shown reads what Show returns: the state from s, then the issues and the
-// pull requests from their owners.
+// shown reads what Show returns: what zk follows, then the state from s,
+// then the issues and the pull requests from their owners.
 func (f Flow) shown(ctx context.Context, s store.Store) (View, error) {
+	followed, followedErr := f.followed.Now(ctx)
 	state, err := store.ReadState(ctx, s)
 	progress, progressErr := f.progress.Now(ctx)
-	issues, issuesErr := f.issues.Open(ctx, state.Projects())
-	pullRequests, pullErr := f.pullRequests.Open(ctx, state.Repositories())
+	issues, issuesErr := f.issues.Open(ctx, followed.Projects())
+	pullRequests, pullErr := f.pullRequests.Open(ctx, followed.Repositories())
 	slices.SortFunc(issues, func(a, b tracker.Issue) int {
 		return cmp.Or(
 			b.Since().Compare(a.Since()),
@@ -232,10 +243,11 @@ func (f Flow) shown(ctx context.Context, s store.Store) (View, error) {
 		)
 	})
 	return View{
-		State: state, Issues: issues, PullRequests: pullRequests,
+		State: state, Following: followed, Issues: issues,
+		PullRequests: pullRequests,
 		ReviewLines: projectReviewLines(
 			time.Now().UTC().Round(0), state.Reviews, pullRequests, issues,
 		),
 		Outages: progress.Outages,
-	}, errors.Join(err, progressErr, issuesErr, pullErr)
+	}, errors.Join(followedErr, err, progressErr, issuesErr, pullErr)
 }

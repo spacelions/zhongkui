@@ -15,6 +15,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/spacelions/zhongkui/internal/following"
 	"github.com/spacelions/zhongkui/internal/forge"
 	"github.com/spacelions/zhongkui/internal/polling"
 	"github.com/spacelions/zhongkui/internal/store"
@@ -37,8 +38,8 @@ func TestMain(m *testing.M) {
 	os.Exit(testutil.RunWithFakes(m))
 }
 
-// following is a stored row that follows project p.
-const following = `insert into following values ('o/r', 'p', 'one')`
+// followRow is a stored row that follows project p.
+const followRow = `insert into following values ('o/r', 'p', 'one')`
 
 // broken is a stored issue of project whose text is not JSON.
 func broken(project string) string {
@@ -128,7 +129,9 @@ func flow(t *testing.T, home string) (Flow, string) {
 		Home:     home, Version: testVersion, Program: program,
 		Issues:       tracker.NewIssuesQuery(s),
 		PullRequests: forge.NewPullRequestsQuery(s),
-		Progress:     polling.NewProgressQuery(s),
+		Progress:     polling.NewProgressQuery(following.NewFollowedQuery(s), s),
+		Followed:     following.NewFollowedQuery(s),
+		Follow:       following.NewFollowCommand(s),
 		Store:        s,
 	})
 	t.Cleanup(func() {
@@ -167,7 +170,7 @@ func TestShowNothingAdded(t *testing.T) {
 // one of its version running, and replaces one of another version.
 func TestShowStartsOnce(t *testing.T) {
 	home := t.TempDir()
-	run(t, home, following)
+	run(t, home, followRow)
 	// Linear has SPA-1 of p open, which a poll keeps.
 	keptIssues(t, opened(t, home), `{"data":{"list":{"pageInfo":{},`+
 		`"nodes":[{"id":"a","identifier":"SPA-1","project":{"id":"p"}}]}}}`)
@@ -209,7 +212,7 @@ func TestShowStartsOnce(t *testing.T) {
 // service polls what zk follows.
 func TestShowWaitsForBoth(t *testing.T) {
 	home := t.TempDir()
-	run(t, home, following)
+	run(t, home, followRow)
 	f, _ := flow(t, home)
 	// A program that ends at once takes no lock, so none of its own starts.
 	f.program = "/usr/bin/true"
@@ -231,7 +234,7 @@ func TestShowWaitsForBoth(t *testing.T) {
 func TestShowHalfPolled(t *testing.T) {
 	for _, polls := range []string{"linear", "github"} {
 		home := t.TempDir()
-		run(t, home, following)
+		run(t, home, followRow)
 		write(t, home, looksFile, polls)
 		f, work := flow(t, home)
 		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
@@ -253,16 +256,16 @@ func TestShowHalfPolled(t *testing.T) {
 // counted: Show waits for those of the service that runs.
 func TestShowEarlierPolls(t *testing.T) {
 	home := t.TempDir()
-	run(t, home, following)
+	run(t, home, followRow)
 	// The stand-in writes no poll of its own.
 	write(t, home, looksFile, "")
 	s := opened(t, home)
-	state, err := store.ReadState(t.Context(), s)
+	followed, err := following.NewFollowedQuery(s).Now(t.Context())
 	for _, name := range []string{"linear", "github"} {
 		if err == nil {
 			err = keepRecord(t.Context(), home, name, record{
 				Service:   time.Now().Add(-time.Hour).Round(0),
-				Following: state.Following,
+				Following: recorded(followed),
 			})
 		}
 	}
@@ -278,8 +281,8 @@ func TestShowEarlierPolls(t *testing.T) {
 }
 
 // TestShowErrors checks the errors of a home that is not one, of a database
-// and a lock that cannot be read, of no path of a zk to run and of a launchctl
-// that refuses.
+// and a lock that cannot be read, of no path of a zk to run, of a launchctl
+// that refuses and of what zk follows that cannot be read.
 func TestShowErrors(t *testing.T) {
 	fails := func(f Flow, want string) {
 		t.Helper()
@@ -293,7 +296,7 @@ func TestShowErrors(t *testing.T) {
 	nowhere.home, nowhere.store = "", store.New("")
 	fails(nowhere, "HOME is not set")
 
-	run(t, f.home, following)
+	run(t, f.home, followRow)
 	lost := f
 	lost.program = ""
 	fails(lost, "cannot start zk's background service: the path of the zk "+
@@ -311,13 +314,15 @@ func TestShowErrors(t *testing.T) {
 	fails(f, "is a directory")
 	run(t, f.home, `insert into state values ('service', 'not JSON')`)
 	fails(f, "a stored JSON text")
+	run(t, f.home, `drop table following`)
+	fails(f, "no such table: following")
 }
 
 // TestShowStoreBreaks checks that a database that breaks while Show waits ends
 // the wait.
 func TestShowStoreBreaks(t *testing.T) {
 	home := t.TempDir()
-	run(t, home, following)
+	run(t, home, followRow)
 	// The stand-in writes no poll, so Show goes on waiting.
 	write(t, home, looksFile, "")
 	f, work := flow(t, home)
@@ -349,7 +354,7 @@ func TestShowBrokenStore(t *testing.T) {
 		"not followed": "q",
 	} {
 		home := t.TempDir()
-		run(t, home, following, broken(project))
+		run(t, home, followRow, broken(project))
 		f, _ := flow(t, home)
 		_, err := f.Show(t.Context())
 		if (err == nil) == (project == "p") ||
@@ -397,11 +402,12 @@ func TestAddAsksForProjectsOnly(t *testing.T) {
 	f.projects = tracker.NewProjectsQuery(server.URL, unitKey)
 	added, err := f.Add(t.Context(), newRepo(t), []string{"one"})
 	want := []Followed{{Repository: "o/r", Project: "p", Name: "one"}}
-	state, readErr := store.ReadState(t.Context(), opened(t, home))
+	followed, readErr := following.NewFollowedQuery(opened(t, home)).
+		Now(t.Context())
 	if err != nil || readErr != nil ||
 		!slices.Equal(added.Following, want) ||
-		!slices.Equal(state.Following, want) {
-		t.Error(added, state.Following, err, readErr)
+		!slices.Equal(followed, want) {
+		t.Error(added, followed, err, readErr)
 	}
 	if requests := api.Take(); len(requests) != 1 {
 		t.Error("requests:", requests)
@@ -412,7 +418,7 @@ func TestAddAsksForProjectsOnly(t *testing.T) {
 // from stored review decisions and hides stale ones on head change.
 func TestShowProjectsReviewLines(t *testing.T) {
 	home := t.TempDir()
-	run(t, home, following)
+	run(t, home, followRow)
 	s := opened(t, home)
 	// GitHub has o/r's open #1 at head h1, which a poll keeps.
 	hub, url := testutil.ServeFakeGitHub(t)

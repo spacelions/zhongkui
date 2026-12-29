@@ -59,7 +59,7 @@ func (f Flow) Add(
 	if err != nil {
 		return Added{}, err
 	}
-	return added, s.Follow(ctx, repository, added.Following)
+	return added, f.follow.Follow(ctx, repository, added.Following)
 }
 
 // Remove ends following the repository of folder, and returns the repository.
@@ -76,7 +76,7 @@ func (f Flow) Remove(
 		return "", err
 	}
 	defer func() { err = errors.Join(err, s.Close()) }()
-	return repository, s.Unfollow(ctx, repository)
+	return repository, f.follow.Unfollow(ctx, repository)
 }
 
 // repositoryOf returns the repository on the forge, as owner/name, of the

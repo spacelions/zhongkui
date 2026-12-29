@@ -9,23 +9,10 @@ import (
 const odd = `'?0 ?'); drop table issues; --`
 
 // TestOddValues checks that values with quotes, ?, --, ; and a NUL byte are
-// kept in what zk follows and a change, and found whole. The storage rooms'
-// own tests check the same of issues, pull requests and the record of a
-// poll.
+// kept in a change, and found whole. The storage rooms' own tests check the
+// same of what zk follows, issues, pull requests and the record of a poll.
 func TestOddValues(t *testing.T) {
-	ctx := t.Context()
 	s := opened(t, t.TempDir())
-	repository, project := "o/r"+odd, "p"+odd
-	following := []Followed{
-		{Repository: repository, Project: project, Name: odd},
-	}
-	if err := s.Follow(ctx, repository, following); err != nil {
-		t.Fatal(err)
-	}
-	state, err := ReadState(ctx, s)
-	if err != nil || !slices.Equal(state.Following, following) {
-		t.Error("read:", state, err)
-	}
 	checkOddChange(t, s)
 	checkNoNUL(t, s)
 }

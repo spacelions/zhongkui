@@ -56,19 +56,20 @@ func readOpenIssues(
 	return issues, err
 }
 
-// view is the state, and the open issues of the followed projects.
+// view is the state, and the open issues of project p, which these tests
+// keep issues in.
 type view struct {
 	State
 	Issues []answer
 }
 
-// readView reads the state, then the open issues of the followed projects.
+// readView reads the state, then the open issues of project p.
 func readView(ctx context.Context, s Store) (view, error) {
 	state, err := ReadState(ctx, s)
 	if err != nil {
 		return view{}, err
 	}
-	issues, err := readOpenIssues(ctx, s, state.Projects())
+	issues, err := readOpenIssues(ctx, s, []string{"p"})
 	return view{State: state, Issues: issues}, err
 }
 
@@ -77,40 +78,15 @@ func TestAnswerComesBack(t *testing.T) {
 	ctx := t.Context()
 	s := opened(t, t.TempDir())
 	want := answer{Title: "First", Comments: [2]string{"one", "two"}}
-	err := s.Follow(ctx, "o/r",
-		[]Followed{{Repository: "o/r", Project: "p", Name: "one"}})
-	if err == nil {
-		err = s.Keep(ctx, IssueWrite([]Issue{
-			{ID: "a", Identifier: "SPA-1", Project: "p", Answer: want},
-		}))
-	}
+	err := s.Keep(ctx, IssueWrite([]Issue{
+		{ID: "a", Identifier: "SPA-1", Project: "p", Answer: want},
+	}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	view, err := readView(ctx, s)
 	if err != nil || !slices.Equal(view.Issues, []answer{want}) {
 		t.Error("read:", view.Issues, err)
-	}
-}
-
-// TestFollowedOnce checks that the state names each followed project once,
-// and each followed repository once whatever its case, both sorted.
-func TestFollowedOnce(t *testing.T) {
-	var none State
-	if len(none.Projects()) != 0 || len(none.Repositories()) != 0 {
-		t.Error("nothing followed:", none.Projects(), none.Repositories())
-	}
-	state := State{Following: []Followed{
-		{Repository: "o/s", Project: "q"},
-		{Repository: "o/s", Project: "p"},
-		{Repository: "o/r", Project: "p"},
-		{Repository: "O/R", Project: "q"},
-	}}
-	if got := state.Projects(); !slices.Equal(got, []string{"p", "q"}) {
-		t.Error("Projects:", got)
-	}
-	if got := state.Repositories(); !slices.Equal(got, []string{"O/R", "o/s"}) {
-		t.Error("Repositories:", got)
 	}
 }
 
@@ -172,7 +148,7 @@ func TestWriteAllOrNothing(t *testing.T) {
 	}
 	canceled, cancel := context.WithCancel(ctx)
 	cancel()
-	err = s.Unfollow(canceled, "x")
+	err = s.Keep(canceled, good)
 	if !errors.Is(err, context.Canceled) {
 		t.Error(err)
 	}

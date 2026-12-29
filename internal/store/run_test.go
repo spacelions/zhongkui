@@ -141,29 +141,29 @@ func TestRunsConstraintsAndIndexes(t *testing.T) {
 	}
 }
 
-// TestReserveRunSnapshotAndConcurrentRemoval checks that ReserveRun sees
-// current following and runs inside one immediate transaction, handles
-// concurrent unfollow atomically, and rolls back on decide errors.
-func TestReserveRunSnapshotAndConcurrentRemoval(t *testing.T) {
+// TestReserveRunSnapshotAndConcurrentWrite checks that ReserveRun sees
+// the current state and runs inside one immediate transaction, waits for a
+// concurrent write to the runs and sees it, and rolls back on decide errors.
+func TestReserveRunSnapshotAndConcurrentWrite(t *testing.T) {
 	ctx := t.Context()
 	home := t.TempDir()
 	s := opened(t, home)
-	following := []Followed{{Repository: "o/r", Project: "p", Name: "one"}}
-	if err := s.Follow(ctx, "o/r", following); err != nil {
+	service := Service{PID: 7, Version: "v1"}
+	if err := s.Started(ctx, service); err != nil {
 		t.Fatal(err)
 	}
 	reserveOne(t, s, sampleRun("r-kept", "m-kept"))
 
-	// ReadSnapshot sees following and all runs.
+	// ReadSnapshot sees the state and all runs.
 	gotSnap, err := ReadSnapshot(ctx, s)
-	if err != nil || len(gotSnap.Following) != 1 || len(gotSnap.Runs) != 1 {
+	if err != nil || gotSnap.Service != service || len(gotSnap.Runs) != 1 {
 		t.Fatalf("ReadSnapshot: %+v err=%v", gotSnap, err)
 	}
 
 	// Decide declines -> nothing written.
 	ok, err := ReserveRun(ctx, s,
 		func(snap Snapshot) (Run, bool, error) {
-			if len(snap.Following) != 1 || len(snap.Runs) != 1 {
+			if snap.Service != service || len(snap.Runs) != 1 {
 				t.Errorf("unexpected snapshot: %+v", snap)
 			}
 			return Run{}, false, nil
@@ -182,9 +182,9 @@ func TestReserveRunSnapshotAndConcurrentRemoval(t *testing.T) {
 		t.Fatalf("error reserve: ok=%v err=%v", ok, err)
 	}
 
-	// Concurrent writer (another connection) unfollows o/r while holding
-	// BEGIN IMMEDIATE: ReserveRun must wait and then see empty Following.
-	r := sampleRun("r-unfollow", "m-unfollow")
+	// Concurrent writer (another connection) ends the kept run while
+	// holding BEGIN IMMEDIATE: ReserveRun must wait and then see it ended.
+	r := sampleRun("r-wait", "m-wait")
 	r.Repository, r.Number = "o/r", 7
 	other := opened(t, home)
 	tx, err := other.db.BeginTx(ctx, nil)
@@ -192,7 +192,7 @@ func TestReserveRunSnapshotAndConcurrentRemoval(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := tx.ExecContext(ctx,
-		`delete from following where repository = 'o/r'`); err != nil {
+		`update runs set state = 'cancelled' where id = 'r-kept'`); err != nil {
 		t.Fatal(err)
 	}
 	done := make(chan bool, 1)
@@ -200,7 +200,7 @@ func TestReserveRunSnapshotAndConcurrentRemoval(t *testing.T) {
 	go func() {
 		reserved, rErr := ReserveRun(ctx, s,
 			func(snap Snapshot) (Run, bool, error) {
-				if len(snap.Following) == 0 {
+				if snap.Runs[0].State == RunCancelled {
 					return Run{}, false, nil
 				}
 				return r, true, nil
@@ -208,13 +208,13 @@ func TestReserveRunSnapshotAndConcurrentRemoval(t *testing.T) {
 		done <- reserved
 		errCh <- rErr
 	}()
-	// Commit the unfollow so ReserveRun's immediate tx acquires the lock and
-	// observes the committed removal.
+	// Commit the write so ReserveRun's immediate tx acquires the lock and
+	// observes the committed change.
 	if err := tx.Commit(); err != nil {
 		t.Fatal(err)
 	}
 	if reserved, rErr := <-done, <-errCh; reserved || rErr != nil {
-		t.Fatalf("after concurrent unfollow: reserved=%v err=%v", reserved, rErr)
+		t.Fatalf("after concurrent write: reserved=%v err=%v", reserved, rErr)
 	}
 }
 
