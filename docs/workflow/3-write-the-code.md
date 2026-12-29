@@ -48,11 +48,11 @@ When a single change genuinely cannot be split, stop and ask the maintainer; nev
 
 ## Stacked pull requests
 
-- Follow-up splits may be stacked with `gh stack` (`gh extension install github/gh-stack --pin v0.3.0`) without waiting for the lower one to merge.
+- When the issue is split into several pull requests, write every one planned that can be written now as one stack on `main` with `gh stack` (`gh extension install github/gh-stack --pin v0.3.0`), each a layer on the one below, without waiting for a lower one to merge. This holds also when the issue has no tech spec and you choose the split.
 - Push each newly committed or locally rebased branch by itself, from its own checkout, from the bottom up, and only then run `gh stack submit`. `gh stack push`, `submit` and `sync` push all changed branches at once, which the hook refuses.
-- When `main` moves ahead or conflicts, rebase every branch of the stack, the bottom one included, with `gh stack rebase`, and push each with `--force-with-lease`.
+- When `main` moves ahead or conflicts, or a fix goes into a lower layer, rebase every branch of the stack, the bottom one included, with `gh stack rebase`, and push each with `--force-with-lease`. A fix found in a lower layer is made in that layer.
 - After a lower pull request merges, GitHub rebases the rest. Fetch, and reset each remaining branch to its copy on `origin`; do not push a rebase of your own.
-- A pull request that changes settings or lint rules merges to `main` first. A code pull request that fixes a line of `AGENTS.md` may be the bottom of the stack; `Protected files` stays red on the layers above until the maintainer admin-merges it.
+- A pull request that changes settings or lint rules, `zk`'s own in `.zhongkui/` included, merges to `main` first, on its own. CI and the pre-push hook read them from `main`, so a layer that needs the change can neither pass nor be pushed before it merges: write those layers after the merge. A layer that can be written only after a lower one merges, such as a settings change that removes a rule for a folder a lower layer deletes, waits for that merge too. A code pull request that fixes a line of `AGENTS.md` may be the bottom of the stack; `Protected files` stays red on the layers above until the maintainer admin-merges it.
 
 ## Commits and pushes
 

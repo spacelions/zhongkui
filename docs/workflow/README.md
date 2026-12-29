@@ -169,7 +169,7 @@ Take the time of the latest pick from Linear's status history, which records whe
 
 ## 3. The code
 
-For an issue in Code In Progress with no open pull request, or only drafts, first check that its tech spec is approved, or that it has none. If neither holds, move the issue back to the last status it had before it entered the Code stage, as Linear's status history shows, such as a Spec status, Todo or a Design status, and say so in a comment on the issue. Otherwise the issue stays in Code In Progress, and when it has no open pull request at all, open the coding session with the sheet for writing the code, for the next one planned.
+For an issue in Code In Progress with no open pull request, or only drafts, first check that its tech spec is approved, or that it has none. If neither holds, move the issue back to the last status it had before it entered the Code stage, as Linear's status history shows, such as a Spec status, Todo or a Design status, and say so in a comment on the issue. Otherwise the issue stays in Code In Progress, and when it has no open pull request at all, open the coding session with the sheet for writing the code, for every pull request planned that can be written now, as one stack on `main`. A change that `zk` reads from `main`, such as lint rules or `zk`'s settings, goes on its own, with only the layers that do not need it. Once it merges, open the coding session for the layers that need it, even while other pull requests of the issue are open; it first rebases any open layer onto `main`. A layer that can be written only after a lower one merges waits for that merge.
 
 - When the coding agent stops and asks, the question becomes a clarification: move the issue to Code Needs Input, and once the maintainer answers, back to Code In Progress, where the work goes on.
 - When the work needs something that no issue covers, mark the issue as blocked. The work goes on once the dependency is merged.
@@ -198,6 +198,8 @@ Which review a pull request gets:
 1. One review round, with the sheet for reviewing a pull request. When the scan calls for it, the security review runs alongside, with its sheet, in a fresh session with the vendor and the model of the acceptance role in `.zhongkui/config.toml`.
 2. When something must change, one fixing round follows, and the fix comes back through step 4.
 3. When the fix was for a real must-change item that was not trivial, one re-check round follows, with the security review if the fix touches a sensitive area. Nothing is fixed after it.
+
+In a stack, when a fix in a lower layer changes an upper layer's own diff while the stack is rebased, that upper layer gets one re-check round for the change.
 4. Then the walk-through video, where there is one, as the sheet for handing over says.
 
 **Done.** The review round, its fixes and any re-check are done, and only disputed items, if any, are left: move the work on to step 6.
