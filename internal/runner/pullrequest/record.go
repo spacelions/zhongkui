@@ -24,9 +24,9 @@ import (
 	"github.com/spacelions/zhongkui/internal/workflow"
 )
 
-// sweepRead is what one sweep reads: zk's own snapshot, then the issues,
-// the open pull requests and the main branches from their doors, and the
-// standing of each outside service from polling.
+// sweepRead is what one sweep reads: the standing of each outside service
+// from polling, zk's own snapshot, then the issues, the open pull requests
+// and the main branches from their doors.
 type sweepRead struct {
 	store.Snapshot
 	Issues       []linear.Issue
@@ -35,19 +35,22 @@ type sweepRead struct {
 	Standings    polling.Standings
 }
 
-// read reads zk's own snapshot, then asks each door on its own.
+// read reads the standings first, then zk's own snapshot, then asks each
+// door on its own. The standings come first so that a poll that lands
+// between the reads only makes the rows read after them newer: a service
+// counted current is never paired with rows older than its poll.
 func (w *Worker) read(ctx context.Context) (sweepRead, error) {
+	standings, standingsErr := w.standings.Now(ctx)
 	snap, err := store.ReadSnapshot(ctx, w.store)
 	if err != nil {
 		return sweepRead{}, err
 	}
-	read := sweepRead{Snapshot: snap}
-	var issuesErr, pullErr, branchesErr, standingsErr error
+	read := sweepRead{Snapshot: snap, Standings: standings}
+	var issuesErr, pullErr, branchesErr error
 	read.Issues, issuesErr = w.issues.All(ctx, snap.Projects())
 	read.PullRequests, pullErr = w.pullRequests.Open(ctx, snap.Repositories())
 	read.Branches, branchesErr = w.pullRequests.MainBranches(ctx)
-	read.Standings, standingsErr = w.standings.Now(ctx)
-	return read, errors.Join(issuesErr, pullErr, branchesErr, standingsErr)
+	return read, errors.Join(standingsErr, issuesErr, pullErr, branchesErr)
 }
 
 func (w *Worker) refreshDecisions(

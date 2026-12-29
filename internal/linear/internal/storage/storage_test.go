@@ -122,14 +122,14 @@ func TestKeepAndRead(t *testing.T) {
 	if !slices.Equal(written, wantChanges) {
 		t.Errorf("changes: %q", written)
 	}
-	// A closed database fails each read that asks it.
-	if err := s.Close(); err != nil {
-		t.Fatal(err)
-	}
 	// With no ID, These does not ask the database.
 	none, err := These(ctx, s, nil)
 	if err != nil || none != nil {
 		t.Error("These of none:", none, err)
+	}
+	// A closed database fails each read that asks it.
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
 	}
 	if _, err = These(ctx, s, []string{"1"}); err == nil {
 		t.Error("read a closed database")

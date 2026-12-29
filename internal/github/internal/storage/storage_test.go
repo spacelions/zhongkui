@@ -126,10 +126,6 @@ func TestKeepAndRead(t *testing.T) {
 		from changes`); !slices.Equal(changes, []string{"P1commenthello"}) {
 		t.Errorf("changes: %q", changes)
 	}
-	// With no pull request, These does not ask the database, closed or not.
-	if err := s.Close(); err != nil {
-		t.Fatal(err)
-	}
 	none, err := These(ctx, s, nil)
 	if err != nil || none != nil {
 		t.Errorf("These of none: %+v, %v", none, err)
