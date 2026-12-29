@@ -1,9 +1,9 @@
-{{- /* Renders issue.md from stored Linear issue facts. All untrusted body
+{{- /* Renders issue.md from stored tracker issue facts. All untrusted body
 text is blockquote-prefixed via quote so it cannot forge headings. */ -}}
 # Issue {{.Issue.Identifier}}: {{.Issue.Title}}
 
 - URL: {{.Issue.URL}}
-- State: {{.Issue.State.Name}} ({{.Issue.State.Type}})
+- State: {{.Issue.State.Name}} ({{.Issue.State.TypeText}})
 - Priority: {{.Issue.Priority}}
 - Project: {{.Issue.Project.Name}}
 - Milestone: {{.Issue.Milestone}}
@@ -18,12 +18,12 @@ text is blockquote-prefixed via quote so it cannot forge headings. */ -}}
 {{if not .History}}
 None.
 {{else}}
-{{range .History}}- {{formatTime .StartedAt}}: {{.State.Name}} ({{.State.Type}}) ended={{formatTime .EndedAt}}
+{{range .History}}- {{formatTime .StartedAt}}: {{.State.Name}} ({{.State.TypeText}}) ended={{formatTime .EndedAt}}
 {{end}}{{end}}{{if .HasLinks}}
 ## Links and attachments
 
-{{range .Issue.Relations}}- Relation {{.Type}} -> {{.Identifier}}
-{{end}}{{range .Issue.InverseRelations}}- Inverse relation {{.Type}} <- {{.Identifier}}
+{{range .Issue.Links}}- Relation {{.Text}} -> {{.Identifier}}
+{{end}}{{range .Issue.LinkedFrom}}- Inverse relation {{.Text}} <- {{.Identifier}}
 {{end}}{{range .Issue.Attachments}}- Attachment {{.ID}}: {{.URL}}
 {{end}}{{end}}
 ## Threaded comments

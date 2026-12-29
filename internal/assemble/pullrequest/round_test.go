@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/spacelions/zhongkui/internal/github"
+	"github.com/spacelions/zhongkui/internal/forge"
 
 	"github.com/spacelions/zhongkui/internal/check/form"
 )
@@ -97,44 +97,44 @@ func TestReconcileRoundsManualReceiptsAndSharedNumbers(t *testing.T) {
 			Marker: "m4-s",
 		},
 	}
-	reviews := []github.Review{
+	reviews := []forge.Review{
 		{
-			ID: "gh1", Ours: true, State: "COMMENTED",
+			ID: "gh1", Ours: true, StateText: "COMMENTED",
 			Commit: "c1", URL: "https://gh/r4p",
 			Body: "**Round 4 review (Gemini)**\n" +
 				form.ReceiptMarkerPrefix + "m4-p -->",
 		},
 		{
-			ID: "gh2", Ours: true, State: "COMMENTED",
+			ID: "gh2", Ours: true, StateText: "COMMENTED",
 			Commit: "c1", URL: "https://gh/r4s",
 			Body: "**Round 4 security review (Gemini)**\n" +
 				form.ReceiptMarkerPrefix + "m4-s -->",
 		},
 		{
-			ID: "gh-m2", Ours: true, State: "COMMENTED",
+			ID: "gh-m2", Ours: true, StateText: "COMMENTED",
 			Commit: "c0", URL: "https://gh/m2",
 			Body: "**Round 2 review (Gemini)**\nManual round",
 		},
 		{
-			ID: "gh-m2s", Ours: true, State: "APPROVED",
+			ID: "gh-m2s", Ours: true, StateText: "APPROVED",
 			Commit: "c0", URL: "https://gh/m2s",
 			Body: "**Round 2 security review (Gemini)**\nManual sec",
 		},
 		{
-			ID: "gh-m1", Ours: true, State: "COMMENTED",
+			ID: "gh-m1", Ours: true, StateText: "COMMENTED",
 			Commit: "c0", URL: "https://gh/m1",
 			Body: "**Round 1 review (Gemini)**\nEarlier manual",
 		},
 		{
-			ID: "gh-other", Ours: false, State: "COMMENTED",
+			ID: "gh-other", Ours: false, StateText: "COMMENTED",
 			Commit: "c0", Body: "**Round 9 review (Other)**\nIgnored",
 		},
 		{
-			ID: "gh-draft", Ours: false, State: "PENDING",
+			ID: "gh-draft", Ours: false, StateText: "PENDING",
 			Commit: "c0", Body: "**Round 8 review (Gemini)**\nDraft",
 		},
 		{
-			ID: "gh-plain", Ours: true, State: "COMMENTED",
+			ID: "gh-plain", Ours: true, StateText: "COMMENTED",
 			Commit: "c0", Body: "Plain comment without heading",
 		},
 	}
@@ -198,8 +198,8 @@ func TestReconcileRoundsProvisionalRetryFailureAndCancellation(t *testing.T) {
 		t.Fatalf("retry provisional = %+v, want round 2", plan)
 	}
 
-	manualTook2 := []github.Review{{
-		ID: "m2", Ours: true, State: "COMMENTED",
+	manualTook2 := []forge.Review{{
+		ID: "m2", Ours: true, StateText: "COMMENTED",
 		Body: "**Round 2 review (Gemini)**\nHand re-check",
 	}}
 	plan = ReconcileRounds(c2, retrying, manualTook2)
@@ -226,8 +226,8 @@ func TestReconcileRoundsProvisionalRetryFailureAndCancellation(t *testing.T) {
 		ID: "post-1", Role: StepReview, Round: 2, Input: c2,
 		State: ReviewPosting, Marker: "mk-wrong",
 	}}
-	wrongCommitRev := []github.Review{{
-		ID: "gh-wrong", Ours: true, State: "COMMENTED",
+	wrongCommitRev := []forge.Review{{
+		ID: "gh-wrong", Ours: true, StateText: "COMMENTED",
 		Commit: "c1", URL: "https://gh/wrong",
 		Body: "**Round 2 review (Gemini)**\n" +
 			form.ReceiptMarkerPrefix + "mk-wrong -->",
@@ -273,8 +273,8 @@ func TestReconcileRoundsOpenFindingsChronologicalAndManualBoundary(
 			},
 		},
 	}
-	manualReviews := []github.Review{{
-		ID: "m3", Ours: true, State: "COMMENTED",
+	manualReviews := []forge.Review{{
+		ID: "m3", Ours: true, StateText: "COMMENTED",
 		Body: "**Round 3 security review (Gemini)**\n**Nothing must change**",
 	}}
 

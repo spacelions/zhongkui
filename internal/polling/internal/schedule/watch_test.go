@@ -73,18 +73,20 @@ func TestAsking(t *testing.T) {
 }
 
 // TestSides checks what each side asks about, the keys of what it follows,
-// GitHub's in lower case, and its row.
+// the forge's in lower case, its row, and what people call it.
 func TestSides(t *testing.T) {
 	k := storage.Kept{
 		Projects: []string{"p", "q"}, Repositories: []string{"O/R", "a/b"},
 	}
-	lin, hub := LinearSide(nil), GitHubSide(nil)
+	lin, hub := TrackerSide(nil, "Linear"), ForgeSide(nil, "GitHub")
 	if !slices.Equal(lin.names(k), k.Projects) ||
 		!slices.Equal(lin.keys(k), k.Projects) ||
 		!slices.Equal(hub.names(k), k.Repositories) ||
 		!slices.Equal(hub.keys(k), []string{"o/r", "a/b"}) ||
-		lin.Row() != storage.Linear || hub.Row() != storage.GitHub {
-		t.Error(lin.keys(k), hub.keys(k), lin.Row(), hub.Row())
+		lin.Row() != storage.Tracker || hub.Row() != storage.Forge ||
+		lin.title != "Linear" || hub.title != "GitHub" {
+		t.Error(lin.keys(k), hub.keys(k), lin.Row(), hub.Row(), lin.title,
+			hub.title)
 	}
 }
 
@@ -97,11 +99,11 @@ func TestFollowedSince(t *testing.T) {
 	turn := func() map[string]time.Time {
 		t.Helper()
 		// A poll is due again.
-		m.kept.Linear.Asked = time.Time{}
+		m.kept.Tracker.Asked = time.Time{}
 		if err := l.turn(t.Context()); err != nil {
 			t.Fatal(err)
 		}
-		return m.kept.Linear.FollowedSince
+		return m.kept.Tracker.FollowedSince
 	}
 	first := turn()
 	if len(first) != 1 || first["p"].IsZero() {

@@ -32,7 +32,7 @@ func (m *memory) records() Records {
 		},
 		Keep: func(_ context.Context, p storage.Poll) error {
 			if m.keep == nil {
-				m.kept.Linear = p
+				m.kept.Tracker = p
 			}
 			return m.keep
 		},
@@ -67,10 +67,10 @@ func turned(
 	m.follow(one...)
 	var log bytes.Buffer
 	asked := new(int)
-	side := LinearSide(func(context.Context, Asking) (*Failure, error) {
+	side := TrackerSide(func(context.Context, Asking) (*Failure, error) {
 		*asked++
 		return outcome(), nil
-	})
+	}, "Linear")
 	l := New(side, m.records(), started,
 		slog.New(slog.NewTextHandler(&log, nil)), nil)
 	return l, m, asked, &log
@@ -117,7 +117,7 @@ func TestWhenToPoll(t *testing.T) {
 		}, 1},
 	} {
 		l, m, asked, _ := turned(t, started, responds)
-		m.kept.Linear = c.last
+		m.kept.Tracker = c.last
 		if err := l.turn(t.Context()); err != nil || *asked != c.polls {
 			t.Error(name, *asked, err)
 		}
@@ -134,9 +134,9 @@ func TestNothingFollowed(t *testing.T) {
 	l, m, asked, log := turned(t, started, responds)
 	ctx := t.Context()
 	m.follow()
-	m.kept.Linear = storage.Poll{Failure: "no", Responded: answered, Until: until}
+	m.kept.Tracker = storage.Poll{Failure: "no", Responded: answered, Until: until}
 	err := l.turn(ctx)
-	poll := m.kept.Linear
+	poll := m.kept.Tracker
 	if err != nil || *asked != 0 || log.Len() != 0 ||
 		!poll.Service.Equal(started) || poll.Failure != "" ||
 		poll.Asked.IsZero() || !poll.Responded.Equal(answered) ||
@@ -149,8 +149,8 @@ func TestNothingFollowed(t *testing.T) {
 	if err := l.turn(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if !m.kept.Linear.Asked.Equal(poll.Asked) {
-		t.Error(m.kept.Linear)
+	if !m.kept.Tracker.Asked.Equal(poll.Asked) {
+		t.Error(m.kept.Tracker)
 	}
 }
 
@@ -160,7 +160,7 @@ func TestNothingFollowed(t *testing.T) {
 func TestWaitOutlastsTheList(t *testing.T) {
 	until := time.Now().Add(time.Hour).Round(0)
 	l, m, asked, _ := turned(t, time.Now().Round(0), responds)
-	m.kept.Linear = storage.Poll{
+	m.kept.Tracker = storage.Poll{
 		Failure: "slow down", Redirected: true, Until: until,
 	}
 	m.follow()
@@ -169,7 +169,7 @@ func TestWaitOutlastsTheList(t *testing.T) {
 			m.follow(storage.Followed{Repository: "o/s", Project: "q", Name: "two"})
 		}
 		err := l.turn(t.Context())
-		poll := m.kept.Linear
+		poll := m.kept.Tracker
 		if err != nil || *asked != 0 || poll.Failure != "slow down" ||
 			!poll.Redirected || !poll.Until.Equal(until) {
 			t.Error(another, *asked, poll, err)
@@ -185,9 +185,9 @@ func TestFailureKeeps(t *testing.T) {
 	l, m, _, log := turned(t, time.Now(), func() *Failure {
 		return &Failure{Reason: "no luck"}
 	})
-	m.kept.Linear = storage.Poll{Responded: answered}
+	m.kept.Tracker = storage.Poll{Responded: answered}
 	err := l.turn(t.Context())
-	poll := m.kept.Linear
+	poll := m.kept.Tracker
 	if err != nil || poll.Failure != "no luck" ||
 		!poll.Responded.Equal(answered) || !poll.Until.IsZero() ||
 		!strings.Contains(log.String(), `error="no luck"`) {
@@ -229,7 +229,7 @@ func TestLoopNotifiesWorker(t *testing.T) {
 	<-wake
 
 	// Server-wait branch on follow-list change notifies worker.
-	m.kept.Linear = storage.Poll{
+	m.kept.Tracker = storage.Poll{
 		Service: started, Failure: "slow down",
 		Until: time.Now().Add(time.Hour).Round(0),
 	}

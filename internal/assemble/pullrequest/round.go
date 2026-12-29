@@ -11,7 +11,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/spacelions/zhongkui/internal/github"
+	"github.com/spacelions/zhongkui/internal/forge"
 
 	"github.com/spacelions/zhongkui/internal/check/form"
 	"github.com/spacelions/zhongkui/internal/workflow"
@@ -106,7 +106,7 @@ type roundLedger struct {
 // rounds once, assigns the shared next round per role, tracks unsettled
 // earlier items, and reports completed security signals on current.
 func ReconcileRounds(
-	current Input, runs []ReviewRun, reviews []github.Review,
+	current Input, runs []ReviewRun, reviews []forge.Review,
 ) RoundPlan {
 	reconciled, matched := reconcileReceipts(runs, reviews)
 	manualByRole, highestManual, counted := collectManualRounds(reviews, matched)

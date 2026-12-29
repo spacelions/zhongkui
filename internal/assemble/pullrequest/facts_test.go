@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/spacelions/zhongkui/internal/github"
+	"github.com/spacelions/zhongkui/internal/forge"
 
 	"github.com/spacelions/zhongkui/internal/assemble"
 	"github.com/spacelions/zhongkui/internal/workflow"
@@ -49,23 +49,23 @@ yes_if = [
 
 func baseFacts() Facts {
 	return Facts{
-		Repository: "spacelions/zhongkui",
-		Number:     140,
-		Followed:   true,
-		State:      github.PullRequestOpen,
-		Title:      "feat(workflow)[SPA-283]: add pure rules",
-		HeadSHA:    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-		GitHubPoll: PollHealth{Current: true},
-		LinearPoll: PollHealth{Current: true},
-		Fork:       assemble.Fact[bool]{Presence: assemble.Known, Value: false},
-		MainSHA:    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+		Repository:  "spacelions/zhongkui",
+		Number:      140,
+		Followed:    true,
+		State:       forge.PullRequestOpen,
+		Title:       "feat(workflow)[SPA-283]: add pure rules",
+		HeadSHA:     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+		ForgePoll:   PollHealth{Service: "GitHub", Current: true},
+		TrackerPoll: PollHealth{Service: "Linear", Current: true},
+		Fork:        assemble.Fact[bool]{Presence: assemble.Known, Value: false},
+		MainSHA:     "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
 		Settings: SettingsFact{
 			Presence: assemble.Known, Content: validSettingsTOML,
 		},
 		Rules: assemble.Known,
-		RequiredChecks: []github.RequiredCheckOutcome{
-			{Name: "Lint", Outcome: github.CheckMissing},
-			{Name: "Protected files", Outcome: github.CheckMissing},
+		RequiredChecks: []forge.RequiredCheckOutcome{
+			{Name: "Lint", Outcome: forge.CheckMissing},
+			{Name: "Protected files", Outcome: forge.CheckMissing},
 		},
 		Issue: LinkedIssueFact{
 			Presence:    assemble.Known,
@@ -110,15 +110,15 @@ func TestInputKeyAndCheckEnded(t *testing.T) {
 
 	unfollowed := f
 	unfollowed.Followed = false
-	unfollowed.GitHubPoll = PollHealth{Current: false, Failure: "timeout"}
+	unfollowed.ForgePoll = PollHealth{Current: false, Failure: "timeout"}
 	if ended, reason := CheckEnded(unfollowed); !ended ||
 		!strings.Contains(reason, "no longer followed") {
 		t.Fatalf("unfollowed = (%v, %q), want ended", ended, reason)
 	}
 
 	failedMerged := f
-	failedMerged.State = github.PullRequestMerged
-	failedMerged.GitHubPoll = PollHealth{Current: false, Failure: "503"}
+	failedMerged.State = forge.PullRequestMerged
+	failedMerged.ForgePoll = PollHealth{Current: false, Failure: "503"}
 	if ended, _ := CheckEnded(failedMerged); ended {
 		t.Fatal("failed GitHub read must not prove closure")
 	}
@@ -128,8 +128,8 @@ func TestInputKeyAndCheckEnded(t *testing.T) {
 		mut   func(*Facts)
 		match string
 	}{
-		{"merged", func(p *Facts) { p.State = github.PullRequestMerged }, "merged"},
-		{"closed", func(p *Facts) { p.State = github.PullRequestClosed }, "closed"},
+		{"merged", func(p *Facts) { p.State = forge.PullRequestMerged }, "merged"},
+		{"closed", func(p *Facts) { p.State = forge.PullRequestClosed }, "closed"},
 		{"removed", func(p *Facts) { p.Removed = true }, "removed"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -164,7 +164,7 @@ func TestBuildFactsEligibilityGates(t *testing.T) {
 			name: "SPA-0 succeeds even when Linear poll failed",
 			mut: func(p *Facts) {
 				p.Title = "docs(readme)[SPA-0]: clarify note"
-				p.LinearPoll = PollHealth{Current: false, Failure: "Linear 502"}
+				p.TrackerPoll = PollHealth{Current: false, Failure: "Linear 502"}
 				p.Issue = LinkedIssueFact{Presence: assemble.Absent}
 			},
 			wantOutcome: FactsReady,
@@ -198,7 +198,7 @@ func TestBuildFactsEligibilityGates(t *testing.T) {
 		{
 			name: "GitHub poll failed waits with server deadline",
 			mut: func(p *Facts) {
-				p.GitHubPoll = PollHealth{
+				p.ForgePoll = PollHealth{
 					Current: false, Failure: "rate limited", Until: due,
 				}
 			},
@@ -209,7 +209,7 @@ func TestBuildFactsEligibilityGates(t *testing.T) {
 		{
 			name: "GitHub poll not current default message",
 			mut: func(p *Facts) {
-				p.GitHubPoll = PollHealth{Current: false}
+				p.ForgePoll = PollHealth{Service: "GitHub", Current: false}
 			},
 			wantOutcome: FactsWait,
 			wantReason:  "waiting for current GitHub poll",
@@ -241,7 +241,7 @@ func TestBuildFactsEligibilityGates(t *testing.T) {
 			name:        "truncated main rules blocks pull request",
 			mut:         func(p *Facts) { p.RulesTruncated = true },
 			wantOutcome: FactsBlocked,
-			wantReason:  "truncated main rules",
+			wantReason:  "GitHub truncated main rules",
 		},
 		{
 			name: "truncated pull request lists block and name lists",
@@ -375,6 +375,15 @@ func TestResolveCriteriaPresenceDistinction(t *testing.T) {
 		t.Fatalf("linear fail = (%+v, %+v, %q)", ref, fact, out)
 	}
 
+	_, fact, _ = ResolveCriteria(
+		"feat(x)[SPA-283]: test",
+		PollHealth{Service: "Linear", Current: false},
+		LinkedIssueFact{},
+	)
+	if fact.Reason != "waiting for current Linear poll" {
+		t.Fatalf("tracker not current = %+v", fact)
+	}
+
 	_, fact, out = ResolveCriteria(
 		"feat(x)[SPA-283]: test",
 		PollHealth{Current: true},
@@ -406,7 +415,7 @@ func TestResolveCriteriaPresenceDistinction(t *testing.T) {
 
 	_, fact, out = ResolveCriteria(
 		"feat(x)[SPA-283]: test",
-		PollHealth{Current: true},
+		PollHealth{Service: "Linear", Current: true},
 		LinkedIssueFact{
 			Presence:       assemble.Known,
 			TruncatedLists: []string{"stateHistory"},

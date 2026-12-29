@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/spacelions/zhongkui/internal/github"
+	"github.com/spacelions/zhongkui/internal/forge"
 
 	"github.com/spacelions/zhongkui/internal/assemble"
 	"github.com/spacelions/zhongkui/internal/check/form"
@@ -128,9 +128,9 @@ func TestDecideWorkflowEndToEnd(t *testing.T) {
 	now := time.Date(2026, 12, 27, 14, 0, 0, 0, time.UTC)
 	f := baseFacts()
 	f.Settings.Content = validSettingsWithScanTOML
-	f.RequiredChecks = []github.RequiredCheckOutcome{
-		{Name: "Lint", Outcome: github.CheckPassed},
-		{Name: "Protected files", Outcome: github.CheckFailed},
+	f.RequiredChecks = []forge.RequiredCheckOutcome{
+		{Name: "Lint", Outcome: forge.CheckPassed},
+		{Name: "Protected files", Outcome: forge.CheckFailed},
 	}
 
 	dec := Decide(now, f)
@@ -162,7 +162,7 @@ func TestDecideWorkflowEndToEnd(t *testing.T) {
 
 	ciFail := f
 	ciFail.RequiredChecks = slices.Clone(f.RequiredChecks)
-	ciFail.RequiredChecks[0].Outcome = github.CheckFailed
+	ciFail.RequiredChecks[0].Outcome = forge.CheckFailed
 	ciFail.Diff = DiffFact{Presence: assemble.Absent}
 	if d := Decide(now, ciFail); d.Actions[0].Kind != workflow.ActionWait ||
 		d.StepsReady || !strings.Contains(d.WaitReason, "Lint") {
@@ -202,7 +202,7 @@ func TestDecideWorkflowEndToEnd(t *testing.T) {
 	}
 
 	merged := f
-	merged.State = github.PullRequestMerged
+	merged.State = forge.PullRequestMerged
 	merged.Runs = []ReviewRun{{
 		ID: "live-1", Role: StepReview, Round: 1, Input: dec.Input,
 		State: ReviewRunning, Started: now,
@@ -220,8 +220,8 @@ func TestDecideWorkflowEndToEnd(t *testing.T) {
 		State: ReviewPosting, Marker: "mk1",
 		SecuritySignal: SignalYes, SecurityReason: "sensitive",
 	}}
-	reconcilePull.Reviews = []github.Review{{
-		ID: "gh1", Ours: true, State: "COMMENTED",
+	reconcilePull.Reviews = []forge.Review{{
+		ID: "gh1", Ours: true, StateText: "COMMENTED",
 		Commit: f.HeadSHA, URL: "https://gh/1",
 		Body: "**Round 1 review (Gemini)**\n" +
 			form.ReceiptMarkerPrefix + "mk1 -->",
@@ -232,8 +232,8 @@ func TestDecideWorkflowEndToEnd(t *testing.T) {
 	}
 
 	forgedReceipt := reconcilePull
-	forgedReceipt.Reviews = []github.Review{{
-		ID: "gh-other", Ours: false, State: "COMMENTED",
+	forgedReceipt.Reviews = []forge.Review{{
+		ID: "gh-other", Ours: false, StateText: "COMMENTED",
 		Commit: f.HeadSHA, URL: "https://gh/other",
 		Body: "**Round 1 review (Gemini)**\n" +
 			form.ReceiptMarkerPrefix + "mk1 -->",
@@ -246,8 +246,8 @@ func TestDecideWorkflowEndToEnd(t *testing.T) {
 	}
 
 	pendingReceipt := reconcilePull
-	pendingReceipt.Reviews = []github.Review{{
-		ID: "gh-pending", Ours: false, State: "PENDING",
+	pendingReceipt.Reviews = []forge.Review{{
+		ID: "gh-pending", Ours: false, StateText: "PENDING",
 		Commit: f.HeadSHA, URL: "https://gh/pending",
 		Body: "**Round 1 review (Gemini)**\n" +
 			form.ReceiptMarkerPrefix + "mk1 -->",
@@ -260,8 +260,8 @@ func TestDecideWorkflowEndToEnd(t *testing.T) {
 	}
 	pendingManual := f
 	pendingManual.Diff.ChangedFiles = []string{"internal/plain/a.go"}
-	pendingManual.Reviews = []github.Review{{
-		ID: "gh-pending-manual", Ours: false, State: "PENDING",
+	pendingManual.Reviews = []forge.Review{{
+		ID: "gh-pending-manual", Ours: false, StateText: "PENDING",
 		Commit: f.HeadSHA, URL: "https://gh/pm",
 		Body: "**Round 3 review (Gemini)**\nDraft manual review",
 	}}
@@ -305,7 +305,7 @@ func TestDecideEarlyExitsAndAsk(t *testing.T) {
 
 	ghFailC2 := f
 	ghFailC2.HeadSHA = c2SHA
-	ghFailC2.GitHubPoll = PollHealth{
+	ghFailC2.ForgePoll = PollHealth{
 		Current: false, Failure: "GitHub 503", Until: t1.Add(time.Minute),
 	}
 	ghFailC2.Runs = completedC1
@@ -339,7 +339,7 @@ func TestDecideEarlyExitsAndAsk(t *testing.T) {
 	}
 
 	ghFailC1 := f
-	ghFailC1.GitHubPoll = PollHealth{
+	ghFailC1.ForgePoll = PollHealth{
 		Current: false, Failure: "GitHub 503", Until: t1.Add(time.Minute),
 	}
 	ghFailC1.Runs = completedC1
@@ -351,7 +351,7 @@ func TestDecideEarlyExitsAndAsk(t *testing.T) {
 
 	staleLinearDown := f
 	staleLinearDown.HeadSHA = c2SHA
-	staleLinearDown.LinearPoll = PollHealth{Current: false, Failure: "502"}
+	staleLinearDown.TrackerPoll = PollHealth{Current: false, Failure: "502"}
 	staleLinearDown.Runs = []ReviewRun{{
 		ID: "r2", Role: StepReview, Round: 2, Vendor: "gemini",
 		Input: c1, State: ReviewRunning, Started: t0,
@@ -366,9 +366,9 @@ func TestDecideEarlyExitsAndAsk(t *testing.T) {
 func TestDecideForcePushBackToEarlierInputFormAndSettlement(t *testing.T) {
 	t0 := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
 	f := baseFacts()
-	f.RequiredChecks = []github.RequiredCheckOutcome{
-		{Name: "Lint", Outcome: github.CheckPassed},
-		{Name: "Protected files", Outcome: github.CheckPassed},
+	f.RequiredChecks = []forge.RequiredCheckOutcome{
+		{Name: "Lint", Outcome: forge.CheckPassed},
+		{Name: "Protected files", Outcome: forge.CheckPassed},
 	}
 	f.Diff = DiffFact{
 		Presence: assemble.Known, MainSHA: f.MainSHA, HeadSHA: f.HeadSHA,

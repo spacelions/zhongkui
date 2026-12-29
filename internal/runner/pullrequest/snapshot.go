@@ -1,7 +1,7 @@
 // Package pullrequest is the pull request runner under internal/runner: it
-// watches the pull requests that zk stores, turns stored GitHub, Linear and
+// watches the pull requests that zk stores, turns stored forge, tracker and
 // git facts into review decisions, and writes them back to zk's database.
-// It never starts an AI review or posts to GitHub on its own.
+// It never starts an AI review or posts to the forge on its own.
 //
 // snapshot.go translates stored pull request snapshots and review runs into
 // the pure facts evaluated by internal/assemble/pullrequest.
@@ -16,10 +16,10 @@ import (
 	"github.com/spacelions/zhongkui/internal/assemble"
 	assemblepullrequest "github.com/spacelions/zhongkui/internal/assemble/pullrequest"
 	"github.com/spacelions/zhongkui/internal/check/form"
-	"github.com/spacelions/zhongkui/internal/github"
-	"github.com/spacelions/zhongkui/internal/linear"
+	"github.com/spacelions/zhongkui/internal/forge"
 	"github.com/spacelions/zhongkui/internal/polling"
 	"github.com/spacelions/zhongkui/internal/store"
+	"github.com/spacelions/zhongkui/internal/tracker"
 )
 
 // pullRequestSnapshot is one pull request as a sweep read it, with zk's own
@@ -27,16 +27,16 @@ import (
 type pullRequestSnapshot struct {
 	State       store.State
 	Standings   polling.Standings
-	PullRequest github.PullRequest
+	PullRequest forge.PullRequest
 	Found       bool
-	Issues      []linear.Issue
+	Issues      []tracker.Issue
 }
 
 // buildFacts translates a stored pull request snapshot, prior runs and
 // optional cached diff into the pure facts evaluated by
 // internal/assemble/pullrequest.
 func buildFacts(
-	branches github.MainBranches,
+	branches forge.MainBranches,
 	snap pullRequestSnapshot,
 	repo string, number int, runs []store.Run,
 	diff assemblepullrequest.DiffFact,
@@ -45,18 +45,18 @@ func buildFacts(
 	name := cmp.Or(p.Repository, repo)
 	facts := assemblepullrequest.Facts{
 		Repository: name, Number: number,
-		Followed:   followsRepository(snap.State.Following, name),
-		Removed:    !snap.Found || p.State == github.PullRequestGone,
-		GitHubPoll: pollHealth(snap.Standings.GitHub),
-		LinearPoll: pollHealth(snap.Standings.Linear),
-		Diff:       diff,
-		Runs:       toAssembleRuns(runs),
+		Followed:    followsRepository(snap.State.Following, name),
+		Removed:     !snap.Found || p.State == forge.PullRequestGone,
+		ForgePoll:   pollHealth(snap.Standings.Forge),
+		TrackerPoll: pollHealth(snap.Standings.Tracker),
+		Diff:        diff,
+		Runs:        toAssembleRuns(runs),
 	}
 	if snap.Found {
 		facts.State, facts.Title = p.State, p.Title
 		facts.HeadSHA, facts.CreatedAt = p.Head, p.CreatedAt
 		facts.Fork = forkFact(p.Origin)
-		facts.TruncatedLists = p.CutShort
+		facts.TruncatedLists = listNames(p.CutShort)
 		facts.Reviews, facts.RequiredChecks = p.Reviews, p.RequiredChecks
 		facts.Issue = buildLinkedIssue(p.Title, snap.Issues)
 	}
@@ -109,12 +109,12 @@ func applyResultJSON(ar *assemblepullrequest.ReviewRun, raw string) {
 	}
 }
 
-func matchSnapIssues(title string, all []linear.Issue) []linear.Issue {
+func matchSnapIssues(title string, all []tracker.Issue) []tracker.Issue {
 	ref := assemblepullrequest.ExtractIssueID(title)
 	if ref.Kind != assemblepullrequest.IssueFound {
 		return nil
 	}
-	var matched []linear.Issue
+	var matched []tracker.Issue
 	for _, i := range all {
 		if strings.EqualFold(i.Identifier, ref.Identifier) {
 			matched = append(matched, i)
@@ -132,30 +132,40 @@ func followsRepository(following []store.Followed, repository string) bool {
 // pollHealth is the judging part's reading of how s stands.
 func pollHealth(s polling.Standing) assemblepullrequest.PollHealth {
 	return assemblepullrequest.PollHealth{
-		Current: s.Current, Failure: s.Failure, Until: s.Until,
+		Service: s.Service, Current: s.Current, Failure: s.Failure,
+		Until: s.Until,
 	}
 }
 
-func forkFact(origin github.Origin) assemble.Fact[bool] {
-	if origin == github.OriginUnknown {
+// listNames returns the names of lists, nil for none.
+func listNames[L ~string](lists []L) []string {
+	var names []string
+	for _, l := range lists {
+		names = append(names, string(l))
+	}
+	return names
+}
+
+func forkFact(origin forge.Origin) assemble.Fact[bool] {
+	if origin == forge.OriginUnknown {
 		return assemble.Fact[bool]{Presence: assemble.Absent}
 	}
 	return assemble.Fact[bool]{
-		Presence: assemble.Known, Value: origin == github.OriginFork,
+		Presence: assemble.Known, Value: origin == forge.OriginFork,
 	}
 }
 
 func settingsFact(
-	branch github.MainBranch,
+	branch forge.MainBranch,
 ) assemblepullrequest.SettingsFact {
 	switch branch.Settings {
-	case github.SettingsPresent:
+	case forge.SettingsPresent:
 		return assemblepullrequest.SettingsFact{
 			Presence: assemble.Known, Content: branch.SettingsText,
 		}
-	case github.SettingsMissing:
+	case forge.SettingsMissing:
 		return assemblepullrequest.SettingsFact{Presence: assemble.Absent}
-	case github.SettingsUnreadable:
+	case forge.SettingsUnreadable:
 		return assemblepullrequest.SettingsFact{
 			Presence: assemble.Unavailable,
 			Reason:   ".zhongkui/config.toml on main is unreadable",
@@ -168,11 +178,11 @@ func settingsFact(
 	}
 }
 
-func applyRules(facts *assemblepullrequest.Facts, branch github.MainBranch) {
+func applyRules(facts *assemblepullrequest.Facts, branch forge.MainBranch) {
 	switch branch.Rules {
-	case github.RulesKnown:
+	case forge.RulesKnown:
 		facts.Rules = assemble.Known
-	case github.RulesTruncated:
+	case forge.RulesTruncated:
 		facts.Rules, facts.RulesTruncated = assemble.Unavailable, true
 	default:
 		facts.Rules = assemble.Unavailable
@@ -181,7 +191,7 @@ func applyRules(facts *assemblepullrequest.Facts, branch github.MainBranch) {
 }
 
 func buildLinkedIssue(
-	title string, issues []linear.Issue,
+	title string, issues []tracker.Issue,
 ) assemblepullrequest.LinkedIssueFact {
 	ref := assemblepullrequest.ExtractIssueID(title)
 	if ref.Kind != assemblepullrequest.IssueFound {
@@ -193,7 +203,7 @@ func buildLinkedIssue(
 	case 1:
 		return assemblepullrequest.LinkedIssueFact{
 			Presence: assemble.Known, Description: issues[0].Description,
-			TruncatedLists: issues[0].CutShort,
+			TruncatedLists: listNames(issues[0].CutShort),
 		}
 	default:
 		return assemblepullrequest.LinkedIssueFact{

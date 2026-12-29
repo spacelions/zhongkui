@@ -15,11 +15,11 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/spacelions/zhongkui/internal/github"
-	"github.com/spacelions/zhongkui/internal/linear"
+	"github.com/spacelions/zhongkui/internal/forge"
 	"github.com/spacelions/zhongkui/internal/polling"
 	"github.com/spacelions/zhongkui/internal/store"
 	"github.com/spacelions/zhongkui/internal/testutil"
+	"github.com/spacelions/zhongkui/internal/tracker"
 )
 
 // TestMain puts the fake security, gh and launchctl first on PATH before any
@@ -89,8 +89,8 @@ func keptIssues(t *testing.T, s store.Store, list string) {
 	t.Helper()
 	server := httptest.NewServer(testutil.NewFakeAPI(200, list))
 	t.Cleanup(server.Close)
-	failure, err := linear.NewPollCommand(server.URL, unitKey, s).Run(
-		t.Context(), linear.Poll{Projects: []string{"p"}},
+	failure, err := tracker.NewPollCommand(server.URL, unitKey, s).Run(
+		t.Context(), tracker.Poll{Projects: []string{"p"}},
 	)
 	if err != nil || failure != nil {
 		t.Fatal(err, failure)
@@ -124,10 +124,10 @@ func flow(t *testing.T, home string) (Flow, string) {
 	}
 	s := store.New(home)
 	f := New(Options{
-		Projects: linear.NewProjectsQuery("http://127.0.0.1:9", unitKey),
+		Projects: tracker.NewProjectsQuery("http://127.0.0.1:9", unitKey),
 		Home:     home, Version: testVersion, Program: program,
-		Issues:       linear.NewIssuesQuery(s),
-		PullRequests: github.NewPullRequestsQuery(s),
+		Issues:       tracker.NewIssuesQuery(s),
+		PullRequests: forge.NewPullRequestsQuery(s),
 		Progress:     polling.NewProgressQuery(s),
 		Store:        s,
 	})
@@ -394,7 +394,7 @@ func TestAddAsksForProjectsOnly(t *testing.T) {
 	// A broken issue of the project is the service's to find.
 	run(t, home, broken("p"))
 	f, _ := flow(t, home)
-	f.projects = linear.NewProjectsQuery(server.URL, unitKey)
+	f.projects = tracker.NewProjectsQuery(server.URL, unitKey)
 	added, err := f.Add(t.Context(), newRepo(t), []string{"one"})
 	want := []Followed{{Repository: "o/r", Project: "p", Name: "one"}}
 	state, readErr := store.ReadState(t.Context(), opened(t, home))
@@ -420,8 +420,8 @@ func TestShowProjectsReviewLines(t *testing.T) {
 		Number: 1, Title: "feat[SPA-0]: ok", Head: "h1",
 	})
 	now := time.Now().UTC().Round(0)
-	failure, err := github.NewPollCommand(url, s).Run(t.Context(),
-		github.Poll{Repositories: []string{"o/r"}, Asked: now})
+	failure, err := forge.NewPollCommand(url, s).Run(t.Context(),
+		forge.Poll{Repositories: []string{"o/r"}, Asked: now})
 	if err == nil && failure != nil {
 		err = errors.New(failure.Reason)
 	}

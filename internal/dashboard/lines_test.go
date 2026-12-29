@@ -5,8 +5,8 @@ import (
 	"time"
 
 	assemblepullrequest "github.com/spacelions/zhongkui/internal/assemble/pullrequest"
-	"github.com/spacelions/zhongkui/internal/linear"
 	"github.com/spacelions/zhongkui/internal/store"
+	"github.com/spacelions/zhongkui/internal/tracker"
 	"github.com/spacelions/zhongkui/internal/workflow"
 )
 
@@ -68,15 +68,15 @@ func TestProjectReviewLinesStaleHeadAndCriteria(t *testing.T) {
 			Step: assemblepullrequest.StepReview,
 		}},
 	}
-	issueOld := linear.Issue{
+	issueOld := tracker.Issue{
 		Identifier:  "SPA-10",
 		Description: "## Acceptance criteria\n- AC1: old",
 	}
-	issueNew := linear.Issue{
+	issueNew := tracker.Issue{
 		Identifier:  "SPA-10",
 		Description: "## Acceptance criteria\n- AC1: new",
 	}
-	issueBad := linear.Issue{
+	issueBad := tracker.Issue{
 		Identifier: "SPA-10", Description: "no criteria section",
 	}
 
@@ -84,7 +84,7 @@ func TestProjectReviewLinesStaleHeadAndCriteria(t *testing.T) {
 	pullRequest := makePull(1, "feat[SPA-10]: linked", "h1")
 	got := projectReviewLines(
 		now, map[string]store.ReviewDecision{"o/r#1": dec},
-		[]PullRequest{pullRequest}, []linear.Issue{issueOld},
+		[]PullRequest{pullRequest}, []tracker.Issue{issueOld},
 	)
 	if len(got["o/r#1"]) != 1 || got["o/r#1"][0].Status != LineWaiting ||
 		got["o/r#1"][0].Reason != "waiting to start" ||
@@ -96,7 +96,7 @@ func TestProjectReviewLinesStaleHeadAndCriteria(t *testing.T) {
 	if got := projectReviewLines(
 		now, map[string]store.ReviewDecision{"o/r#1": dec},
 		[]PullRequest{makePull(1, "feat[SPA-10]: linked", "h2")},
-		[]linear.Issue{issueOld},
+		[]tracker.Issue{issueOld},
 	); got != nil {
 		t.Fatalf("stale head not hidden: %+v", got)
 	}
@@ -104,7 +104,7 @@ func TestProjectReviewLinesStaleHeadAndCriteria(t *testing.T) {
 	// Linked issue criteria changed -> immediately hidden.
 	if got := projectReviewLines(
 		now, map[string]store.ReviewDecision{"o/r#1": dec},
-		[]PullRequest{pullRequest}, []linear.Issue{issueNew},
+		[]PullRequest{pullRequest}, []tracker.Issue{issueNew},
 	); got != nil {
 		t.Fatalf("stale criteria not hidden: %+v", got)
 	}
@@ -114,14 +114,14 @@ func TestProjectReviewLinesStaleHeadAndCriteria(t *testing.T) {
 		if got := projectReviewLines(
 			now, map[string]store.ReviewDecision{"o/r#1": dec},
 			[]PullRequest{makePull(1, title, "h1")},
-			[]linear.Issue{issueOld},
+			[]tracker.Issue{issueOld},
 		); got != nil {
 			t.Fatalf("title %q not hidden: %+v", title, got)
 		}
 	}
 
 	// Missing, ambiguous or unparseable open issue -> cannot resolve, keep shown.
-	for name, issues := range map[string][]linear.Issue{
+	for name, issues := range map[string][]tracker.Issue{
 		"missing":     nil,
 		"ambiguous":   {issueOld, {Identifier: "spa-10"}},
 		"unparseable": {issueBad},

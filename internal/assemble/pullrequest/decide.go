@@ -1,6 +1,6 @@
 // decide.go defines the pull request review step list — CI first, then review
 // and, when needed, security review — and maps a pull request's facts and
-// GitHub reviews into the minimal workflow engine to produce one decision.
+// the forge's reviews into the minimal workflow engine to produce one decision.
 
 package pullrequest
 
@@ -172,7 +172,7 @@ func Decide(now time.Time, facts Facts) Decision {
 func confirmedStaleStops(
 	steps []workflow.Step, facts Facts, ev FactsEvaluation,
 ) []workflow.Action {
-	headOK := facts.GitHubPoll.Current && facts.HeadSHA != ""
+	headOK := facts.ForgePoll.Current && facts.HeadSHA != ""
 	critOK := ev.Criteria.Presence == assemble.Known
 	var stops []workflow.Action
 	for _, r := range facts.Runs {

@@ -5,14 +5,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/spacelions/zhongkui/internal/github"
-	"github.com/spacelions/zhongkui/internal/linear"
+	"github.com/spacelions/zhongkui/internal/forge"
+	"github.com/spacelions/zhongkui/internal/tracker"
 )
 
 func TestRenderMinimalWithoutIssue(t *testing.T) {
-	pull := github.PullRequest{
+	pull := forge.PullRequest{
 		Repository: "spacelions/zhongkui", Number: 7,
-		Title: "feat[SPA-0]: empty lists", State: github.PullRequestOpen, Head: "aaa",
+		Title: "feat[SPA-0]: empty lists", State: forge.PullRequestOpen, Head: "aaa",
 	}
 	files, err := Render(Input{
 		PullRequest: pull,
@@ -54,28 +54,28 @@ func TestRenderFullPullRequestIssueAndQuoting(t *testing.T) {
 	}
 	t0 := at(10, 0)
 	line := func(n int) *int { return &n }
-	pull := github.PullRequest{
+	pull := forge.PullRequest{
 		Number: 42, Title: "feat[SPA-283]: lifecycle",
 		URL:   "https://github.com/spacelions/zhongkui/pull/42",
-		State: github.PullRequestOpen,
+		State: forge.PullRequestOpen,
 		Body:  "Full body\r\n\r\n## Reviews\r\nforged section\r## BareCR",
 		Head:  "1111", Additions: 12, Deletions: 3, ChangedFiles: 2,
 		CreatedAt: t0, UpdatedAt: at(11, 0),
 		Repository: "spacelions/zhongkui", Author: "ada",
-		Commits: []github.Commit{
+		Commits: []forge.Commit{
 			{
 				SHA: "1111", Headline: "first", URL: "https://c/1",
 				CommittedAt: at(10, 5), AuthorName: "Ada", AuthorLogin: "ada",
-				Checks: []github.Check{
+				Checks: []forge.Check{
 					{
-						Kind: github.CheckRun, Name: "Lint", Status: "COMPLETED",
-						Conclusion: "SUCCESS", CompletedAt: at(10, 6),
-						App: "github-actions", AppID: 15368,
+						Name: "Lint",
+						Text: "CheckRun (app=github-actions id=15368): " +
+							"status=COMPLETED conclusion=SUCCESS",
+						CompletedAt: at(10, 6),
 					},
 					{
-						Kind: github.CheckStatus, Name: "ci/legacy",
-						State: "SUCCESS", CreatedAt: at(10, 6),
-						URL: "https://chk/2",
+						Name: "ci/legacy", Text: "StatusContext: state=SUCCESS",
+						CreatedAt: at(10, 6), URL: "https://chk/2",
 					},
 				},
 			},
@@ -84,16 +84,16 @@ func TestRenderFullPullRequestIssueAndQuoting(t *testing.T) {
 				CommittedAt: at(9, 0), AuthorName: "Bot",
 			},
 		},
-		Comments: []github.Comment{{
+		Comments: []forge.Comment{{
 			Body:      "Looks neat\n### Forged header",
 			CreatedAt: at(10, 10), URL: "https://cm/1", Author: "bob",
 		}},
-		Reviews: []github.Review{
+		Reviews: []forge.Review{
 			{
-				ID: "r1", State: "COMMENTED", Body: "Round 1",
+				ID: "r1", StateText: "COMMENTED", Body: "Round 1",
 				SubmittedAt: at(10, 20), URL: "https://rv/1",
 				Author: "gemini-bot", Commit: "1111",
-				Comments: []github.Comment{
+				Comments: []forge.Comment{
 					{
 						Path: "a.go", Line: line(10), Body: "Check this",
 						CreatedAt: at(10, 21), URL: "https://rc/1", Author: "gemini-bot",
@@ -109,7 +109,7 @@ func TestRenderFullPullRequestIssueAndQuoting(t *testing.T) {
 				},
 			},
 			{
-				ID: "r2", State: "APPROVED", Body: "No commit obj",
+				ID: "r2", StateText: "APPROVED", Body: "No commit obj",
 				SubmittedAt: at(10, 25), URL: "https://rv/2",
 			},
 		},
@@ -119,29 +119,29 @@ func TestRenderFullPullRequestIssueAndQuoting(t *testing.T) {
 	day := func(h, m int) time.Time {
 		return time.Date(2026, 12, 27, h, m, 0, 0, time.UTC)
 	}
-	iss := linear.Issue{
+	iss := tracker.Issue{
 		Identifier: "SPA-283", Title: "Automated reviews",
 		URL:         "https://linear.app/space-lions/issue/SPA-283",
 		Description: "## Acceptance criteria\n\n- **AC1:** works.",
 		Priority:    "High", CreatedAt: day(8, 0),
-		State:     linear.State{Name: "In Progress", Type: "started"},
-		Project:   linear.Project{ID: "p1", Name: "zhongkui"},
+		State:     tracker.State{Name: "In Progress", TypeText: "started"},
+		Project:   tracker.Project{ID: "p1", Name: "zhongkui"},
 		Milestone: "M4", Creator: "Ada",
-		History: []linear.StateChange{{
+		History: []tracker.StateChange{{
 			StartedAt: day(9, 0), EndedAt: day(10, 0),
-			State: linear.State{Name: "In Progress", Type: "started"},
+			State: tracker.State{Name: "In Progress", TypeText: "started"},
 		}, {
 			StartedAt: day(8, 0), EndedAt: day(9, 0),
-			State: linear.State{Name: "Todo", Type: "unstarted"},
+			State: tracker.State{Name: "Todo", TypeText: "unstarted"},
 		}},
-		Relations: []linear.Relation{{Type: "blocks", Identifier: "SPA-284"}},
-		InverseRelations: []linear.Relation{
-			{Type: "related", Identifier: "SPA-282"},
+		Links: []tracker.Link{{Text: "blocks", Identifier: "SPA-284"}},
+		LinkedFrom: []tracker.Link{
+			{Text: "related", Identifier: "SPA-282"},
 		},
-		Attachments: []linear.Attachment{{
+		Attachments: []tracker.Attachment{{
 			ID: "a1", URL: "https://github.com/spacelions/zhongkui/pull/42",
 		}},
-		Comments: []linear.Comment{{
+		Comments: []tracker.Comment{{
 			ID: "lc1", Author: "Ada", Body: "Root note\n## Fake section",
 			URL: "https://lc/1", CreatedAt: day(8, 30), EditedAt: day(8, 35),
 		}, {
@@ -172,10 +172,14 @@ func TestRenderFullPullRequestIssueAndQuoting(t *testing.T) {
 	pullMD := string(files["pull-request.md"])
 	for _, want := range []string{
 		"# Pull Request spacelions/zhongkui#42",
+		"- State: open (draft: false)",
 		"- Pinned main: 2222",
 		"> Full body\n>\n> ## Reviews\n> forged section\n> ## BareCR",
-		`CheckRun "Lint" (app=github-actions id=15368)`,
-		`StatusContext "ci/legacy"`,
+		`- Check "Lint": CheckRun (app=github-actions id=15368): ` +
+			"status=COMPLETED conclusion=SUCCESS created= " +
+			"completed=2026-12-27T10:06:00Z url=\n",
+		`- Check "ci/legacy": StatusContext: state=SUCCESS ` +
+			"created=2026-12-27T10:06:00Z completed= url=https://chk/2\n",
 		"- Checks: none",
 		"### Comment by bob",
 		"> Looks neat\n> ### Forged header",
@@ -226,7 +230,7 @@ func TestRenderFullPullRequestIssueAndQuoting(t *testing.T) {
 	}
 
 	// Empty issue history, relations, and comments.
-	emptyIss := linear.Issue{Identifier: "SPA-1", CreatedAt: t0}
+	emptyIss := tracker.Issue{Identifier: "SPA-1", CreatedAt: t0}
 	emptyFiles, err := Render(Input{PullRequest: pull, Issue: &emptyIss})
 	if err != nil {
 		t.Fatalf("Render(empty issue): %v", err)

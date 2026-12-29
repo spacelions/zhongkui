@@ -68,14 +68,14 @@ func TestKeepOnlyItsRow(t *testing.T) {
 		`insert into github_polls values ('seen', '{"a":"b"}')`,
 		`insert into github_polls values ('main_branches', '`+branches+`')`)
 	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
-	err := Keep(t.Context(), s, Linear, Poll{Failure: "no", Responded: at})
+	err := Keep(t.Context(), s, Tracker, Poll{Failure: "no", Responded: at})
 	if err == nil {
-		err = Keep(t.Context(), s, GitHub, Poll{Responded: at.Add(time.Hour)})
+		err = Keep(t.Context(), s, Forge, Poll{Responded: at.Add(time.Hour)})
 	}
 	kept, readErr := Read(t.Context(), s)
-	if err != nil || readErr != nil || kept.Linear.Failure != "no" ||
-		!kept.Linear.Responded.Equal(at) ||
-		!kept.GitHub.Responded.Equal(at.Add(time.Hour)) {
+	if err != nil || readErr != nil || kept.Tracker.Failure != "no" ||
+		!kept.Tracker.Responded.Equal(at) ||
+		!kept.Forge.Responded.Equal(at.Add(time.Hour)) {
 		t.Error(kept, err, readErr)
 	}
 	rows, err := database(t, home).QueryContext(t.Context(),
@@ -122,16 +122,16 @@ func TestRecordComesBack(t *testing.T) {
 	}
 	err := s.Started(ctx, store.Service{PID: 7, Started: started})
 	if err == nil {
-		err = Keep(ctx, s, Linear, lin)
+		err = Keep(ctx, s, Tracker, lin)
 	}
 	if err == nil {
-		err = Keep(ctx, s, GitHub, hub)
+		err = Keep(ctx, s, Forge, hub)
 	}
 	got, readErr := Read(ctx, s)
 	want := Kept{
 		Following: following, Projects: []string{"p"},
-		Repositories: []string{"o/r"}, Started: started, Linear: lin,
-		GitHub: hub,
+		Repositories: []string{"o/r"}, Started: started, Tracker: lin,
+		Forge: hub,
 	}
 	if err != nil || readErr != nil || !reflect.DeepEqual(got, want) {
 		t.Error(got, err, readErr)
@@ -150,14 +150,14 @@ func TestPollRowOfMain(t *testing.T) {
 		`"seen":{"PR_1":"m1"},"main":{"o/r":{"sha":"abc"}}}')`)
 	responded := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	got, err := Read(ctx, s)
-	if err != nil || !got.GitHub.Responded.Equal(responded) {
-		t.Fatal(got.GitHub, err)
+	if err != nil || !got.Forge.Responded.Equal(responded) {
+		t.Fatal(got.Forge, err)
 	}
-	if err := Keep(ctx, s, GitHub, Poll{Failure: "down"}); err != nil {
+	if err := Keep(ctx, s, Forge, Poll{Failure: "down"}); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := Read(ctx, s); err != nil || got.GitHub.Failure != "down" {
-		t.Error(got.GitHub, err)
+	if got, err := Read(ctx, s); err != nil || got.Forge.Failure != "down" {
+		t.Error(got.Forge, err)
 	}
 }
 
@@ -168,8 +168,8 @@ func TestRowsOfAnEarlierZK(t *testing.T) {
 		('linear', '{"answered":"2026-01-02T03:04:05Z"}')`)
 	got, err := Read(t.Context(), s)
 	want := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
-	if err != nil || !got.Linear.Responded.Equal(want) ||
-		!got.Linear.Service.IsZero() || !got.GitHub.Responded.IsZero() ||
+	if err != nil || !got.Tracker.Responded.Equal(want) ||
+		!got.Tracker.Service.IsZero() || !got.Forge.Responded.IsZero() ||
 		!got.Started.IsZero() {
 		t.Error(got, err)
 	}
@@ -178,7 +178,7 @@ func TestRowsOfAnEarlierZK(t *testing.T) {
 // TestBrokenRecord checks that a record that cannot be decoded is an error,
 // and that a row of the table state that is not a record is not read.
 func TestBrokenRecord(t *testing.T) {
-	for _, name := range []string{Linear, GitHub} {
+	for _, name := range []string{Tracker, Forge} {
 		s, _ := opened(t, `insert into state values ('`+name+`', 'not JSON')`)
 		if _, err := Read(t.Context(), s); err == nil ||
 			!strings.Contains(err.Error(), "a stored JSON text") {
@@ -195,12 +195,12 @@ func TestBrokenRecord(t *testing.T) {
 func TestKeepFails(t *testing.T) {
 	s, _ := opened(t, `create trigger refuse before insert on state
 		begin select raise(abort, 'no'); end`)
-	if err := Keep(t.Context(), s, GitHub, Poll{}); err == nil {
+	if err := Keep(t.Context(), s, Forge, Poll{}); err == nil {
 		t.Error("kept a refused record")
 	}
 	canceled, cancel := context.WithCancel(t.Context())
 	cancel()
-	if err := Keep(canceled, s, GitHub, Poll{}); err == nil {
+	if err := Keep(canceled, s, Forge, Poll{}); err == nil {
 		t.Error("kept with a canceled context")
 	}
 }
@@ -211,12 +211,12 @@ func TestOddValues(t *testing.T) {
 	const odd = `'?0 ?'); drop table issues; --`
 	s, _ := opened(t)
 	following := []Followed{{Repository: "o/r" + odd, Project: "p" + odd, Name: odd}}
-	err := Keep(t.Context(), s, Linear,
+	err := Keep(t.Context(), s, Tracker,
 		Poll{Following: following, Failure: odd + "\x00"})
 	got, readErr := Read(t.Context(), s)
 	if err != nil || readErr != nil ||
-		!slices.Equal(got.Linear.Following, following) ||
-		got.Linear.Failure != odd+"\x00" {
-		t.Error(got.Linear, err, readErr)
+		!slices.Equal(got.Tracker.Following, following) ||
+		got.Tracker.Failure != odd+"\x00" {
+		t.Error(got.Tracker, err, readErr)
 	}
 }

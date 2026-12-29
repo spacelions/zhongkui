@@ -3,9 +3,11 @@ package polling
 import (
 	"context"
 
+	"github.com/spacelions/zhongkui/internal/forge"
 	"github.com/spacelions/zhongkui/internal/polling/internal/schedule"
 	"github.com/spacelions/zhongkui/internal/polling/internal/storage"
 	"github.com/spacelions/zhongkui/internal/store"
+	"github.com/spacelions/zhongkui/internal/tracker"
 )
 
 // ProgressQuery reads how far the background service's polls have come.
@@ -27,11 +29,13 @@ func (q ProgressQuery) Now(ctx context.Context) (Progress, error) {
 	progress := Progress{Polled: schedule.Polled(k)}
 	for _, side := range []struct {
 		service string
+		forge   bool
 		poll    storage.Poll
-	}{{"Linear", k.Linear}, {"GitHub", k.GitHub}} {
+	}{{tracker.Service, false, k.Tracker}, {forge.Service, true, k.Forge}} {
 		if side.poll.Failure != "" {
 			progress.Outages = append(progress.Outages, Outage{
-				Service: side.service, Reason: side.poll.Failure,
+				Service: side.service, Forge: side.forge,
+				Reason:    side.poll.Failure,
 				Responded: side.poll.Responded, Redirected: side.poll.Redirected,
 			})
 		}

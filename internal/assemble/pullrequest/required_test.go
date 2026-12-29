@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/spacelions/zhongkui/internal/github"
+	"github.com/spacelions/zhongkui/internal/forge"
 	"github.com/spacelions/zhongkui/internal/report"
 )
 
@@ -15,41 +15,41 @@ func TestEvaluateRequiredChecks(t *testing.T) {
 	protected := report.ProtectedCheckName
 	for _, c := range []struct {
 		name   string
-		checks []github.RequiredCheckOutcome
+		checks []forge.RequiredCheckOutcome
 		reason string
 	}{
 		{"none required", nil, ""},
-		{"all passed", []github.RequiredCheckOutcome{
-			{Name: "Lint", Outcome: github.CheckPassed},
-			{Name: protected, Outcome: github.CheckFailed},
-			{Name: "Tests", Outcome: github.CheckUnclear, AllPassed: true},
+		{"all passed", []forge.RequiredCheckOutcome{
+			{Name: "Lint", Outcome: forge.CheckPassed},
+			{Name: protected, Outcome: forge.CheckFailed},
+			{Name: "Tests", Outcome: forge.CheckUnclear, AllPassed: true},
 			{
-				Name: protected, Outcome: github.CheckUnclear,
+				Name: protected, Outcome: forge.CheckUnclear,
 				AllPassedOrFailed: true,
 			},
 		}, ""},
-		{"failed", []github.RequiredCheckOutcome{
-			{Name: "Lint", Outcome: github.CheckFailed},
+		{"failed", []forge.RequiredCheckOutcome{
+			{Name: "Lint", Outcome: forge.CheckFailed},
 		}, `required check "Lint" finished with failure`},
-		{"unclear with a failure", []github.RequiredCheckOutcome{
-			{Name: "Lint", Outcome: github.CheckUnclear, AllPassedOrFailed: true},
+		{"unclear with a failure", []forge.RequiredCheckOutcome{
+			{Name: "Lint", Outcome: forge.CheckUnclear, AllPassedOrFailed: true},
 		}, `required check "Lint" has ambiguous attempt order`},
-		{"unclear with a cancelled one", []github.RequiredCheckOutcome{
-			{Name: protected, Outcome: github.CheckUnclear},
+		{"unclear with a cancelled one", []forge.RequiredCheckOutcome{
+			{Name: protected, Outcome: forge.CheckUnclear},
 		}, `required check "Protected files" has ambiguous attempt order`},
-		{"missing", []github.RequiredCheckOutcome{
-			{Name: "Lint", Outcome: github.CheckMissing},
+		{"missing", []forge.RequiredCheckOutcome{
+			{Name: "Lint", Outcome: forge.CheckMissing},
 		}, `waiting for required check "Lint"`},
-		{"running", []github.RequiredCheckOutcome{
-			{Name: "Lint", Outcome: github.CheckRunning},
+		{"running", []forge.RequiredCheckOutcome{
+			{Name: "Lint", Outcome: forge.CheckRunning},
 		}, `waiting for required check "Lint" to finish`},
-		{"finished otherwise", []github.RequiredCheckOutcome{
-			{Name: protected, Outcome: github.CheckFinished, Text: "cancelled"},
+		{"finished otherwise", []forge.RequiredCheckOutcome{
+			{Name: protected, Outcome: forge.CheckFinished, Text: "cancelled"},
 		}, `required check "Protected files" finished with cancelled`},
-		{"the first that does not pass", []github.RequiredCheckOutcome{
-			{Name: "Lint", Outcome: github.CheckPassed},
-			{Name: "Tests", Outcome: github.CheckRunning},
-			{Name: "Build", Outcome: github.CheckMissing},
+		{"the first that does not pass", []forge.RequiredCheckOutcome{
+			{Name: "Lint", Outcome: forge.CheckPassed},
+			{Name: "Tests", Outcome: forge.CheckRunning},
+			{Name: "Build", Outcome: forge.CheckMissing},
 		}, `waiting for required check "Tests" to finish`},
 	} {
 		res := EvaluateRequiredChecks(c.checks)

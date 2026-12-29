@@ -1,7 +1,7 @@
 // post.go holds the publication rules for finished pull request reviews:
-// reconciles lost replies from complete GitHub review lists by hidden receipt
-// marker, cancels stale unsent posts, respects GitHub rate-limit waits and
-// schedules five-minute retries.
+// reconciles lost replies from the forge's complete review lists by hidden
+// receipt marker, cancels stale unsent posts, respects the forge's rate-limit
+// waits and schedules five-minute retries.
 
 package pullrequest
 
@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/spacelions/zhongkui/internal/github"
+	"github.com/spacelions/zhongkui/internal/forge"
 
 	assemblepullrequest "github.com/spacelions/zhongkui/internal/assemble/pullrequest"
 	"github.com/spacelions/zhongkui/internal/check/form"
@@ -25,13 +25,14 @@ const receiptTagSuffix = "-->"
 type PostAction string
 
 const (
-	// PostWait holds delivery until a fresh GitHub review list, retry time or
-	// GitHub wait deadline arrives.
+	// PostWait holds delivery until a fresh review list of the forge, retry
+	// time or the forge's wait deadline arrives.
 	PostWait PostAction = "wait"
-	// PostSend authorizes one GitHub review creation call with the recorded
-	// commit SHA, validated text and unique final hidden marker.
+	// PostSend authorizes one review creation call to the forge with the
+	// recorded commit SHA, validated text and unique final hidden marker.
 	PostSend PostAction = "send"
-	// PostComplete confirms delivery from a fresh complete GitHub review list.
+	// PostComplete confirms delivery from a fresh complete review list of the
+	// forge.
 	PostComplete PostAction = "complete"
 	// PostCancel cancels an unsent (or confirmed-absent) post because the pull
 	// request closed, merged, was unfollowed or its input changed.
@@ -45,9 +46,9 @@ type PostInput struct {
 	Marker          string
 	PostSentAt      time.Time
 	NextPostAt      time.Time
-	GitHubUntil     time.Time
-	GitHubPoll      assemblepullrequest.PollHealth
-	GitHubAnswered  time.Time
+	ForgeUntil      time.Time
+	ForgePoll       assemblepullrequest.PollHealth
+	ForgeAnswered   time.Time
 	Ended           bool
 	EndReason       string
 	HeadKnown       bool
@@ -55,7 +56,7 @@ type PostInput struct {
 	CriteriaKnown   bool
 	CurrentCriteria string
 	ReviewsComplete bool
-	Reviews         []github.Review
+	Reviews         []forge.Review
 }
 
 // PostDecision is the pure publication outcome returned by DecidePost.
@@ -74,15 +75,16 @@ func FormatReceiptBody(text, marker string) string {
 }
 
 // PostRetryTime returns the earliest next retry time: at least PostRetryDelay
-// after now, or later when retryAt or githubUntil asks to wait longer.
-func PostRetryTime(now, retryAt, githubUntil time.Time) time.Time {
-	return latestTime(now.Add(PostRetryDelay), retryAt, githubUntil)
+// after now, or later when retryAt or forgeUntil asks to wait longer.
+func PostRetryTime(now, retryAt, forgeUntil time.Time) time.Time {
+	return latestTime(now.Add(PostRetryDelay), retryAt, forgeUntil)
 }
 
-// DecidePost reconciles lost replies against fresh complete GitHub review
-// lists, cancels unsent posts when work ends or inputs change, keeps sent but
-// unconfirmed posts pending until checked, respects GitHub's shared wait, and
-// authorizes one send when preconditions hold.
+// DecidePost reconciles lost replies against the forge's fresh complete
+// review lists, cancels unsent posts when work ends or inputs change, keeps
+// sent but unconfirmed posts pending until checked, respects the forge's
+// shared wait, and authorizes one send when preconditions hold. Its reasons
+// name the forge as in.ForgePoll does.
 func DecidePost(in PostInput) PostDecision {
 	if in.ReviewsComplete && in.Marker != "" {
 		if link, ok := findReceiptLink(
@@ -90,7 +92,7 @@ func DecidePost(in PostInput) PostDecision {
 		); ok {
 			return PostDecision{
 				Action: PostComplete, Link: link,
-				Reason: "reconciled review receipt from GitHub",
+				Reason: "reconciled review receipt from " + in.ForgePoll.Service,
 			}
 		}
 	}
@@ -101,13 +103,14 @@ func DecidePost(in PostInput) PostDecision {
 }
 
 func decidePendingSend(in PostInput) PostDecision {
-	checked := in.GitHubPoll.Current && in.ReviewsComplete &&
-		!in.GitHubAnswered.Before(in.PostSentAt)
+	checked := in.ForgePoll.Current && in.ReviewsComplete &&
+		!in.ForgeAnswered.Before(in.PostSentAt)
 	if !checked {
 		return PostDecision{
 			Action: PostWait,
-			Reason: "waiting for fresh GitHub review list to confirm post",
-			Due:    in.GitHubUntil,
+			Reason: "waiting for fresh " + in.ForgePoll.Service +
+				" review list to confirm post",
+			Due: in.ForgeUntil,
 		}
 	}
 	if reason, stale := postStaleReason(in); stale {
@@ -116,12 +119,13 @@ func decidePendingSend(in PostInput) PostDecision {
 		}
 	}
 	due := latestTime(
-		in.PostSentAt.Add(PostRetryDelay), in.NextPostAt, in.GitHubUntil,
+		in.PostSentAt.Add(PostRetryDelay), in.NextPostAt, in.ForgeUntil,
 	)
 	if in.Now.Before(due) {
 		return PostDecision{
 			Action: PostWait, ClearPending: true, Due: due,
-			Reason: "post not found on GitHub; waiting to retry",
+			Reason: "post not found on " + in.ForgePoll.Service +
+				"; waiting to retry",
 		}
 	}
 	return decideUnsent(in, true)
@@ -133,22 +137,22 @@ func decideUnsent(in PostInput, clearPending bool) PostDecision {
 			Action: PostCancel, Reason: reason, ClearPending: clearPending,
 		}
 	}
-	due := latestTime(in.NextPostAt, in.GitHubUntil)
+	due := latestTime(in.NextPostAt, in.ForgeUntil)
 	if !due.IsZero() && in.Now.Before(due) {
 		reason := "waiting to retry posting review"
-		if in.GitHubUntil.After(in.NextPostAt) {
-			reason = "waiting for GitHub rate limit"
+		if in.ForgeUntil.After(in.NextPostAt) {
+			reason = "waiting for " + in.ForgePoll.Service + " rate limit"
 		}
 		return PostDecision{
 			Action: PostWait, Reason: reason,
 			ClearPending: clearPending, Due: due,
 		}
 	}
-	if !in.GitHubPoll.Current {
+	if !in.ForgePoll.Current {
 		return PostDecision{
-			Action: PostWait, ClearPending: clearPending, Due: in.GitHubUntil,
-			Reason: cmp.Or(in.GitHubPoll.Failure,
-				"waiting for current GitHub poll"),
+			Action: PostWait, ClearPending: clearPending, Due: in.ForgeUntil,
+			Reason: cmp.Or(in.ForgePoll.Failure,
+				"waiting for current "+in.ForgePoll.Service+" poll"),
 		}
 	}
 	if !in.HeadKnown || !in.CriteriaKnown {
@@ -177,7 +181,7 @@ func postStaleReason(in PostInput) (string, bool) {
 }
 
 func findReceiptLink(
-	reviews []github.Review, marker, headSHA string,
+	reviews []forge.Review, marker, headSHA string,
 ) (string, bool) {
 	for _, rev := range reviews {
 		if !rev.Ours || (headSHA != "" && rev.Commit != headSHA) {

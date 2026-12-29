@@ -1,7 +1,7 @@
 // Package polling is zk's one place for polling outside services. It owns
 // the record of each poll, when to poll again, how long to wait after a poll
 // that got no response, and from when the changes of each followed thing
-// count. It polls Linear and GitHub through their front doors'
+// count. It polls the tracker and the forge through their front doors'
 // PollCommands, and knows nothing of their issues or pull requests.
 //
 // Behind it, internal/polling/internal/ holds two rooms: schedule decides
@@ -21,15 +21,20 @@ type Progress struct {
 	// each outside service for all that zk follows now, whether it responded
 	// or not.
 	Polled bool
-	// Outages are the services whose last poll got no response, Linear first.
+	// Outages are the services whose last poll got no response, the tracker
+	// first.
 	Outages []Outage
 }
 
 // Outage is an outside service whose last poll got no response.
 type Outage struct {
-	// Service is "Linear" or "GitHub", and Reason why it gave no response.
+	// Service is what people call it, as the room behind its door names it,
+	// and Reason why it gave no response.
 	Service string
 	Reason  string
+	// Forge is whether it is the forge, where code is discussed, rather than
+	// the tracker, where work is tracked.
+	Forge bool
 	// Responded is when it last responded, or zero when it never did.
 	Responded time.Time
 	// Redirected is whether it sent zk elsewhere, which zk does not follow.
@@ -39,6 +44,8 @@ type Outage struct {
 // Standing is how what zk knows from one outside service stands, for the
 // review runner.
 type Standing struct {
+	// Service is what people call it, as the room behind its door names it.
+	Service string
 	// Current is whether the background service that started last polled it
 	// for all that zk follows now, and it responded.
 	Current bool
@@ -50,5 +57,5 @@ type Standing struct {
 
 // Standings are the standing of each outside service.
 type Standings struct {
-	Linear, GitHub Standing
+	Tracker, Forge Standing
 }

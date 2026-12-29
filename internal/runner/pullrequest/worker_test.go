@@ -17,11 +17,11 @@ import (
 	"time"
 
 	assemblepullrequest "github.com/spacelions/zhongkui/internal/assemble/pullrequest"
-	"github.com/spacelions/zhongkui/internal/github"
-	"github.com/spacelions/zhongkui/internal/linear"
+	"github.com/spacelions/zhongkui/internal/forge"
 	"github.com/spacelions/zhongkui/internal/polling"
 	"github.com/spacelions/zhongkui/internal/store"
 	"github.com/spacelions/zhongkui/internal/testutil"
+	"github.com/spacelions/zhongkui/internal/tracker"
 	"github.com/spacelions/zhongkui/internal/workflow"
 )
 
@@ -102,8 +102,8 @@ type gitHub struct {
 func (g gitHub) keep(
 	ctx context.Context, s store.Store, home string, r record,
 ) error {
-	failure, err := github.NewPollCommand(g.url, s).Run(ctx,
-		github.Poll{Repositories: []string{"o/r"}, Asked: r.Asked})
+	failure, err := forge.NewPollCommand(g.url, s).Run(ctx,
+		forge.Poll{Repositories: []string{"o/r"}, Asked: r.Asked})
 	if err == nil && failure != nil {
 		err = errors.New(failure.Reason)
 	}
@@ -588,9 +588,9 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 		`"state":{"type":"completed"},"project":{"id":"p1"}}]}}}`)
 	linServer := httptest.NewServer(linAPI)
 	t.Cleanup(linServer.Close)
-	failure, err := linear.NewPollCommand(linServer.URL,
+	failure, err := tracker.NewPollCommand(linServer.URL,
 		func(context.Context) (string, error) { return "a-key", nil }, sU,
-	).Run(t.Context(), linear.Poll{Projects: []string{"p1"}, Asked: nowU})
+	).Run(t.Context(), tracker.Poll{Projects: []string{"p1"}, Asked: nowU})
 	if err == nil && failure != nil {
 		err = errors.New(failure.Reason)
 	}
@@ -781,8 +781,8 @@ func testDecisionWaitSince(t *testing.T, now time.Time) {
 // them.
 func reads(s store.Store) Reads {
 	return Reads{
-		PullRequests: github.NewPullRequestsQuery(s),
-		Issues:       linear.NewIssuesQuery(s),
+		PullRequests: forge.NewPullRequestsQuery(s),
+		Issues:       tracker.NewIssuesQuery(s),
 		Standings:    polling.NewStandingsQuery(s),
 	}
 }

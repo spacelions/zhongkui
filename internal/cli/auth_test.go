@@ -14,8 +14,8 @@ import (
 
 	"github.com/spacelions/zhongkui/internal/auth"
 	"github.com/spacelions/zhongkui/internal/keychain"
-	"github.com/spacelions/zhongkui/internal/linear"
 	"github.com/spacelions/zhongkui/internal/testutil"
+	"github.com/spacelions/zhongkui/internal/tracker"
 )
 
 // TestMain puts the fake security, gh and launchctl first on PATH before any
@@ -50,7 +50,7 @@ func execute(
 		Stdout: stdout,
 		Stderr: &stderr,
 		Auth: auth.New(
-			keychain.Keychain{}, linear.NewUserQuery(server.URL), "",
+			keychain.Keychain{}, tracker.NewUserQuery(server.URL), "",
 		),
 	})
 	return stderr.String(), err

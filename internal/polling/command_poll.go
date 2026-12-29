@@ -5,17 +5,17 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/spacelions/zhongkui/internal/github"
-	"github.com/spacelions/zhongkui/internal/linear"
+	"github.com/spacelions/zhongkui/internal/forge"
 	"github.com/spacelions/zhongkui/internal/polling/internal/schedule"
 	"github.com/spacelions/zhongkui/internal/polling/internal/storage"
 	"github.com/spacelions/zhongkui/internal/store"
+	"github.com/spacelions/zhongkui/internal/tracker"
 )
 
 // How often the background service polls each outside service.
 const (
-	LinearInterval = schedule.LinearInterval
-	GitHubInterval = schedule.GitHubInterval
+	TrackerInterval = schedule.TrackerInterval
+	ForgeInterval   = schedule.ForgeInterval
 )
 
 // PollCommand polls one outside service, time after time, and keeps the
@@ -25,16 +25,18 @@ type PollCommand struct {
 	store store.Store
 }
 
-// NewLinear returns a PollCommand that polls Linear through command, which
-// keeps what it brought, and keeps the record of each poll in s.
-func NewLinear(command linear.PollCommand, s store.Store) PollCommand {
-	return PollCommand{side: schedule.LinearSide(askLinear(command)), store: s}
+// NewTracker returns a PollCommand that polls the tracker through command,
+// which keeps what it brought, and keeps the record of each poll in s.
+func NewTracker(command tracker.PollCommand, s store.Store) PollCommand {
+	side := schedule.TrackerSide(askTracker(command), tracker.Service)
+	return PollCommand{side: side, store: s}
 }
 
-// NewGitHub returns a PollCommand that polls GitHub through command, which
+// NewForge returns a PollCommand that polls the forge through command, which
 // keeps what it brought, and keeps the record of each poll in s.
-func NewGitHub(command github.PollCommand, s store.Store) PollCommand {
-	return PollCommand{side: schedule.GitHubSide(askGitHub(command)), store: s}
+func NewForge(command forge.PollCommand, s store.Store) PollCommand {
+	side := schedule.ForgeSide(askForge(command), forge.Service)
+	return PollCommand{side: side, store: s}
 }
 
 // Run polls the service, time after time, for the background service that
@@ -57,13 +59,13 @@ func (c PollCommand) Run(
 	return schedule.New(c.side, records, started, log, wake).Run(ctx)
 }
 
-// askLinear asks Linear through command about the projects of asking, and
-// tells why it gave no response in the schedule's words.
-func askLinear(command linear.PollCommand) schedule.Ask {
+// askTracker asks the tracker through command about the projects of asking,
+// and tells why it gave no response in the schedule's words.
+func askTracker(command tracker.PollCommand) schedule.Ask {
 	return func(
 		ctx context.Context, a schedule.Asking,
 	) (*schedule.Failure, error) {
-		failed, err := command.Run(ctx, linear.Poll{
+		failed, err := command.Run(ctx, tracker.Poll{
 			Projects: a.Names, From: a.From,
 			ChangedSince: a.ChangedSince, Asked: a.Asked,
 		})
@@ -77,18 +79,18 @@ func askLinear(command linear.PollCommand) schedule.Ask {
 	}
 }
 
-// askGitHub asks GitHub through command about the repositories of asking,
-// each with since when zk has been writing its changes down, and tells why
-// it gave no response in the schedule's words.
-func askGitHub(command github.PollCommand) schedule.Ask {
+// askForge asks the forge through command about the repositories of asking,
+// each with since when zk has been writing its changes down, and tells why it
+// gave no response in the schedule's words.
+func askForge(command forge.PollCommand) schedule.Ask {
 	return func(
 		ctx context.Context, a schedule.Asking,
 	) (*schedule.Failure, error) {
-		watched := make(map[string]github.Watch, len(a.From))
+		watched := make(map[string]forge.Watch, len(a.From))
 		for key, from := range a.From {
-			watched[key] = github.Watch{Followed: a.Followed[key], From: from}
+			watched[key] = forge.Watch{Followed: a.Followed[key], From: from}
 		}
-		failed, err := command.Run(ctx, github.Poll{
+		failed, err := command.Run(ctx, forge.Poll{
 			Repositories: a.Names, Watched: watched,
 			ChangedSince: a.ChangedSince, Asked: a.Asked,
 		})

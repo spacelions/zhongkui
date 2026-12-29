@@ -1,5 +1,5 @@
 // required.go decides whether a pull request's latest commit has passed every
-// check that main requires, from how the GitHub part says each one stands:
+// check that main requires, from how the forge says each one stands:
 // zk's own rule is that every one must pass, and that the Protected files
 // check may end in failure.
 
@@ -8,7 +8,7 @@ package pullrequest
 import (
 	"fmt"
 
-	"github.com/spacelions/zhongkui/internal/github"
+	"github.com/spacelions/zhongkui/internal/forge"
 	"github.com/spacelions/zhongkui/internal/report"
 )
 
@@ -22,28 +22,28 @@ type RequiredCheckResult struct {
 // Protected files check also when it failed, and otherwise says why not by
 // the first one that did not. A known empty set is satisfied.
 func EvaluateRequiredChecks(
-	checks []github.RequiredCheckOutcome,
+	checks []forge.RequiredCheckOutcome,
 ) RequiredCheckResult {
 	for _, c := range checks {
 		protected := c.Name == report.ProtectedCheckName
 		reason := ""
 		switch c.Outcome {
-		case github.CheckPassed:
-		case github.CheckFailed:
+		case forge.CheckPassed:
+		case forge.CheckFailed:
 			if !protected {
 				reason = fmt.Sprintf(
 					"required check %q finished with failure", c.Name,
 				)
 			}
-		case github.CheckUnclear:
+		case forge.CheckUnclear:
 			if !c.AllPassed && (!protected || !c.AllPassedOrFailed) {
 				reason = fmt.Sprintf(
 					"required check %q has ambiguous attempt order", c.Name,
 				)
 			}
-		case github.CheckMissing:
+		case forge.CheckMissing:
 			reason = fmt.Sprintf("waiting for required check %q", c.Name)
-		case github.CheckRunning:
+		case forge.CheckRunning:
 			reason = fmt.Sprintf(
 				"waiting for required check %q to finish", c.Name,
 			)

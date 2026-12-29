@@ -1,6 +1,6 @@
 // receipt.go parses zk receipt markers and the headings of reviews posted by
-// hand from the reviews that zk's GitHub account submitted, and matches lost
-// posting replies back to their stored runs.
+// hand from the reviews that zk's account on the forge submitted, and matches
+// lost posting replies back to their stored runs.
 
 package pullrequest
 
@@ -11,7 +11,7 @@ import (
 	"unicode"
 
 	"github.com/spacelions/zhongkui/internal/check/form"
-	"github.com/spacelions/zhongkui/internal/github"
+	"github.com/spacelions/zhongkui/internal/forge"
 )
 
 const receiptTagSuffix = "-->"
@@ -79,7 +79,7 @@ func ParseManualHeading(body string) (ManualHeading, bool) {
 }
 
 func reconcileReceipts(
-	runs []ReviewRun, reviews []github.Review,
+	runs []ReviewRun, reviews []forge.Review,
 ) (map[string]string, map[int]bool) {
 	reconciled, matched := map[string]string{}, map[int]bool{}
 	markers, links := map[string]ReviewRun{}, map[string]bool{}
@@ -104,7 +104,7 @@ func reconcileReceipts(
 }
 
 func matchReceiptRun(
-	rev github.Review, markers map[string]ReviewRun,
+	rev forge.Review, markers map[string]ReviewRun,
 ) (ReviewRun, bool) {
 	marker := ExtractReceiptMarker(rev.Body)
 	run, exists := markers[marker]
@@ -116,7 +116,7 @@ func matchReceiptRun(
 }
 
 func collectManualRounds(
-	reviews []github.Review, matched map[int]bool,
+	reviews []forge.Review, matched map[int]bool,
 ) (map[string][]int, int, map[int]bool) {
 	byRole, counted, highest := map[string][]int{}, map[int]bool{}, 0
 	for i, rev := range reviews {

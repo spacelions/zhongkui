@@ -17,17 +17,17 @@ func TestPolled(t *testing.T) {
 		k    storage.Kept
 		want bool
 	}{
-		"both": {storage.Kept{Started: t0, Following: one, Linear: polled, GitHub: polled}, true},
+		"both": {storage.Kept{Started: t0, Following: one, Tracker: polled, Forge: polled}, true},
 		"failed": {storage.Kept{
-			Started: t0, Following: one, Linear: polled,
-			GitHub: storage.Poll{Service: t0, Following: one, Failure: "no"},
+			Started: t0, Following: one, Tracker: polled,
+			Forge: storage.Poll{Service: t0, Following: one, Failure: "no"},
 		}, true},
 		"an earlier service": {storage.Kept{
-			Started: t0, Following: one, Linear: polled,
-			GitHub: storage.Poll{Service: t0.Add(-time.Hour), Following: one},
+			Started: t0, Following: one, Tracker: polled,
+			Forge: storage.Poll{Service: t0.Add(-time.Hour), Following: one},
 		}, false},
 		"other things followed": {storage.Kept{
-			Started: t0, Following: one, Linear: storage.Poll{Service: t0}, GitHub: polled,
+			Started: t0, Following: one, Tracker: storage.Poll{Service: t0}, Forge: polled,
 		}, false},
 		"no service": {storage.Kept{}, false},
 	} {

@@ -3,9 +3,11 @@ package polling
 import (
 	"context"
 
+	"github.com/spacelions/zhongkui/internal/forge"
 	"github.com/spacelions/zhongkui/internal/polling/internal/schedule"
 	"github.com/spacelions/zhongkui/internal/polling/internal/storage"
 	"github.com/spacelions/zhongkui/internal/store"
+	"github.com/spacelions/zhongkui/internal/tracker"
 )
 
 // StandingsQuery reads how what zk knows from each outside service stands.
@@ -18,16 +20,20 @@ func NewStandingsQuery(s store.Store) StandingsQuery {
 	return StandingsQuery{store: s}
 }
 
-// Now returns the standing of Linear and of GitHub.
+// Now returns the standing of the tracker and of the forge.
 func (q StandingsQuery) Now(ctx context.Context) (Standings, error) {
 	k, err := storage.Read(ctx, q.store)
 	if err != nil {
 		return Standings{}, err
 	}
-	standing := func(p storage.Poll) Standing {
+	standing := func(service string, p storage.Poll) Standing {
 		return Standing{
-			Current: schedule.Current(k, p), Failure: p.Failure, Until: p.Until,
+			Service: service, Current: schedule.Current(k, p),
+			Failure: p.Failure, Until: p.Until,
 		}
 	}
-	return Standings{Linear: standing(k.Linear), GitHub: standing(k.GitHub)}, nil
+	return Standings{
+		Tracker: standing(tracker.Service, k.Tracker),
+		Forge:   standing(forge.Service, k.Forge),
+	}, nil
 }

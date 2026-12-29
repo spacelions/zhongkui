@@ -21,11 +21,11 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/spacelions/zhongkui/internal/github"
-	"github.com/spacelions/zhongkui/internal/linear"
+	"github.com/spacelions/zhongkui/internal/forge"
 	"github.com/spacelions/zhongkui/internal/polling"
 	"github.com/spacelions/zhongkui/internal/store"
 	"github.com/spacelions/zhongkui/internal/testutil"
+	"github.com/spacelions/zhongkui/internal/tracker"
 )
 
 // hostRouter routes simulated test hosts to their registered handlers and
@@ -186,8 +186,8 @@ func kept(t *testing.T, s store.Store, home, list string, r record) {
 	t.Helper()
 	server := httptest.NewServer(testutil.NewFakeAPI(200, list))
 	t.Cleanup(server.Close)
-	failure, err := linear.NewPollCommand(server.URL, unitKey, s).Run(
-		t.Context(), linear.Poll{Projects: []string{"p"}},
+	failure, err := tracker.NewPollCommand(server.URL, unitKey, s).Run(
+		t.Context(), tracker.Poll{Projects: []string{"p"}},
 	)
 	if err == nil && failure != nil {
 		err = errors.New(failure.Reason)
@@ -211,7 +211,7 @@ func titles(t *testing.T, s store.Store) []string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	issues, err := linear.NewIssuesQuery(s).All(t.Context(), state.Projects())
+	issues, err := tracker.NewIssuesQuery(s).All(t.Context(), state.Projects())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -242,12 +242,12 @@ func served(
 	hub := httptest.NewServer(onGitHub)
 	t.Cleanup(hub.Close)
 	s := store.New(home)
-	linearPoll := linear.NewPollCommand(lin.URL, unitKey, s)
+	trackerPoll := tracker.NewPollCommand(lin.URL, unitKey, s)
 	return New(Options{
-		Linear:       polling.NewLinear(linearPoll, s),
-		GitHub:       polling.NewGitHub(github.NewPollCommand(hub.URL, s), s),
-		Issues:       linear.NewIssuesQuery(s),
-		PullRequests: github.NewPullRequestsQuery(s),
+		Tracker:      polling.NewTracker(trackerPoll, s),
+		Forge:        polling.NewForge(forge.NewPollCommand(hub.URL, s), s),
+		Issues:       tracker.NewIssuesQuery(s),
+		PullRequests: forge.NewPullRequestsQuery(s),
 		Standings:    polling.NewStandingsQuery(s),
 		Store:        s, Version: "v1", Home: home,
 	})
@@ -429,14 +429,14 @@ func simulated(t *testing.T, w web) (Flow, string) {
 	apply(t, home, following)
 	s := store.New(home)
 	return New(Options{
-		Linear: polling.NewLinear(
-			linear.NewPollCommand("http://"+linHost, unitKey, s), s,
+		Tracker: polling.NewTracker(
+			tracker.NewPollCommand("http://"+linHost, unitKey, s), s,
 		),
-		GitHub: polling.NewGitHub(
-			github.NewPollCommand("http://"+hubHost, s), s,
+		Forge: polling.NewForge(
+			forge.NewPollCommand("http://"+hubHost, s), s,
 		),
-		Issues:       linear.NewIssuesQuery(s),
-		PullRequests: github.NewPullRequestsQuery(s),
+		Issues:       tracker.NewIssuesQuery(s),
+		PullRequests: forge.NewPullRequestsQuery(s),
 		Standings:    polling.NewStandingsQuery(s),
 		Store:        s,
 		Version:      "v1", Home: home,

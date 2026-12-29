@@ -9,9 +9,9 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/spacelions/zhongkui/internal/forge"
 	"github.com/spacelions/zhongkui/internal/git"
-	"github.com/spacelions/zhongkui/internal/github"
-	"github.com/spacelions/zhongkui/internal/linear"
+	"github.com/spacelions/zhongkui/internal/tracker"
 )
 
 // Added is what Add made zk follow.
@@ -34,14 +34,14 @@ type ProjectError struct {
 
 // Error gives the reason, and then a line for each project.
 func (e *ProjectError) Error() string {
-	return e.Reason + "; Linear's projects are:\n  " +
+	return e.Reason + "; " + tracker.Service + "'s projects are:\n  " +
 		strings.Join(e.Projects, "\n  ")
 }
 
 // Add makes zk follow the repository of folder together with the projects
 // that names names, whatever their case, or else the one that most of the
 // issues are in that link its pull requests. They replace the repository's
-// projects. It asks Linear for the projects only; the service then polls
+// projects. It asks the tracker for the projects only; the service then polls
 // what is followed.
 func (f Flow) Add(
 	ctx context.Context, folder string, names []string,
@@ -79,14 +79,14 @@ func (f Flow) Remove(
 	return repository, s.Unfollow(ctx, repository)
 }
 
-// repositoryOf returns the repository on GitHub, as owner/name, of the remote
-// origin of the repository that folder is in.
+// repositoryOf returns the repository on the forge, as owner/name, of the
+// remote origin of the repository that folder is in.
 func repositoryOf(ctx context.Context, folder string) (string, error) {
 	address, err := git.Repo{Dir: folder}.Origin(ctx)
 	if err != nil {
 		return "", err
 	}
-	return github.RepositoryOf(address)
+	return forge.RepositoryOf(address)
 }
 
 // choose returns the projects that zk is to follow with repository.
@@ -125,7 +125,8 @@ func (f Flow) named(
 		}
 		if !known {
 			return Added{}, unknown(
-				fmt.Sprintf("Linear has no project named %q", name), all,
+				fmt.Sprintf("%s has no project named %q", tracker.Service, name),
+				all,
 			)
 		}
 	}
@@ -141,7 +142,7 @@ func (f Flow) found(
 	if err != nil {
 		return Added{}, err
 	}
-	count := map[linear.Project]int{}
+	count := map[tracker.Project]int{}
 	for _, p := range linking {
 		if p.ID != "" {
 			count[p]++
@@ -156,7 +157,7 @@ func (f Flow) found(
 			"of "+repository+": name the project with --project", all)
 	}
 	most := slices.MaxFunc(slices.Collect(maps.Keys(count)),
-		func(a, b linear.Project) int {
+		func(a, b tracker.Project) int {
 			return cmp.Or(
 				cmp.Compare(count[a], count[b]),
 				cmp.Compare(b.Name, a.Name),
@@ -173,7 +174,7 @@ func (f Flow) found(
 }
 
 // unknown is the ProjectError with reason that lists all, by name.
-func unknown(reason string, all []linear.Project) error {
+func unknown(reason string, all []tracker.Project) error {
 	names := make([]string, 0, len(all))
 	for _, p := range all {
 		names = append(names, p.Name)
