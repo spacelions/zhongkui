@@ -1,6 +1,8 @@
 package git
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -24,7 +26,7 @@ func TestDiffStatsBasicAndSpecialPaths(t *testing.T) {
 	runGit(t, dir, "commit", "-q", "-m", "seed")
 
 	// Empty diff returns empty slice.
-	got, err := repo.DiffStats(t.Context(), "main", "HEAD", nil)
+	got, err := repo.DiffStats(t.Context(), "main", "main", "HEAD", nil)
 	if err != nil || len(got) != 0 {
 		t.Fatalf("DiffStats(main, HEAD) = %+v, %v; want empty", got, err)
 	}
@@ -67,7 +69,7 @@ func TestDiffStatsBasicAndSpecialPaths(t *testing.T) {
 	runGit(t, dir, "config", "diff.renames", "false")
 	runGit(t, dir, "config", "core.quotePath", "true")
 	sub := Repo{Dir: filepath.Join(dir, "internal")}
-	got, err = sub.DiffStats(t.Context(), "main", "HEAD", nil)
+	got, err = sub.DiffStats(t.Context(), "main", "main", "HEAD", nil)
 	if err != nil || !slices.Equal(got, want) {
 		t.Fatalf("DiffStats from subdir =\n%+v, %v\nwant:\n%+v",
 			got, err, want)
@@ -108,7 +110,7 @@ func TestDiffStatsExcludesAndBypassResistance(t *testing.T) {
 		"**/testdata/**",
 		"*.md",
 	}
-	got, err := repo.DiffStats(t.Context(), "main", "HEAD", exclude)
+	got, err := repo.DiffStats(t.Context(), "main", "main", "HEAD", exclude)
 	want := []FileDiffStat{
 		{Path: ".gitattributes", Added: 1},
 		{Path: "README.md/big.go", Added: 4},
@@ -145,7 +147,7 @@ func TestDiffStatsIgnoresPathspecEnv(t *testing.T) {
 	} {
 		t.Run(envVar, func(t *testing.T) {
 			t.Setenv(envVar, "1")
-			got, err := repo.DiffStats(t.Context(), "main", "HEAD", exclude)
+			got, err := repo.DiffStats(t.Context(), "main", "main", "HEAD", exclude)
 			if err != nil || !slices.Equal(got, want) {
 				t.Fatalf("DiffStats with %s=1 = %+v, %v; want %+v",
 					envVar, got, err, want)
@@ -156,7 +158,7 @@ func TestDiffStatsIgnoresPathspecEnv(t *testing.T) {
 		t.Setenv("GIT_CONFIG_COUNT", "1")
 		t.Setenv("GIT_CONFIG_KEY_0", "core.bigFileThreshold")
 		t.Setenv("GIT_CONFIG_VALUE_0", "1")
-		got, err := repo.DiffStats(t.Context(), "main", "HEAD", exclude)
+		got, err := repo.DiffStats(t.Context(), "main", "main", "HEAD", exclude)
 		if err != nil || !slices.Equal(got, want) {
 			t.Fatalf("DiffStats with GIT_CONFIG_COUNT = %+v, %v; want %+v",
 				got, err, want)
@@ -164,7 +166,7 @@ func TestDiffStatsIgnoresPathspecEnv(t *testing.T) {
 	})
 	t.Run("GIT_CONFIG_PARAMETERS", func(t *testing.T) {
 		t.Setenv("GIT_CONFIG_PARAMETERS", "'core.bigFileThreshold=1'")
-		got, err := repo.DiffStats(t.Context(), "main", "HEAD", exclude)
+		got, err := repo.DiffStats(t.Context(), "main", "main", "HEAD", exclude)
 		if err != nil || !slices.Equal(got, want) {
 			t.Fatalf("DiffStats with GIT_CONFIG_PARAMETERS = %+v, %v; want %+v",
 				got, err, want)
@@ -172,12 +174,105 @@ func TestDiffStatsIgnoresPathspecEnv(t *testing.T) {
 	})
 }
 
+func TestDiffStatsSeparatesAttrsFromBase(t *testing.T) {
+	repo := newRepo(t)
+	dir := repo.Dir
+	runGit(t, dir, "checkout", "-q", "-b", "lower")
+	writeFile(t, dir, ".gitattributes", "*.go -diff\n")
+	writeFile(t, dir, "low.go", "1\n2\n3\n")
+	runGit(t, dir, "add", ".")
+	runGit(t, dir, "commit", "-q", "-m", "lower")
+	runGit(t, dir, "checkout", "-q", "-b", "upper")
+	writeFile(t, dir, "up.go", "1\n2\n")
+	runGit(t, dir, "add", ".")
+	runGit(t, dir, "commit", "-q", "-m", "upper")
+
+	for _, tt := range []struct {
+		attrs, base string
+		want        []FileDiffStat
+	}{
+		// Counted from lower, so without its lines, and with main's
+		// attributes, so lower's do not hide up.go.
+		{"main", "lower", []FileDiffStat{{Path: "up.go", Added: 2}}},
+		// The attributes are attrs', whatever the count starts from.
+		{"lower", "main", []FileDiffStat{
+			{Path: ".gitattributes", Added: 1},
+			{Path: "low.go", Binary: true},
+			{Path: "up.go", Binary: true},
+		}},
+	} {
+		got, err := repo.DiffStats(t.Context(), tt.attrs, tt.base, "HEAD", nil)
+		if err != nil || !slices.Equal(got, tt.want) {
+			t.Errorf("DiffStats(%s, %s, HEAD) = %+v, %v; want %+v",
+				tt.attrs, tt.base, got, err, tt.want)
+		}
+	}
+}
+
+func TestBranchOrCommit(t *testing.T) {
+	repo := newRepo(t)
+	dir := repo.Dir
+	first := revParse(t, dir, "main")
+	runGit(t, dir, "commit", "-q", "--allow-empty", "-m", "second")
+	second := revParse(t, dir, "main")
+	runGit(t, dir, "update-ref", "refs/remotes/stack/parent", second)
+	// Tags of the branches' names point at the first commit.
+	for _, tag := range []string{"main", "stack/parent", "release"} {
+		runGit(t, dir, "tag", tag, first)
+	}
+	for _, tt := range []struct{ name, want string }{
+		// The local branch, and with none the remote-tracking one, not
+		// the tag.
+		{"main", second},
+		{"stack/parent", second},
+		// A name of no branch is whatever commit git takes it for.
+		{"release", first},
+		{first, first},
+		{first[:7], first},
+		{"HEAD~1", first},
+	} {
+		got, found, err := repo.BranchOrCommit(t.Context(), tt.name)
+		if err != nil || !found || got != tt.want {
+			t.Errorf("BranchOrCommit(%q) = %q, %v, %v; want %q",
+				tt.name, got, found, err, tt.want)
+		}
+	}
+	for _, name := range []string{"nosuch", "main:a/b.txt", "--help"} {
+		got, found, err := repo.BranchOrCommit(t.Context(), name)
+		if err != nil || found || got != "" {
+			t.Errorf("BranchOrCommit(%q) = %q, %v, %v; want not found",
+				name, got, found, err)
+		}
+	}
+	// An empty name is not found, and git is not asked: in a missing
+	// directory it could not even start, as for any other name.
+	missing := Repo{Dir: filepath.Join(t.TempDir(), "missing")}
+	got, found, err := missing.BranchOrCommit(t.Context(), "")
+	if err != nil || found || got != "" {
+		t.Errorf("BranchOrCommit of no name = %q, %v, %v; want not found",
+			got, found, err)
+	}
+	_, _, err = missing.BranchOrCommit(t.Context(), "main")
+	if !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("BranchOrCommit in a missing directory: %v", err)
+	}
+	// A branch that points to no commit is an error, never the tag of its
+	// name.
+	runGit(t, dir, "update-ref", "refs/remotes/origin/tree",
+		revParse(t, dir, "main^{tree}"))
+	runGit(t, dir, "tag", "origin/tree", first)
+	got, _, err = repo.BranchOrCommit(t.Context(), "origin/tree")
+	if err == nil || !strings.HasPrefix(err.Error(), "git rev-parse: ") {
+		t.Errorf("BranchOrCommit(origin/tree), a tree: %q, %v", got, err)
+	}
+}
+
 func TestDiffStatsErrors(t *testing.T) {
 	repo := newRepo(t)
 	dir := repo.Dir
 
 	// Bad revision keeps the diff-tree subcommand prefix, not --attr-source.
-	_, err := repo.DiffStats(t.Context(), "nosuch", "HEAD", nil)
+	_, err := repo.DiffStats(t.Context(), "main", "nosuch", "HEAD", nil)
 	if err == nil || !strings.HasPrefix(err.Error(), "git diff-tree: ") {
 		t.Errorf("DiffStats bad base = %v, want prefix git diff-tree:", err)
 	}
@@ -185,7 +280,7 @@ func TestDiffStatsErrors(t *testing.T) {
 	// Orphan branch with no common ancestor reports no merge base found.
 	runGit(t, dir, "checkout", "-q", "--orphan", "lonely")
 	runGit(t, dir, "commit", "-q", "--allow-empty", "-m", "lonely")
-	_, err = repo.DiffStats(t.Context(), "main", "HEAD", nil)
+	_, err = repo.DiffStats(t.Context(), "main", "main", "HEAD", nil)
 	if err == nil ||
 		!strings.HasPrefix(err.Error(), "git diff-tree: ") ||
 		!strings.Contains(err.Error(), "no merge base found") {

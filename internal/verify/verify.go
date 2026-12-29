@@ -8,16 +8,21 @@
 // branch as a branch, never a tag of the same name, and every step works
 // from the one commit it found.
 //
+// The size check can count from another commit, a size base, such as the
+// parent of a stacked pull request. Only where the count starts moves: the
+// limit, the excluded paths, the git attributes and everything else still
+// come from the base branch's commit.
+//
 // A run of every check then gets the files that the current commit changed
 // since it forked from the base branch, also through internal/git, and when
-// the settings configure a [size] limit, gets per-file added line counts from
-// git diff-tree using base-commit attributes and excludes. Next it runs the
-// declared build and test commands and each security command, in that order,
-// then the lint command, through internal/nix, from the repository's top
-// directory, which internal/git finds. Before the first command it checks once
-// that nix can enter the dev shell; with no command declared, it does not run
-// nix at all. The commands work on the files in the working tree, not on the
-// commit.
+// the settings configure a [size] limit, gets per-file added line counts since
+// it forked from the size base, the base branch by default, from git diff-tree
+// using base-commit attributes and excludes. Next it runs the declared build
+// and test commands and each security command, in that order, then the lint
+// command, through internal/nix, from the repository's top directory, which
+// internal/git finds. Before the first command it checks once that nix can
+// enter the dev shell; with no command declared, it does not run nix at all.
+// The commands work on the files in the working tree, not on the commit.
 //
 // The lint command runs as declared, with the arguments that
 // internal/lang/golang gives for a temporary copy of the base branch's
@@ -39,12 +44,13 @@
 // nor run the protected-files or size checks, so they need no commit that the
 // current commit shares with the base branch, which a shallow clone lacks. The
 // "size" part runs only the product code size check without starting nix, and
-// needs the merge-base with the base branch. Each part's report holds that
+// needs the merge-base with the size base. Each part's report holds that
 // part's section alone.
 package verify
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
 	"github.com/spacelions/zhongkui/internal/check"
@@ -75,12 +81,20 @@ func Parts() []string {
 
 // Run checks the current commit against the settings on the latest commit
 // of the base branch that base names, a branch and never a tag. It finds
-// that commit first, and every step uses it. With part "", it runs every
-// check; with part, one of Parts, only that part. It returns the report of
-// the checks that failed, for people, or "" when every check that ran
-// passed.
-func (f Flow) Run(ctx context.Context, base, part string) (string, error) {
+// that commit first, and every step uses it. The size check alone counts
+// added lines from sizeBase, a branch or else a commit, which Run also
+// finds before any check, so an unknown one stops the run whatever part is.
+// With part "", it runs every check; with part, one of Parts, only that
+// part. It returns the report of the checks that failed, for people, or ""
+// when every check that ran passed.
+func (f Flow) Run(
+	ctx context.Context, base, sizeBase, part string,
+) (string, error) {
 	branch, err := f.repo.BaseBranch(ctx, base)
+	if err != nil {
+		return "", err
+	}
+	from, err := f.sizeFrom(ctx, branch, sizeBase)
 	if err != nil {
 		return "", err
 	}
@@ -97,7 +111,7 @@ func (f Flow) Run(ctx context.Context, base, part string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	sizeRes, err := f.size(ctx, branch, part, settings.Size)
+	sizeRes, err := f.size(ctx, branch, from, part, settings.Size)
 	if err != nil {
 		return "", err
 	}
@@ -143,16 +157,36 @@ func (f Flow) protected(
 	return check.Protected(lists, changed), nil
 }
 
+// sizeFrom returns the SHA of the commit that the size check counts added
+// lines from: base's, when name is base's own, or else the commit of the
+// branch or commit that name stands for.
+func (f Flow) sizeFrom(
+	ctx context.Context, base git.Branch, name string,
+) (string, error) {
+	if name == base.Name {
+		return base.SHA, nil
+	}
+	sha, found, err := f.repo.BranchOrCommit(ctx, name)
+	if err != nil {
+		return "", err
+	}
+	if !found {
+		return "", fmt.Errorf("size base %q not found", name)
+	}
+	return sha, nil
+}
+
 // size runs the product code size check when part is "" or "size" and the
-// settings configure a positive line limit. Other single-part runs skip it so
-// they need no merge-base with the base branch.
+// settings configure a positive line limit. It counts from where the current
+// commit forked from the commit from, with the git attributes of base's
+// latest commit. Other single-part runs skip it so they need no merge-base.
 func (f Flow) size(
-	ctx context.Context, base git.Branch, part string, cfg config.Size,
+	ctx context.Context, base git.Branch, from, part string, cfg config.Size,
 ) (report.SizeReport, error) {
 	if (part != "" && part != "size") || cfg.MaxAddedLines <= 0 {
 		return report.SizeReport{}, nil
 	}
-	stats, err := f.repo.DiffStats(ctx, base.SHA, "HEAD", cfg.Exclude)
+	stats, err := f.repo.DiffStats(ctx, base.SHA, from, "HEAD", cfg.Exclude)
 	if err != nil {
 		return report.SizeReport{}, err
 	}
