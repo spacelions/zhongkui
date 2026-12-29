@@ -18,12 +18,13 @@ import (
 )
 
 // BehindTheDoor lists each name that the package in the current directory, a
-// front door, exports and that names a type from behind the door: from a
-// package whose path starts with the door's own and /internal/. Each entry
+// front door, exports and that names a type from behind the door: from the
+// package at the door's own path and /internal, or one below it. Each entry
 // reads "Name names path.Type". It walks the door's exported types, with
-// their exported fields, the fields and methods promoted from embedded ones
-// and their exported methods, and its functions, variables and constants,
-// down to the door's own unexported types that they reach. It runs go list
+// what each of its own types is defined as, their exported fields, the fields
+// and methods promoted from embedded ones and their exported methods, and its
+// functions, variables and constants, down to the door's own unexported types
+// that they reach. It runs go list
 // once, for the door's path and the compiled export data of what it imports,
 // and type-checks the door's Go files that are not tests.
 func BehindTheDoor(ctx context.Context) ([]string, error) {
@@ -31,11 +32,11 @@ func BehindTheDoor(ctx context.Context) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	pkg, err := checked(door, exports)
+	pkg, defined, err := checked(door, exports)
 	if err != nil {
 		return nil, err
 	}
-	w := walker{door: door, behind: door + "/internal/"}
+	w := walker{door: door, behind: door + "/internal", defined: defined}
 	scope := pkg.Scope()
 	for _, name := range scope.Names() {
 		obj := scope.Lookup(name)
@@ -68,11 +69,15 @@ func listed(ctx context.Context) (string, map[string]string, error) {
 }
 
 // checked type-checks the Go files of the current directory that are not
-// tests as the package door, importing from the export data in exports.
-func checked(door string, exports map[string]string) (*types.Package, error) {
+// tests as the package door, importing from the export data in exports. It
+// also returns what each type that the door defines, not as an alias, is
+// defined as: the type on the right of its declaration.
+func checked(
+	door string, exports map[string]string,
+) (*types.Package, map[*types.TypeName]types.Type, error) {
 	names, err := filepath.Glob("*.go")
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	fset := token.NewFileSet()
 	var files []*ast.File
@@ -82,7 +87,7 @@ func checked(door string, exports map[string]string) (*types.Package, error) {
 		}
 		f, err := parser.ParseFile(fset, name, nil, 0)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		files = append(files, f)
 	}
@@ -94,13 +99,41 @@ func checked(door string, exports map[string]string) (*types.Package, error) {
 		return os.Open(filepath.Clean(file))
 	}
 	config := types.Config{Importer: importer.ForCompiler(fset, "gc", lookup)}
-	return config.Check(door, fset, files, nil)
+	info := &types.Info{
+		Defs:  map[*ast.Ident]types.Object{},
+		Types: map[ast.Expr]types.TypeAndValue{},
+	}
+	pkg, err := config.Check(door, fset, files, info)
+	return pkg, definitions(files, info), err
+}
+
+// definitions returns, by its name, the type on the right of each type
+// declaration in files that is not an alias.
+func definitions(
+	files []*ast.File, info *types.Info,
+) map[*types.TypeName]types.Type {
+	defined := map[*types.TypeName]types.Type{}
+	for _, f := range files {
+		ast.Inspect(f, func(n ast.Node) bool {
+			spec, ok := n.(*ast.TypeSpec)
+			if !ok || spec.Assign.IsValid() {
+				return true
+			}
+			if obj, ok := info.Defs[spec.Name].(*types.TypeName); ok {
+				defined[obj] = info.Types[spec.Type].Type
+			}
+			return true
+		})
+	}
+	return defined
 }
 
 // walker walks what a front door exports, and notes each type from behind
 // it.
 type walker struct {
 	door, behind string
+	// defined holds what each type that the door defines is defined as.
+	defined map[*types.TypeName]types.Type
 	// seen holds the types walked for the exported name at hand.
 	seen  map[types.Type]bool
 	found []string
@@ -117,6 +150,8 @@ func (w *walker) walk(name string, t types.Type) {
 		w.named(name, t)
 	case *types.Alias:
 		if !w.note(name, t.Obj()) {
+			w.walkTypeParams(name, t.TypeParams())
+			w.walkTypes(name, t.TypeArgs())
 			w.walk(name, t.Rhs())
 		}
 	case *types.Signature:
@@ -160,7 +195,11 @@ func parts(t types.Type) []types.Type {
 // note notes obj for name when it is from behind the door, and says whether
 // it is.
 func (w *walker) note(name string, obj *types.TypeName) bool {
-	if obj.Pkg() == nil || !strings.HasPrefix(obj.Pkg().Path(), w.behind) {
+	if obj.Pkg() == nil {
+		return false
+	}
+	path := obj.Pkg().Path()
+	if path != w.behind && !strings.HasPrefix(path, w.behind+"/") {
 		return false
 	}
 	w.found = append(w.found,
@@ -169,24 +208,30 @@ func (w *walker) note(name string, obj *types.TypeName) bool {
 }
 
 // named walks a named type's type arguments and, for one of the door's own,
-// its type parameters, what it is made of and its exported methods, promoted
-// ones included.
+// its type parameters, what it is defined as, what it is made of and its
+// exported methods, promoted ones included.
 func (w *walker) named(name string, t *types.Named) {
 	if w.note(name, t.Obj()) {
 		return
 	}
-	for arg := range t.TypeArgs().Types() {
-		w.walk(name, arg)
-	}
+	w.walkTypes(name, t.TypeArgs())
 	if t.Obj().Pkg() == nil || t.Obj().Pkg().Path() != w.door {
 		return
 	}
 	w.walkTypeParams(name, t.TypeParams())
+	w.walk(name, w.defined[t.Origin().Obj()])
 	w.walk(name, t.Underlying())
 	for m := range types.NewMethodSet(types.NewPointer(t)).Methods() {
 		if m.Obj().Exported() {
 			w.walk(name+"."+m.Obj().Name(), m.Obj().Type())
 		}
+	}
+}
+
+// walkTypes walks each of list, such as a type's type arguments.
+func (w *walker) walkTypes(name string, list *types.TypeList) {
+	for t := range list.Types() {
+		w.walk(name, t)
 	}
 }
 

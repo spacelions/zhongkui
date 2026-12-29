@@ -3,7 +3,10 @@
 // that are not a leak.
 package door
 
-import "example.com/door/internal/inside"
+import (
+	"example.com/door/internal"
+	"example.com/door/internal/inside"
+)
 
 // Result lets a type out through a function's result.
 func Result() inside.T { return inside.T{} }
@@ -48,3 +51,21 @@ var Err = inside.Err
 
 // Kept keeps a type from behind the door in an unexported field: not a leak.
 type Kept struct{ kept inside.T }
+
+// Posted lets a type out as what a struct type is defined as.
+type Posted inside.T
+
+// Status lets a type out as what a scalar type is defined as.
+type Status inside.Status
+
+// Rooted lets a type out from the package at the door's internal itself.
+func Rooted() internal.Root { return internal.Root{} }
+
+// Ignored is an alias that does not use its type parameter.
+type Ignored[V any] = int
+
+// Instance lets a type out as a generic alias's type argument.
+var Instance Ignored[inside.T]
+
+// Unused lets a type out through a generic alias's constraint.
+type Unused[V inside.Constraint] = int

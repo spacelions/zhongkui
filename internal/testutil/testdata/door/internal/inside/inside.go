@@ -11,3 +11,6 @@ type Constraint interface{ ~int }
 
 // Err is an error from behind the door.
 var Err = errors.New("from behind the door")
+
+// Status is a scalar type from behind the door.
+type Status string
