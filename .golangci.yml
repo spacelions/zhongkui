@@ -122,9 +122,6 @@ linters:
         - pattern: '^unix\.(Getenv|Environ)$'
           pkg: '^golang\.org/x/sys/unix$'
           msg: only cmd/zk and the outside world read the environment
-        - pattern: '^github\.(\w+Command|\w+Query|New\w*)(\..+)?$'
-          pkg: '^github\.com/spacelions/zhongkui/internal/github$'
-          msg: judging never goes online or reads the database
         - pattern: '^forge\.(\w+Command|\w+Query|New\w*)(\..+)?$'
           pkg: '^github\.com/spacelions/zhongkui/internal/forge$'
           msg: judging never goes online or reads the database
@@ -180,7 +177,6 @@ linters:
             - github.com/spacelions/zhongkui/internal/lang
             - github.com/spacelions/zhongkui/internal/workflow
             - github.com/spacelions/zhongkui/internal/assemble
-            - github.com/spacelions/zhongkui/internal/github$
             - github.com/spacelions/zhongkui/internal/forge$
             - github.com/pelletier/go-toml/v2
         judging-reads-no-files:
@@ -250,8 +246,6 @@ linters:
               desc: go/importer starts `go list`; parse with go/parser
             - pkg: "golang.org/x/tools/go/packages"
               desc: go/packages starts `go list`; parse with go/parser
-            - pkg: "github.com/spacelions/zhongkui/internal/github/"
-              desc: judging never imports the outside world
             - pkg: "github.com/spacelions/zhongkui/internal/forge/"
               desc: judging never imports the outside world
             - pkg: "github.com/spacelions/zhongkui/internal/git$"
@@ -261,8 +255,6 @@ linters:
             - pkg: "github.com/spacelions/zhongkui/internal/nix"
               desc: judging never imports the outside world
             - pkg: "github.com/spacelions/zhongkui/internal/keychain"
-              desc: judging never imports the outside world
-            - pkg: "github.com/spacelions/zhongkui/internal/linear"
               desc: judging never imports the outside world
             - pkg: "github.com/spacelions/zhongkui/internal/tracker"
               desc: judging never imports the outside world
@@ -295,23 +287,9 @@ linters:
             - pkg: "github.com/spacelions/zhongkui/internal/cli"
               desc: dependencies only point down
 
-        # Of judging, only internal/assemble takes the GitHub part's shapes,
-        # through its front door; judging-stays-pure keeps everything behind
-        # the door out, and forbidigo the pieces that go online or read the
-        # database.
-        only-assemble-reads-github:
-          list-mode: lax
-          files:
-            - "${base-path}/internal/check/**"
-            - "${base-path}/internal/report/**"
-            - "${base-path}/internal/config/**"
-            - "${base-path}/internal/lang/**"
-            - "${base-path}/internal/workflow/**"
-          deny:
-            - pkg: "github.com/spacelions/zhongkui/internal/github"
-              desc: of judging, only internal/assemble takes the GitHub part's shapes
         # Of judging, only internal/assemble takes the forge's shapes, through
-        # its front door, as above.
+        # its front door; judging-stays-pure keeps everything behind the door
+        # out, and forbidigo the pieces that go online or read the database.
         only-assemble-reads-the-forge:
           list-mode: lax
           files:
@@ -374,19 +352,16 @@ linters:
             - pkg: "github.com/spacelions/zhongkui/"
               desc: workflow is generic and imports only the standard library
 
-        # Outside world: forge, tracker, github, git, nix, keychain, linear,
-        # launchd, ai, sandbox. github and linear are the forge's and the
-        # tracker's old names, until their code moves.
+        # Outside world: forge, tracker, git, nix, keychain, launchd, ai,
+        # sandbox.
         outside-world-stays-thin:
           list-mode: lax
           files:
             - "${base-path}/internal/forge/**"
             - "${base-path}/internal/tracker/**"
-            - "${base-path}/internal/github/**"
             - "${base-path}/internal/git/**"
             - "${base-path}/internal/nix/**"
             - "${base-path}/internal/keychain/**"
-            - "${base-path}/internal/linear/**"
             - "${base-path}/internal/launchd/**"
             - "${base-path}/internal/ai/**"
             - "${base-path}/internal/sandbox/**"
@@ -422,8 +397,7 @@ linters:
             - pkg: "github.com/spacelions/zhongkui/internal/cli"
               desc: dependencies only point down
         # A package for an outside service may keep its own tables through the
-        # store; so far only internal/forge and internal/tracker do, and
-        # internal/github and internal/linear until their code moves.
+        # store; so far only internal/forge and internal/tracker do.
         outside-world-keeps-no-tables:
           list-mode: lax
           files:
@@ -436,32 +410,6 @@ linters:
           deny:
             - pkg: "github.com/spacelions/zhongkui/internal/store"
               desc: so far only the forge and the tracker keep their own tables
-        github-alone:
-          list-mode: lax
-          files: ["${base-path}/internal/github/**"]
-          deny:
-            - pkg: "github.com/spacelions/zhongkui/internal/git$"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/git/"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/nix"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/keychain"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/linear"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/launchd"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/ai$"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/ai/"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/sandbox"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/forge"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/tracker"
-              desc: outside-world packages never import each other
         forge-alone:
           list-mode: lax
           files: ["${base-path}/internal/forge/**"]
@@ -483,10 +431,6 @@ linters:
             - pkg: "github.com/spacelions/zhongkui/internal/sandbox"
               desc: outside-world packages never import each other
             - pkg: "github.com/spacelions/zhongkui/internal/tracker"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/github"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/linear"
               desc: outside-world packages never import each other
         tracker-alone:
           list-mode: lax
@@ -510,21 +454,13 @@ linters:
               desc: outside-world packages never import each other
             - pkg: "github.com/spacelions/zhongkui/internal/forge"
               desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/github"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/linear"
-              desc: outside-world packages never import each other
         git-alone:
           list-mode: lax
           files: ["${base-path}/internal/git/**"]
           deny:
-            - pkg: "github.com/spacelions/zhongkui/internal/github"
-              desc: outside-world packages never import each other
             - pkg: "github.com/spacelions/zhongkui/internal/nix"
               desc: outside-world packages never import each other
             - pkg: "github.com/spacelions/zhongkui/internal/keychain"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/linear"
               desc: outside-world packages never import each other
             - pkg: "github.com/spacelions/zhongkui/internal/launchd"
               desc: outside-world packages never import each other
@@ -542,15 +478,11 @@ linters:
           list-mode: lax
           files: ["${base-path}/internal/nix/**"]
           deny:
-            - pkg: "github.com/spacelions/zhongkui/internal/github"
-              desc: outside-world packages never import each other
             - pkg: "github.com/spacelions/zhongkui/internal/git$"
               desc: outside-world packages never import each other
             - pkg: "github.com/spacelions/zhongkui/internal/git/"
               desc: outside-world packages never import each other
             - pkg: "github.com/spacelions/zhongkui/internal/keychain"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/linear"
               desc: outside-world packages never import each other
             - pkg: "github.com/spacelions/zhongkui/internal/launchd"
               desc: outside-world packages never import each other
@@ -568,41 +500,11 @@ linters:
           list-mode: lax
           files: ["${base-path}/internal/keychain/**"]
           deny:
-            - pkg: "github.com/spacelions/zhongkui/internal/github"
-              desc: outside-world packages never import each other
             - pkg: "github.com/spacelions/zhongkui/internal/git$"
               desc: outside-world packages never import each other
             - pkg: "github.com/spacelions/zhongkui/internal/git/"
               desc: outside-world packages never import each other
             - pkg: "github.com/spacelions/zhongkui/internal/nix"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/linear"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/launchd"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/ai$"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/ai/"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/sandbox"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/forge"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/tracker"
-              desc: outside-world packages never import each other
-        linear-alone:
-          list-mode: lax
-          files: ["${base-path}/internal/linear/**"]
-          deny:
-            - pkg: "github.com/spacelions/zhongkui/internal/github"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/git$"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/git/"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/nix"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/keychain"
               desc: outside-world packages never import each other
             - pkg: "github.com/spacelions/zhongkui/internal/launchd"
               desc: outside-world packages never import each other
@@ -620,8 +522,6 @@ linters:
           list-mode: lax
           files: ["${base-path}/internal/launchd/**"]
           deny:
-            - pkg: "github.com/spacelions/zhongkui/internal/github"
-              desc: outside-world packages never import each other
             - pkg: "github.com/spacelions/zhongkui/internal/git$"
               desc: outside-world packages never import each other
             - pkg: "github.com/spacelions/zhongkui/internal/git/"
@@ -629,8 +529,6 @@ linters:
             - pkg: "github.com/spacelions/zhongkui/internal/nix"
               desc: outside-world packages never import each other
             - pkg: "github.com/spacelions/zhongkui/internal/keychain"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/linear"
               desc: outside-world packages never import each other
             - pkg: "github.com/spacelions/zhongkui/internal/ai$"
               desc: outside-world packages never import each other
@@ -646,8 +544,6 @@ linters:
           list-mode: lax
           files: ["${base-path}/internal/ai/**"]
           deny:
-            - pkg: "github.com/spacelions/zhongkui/internal/github"
-              desc: outside-world packages never import each other
             - pkg: "github.com/spacelions/zhongkui/internal/git$"
               desc: outside-world packages never import each other
             - pkg: "github.com/spacelions/zhongkui/internal/git/"
@@ -655,8 +551,6 @@ linters:
             - pkg: "github.com/spacelions/zhongkui/internal/nix"
               desc: outside-world packages never import each other
             - pkg: "github.com/spacelions/zhongkui/internal/keychain"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/linear"
               desc: outside-world packages never import each other
             - pkg: "github.com/spacelions/zhongkui/internal/launchd"
               desc: outside-world packages never import each other
@@ -676,8 +570,6 @@ linters:
           list-mode: lax
           files: ["${base-path}/internal/sandbox/**"]
           deny:
-            - pkg: "github.com/spacelions/zhongkui/internal/github"
-              desc: outside-world packages never import each other
             - pkg: "github.com/spacelions/zhongkui/internal/git$"
               desc: outside-world packages never import each other
             - pkg: "github.com/spacelions/zhongkui/internal/git/"
@@ -685,8 +577,6 @@ linters:
             - pkg: "github.com/spacelions/zhongkui/internal/nix"
               desc: outside-world packages never import each other
             - pkg: "github.com/spacelions/zhongkui/internal/keychain"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/linear"
               desc: outside-world packages never import each other
             - pkg: "github.com/spacelions/zhongkui/internal/launchd"
               desc: outside-world packages never import each other
@@ -705,8 +595,6 @@ linters:
           files:
             - "!${base-path}/internal/forge/**"
             - "!${base-path}/internal/tracker/**"
-            - "!${base-path}/internal/github/**"
-            - "!${base-path}/internal/linear/**"
             - "!${base-path}/internal/httpapi/**"
           deny:
             - pkg: "github.com/spacelions/zhongkui/internal/httpapi"
@@ -738,11 +626,9 @@ linters:
             - "!$test"
             - "!${base-path}/internal/forge/**"
             - "!${base-path}/internal/tracker/**"
-            - "!${base-path}/internal/github/**"
             - "!${base-path}/internal/git/**"
             - "!${base-path}/internal/nix/**"
             - "!${base-path}/internal/keychain/**"
-            - "!${base-path}/internal/linear/**"
             - "!${base-path}/internal/launchd/**"
             - "!${base-path}/internal/ai/**"
             - "!${base-path}/internal/sandbox/**"
@@ -768,8 +654,6 @@ linters:
             - "!${base-path}/internal/store/**"
             - "!${base-path}/internal/forge/internal/storage/**"
             - "!${base-path}/internal/tracker/internal/storage/**"
-            - "!${base-path}/internal/github/internal/storage/**"
-            - "!${base-path}/internal/linear/internal/storage/**"
             - "!${base-path}/internal/polling/internal/storage/**"
           deny:
             - pkg: "github.com/uptrace/bun"
@@ -783,13 +667,9 @@ linters:
           files:
             - "${base-path}/internal/forge/internal/**"
             - "${base-path}/internal/tracker/internal/**"
-            - "${base-path}/internal/github/internal/**"
-            - "${base-path}/internal/linear/internal/**"
             - "${base-path}/internal/polling/internal/**"
             - "!${base-path}/internal/forge/internal/storage/**"
             - "!${base-path}/internal/tracker/internal/storage/**"
-            - "!${base-path}/internal/github/internal/storage/**"
-            - "!${base-path}/internal/linear/internal/storage/**"
             - "!${base-path}/internal/polling/internal/storage/**"
           deny:
             - pkg: "github.com/spacelions/zhongkui/internal/store"
@@ -918,7 +798,7 @@ linters:
             - pkg: "github.com/spacelions/zhongkui/internal/runner/"
               desc: dashboard uses only the generic runner root, not runner subpackages
             - pkg: "github.com/spacelions/zhongkui/internal/keychain"
-              desc: the Linear part's pieces fetch the key, handed a function by cmd/zk
+              desc: the tracker's pieces fetch the key, handed a function by cmd/zk
         daemon-alone:
           list-mode: lax
           files: ["${base-path}/internal/daemon/**"]
@@ -962,14 +842,14 @@ linters:
             - pkg: "github.com/spacelions/zhongkui/internal/lang"
               desc: daemon stays a thin service shell; work belongs in runner or judging
         # Outside tests, only cmd/zk and auth, which keeps and checks keys, use
-        # the keychain. The Linear part's pieces in the daemon and in zk
+        # the keychain. The tracker's pieces in the daemon and in zk
         # dashboard get the kept key through a function that cmd/zk hands them.
         daemon-no-keychain:
           list-mode: lax
           files: ["${base-path}/internal/daemon/**"]
           deny:
             - pkg: "github.com/spacelions/zhongkui/internal/keychain"
-              desc: the Linear part's pieces fetch the key, handed a function by cmd/zk
+              desc: the tracker's pieces fetch the key, handed a function by cmd/zk
 
         # Polling: internal/polling, below the runner and above the store,
         # judging and the outside world. It imports no flow, cli, runner,
@@ -1020,7 +900,7 @@ linters:
             - pkg: "github.com/spacelions/zhongkui/internal/lang"
               desc: polling only polls; other work belongs in the runner or judging
             - pkg: "github.com/spacelions/zhongkui/internal/keychain"
-              desc: the Linear part's pieces fetch the key, handed a function by cmd/zk
+              desc: the tracker's pieces fetch the key, handed a function by cmd/zk
 
         # Runner: AI step execution shared by flows and the gate command in
         # cli. Sits below flows and above store, judging and the outside world.
@@ -1048,10 +928,6 @@ linters:
           list-mode: lax
           files: ["${base-path}/internal/runner/*.go"]
           deny:
-            - pkg: "github.com/spacelions/zhongkui/internal/github"
-              desc: the generic runner root stays independent of GitHub
-            - pkg: "github.com/spacelions/zhongkui/internal/linear"
-              desc: the generic runner root stays independent of Linear
             - pkg: "github.com/spacelions/zhongkui/internal/forge"
               desc: the generic runner root stays independent of the forge
             - pkg: "github.com/spacelions/zhongkui/internal/tracker"
@@ -1134,8 +1010,6 @@ linters:
               desc: testutil holds generic helpers, not product code
             - pkg: "github.com/spacelions/zhongkui/internal/assemble"
               desc: testutil holds generic helpers, not product code
-            - pkg: "github.com/spacelions/zhongkui/internal/github"
-              desc: testutil holds generic helpers, not product code
             - pkg: "github.com/spacelions/zhongkui/internal/forge"
               desc: testutil holds generic helpers, not product code
             - pkg: "github.com/spacelions/zhongkui/internal/tracker"
@@ -1147,8 +1021,6 @@ linters:
             - pkg: "github.com/spacelions/zhongkui/internal/nix"
               desc: testutil holds generic helpers, not product code
             - pkg: "github.com/spacelions/zhongkui/internal/keychain"
-              desc: testutil holds generic helpers, not product code
-            - pkg: "github.com/spacelions/zhongkui/internal/linear"
               desc: testutil holds generic helpers, not product code
             - pkg: "github.com/spacelions/zhongkui/internal/launchd"
               desc: testutil holds generic helpers, not product code
@@ -1181,8 +1053,6 @@ linters:
           # servers, so they may import outside-world packages.
           files: ["${base-path}/internal/cli/**", "!$test"]
           deny:
-            - pkg: "github.com/spacelions/zhongkui/internal/github"
-              desc: cli reaches the outside world only through flows
             - pkg: "github.com/spacelions/zhongkui/internal/forge"
               desc: cli reaches the outside world only through flows
             - pkg: "github.com/spacelions/zhongkui/internal/tracker"
@@ -1194,8 +1064,6 @@ linters:
             - pkg: "github.com/spacelions/zhongkui/internal/nix"
               desc: cli reaches the outside world only through flows
             - pkg: "github.com/spacelions/zhongkui/internal/keychain"
-              desc: cli reaches the outside world only through flows
-            - pkg: "github.com/spacelions/zhongkui/internal/linear"
               desc: cli reaches the outside world only through flows
             - pkg: "github.com/spacelions/zhongkui/internal/launchd"
               desc: cli reaches the outside world only through flows
@@ -1268,8 +1136,7 @@ linters:
         #   only saves and reads what they hand it, and imports nothing else of
         #   zk, so it knows no service whose answers it keeps. A package for an
         #   outside service may keep its own tables through it (so far only
-        #   internal/forge and internal/tracker, and internal/github and
-        #   internal/linear until their code moves): the store runs the
+        #   internal/forge and internal/tracker): the store runs the
         #   connection, the transactions and every table's upgrades, and that
         #   package writes and reads its own rows; polling keeps its own rows
         #   of the table state the same way. bun stays inside the store
@@ -1278,8 +1145,8 @@ linters:
         # - Judging: internal/assemble, workflow, check, report, config and
         #   lang/<language>. It decides from what it is handed, and imports
         #   no outside world, except that internal/assemble takes the shapes of
-        #   the forge's front door, internal/forge (internal/github until its
-        #   code moves): it never creates, receives or calls the forge's pieces
+        #   the forge's front door, internal/forge: it never creates, receives
+        #   or calls the forge's pieces
         #   that go online or read the database. internal/workflow is generic
         #   and imports only the standard library; internal/assemble sits
         #   above workflow and check.
@@ -1288,8 +1155,7 @@ linters:
         #   AI tool interface without importing vendor subpackages), or by its
         #   role where another service of the same kind could stand behind
         #   it: internal/forge, where code is discussed (GitHub), and
-        #   internal/tracker, where work is tracked (Linear). Until their code
-        #   moves, these two are still internal/github and internal/linear.
+        #   internal/tracker, where work is tracked (Linear).
         #   It holds what zk knows of that system: how to ask it, and what its
         #   answers mean, such as what changed between two of them. It decides
         #   nothing of zk's own work: what to do next, or whether a check
@@ -1322,12 +1188,10 @@ linters:
             - "!${base-path}/internal/assemble/**"
             - "!${base-path}/internal/forge/**"
             - "!${base-path}/internal/tracker/**"
-            - "!${base-path}/internal/github/**"
             - "!${base-path}/internal/git/**"
             - "!${base-path}/internal/nix/**"
             - "!${base-path}/internal/httpapi/**"
             - "!${base-path}/internal/keychain/**"
-            - "!${base-path}/internal/linear/**"
             - "!${base-path}/internal/launchd/**"
             - "!${base-path}/internal/ai/**"
             - "!${base-path}/internal/sandbox/**"
@@ -1386,8 +1250,6 @@ linters:
             - "github.com/spacelions/zhongkui/internal/forge/"
             - "github.com/spacelions/zhongkui/internal/tracker$"
             - "github.com/spacelions/zhongkui/internal/tracker/"
-            - "github.com/spacelions/zhongkui/internal/github$"
-            - "github.com/spacelions/zhongkui/internal/github/"
             - "github.com/spacelions/zhongkui/internal/git$"
             - "github.com/spacelions/zhongkui/internal/git/"
             - "github.com/spacelions/zhongkui/internal/nix$"
@@ -1396,8 +1258,6 @@ linters:
             - "github.com/spacelions/zhongkui/internal/httpapi/"
             - "github.com/spacelions/zhongkui/internal/keychain$"
             - "github.com/spacelions/zhongkui/internal/keychain/"
-            - "github.com/spacelions/zhongkui/internal/linear$"
-            - "github.com/spacelions/zhongkui/internal/linear/"
             - "github.com/spacelions/zhongkui/internal/launchd$"
             - "github.com/spacelions/zhongkui/internal/launchd/"
             - "github.com/spacelions/zhongkui/internal/ai$"
@@ -1455,9 +1315,8 @@ linters:
       - linters: [forbidigo]
         text: 'forbidden because "[^"]*(own writer|read the environment)"$'
         path: "_test\\.go$|^e2e/|^internal/testutil/"
-      # The forge's pieces that go online or read the database, and those of
-      # internal/github until its code moves, are banned in judging only, its
-      # tests included.
+      # The forge's pieces that go online or read the database are banned in
+      # judging only, its tests included.
       - linters: [forbidigo]
         text: 'forbidden because "judging never goes online or reads the database"$'
         path-except: "^internal/(check|report|config|lang|workflow|assemble)/"
@@ -1466,7 +1325,7 @@ linters:
       # (SPA-295). It may name the type, to take it in a constructor.
       - linters: [forbidigo]
         text: 'forbidden because "a front door only holds the store[^"]*"$'
-        path-except: '^internal/(forge|tracker|github|linear|polling)/[^/]+\.go$'
+        path-except: '^internal/(forge|tracker|polling)/[^/]+\.go$'
       - linters: [forbidigo]
         text: 'forbidden because "a front door only holds the store[^"]*"$'
         path: '_test\.go$'
@@ -1476,7 +1335,7 @@ linters:
       # environment may use it.
       - linters: [forbidigo]
         text: 'forbidden because "[^"]*read the environment"$'
-        path: "^cmd/zk/|^internal/(forge|github|git)/"
+        path: "^cmd/zk/|^internal/(forge|git)/"
       # Running external programs with arguments is the job of these
       # packages; G204 would flag every call.
       - linters: [gosec]
@@ -1486,7 +1345,7 @@ linters:
       # they are given.
       - linters: [gosec]
         text: "G304|G703"
-        path: "^internal/(verify|verdict|github|git|nix)/"
+        path: "^internal/(verify|verdict|git|nix)/"
       # Test code runs fake binaries, uses fake tokens and writes temporary
       # files on purpose; security findings there are noise.
       - linters: [gosec]
