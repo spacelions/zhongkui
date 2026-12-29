@@ -1,0 +1,125 @@
+# SPA-309 AC1: zk verify --only coverage judges coverage data that the tests
+# already wrote, and prints every group, each matched override and then the
+# default, with its covered statements, its total, its percentage and its
+# threshold. It exits 0 when every group meets its threshold. It exits 1 when
+# an override's group or the default one does not, though the whole is above
+# the default threshold, and names that group and the places not covered. An
+# override that matched no code is named as such and does not fail the run. A
+# plain zk verify leaves coverage out, and zk verify --help says so.
+#
+# The base branch declares a build. The fake nix notes its arguments in
+# nix.log, so a coverage run that started it would show there.
+
+fakenix
+
+exec git init -q -b main
+mkdir .zhongkui
+cp settings.toml .zhongkui/config.toml
+exec git add .zhongkui go.mod
+exec git commit -q -m 'settings'
+exec git update-ref refs/remotes/origin/main main
+
+# Every group meets its threshold: the default one has a gap that it allows,
+# and it is not listed.
+exitcode 0 zk verify --only coverage --coverage-data unit.out --coverage-data e2e.out
+cmp stdout want_pass.txt
+! stderr .
+
+# internal/check is two statements short without e2e.out. The whole has 1218
+# of 1250 statements, 97.4%.
+exitcode 1 zk verify --only coverage --coverage-data unit.out
+cmp stdout want_check_low.txt
+! stderr .
+
+# The default group is too low, and internal/check is not.
+exitcode 1 zk verify --only coverage --coverage-data unit.out --coverage-data e2e.out --coverage-data gap.out
+cmp stdout want_default_low.txt
+! stderr .
+
+# Both are too low, and both are listed.
+exitcode 1 zk verify --only coverage --coverage-data gap.out --coverage-data unit.out
+cmp stdout want_both_low.txt
+! stderr .
+
+# Nothing above ran the declared build, or started nix at all.
+! exists nix.log
+
+# A plain run says nothing about coverage, and never asks for it.
+exitcode 0 zk verify
+! stdout .
+! stderr .
+exists nix.log
+
+# The help says that a plain run leaves coverage out.
+exitcode 0 zk verify --help
+stdout 'Without --only, zk verify leaves coverage out until M4, when zk runs the tests with coverage itself, so a pass there says nothing about coverage\.'
+stdout '^      --coverage-data FILE +with --only coverage, judge the Go coverage profile in this FILE; may be given more than once$'
+! stderr .
+
+-- go.mod --
+module example.com/m
+-- settings.toml --
+[commands]
+build = "echo built"
+
+[coverage]
+threshold = 95
+exclude = ["./cmd/m"]
+
+[coverage.overrides]
+"./internal/old/..." = 100
+"./internal/check/..." = 100
+-- unit.out --
+mode: atomic
+example.com/m/cmd/m/main.go:3.13,9.2 40 0
+example.com/m/internal/check/folder.go:9.40,20.17 200 31
+example.com/m/internal/check/folder.go:21.17,23.3 1 0
+example.com/m/internal/check/lines.go:9.40,25.19 48 2
+example.com/m/internal/check/lines.go:25.19,26.12 1 0
+example.com/m/internal/check/lines.go:30.12,30.12 0 0
+example.com/m/internal/git/git.go:9.40,80.2 970 1
+example.com/m/internal/git/git.go:90.16,92.3 30 0
+-- e2e.out --
+mode: set
+example.com/m/cmd/m/main.go:3.13,9.2 40 0
+example.com/m/internal/check/folder.go:9.40,20.17 200 0
+example.com/m/internal/check/folder.go:21.17,23.3 1 1
+example.com/m/internal/check/lines.go:25.19,26.12 1 1
+-- gap.out --
+mode: set
+example.com/m/internal/git/git.go:100.2,102.3 30 0
+example.com/m/internal/git/git.go:100.2,100.9 30 0
+-- want_pass.txt --
+coverage:
+  ./internal/check/...: 250 of 250 statements, 100.0% (threshold 100%)
+  ./internal/old/...: matched no code (threshold 100%)
+  default: 970 of 1000 statements, 97.0% (threshold 95%)
+-- want_check_low.txt --
+coverage too low:
+  ./internal/check/...: 248 of 250 statements, 99.2% (threshold 100%), too low
+  ./internal/old/...: matched no code (threshold 100%)
+  default: 970 of 1000 statements, 97.0% (threshold 95%)
+not covered in ./internal/check/...:
+  internal/check/folder.go:21.17,23.3
+  internal/check/lines.go:25.19,26.12
+-- want_default_low.txt --
+coverage too low:
+  ./internal/check/...: 250 of 250 statements, 100.0% (threshold 100%)
+  ./internal/old/...: matched no code (threshold 100%)
+  default: 970 of 1060 statements, 91.5% (threshold 95%), too low
+not covered in default:
+  internal/git/git.go:90.16,92.3
+  internal/git/git.go:100.2,100.9
+  internal/git/git.go:100.2,102.3
+-- want_both_low.txt --
+coverage too low:
+  ./internal/check/...: 248 of 250 statements, 99.2% (threshold 100%), too low
+  ./internal/old/...: matched no code (threshold 100%)
+  default: 970 of 1060 statements, 91.5% (threshold 95%), too low
+not covered in ./internal/check/...:
+  internal/check/folder.go:21.17,23.3
+  internal/check/lines.go:25.19,26.12
+not covered in default:
+  internal/git/git.go:90.16,92.3
+  internal/git/git.go:100.2,100.9
+  internal/git/git.go:100.2,102.3

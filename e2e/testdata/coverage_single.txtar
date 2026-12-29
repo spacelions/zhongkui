@@ -1,0 +1,112 @@
+# SPA-309 AC3: with a single threshold and no overrides, zk verify --only
+# coverage gives the result that CI's own script gave: that threshold holds for
+# all code that is not excluded, a block is covered when any line of any file
+# says so, and nothing is rounded into a pass.
+
+exec git init -q -b main
+exec git add go.mod
+exec git commit -q -m 'seed'
+exec sh base.sh full full.toml
+exec sh base.sh most most.toml
+
+# Each file covers what the other does not, and the excluded folders are not
+# covered at all: 100% together, and not alone.
+exitcode 0 zk verify --base full --only coverage --coverage-data unit.out --coverage-data e2e.out
+cmp stdout want_full.txt
+! stderr .
+exitcode 1 zk verify --base full --only coverage --coverage-data unit.out
+cmp stdout want_unit_alone.txt
+! stderr .
+
+# One statement of 10000 that is not covered fails 100, and passes 95.
+exitcode 1 zk verify --base full --only coverage --coverage-data one_short.out
+cmp stdout want_one_short.txt
+exitcode 0 zk verify --base most --only coverage --coverage-data one_short.out
+cmp stdout want_one_short_passes.txt
+
+# Exactly 95% passes 95. 94.96% does not, and does not read as 95.0% either.
+exitcode 0 zk verify --base most --only coverage --coverage-data exactly.out
+cmp stdout want_exactly.txt
+exitcode 1 zk verify --base most --only coverage --coverage-data just_below.out
+cmp stdout want_just_below.txt
+
+# CI judges in a new repository that has only main's commit: no branch of its
+# own, no commit checked out and no files.
+exec git update-ref refs/heads/main full
+exec git init -q $WORK/ci
+cd $WORK/ci
+exec git fetch -q --no-tags --depth=1 file://$WORK +refs/heads/main:refs/remotes/origin/main
+! exec git rev-parse --verify --quiet HEAD
+exitcode 0 zk verify --only coverage --coverage-data $WORK/unit.out --coverage-data $WORK/e2e.out
+cmp stdout $WORK/want_full.txt
+! stderr .
+exitcode 1 zk verify --only coverage --coverage-data $WORK/unit.out
+cmp stdout $WORK/want_unit_alone.txt
+! stderr .
+
+-- go.mod --
+module example.com/m
+-- base.sh --
+# base.sh <branch> <settings>: a base branch off main with those settings.
+set -e
+git checkout -q -b "$1" main
+mkdir -p .zhongkui
+cp "$2" .zhongkui/config.toml
+git add .zhongkui
+git commit -q -m "settings of $1"
+git checkout -q --detach main
+-- full.toml --
+[coverage]
+threshold = 100
+exclude = ["./cmd/m", "./internal/testutil/..."]
+-- most.toml --
+[coverage]
+threshold = 95
+-- unit.out --
+mode: atomic
+example.com/m/cmd/m/main.go:1.2,3.4 9 0
+example.com/m/internal/testutil/deep/fake.go:1.2,3.4 9 0
+example.com/m/internal/a/a.go:1.2,3.4 5 0
+example.com/m/internal/a/a.go:1.2,3.4 5 7
+example.com/m/internal/a/a.go:1.2,3.4 5 0
+example.com/m/internal/a/a.go:5.6,7.8 2 0
+-- e2e.out --
+mode: set
+example.com/m/internal/a/a.go:1.2,3.4 5 0
+example.com/m/internal/a/a.go:5.6,7.8 2 1
+-- one_short.out --
+mode: set
+example.com/m/a.go:1.2,3.4 9999 1
+example.com/m/a.go:5.6,7.8 1 0
+-- exactly.out --
+mode: set
+example.com/m/a.go:1.2,3.4 95 1
+example.com/m/a.go:5.6,7.8 5 0
+-- just_below.out --
+mode: set
+example.com/m/a.go:1.2,3.4 9496 1
+example.com/m/a.go:5.6,7.8 504 0
+-- want_full.txt --
+coverage:
+  default: 7 of 7 statements, 100.0% (threshold 100%)
+-- want_unit_alone.txt --
+coverage too low:
+  default: 5 of 7 statements, 71.4% (threshold 100%), too low
+not covered in default:
+  internal/a/a.go:5.6,7.8
+-- want_one_short.txt --
+coverage too low:
+  default: 9999 of 10000 statements, 99.9% (threshold 100%), too low
+not covered in default:
+  a.go:5.6,7.8
+-- want_one_short_passes.txt --
+coverage:
+  default: 9999 of 10000 statements, 99.9% (threshold 95%)
+-- want_exactly.txt --
+coverage:
+  default: 95 of 100 statements, 95.0% (threshold 95%)
+-- want_just_below.txt --
+coverage too low:
+  default: 9496 of 10000 statements, 94.9% (threshold 95%), too low
+not covered in default:
+  a.go:5.6,7.8

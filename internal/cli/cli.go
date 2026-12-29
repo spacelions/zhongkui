@@ -9,9 +9,11 @@
 // the exit code.
 // When zk verify's checks fail, it writes their report to standard output
 // and returns ErrChecksFailed, after logging an error when the report
-// cannot be written; zk verdict posts its result on GitHub
-// instead, and a failed check is part of that result, not an error. zk auth
-// status returns ErrChecksFailed too, once it has said that a key is refused.
+// cannot be written. zk verify --only coverage writes its report when it
+// passes too, and then a report that cannot be written is an error like any
+// other. zk verdict posts its result on GitHub instead, and a failed check is
+// part of that result, not an error. zk auth status returns ErrChecksFailed
+// too, once it has said that a key is refused.
 // cobra's generated completion command is turned off.
 //
 // zk verify --only runs one part of the checks alone. The flag takes only

@@ -41,15 +41,22 @@
 // why, for people to read.
 //
 // A run can also take one part alone, as CI's parallel jobs do, by a name in
-// Parts: a key of the settings' [commands] table, or one of the limits,
-// pull-request-lines or folder-files. Command parts run their commands as
-// above and nothing else: they neither get the changed files nor run the
-// protected-files check or a limit, so they need no commit that the current
-// commit shares with the base branch, which a shallow clone lacks. The
+// Parts: a key of the settings' [commands] table, one of the limits,
+// pull-request-lines or folder-files, or coverage. Command parts run their
+// commands as above and nothing else: they neither get the changed files nor
+// run the protected-files check or a limit, so they need no commit that the
+// current commit shares with the base branch, which a shallow clone lacks. The
 // pull-request-lines part runs only the pull request line check without
 // starting nix, and needs the merge-base with the lines base. The folder-files
 // part runs only the folder limit check, without starting nix or needing a
 // merge-base. Each part's report holds that part's section alone.
+//
+// The coverage part runs on its own only: a run of every check leaves it out
+// until zk runs the tests with coverage itself (M4). It judges the coverage
+// data that the tests already wrote, in the files that the caller names, by
+// the settings and the go.mod on the base branch's commit. It starts no
+// program but git and needs no merge-base, nor a current commit. Its report
+// also says what it found when it passes.
 package verify
 
 import (
@@ -81,10 +88,18 @@ const (
 	foldersPart = "folder-files"
 )
 
+// CoveragePart is the part that judges coverage data. It alone takes
+// Options.CoverageData.
+const CoveragePart = "coverage"
+
 // Parts returns the names of the parts that Run runs alone: the keys of the
-// settings' [commands] table, in the table's order, then the two limits.
+// settings' [commands] table, in the table's order, then the two limits, then
+// coverage.
 func Parts() []string {
-	return []string{"build", "lint", "test", "security", linesPart, foldersPart}
+	return []string{
+		"build", "lint", "test", "security",
+		linesPart, foldersPart, CoveragePart,
+	}
 }
 
 // Options says what one run checks, and against what.
@@ -95,13 +110,17 @@ type Options struct {
 	// LinesBase is the branch, or else the commit, that the pull request
 	// line check alone counts added lines from.
 	LinesBase string
-	// Part is the part to run alone, a name in Parts, or "" for every check.
+	// Part is the part to run alone, a name in Parts, or "" for every check
+	// but coverage.
 	Part string
+	// CoverageData names the files that the coverage part judges.
+	CoverageData []string
 }
 
 // Result is what a run found.
 type Result struct {
-	// Report says it for people. It is "" when there is nothing to say.
+	// Report says it for people. When no check failed, only the coverage part
+	// has one, and it is "" otherwise.
 	Report string
 	// Failed is whether a check failed.
 	Failed bool
@@ -110,8 +129,7 @@ type Result struct {
 // Run checks the current commit against the settings on the latest commit
 // of the base branch. It finds that commit first, and every step uses it. It
 // also finds the lines base before any check, so an unknown one stops the run
-// whatever the part is. The report holds the checks that failed, and is ""
-// when every check that ran passed.
+// whatever the part is.
 func (f Flow) Run(ctx context.Context, o Options) (Result, error) {
 	branch, err := f.repo.BaseBranch(ctx, o.Base)
 	if err != nil {
@@ -124,6 +142,9 @@ func (f Flow) Run(ctx context.Context, o Options) (Result, error) {
 	settings, err := f.settings(ctx, branch)
 	if err != nil {
 		return Result{}, err
+	}
+	if o.Part == CoveragePart {
+		return f.coverage(ctx, branch, settings.Coverage, o.CoverageData)
 	}
 	cmds := pick(settings.Commands, o.Part)
 	lint, err := f.lintCommand(ctx, branch, cmds.Lint)

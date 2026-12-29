@@ -68,9 +68,9 @@ lint = "golangci-lint run ./..."
 [commands]
 biuld = "echo built"
 -- want_nosuch.txt --
-zk: invalid argument "nosuch" for "--only" flag: must be build, lint, test, security, pull-request-lines or folder-files
+zk: invalid argument "nosuch" for "--only" flag: must be build, lint, test, security, pull-request-lines, folder-files or coverage
 -- want_empty.txt --
-zk: invalid argument "" for "--only" flag: must be build, lint, test, security, pull-request-lines or folder-files
+zk: invalid argument "" for "--only" flag: must be build, lint, test, security, pull-request-lines, folder-files or coverage
 -- want_no_base.txt --
 zk: base branch nosuch not found
 -- want_no_lint_config.txt --

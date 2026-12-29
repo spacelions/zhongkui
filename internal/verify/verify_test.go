@@ -34,7 +34,7 @@ func runPart(
 func TestPartsAndPickLimits(t *testing.T) {
 	want := []string{
 		"build", "lint", "test", "security",
-		"pull-request-lines", "folder-files",
+		"pull-request-lines", "folder-files", "coverage",
 	}
 	if got := Parts(); !slices.Equal(got, want) {
 		t.Errorf("Parts() = %q, want %q", got, want)

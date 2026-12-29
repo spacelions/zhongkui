@@ -1,0 +1,164 @@
+# SPA-309 AC4: a threshold outside 0 to 100 or that is not a whole number, an
+# unknown key and a malformed folder exit 2, name the setting or quote the
+# line, and leave stdout empty; so does coverage without a default threshold.
+# The settings, and the go.mod that names the module, are always the base
+# branch's, so a change is judged by main's whatever it does to its own.
+
+exec git init -q -b main
+exec git add go.mod
+exec git commit -q -m 'seed'
+
+# The default threshold, and an override's. 0 and 100 are fine.
+exec sh refused.sh 'threshold = -1'
+stderr '\Azk: \.zhongkui/config\.toml on base:\ncoverage\.threshold must be from 0 to 100, not -1\n\z'
+exec sh refused.sh 'threshold = 101'
+stderr '^coverage\.threshold must be from 0 to 100, not 101$'
+exec sh refused.sh 'threshold = 95.5'
+stderr '^2\| threshold = 95\.5$'
+stderr 'cannot decode TOML float'
+exec sh refused.sh 'threshold = "95"'
+stderr '^2\| threshold = "95"$'
+stderr 'cannot decode TOML string'
+exec sh refused.sh 'threshold = 95' '[coverage.overrides]' '"./a" = 101'
+stderr '^coverage\.overrides\."\./a" must be from 0 to 100, not 101$'
+exec sh refused.sh 'threshold = 95' '[coverage.overrides]' '"./a/..." = -1'
+stderr '^coverage\.overrides\."\./a/\.\.\." must be from 0 to 100, not -1$'
+exec sh refused.sh 'threshold = 95' '[coverage.overrides]' '"./a" = 99.5'
+stderr '^4\| "\./a" = 99\.5$'
+exec sh refused.sh 'threshold = 95' '[coverage.overrides]' '"./a" = "100"'
+stderr '^4\| "\./a" = "100"$'
+exec sh base.sh 'threshold = 0' '[coverage.overrides]' '"./a" = 100'
+exitcode 0 zk verify --base base --only coverage --coverage-data all.out
+cmp stdout want_bounds.txt
+
+# Unknown keys, and a misspelled table.
+exec sh refused.sh 'threshold = 95' 'exclud = []'
+stderr '^3\| exclud = \[\]$'
+stderr 'unknown field'
+exec sh refused.sh 'threshold = 95' '[coverage.override]' '"./a" = 100'
+stderr '^3\| \[coverage\.override\]$'
+stderr 'missing table'
+
+# Folders are written ./folder or ./folder/..., in both lists.
+exec sh folders.sh
+cmp stdout want_folders.txt
+
+# Without a default threshold there is nothing to judge the rest by, even when
+# an override takes in everything. The other parts still run.
+exec sh refused.sh 'exclude = []'
+stderr '\Azk: coverage\.threshold is not set\n\z'
+exec sh refused.sh '[coverage.overrides]' '"./..." = 0'
+stderr '\Azk: coverage\.threshold is not set\n\z'
+exitcode 0 zk verify --base base --only folder-files
+! stdout .
+! stderr .
+
+# Broken coverage settings stop every part, as other broken settings do.
+exec sh base.sh 'threshold = 101'
+exitcode 2 zk verify --base base --only folder-files
+! stdout .
+stderr '^coverage\.threshold must be from 0 to 100, not 101$'
+
+# A change that lowers the threshold, excludes everything and renames the
+# module is judged by the base branch, before it is committed and after.
+exec sh base.sh 'threshold = 95' '[coverage.overrides]' '"./a" = 100'
+exec git checkout -q -b topic base
+cp loose.toml .zhongkui/config.toml
+cp renamed.mod go.mod
+exitcode 1 zk verify --base base --only coverage --coverage-data gap.out
+cmp stdout want_judged_by_base.txt
+! stderr .
+exitcode 2 zk verify --base base --only coverage --coverage-data renamed.out
+! stdout .
+cmp stderr want_renamed.txt
+exec git commit -q -am 'loosen every rule'
+exitcode 1 zk verify --base base --only coverage --coverage-data gap.out
+cmp stdout want_judged_by_base.txt
+! stderr .
+exitcode 2 zk verify --base base --only coverage --coverage-data renamed.out
+! stdout .
+cmp stderr want_renamed.txt
+
+# Those settings would have let it through, had they been the base branch's.
+exitcode 0 zk verify --base topic --only coverage --coverage-data renamed.out
+cmp stdout want_loose.txt
+
+-- go.mod --
+module example.com/m
+-- renamed.mod --
+module example.com/renamed
+-- base.sh --
+# base.sh <line>...: the branch base, off main, with those lines in [coverage].
+set -e
+git checkout -q -B base main
+mkdir -p .zhongkui
+{ echo '[coverage]'; printf '%s\n' "$@"; } > .zhongkui/config.toml
+git add .zhongkui
+git commit -q -m 'settings'
+git checkout -q --detach main
+-- refused.sh --
+# refused.sh <line>...: zk with those lines on the base branch exits 2 and
+# prints nothing to stdout.
+sh base.sh "$@"
+status=0
+out=$(zk verify --base base --only coverage --coverage-data all.out) || status=$?
+[ "$status" = 2 ] && [ -z "$out" ]
+-- folders.sh --
+# Every malformed folder below, in both lists: the exit code and what zk says
+# after the line that names the file.
+while read -r folder; do
+	sh base.sh 'threshold = 95' "exclude = [\"$folder\"]"
+	zk verify --base base --only coverage --coverage-data all.out 2>err
+	echo "$? $(tail -n +2 err)"
+	sh base.sh 'threshold = 95' '[coverage.overrides]' "\"$folder\" = 100"
+	zk verify --base base --only coverage --coverage-data all.out 2>err
+	echo "$? $(tail -n +2 err)"
+done < folders.txt
+-- folders.txt --
+internal/a
+./a/
+./../a
+./a/*
+./a/.../b
+-- loose.toml --
+[coverage]
+threshold = 0
+exclude = ["./a/..."]
+-- all.out --
+mode: set
+example.com/m/a/a.go:1.2,3.4 5 1
+example.com/m/b/b.go:1.2,3.4 5 0
+-- gap.out --
+mode: set
+example.com/m/a/a.go:1.2,3.4 5 0
+example.com/m/b/b.go:1.2,3.4 5 1
+-- renamed.out --
+mode: set
+example.com/renamed/a/a.go:1.2,3.4 5 0
+example.com/renamed/b/b.go:1.2,3.4 5 0
+-- want_bounds.txt --
+coverage:
+  ./a: 5 of 5 statements, 100.0% (threshold 100%)
+  default: 0 of 5 statements, 0.0% (threshold 0%)
+-- want_folders.txt --
+2 coverage.exclude has malformed folder "internal/a": write ., ./..., ./folder/... or ./folder
+2 coverage.overrides has malformed folder "internal/a": write ., ./..., ./folder/... or ./folder
+2 coverage.exclude has malformed folder "./a/": write ., ./..., ./folder/... or ./folder
+2 coverage.overrides has malformed folder "./a/": write ., ./..., ./folder/... or ./folder
+2 coverage.exclude has malformed folder "./../a": write ., ./..., ./folder/... or ./folder
+2 coverage.overrides has malformed folder "./../a": write ., ./..., ./folder/... or ./folder
+2 coverage.exclude has malformed folder "./a/*": write ., ./..., ./folder/... or ./folder
+2 coverage.overrides has malformed folder "./a/*": write ., ./..., ./folder/... or ./folder
+2 coverage.exclude has malformed folder "./a/.../b": write ., ./..., ./folder/... or ./folder
+2 coverage.overrides has malformed folder "./a/.../b": write ., ./..., ./folder/... or ./folder
+-- want_judged_by_base.txt --
+coverage too low:
+  ./a: 0 of 5 statements, 0.0% (threshold 100%), too low
+  default: 5 of 5 statements, 100.0% (threshold 95%)
+not covered in ./a:
+  a/a.go:1.2,3.4
+-- want_renamed.txt --
+zk: cannot read coverage data: renamed.out, line 2: not a file in module example.com/m
+-- want_loose.txt --
+coverage:
+  default: 0 of 5 statements, 0.0% (threshold 0%)

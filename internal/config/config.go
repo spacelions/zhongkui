@@ -46,12 +46,6 @@ type Commands struct {
 	Security []string `toml:"security"`
 }
 
-// Coverage is the coverage threshold, in percent, and the packages left out.
-type Coverage struct {
-	Threshold int      `toml:"threshold"`
-	Exclude   []string `toml:"exclude"`
-}
-
 // Protected lists the protected documents and the other protected files.
 type Protected struct {
 	Documents []string `toml:"documents"`
@@ -107,7 +101,7 @@ type rawRule struct {
 
 type rawConfig struct {
 	Commands    Commands     `toml:"commands"`
-	Coverage    Coverage     `toml:"coverage"`
+	Coverage    rawCoverage  `toml:"coverage"`
 	Protected   Protected    `toml:"protected"`
 	PullRequest *PullRequest `toml:"pull_request"`
 	Folder      *Folder      `toml:"folder"`
@@ -146,11 +140,15 @@ func Parse(data []byte, rev string) (Config, error) {
 	if err == nil {
 		lim, err = validateLimits(raw)
 	}
+	var coverage Coverage
+	if err == nil {
+		coverage, err = validateCoverage(raw.Coverage)
+	}
 	if err != nil {
 		return Config{}, fmt.Errorf("%s on %s:\n%w", Path, rev, err)
 	}
 	return Config{
-		Commands: raw.Commands, Coverage: raw.Coverage,
+		Commands: raw.Commands, Coverage: coverage,
 		Protected: raw.Protected, PullRequest: lim.pullRequest,
 		Folder: lim.folder, ProductCode: lim.product,
 		Roles: roles, Questions: questions,

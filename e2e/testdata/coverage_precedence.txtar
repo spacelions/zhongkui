@@ -1,0 +1,216 @@
+# SPA-309 AC2: excluded folders are left out before any threshold applies. An
+# override is a folder, or a folder and everything below it, written like an
+# exclusion. When several hold a file, the most specific one applies, whatever
+# their order in the settings. The same entry twice is refused.
+#
+# Every file in the data has a number of statements of its own, so a group's
+# total says which files are in it.
+
+exec git init -q -b main
+exec git add go.mod
+exec git commit -q -m 'seed'
+
+# ./a is that folder alone, so a/b is left to the default. ./a/... takes in
+# both, but not ab, whose name only starts the same.
+exec sh base.sh alone alone.toml
+exitcode 0 zk verify --base alone --only coverage --coverage-data all.out
+cmp stdout want_alone.txt
+! stderr .
+exec sh base.sh below below.toml
+exitcode 0 zk verify --base below --only coverage --coverage-data all.out
+cmp stdout want_below.txt
+! stderr .
+
+# ./a/b/... is more specific than ./a/..., and so is ./a, in either order.
+exec sh base.sh nested nested.toml
+exitcode 0 zk verify --base nested --only coverage --coverage-data all.out
+cmp stdout want_nested.txt
+exec sh base.sh nested-reversed nested_reversed.toml
+exitcode 0 zk verify --base nested-reversed --only coverage --coverage-data all.out
+cmp stdout want_nested.txt
+
+# . is the top folder alone, and ./... is everything. The default has nothing
+# left then.
+exec sh base.sh top top.toml
+exitcode 0 zk verify --base top --only coverage --coverage-data all.out
+cmp stdout want_top.txt
+
+# The most specific override decides, looser or stricter: a/b is not covered
+# at all, which 0 allows and 100 does not.
+exec sh base.sh looser looser.toml
+exitcode 0 zk verify --base looser --only coverage --coverage-data gap.out
+cmp stdout want_looser.txt
+exec sh base.sh stricter stricter.toml
+exitcode 1 zk verify --base stricter --only coverage --coverage-data gap.out
+cmp stdout want_stricter.txt
+
+# An excluded folder does not count, not even below an override or named by
+# one, and only that folder alone is left out without /...
+exec sh base.sh excluded excluded.toml
+exitcode 0 zk verify --base excluded --only coverage --coverage-data gap.out
+cmp stdout want_excluded.txt
+exec sh base.sh excluded-alone excluded_alone.toml
+exitcode 1 zk verify --base excluded-alone --only coverage --coverage-data gap.out
+cmp stdout want_excluded_alone.txt
+
+# The same entry twice is refused, quoted either way, even with one
+# threshold.
+exec sh base.sh twice twice.toml
+exitcode 2 zk verify --base twice --only coverage --coverage-data all.out
+! stdout .
+cmp stderr want_twice.txt
+exec sh base.sh twice-quoted twice_quoted.toml
+exitcode 2 zk verify --base twice-quoted --only coverage --coverage-data all.out
+! stdout .
+stderr '^5\| ''\./a'' = 100\n \| ~~~~~ key \./a is already defined$'
+
+-- go.mod --
+module example.com/m
+-- base.sh --
+# base.sh <branch> <settings>: a base branch off main with those settings.
+set -e
+git checkout -q -b "$1" main
+mkdir -p .zhongkui
+cp "$2" .zhongkui/config.toml
+git add .zhongkui
+git commit -q -m "settings of $1"
+git checkout -q main
+-- all.out --
+mode: set
+example.com/m/top.go:1.2,3.4 1 1
+example.com/m/a/a.go:1.2,3.4 10 1
+example.com/m/a/b/b.go:1.2,3.4 100 1
+example.com/m/a/b/c/c.go:1.2,3.4 1000 1
+example.com/m/ab/ab.go:1.2,3.4 10000 1
+-- gap.out --
+mode: set
+example.com/m/a/a.go:1.2,3.4 10 1
+example.com/m/a/b/b.go:1.2,3.4 1 0
+example.com/m/a/b/c/c.go:5.6,7.8 1 0
+-- alone.toml --
+[coverage]
+threshold = 95
+
+[coverage.overrides]
+"./a" = 100
+-- below.toml --
+[coverage]
+threshold = 95
+
+[coverage.overrides]
+"./a/..." = 100
+-- nested.toml --
+[coverage]
+threshold = 95
+
+[coverage.overrides]
+"./a" = 97
+"./a/..." = 98
+"./a/b/..." = 99
+-- nested_reversed.toml --
+[coverage]
+threshold = 95
+
+[coverage.overrides]
+"./a/b/..." = 99
+"./a/..." = 98
+"./a" = 97
+-- top.toml --
+[coverage]
+threshold = 95
+
+[coverage.overrides]
+"./..." = 98
+"." = 97
+"./a/b" = 99
+-- looser.toml --
+[coverage]
+threshold = 95
+
+[coverage.overrides]
+"./a/..." = 100
+"./a/b/..." = 0
+-- stricter.toml --
+[coverage]
+threshold = 0
+
+[coverage.overrides]
+"./a/..." = 0
+"./a/b" = 100
+-- excluded.toml --
+[coverage]
+threshold = 95
+exclude = ["./a/b/..."]
+
+[coverage.overrides]
+"./a/..." = 100
+"./a/b/c" = 100
+-- excluded_alone.toml --
+[coverage]
+threshold = 95
+exclude = ["./a/b"]
+
+[coverage.overrides]
+"./a/..." = 100
+-- twice.toml --
+[coverage]
+threshold = 95
+[coverage.overrides]
+"./a" = 100
+"./a" = 0
+-- twice_quoted.toml --
+[coverage]
+threshold = 95
+[coverage.overrides]
+"./a" = 100
+'./a' = 100
+-- want_alone.txt --
+coverage:
+  ./a: 10 of 10 statements, 100.0% (threshold 100%)
+  default: 11101 of 11101 statements, 100.0% (threshold 95%)
+-- want_below.txt --
+coverage:
+  ./a/...: 1110 of 1110 statements, 100.0% (threshold 100%)
+  default: 10001 of 10001 statements, 100.0% (threshold 95%)
+-- want_nested.txt --
+coverage:
+  ./a: 10 of 10 statements, 100.0% (threshold 97%)
+  ./a/...: matched no code (threshold 98%)
+  ./a/b/...: 1100 of 1100 statements, 100.0% (threshold 99%)
+  default: 10001 of 10001 statements, 100.0% (threshold 95%)
+-- want_top.txt --
+coverage:
+  .: 1 of 1 statements, 100.0% (threshold 97%)
+  ./...: 11010 of 11010 statements, 100.0% (threshold 98%)
+  ./a/b: 100 of 100 statements, 100.0% (threshold 99%)
+  default: matched no code (threshold 95%)
+-- want_looser.txt --
+coverage:
+  ./a/...: 10 of 10 statements, 100.0% (threshold 100%)
+  ./a/b/...: 0 of 2 statements, 0.0% (threshold 0%)
+  default: matched no code (threshold 95%)
+-- want_stricter.txt --
+coverage too low:
+  ./a/...: 10 of 11 statements, 90.9% (threshold 0%)
+  ./a/b: 0 of 1 statements, 0.0% (threshold 100%), too low
+  default: matched no code (threshold 0%)
+not covered in ./a/b:
+  a/b/b.go:1.2,3.4
+-- want_excluded.txt --
+coverage:
+  ./a/...: 10 of 10 statements, 100.0% (threshold 100%)
+  ./a/b/c: matched no code (threshold 100%)
+  default: matched no code (threshold 95%)
+-- want_excluded_alone.txt --
+coverage too low:
+  ./a/...: 10 of 11 statements, 90.9% (threshold 100%), too low
+  default: matched no code (threshold 95%)
+not covered in ./a/...:
+  a/b/c/c.go:5.6,7.8
+-- want_twice.txt --
+zk: .zhongkui/config.toml on twice:
+2| threshold = 95
+3| [coverage.overrides]
+4| "./a" = 100
+5| "./a" = 0
+ | ~~~~~ key ./a is already defined

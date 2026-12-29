@@ -106,7 +106,8 @@ func TestVerifyOnlyFlagListsParts(t *testing.T) {
 		t.Fatalf("verify --help = %q, %q, %v", stdout, stderr, err)
 	}
 	for _, want := range []string{
-		"build, lint, test, security, pull-request-lines or folder-files",
+		"build, lint, test, security, pull-request-lines, folder-files or " +
+			"coverage",
 		"pull request line check",
 	} {
 		if !strings.Contains(stdout, want) {
@@ -116,7 +117,7 @@ func TestVerifyOnlyFlagListsParts(t *testing.T) {
 
 	_, _, err = run(t, "verify", "--only", "unknown")
 	wantErr := "must be build, lint, test, security, " +
-		"pull-request-lines or folder-files"
+		"pull-request-lines, folder-files or coverage"
 	if err == nil || !strings.Contains(err.Error(), wantErr) {
 		t.Errorf("verify --only unknown = %v, want %q", err, wantErr)
 	}
@@ -126,7 +127,7 @@ func TestVerifyOnlyFlagListsParts(t *testing.T) {
 func TestOnlyTakesExactlyThePartNames(t *testing.T) {
 	for _, name := range []string{
 		"build", "lint", "test", "security",
-		"pull-request-lines", "folder-files",
+		"pull-request-lines", "folder-files", "coverage",
 	} {
 		var p part
 		if err := p.Set(name); err != nil || p.String() != name {
@@ -151,7 +152,8 @@ func TestVerifyNames(t *testing.T) {
 	const (
 		tooLarge = "product code too large: 3 added lines (limit 1)\n"
 		noPart   = `invalid argument "size" for "--only" flag: must be ` +
-			"build, lint, test, security, pull-request-lines or folder-files"
+			"build, lint, test, security, pull-request-lines, folder-files " +
+			"or coverage"
 		noFlag = "unknown flag: --size-base"
 	)
 	for _, tt := range []struct {
@@ -231,6 +233,42 @@ func TestVerifyHelpSaysTheNames(t *testing.T) {
 	for _, gone := range []string{"--size-base", "[size]"} {
 		if strings.Contains(stdout, gone) {
 			t.Errorf("verify --help still says %q:\n%s", gone, stdout)
+		}
+	}
+}
+
+// --coverage-data takes each value whole, and it and --only coverage are
+// refused without each other, before zk reads anything.
+func TestVerifyCoverageFlags(t *testing.T) {
+	const (
+		together = "--only coverage and --coverage-data go together: " +
+			"give both or neither"
+		// The base branch of the stack has no go.mod, so this run got past the
+		// flags.
+		ran = "no go.mod on main"
+	)
+	flow := verify.New(git.Repo{Dir: stack(t)}, nix.Shell{})
+	for _, tt := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--only", "coverage"}, together},
+		{[]string{"--coverage-data", "a.out"}, together},
+		{[]string{"--coverage-data", ""}, together},
+		{[]string{"--only", "build", "--coverage-data", "a.out"}, together},
+		{[]string{"--only", "coverage", "--coverage-data", "a.out"}, ran},
+		{[]string{"--only", "coverage", "--coverage-data", ""}, ran},
+	} {
+		var out bytes.Buffer
+		err := Execute(t.Context(), Options{
+			Args:   append([]string{"verify", "--base", "main"}, tt.args...),
+			Stdout: &out,
+			Stderr: &out,
+			Verify: flow,
+		})
+		if err == nil || err.Error() != tt.want || out.Len() > 0 {
+			t.Errorf("verify %q = %q, %v; want %q",
+				tt.args, out.String(), err, tt.want)
 		}
 	}
 }
