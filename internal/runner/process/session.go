@@ -3,7 +3,7 @@
 // service restarts leave it alive. Closing the release pipe without sending go
 // exits the wrapper cleanly without launching the reviewer.
 
-package ai
+package process
 
 import (
 	"cmp"
@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 	"sync"
 	"syscall"
 )
@@ -41,7 +42,7 @@ printf '{"run_id":"%s","exit_code":%d,"ended_at":"%s"}\n' \
 
 // PendingSession is a started wrapper; persist Identity before Release.
 type PendingSession struct {
-	Identity ProcessIdentity
+	Identity Identity
 	mu       sync.Mutex
 	releaseW *os.File
 	done     chan struct{}
@@ -124,11 +125,11 @@ func (p *PendingSession) settle(goSignal bool) error {
 	return err
 }
 
-func verifiedSession(p processInfo, ok bool, pid int) (ProcessIdentity, error) {
+func verifiedSession(p processInfo, ok bool, pid int) (Identity, error) {
 	if !ok || p.PID != pid || p.SID != pid || p.StartTime == "" {
-		return ProcessIdentity{}, errors.New("unverified session identity")
+		return Identity{}, errors.New("unverified session identity")
 	}
-	return ProcessIdentity{p.PID, p.SID, p.StartTime}, nil
+	return Identity{p.PID, p.SID, p.StartTime}, nil
 }
 
 func validateSessionSpec(spec SessionSpec) error {
@@ -136,7 +137,7 @@ func validateSessionSpec(spec SessionSpec) error {
 		return fmt.Errorf("invalid run ID %q", spec.RunID)
 	}
 	for _, p := range [3]string{spec.Program, spec.Dir, spec.OutputDir} {
-		if !ValidAbsPath(p) {
+		if !validAbsPath(p) {
 			return fmt.Errorf("session path %q must be an absolute path", p)
 		}
 	}
@@ -144,6 +145,12 @@ func validateSessionSpec(spec SessionSpec) error {
 		return errors.New("session environment must be explicitly set")
 	}
 	return nil
+}
+
+// validAbsPath reports whether path is a non-root absolute path without
+// control characters that could split shell lines or arguments.
+func validAbsPath(path string) bool {
+	return len(path) >= 2 && path[0] == '/' && !strings.ContainsAny(path, "\x00\r\n")
 }
 
 func openRunFiles(outputDir string) (outF, errF, partF *os.File, err error) {

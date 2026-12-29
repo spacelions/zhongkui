@@ -6,12 +6,14 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/spacelions/zhongkui/internal/ai"
 	"github.com/spacelions/zhongkui/internal/check/form"
+	"github.com/spacelions/zhongkui/internal/runner/process"
 )
 
 func TestLaunchObserveSettleAndStopRun(t *testing.T) {
@@ -121,6 +123,177 @@ func TestLaunchObserveSettleAndStopRun(t *testing.T) {
 	}
 }
 
+// commandVendor returns a fixed command or error, so that a test decides what
+// Launch gets to start.
+type commandVendor struct {
+	fakeVendor
+	cmd ai.Command
+	err error
+}
+
+func (v commandVendor) Command(ai.Invocation) (ai.Command, error) {
+	return v.cmd, v.err
+}
+
+// TestLaunchIsolatesEnvAndCapturesStreams checks that Launch starts exactly
+// the vendor's command: nothing runs before Release, the program gets the
+// vendor's arguments, working directory and environment and ZERO host secrets,
+// stdout and stderr are captured separately in private files, the ended record
+// is written, and a vendor that gives no command launches nothing.
+func TestLaunchIsolatesEnvAndCapturesStreams(t *testing.T) {
+	t.Setenv("GITHUB_TOKEN", "ghp_super_secret_token")
+	t.Setenv("GH_TOKEN", "gho_super_secret_token")
+	t.Setenv("LINEAR_API_KEY", "lin_api_super_secret_key")
+	t.Setenv("GIT_DIR", "/must/not/leak/git")
+	t.Setenv("GIT_WORK_TREE", "/must/not/leak/tree")
+	t.Setenv("UNRELATED_HOST_VAR", "must_not_leak")
+
+	captureDir, workDir, home := t.TempDir(), t.TempDir(), t.TempDir()
+	prog := filepath.Join(t.TempDir(), "fake-ai")
+	script := `#!/bin/sh
+pwd > "` + captureDir + `/pwd.txt"
+env > "` + captureDir + `/env.txt"
+: > "` + captureDir + `/args.txt"
+for a in "$@"; do printf '%s\n' "$a" >> "` + captureDir + `/args.txt"; done
+printf 'diagnostic on stderr\n' >&2
+printf '{"conversation_id":"conv-123","status":"SUCCESS",'
+printf '"response":"ok","structured_output":{"form":"zk review","version":1}}\n'
+`
+	if err := os.WriteFile(prog, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	vendor := commandVendor{
+		name: "alpha",
+		cmd: ai.Command{
+			Program: prog,
+			Args:    []string{"--model", "model-1", "--print", "it's $HOME; *", ""},
+			Dir:     workDir,
+			Env: []string{
+				"HOME=" + home, "PATH=/opt/extra/bin:/usr/bin:/bin",
+				"TMPDIR=" + captureDir,
+			},
+		},
+	}
+	outputDir := filepath.Join(t.TempDir(), "logs", "run-42")
+	pending, err := Launch(
+		t.Context(), PreparedStep{vendor: vendor}, "run-42", outputDir,
+	)
+	if err != nil {
+		t.Fatalf("Launch: %v", err)
+	}
+	if pending.Identity.PID <= 1 ||
+		pending.Identity.SessionID != pending.Identity.PID ||
+		pending.Identity.StartTime == "" {
+		t.Fatalf("unexpected identity: %+v", pending.Identity)
+	}
+
+	// Before Release: the wrapper is alive, there is no ended record, and the
+	// program did not run yet.
+	if alive, err := IsAlive(pending.Identity); err != nil || !alive {
+		t.Fatalf("before release IsAlive: alive=%v err=%v", alive, err)
+	}
+	if _, ok, err := process.ReadEnded(outputDir, "run-42"); err != nil || ok {
+		t.Fatalf("ended before release: ok=%v err=%v", ok, err)
+	}
+	if _, err := os.Stat(filepath.Join(captureDir, "env.txt")); !os.IsNotExist(
+		err,
+	) {
+		t.Fatalf("program ran before Release: %v", err)
+	}
+
+	beforeRelease := time.Now().UTC().Add(-2 * time.Second)
+	if err := pending.Release(); err != nil {
+		t.Fatalf("Release: %v", err)
+	}
+	select {
+	case <-pending.Done():
+	case <-time.After(10 * time.Second):
+		t.Fatal("wrapper did not finish after Release")
+	}
+	if err := pending.Wait(); err != nil {
+		t.Fatalf("Wait: %v", err)
+	}
+
+	ended, ok, err := process.ReadEnded(outputDir, "run-42")
+	if err != nil || !ok {
+		t.Fatalf("ReadEnded: ok=%v err=%v", ok, err)
+	}
+	if ended.RunID != "run-42" || ended.ExitCode != 0 ||
+		ended.EndedAt.Before(beforeRelease) {
+		t.Errorf("unexpected ended record: %+v", ended)
+	}
+
+	// The vendor finds its output where the session wrote it, and stderr is in
+	// a file of its own.
+	out, err := vendor.ReadOutput(outputDir)
+	if err != nil {
+		t.Fatalf("ReadOutput: %v", err)
+	}
+	if !out.Succeeded() || out.ConversationID != "conv-123" ||
+		string(out.StructuredOutput) != `{"form":"zk review","version":1}` {
+		t.Errorf("unexpected output: %+v", out)
+	}
+	stderrData, err := os.ReadFile(filepath.Join(outputDir, process.ErrFile))
+	if err != nil ||
+		strings.TrimSpace(string(stderrData)) != "diagnostic on stderr" {
+		t.Errorf("stderr file: %q err=%v", stderrData, err)
+	}
+	for _, name := range []string{
+		process.OutFile, process.ErrFile, process.EndedFile,
+	} {
+		info, err := os.Stat(filepath.Join(outputDir, name))
+		if err != nil || info.Mode().Perm() != 0o600 {
+			t.Errorf("%s mode: %v err=%v", name, info, err)
+		}
+	}
+
+	// Working directory, exact arguments, and isolated environment.
+	captured := map[string]string{}
+	for _, name := range []string{"pwd.txt", "args.txt", "env.txt"} {
+		data, err := os.ReadFile(filepath.Join(captureDir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		captured[name] = strings.TrimSuffix(string(data), "\n")
+	}
+	wantDir, _ := filepath.EvalSymlinks(workDir)
+	if gotDir, _ := filepath.EvalSymlinks(captured["pwd.txt"]); gotDir != wantDir {
+		t.Errorf("pwd = %q, want %q", gotDir, wantDir)
+	}
+	gotArgs := strings.Split(captured["args.txt"], "\n")
+	if !slices.Equal(gotArgs, vendor.cmd.Args) {
+		t.Errorf("args:\ngot  %q\nwant %q", gotArgs, vendor.cmd.Args)
+	}
+	envText := captured["env.txt"]
+	for _, forbidden := range []string{
+		"GITHUB_TOKEN", "GH_TOKEN", "LINEAR_API_KEY", "UNRELATED_HOST_VAR",
+		"GIT_DIR", "GIT_WORK_TREE", "ghp_super_secret_token",
+		"gho_super_secret_token", "lin_api_super_secret_key", "must_not_leak",
+	} {
+		if strings.Contains(envText, forbidden) {
+			t.Errorf("secret/host var %q leaked into child env:\n%s",
+				forbidden, envText)
+		}
+	}
+	for _, required := range vendor.cmd.Env {
+		if !slices.Contains(strings.Split(envText, "\n"), required) {
+			t.Errorf("missing %q in child env:\n%s", required, envText)
+		}
+	}
+
+	// A vendor that gives no command launches nothing and leaves no files.
+	vendor.err = errors.New("no command")
+	badDir := filepath.Join(t.TempDir(), "run-bad")
+	if _, err := Launch(
+		t.Context(), PreparedStep{vendor: vendor}, "run-bad", badDir,
+	); !errors.Is(err, vendor.err) {
+		t.Errorf("Launch with failing Command = %v, want %v", err, vendor.err)
+	}
+	if _, err := os.Stat(badDir); !os.IsNotExist(err) {
+		t.Errorf("failed Command still started a session: %v", err)
+	}
+}
+
 func TestReadObservationEdgeCasesAndMissingGatePolicy(t *testing.T) {
 	fv := fakeVendor{name: "alpha"}
 	vendors := NewVendors(fv)
@@ -145,14 +318,14 @@ func TestReadObservationEdgeCasesAndMissingGatePolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 	endedAt := time.Now().UTC().Round(0)
-	rawEnd, err := json.Marshal(ai.EndedRecord{
+	rawEnd, err := json.Marshal(process.EndedRecord{
 		RunID: "run-nogate", ExitCode: 0, EndedAt: endedAt,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(
-		filepath.Join(outDir, ai.EndedFile), rawEnd, 0o600,
+		filepath.Join(outDir, process.EndedFile), rawEnd, 0o600,
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -247,7 +420,7 @@ func TestReadObservationEdgeCasesAndMissingGatePolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(
-		filepath.Join(noStructOut, ai.EndedFile), rawEnd, 0o600,
+		filepath.Join(noStructOut, process.EndedFile), rawEnd, 0o600,
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -325,7 +498,7 @@ func TestReadObservationEdgeCasesAndMissingGatePolicy(t *testing.T) {
 
 	// Empty runDir sets FormError; corrupt ended file sets EndedError.
 	if err := os.WriteFile(
-		filepath.Join(outDir, ai.EndedFile), []byte("{bad"), 0o600,
+		filepath.Join(outDir, process.EndedFile), []byte("{bad"), 0o600,
 	); err != nil {
 		t.Fatal(err)
 	}

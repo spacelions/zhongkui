@@ -1,7 +1,8 @@
-// vendors.go holds the registry of AI review tools available to runner and
-// dispatches executable lookup, control-file preparation, session launch,
-// liveness checks, and process stopping through the unified internal/ai root
-// without importing or naming any concrete AI vendor.
+// vendors.go holds the registry of AI review tools available to runner. It
+// dispatches executable lookup, control-file preparation, and the command to
+// launch through the unified internal/ai root without importing or naming any
+// concrete AI vendor, and hands session launch, liveness checks, and process
+// stopping to internal/runner/process.
 
 package runner
 
@@ -13,19 +14,20 @@ import (
 
 	"github.com/spacelions/zhongkui/internal/ai"
 	"github.com/spacelions/zhongkui/internal/check/form"
+	"github.com/spacelions/zhongkui/internal/runner/process"
 	"github.com/spacelions/zhongkui/internal/sandbox"
 )
 
 // ProcessIdentity identifies one live OS process uniquely across PID reuse.
-type ProcessIdentity = ai.ProcessIdentity
+type ProcessIdentity = process.Identity
 
 // StopResult reports what StopRun observed and whether every owned process
 // exited.
-type StopResult = ai.StopResult
+type StopResult = process.StopResult
 
 // PendingSession is a started waiting wrapper whose Identity must be saved
 // before Release lets the AI program run.
-type PendingSession = ai.PendingSession
+type PendingSession = process.PendingSession
 
 // PreparedStep is a validated, vendor-opaque AI step ready for Launch.
 type PreparedStep struct {
@@ -156,14 +158,21 @@ func Launch(
 	if step.vendor == nil {
 		return nil, errors.New("prepared step has no ai vendor")
 	}
-	return step.vendor.Start(ctx, step.inv, runID, outputDir)
+	cmd, err := step.vendor.Command(step.inv)
+	if err != nil {
+		return nil, err
+	}
+	return process.StartSession(ctx, process.SessionSpec{
+		RunID: runID, Program: cmd.Program, Args: cmd.Args,
+		Dir: cmd.Dir, OutputDir: outputDir, Env: cmd.Env,
+	})
 }
 
 // IsAlive reports whether id matches a live OS process.
-func IsAlive(id ProcessIdentity) (bool, error) { return ai.IsAlive(id) }
+func IsAlive(id ProcessIdentity) (bool, error) { return process.IsAlive(id) }
 
 // StopRun terminates any remaining verified processes of id before settling a
 // run.
 func StopRun(ctx context.Context, id ProcessIdentity) (StopResult, error) {
-	return ai.Stop(ctx, id)
+	return process.Stop(ctx, id)
 }

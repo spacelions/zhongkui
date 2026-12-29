@@ -80,17 +80,14 @@ func (f fakeVendor) ValidateInvocation(inv ai.Invocation) error {
 	return nil
 }
 
-func (f fakeVendor) Start(
-	ctx context.Context, inv ai.Invocation, runID, outputDir string,
-) (*ai.PendingSession, error) {
+func (f fakeVendor) Command(inv ai.Invocation) (ai.Command, error) {
 	if err := f.ValidateInvocation(inv); err != nil {
-		return nil, err
+		return ai.Command{}, err
 	}
-	return ai.StartSession(ctx, ai.SessionSpec{
-		RunID: runID, Program: inv.Program, Dir: inv.Workspace,
-		OutputDir: outputDir,
-		Env:       []string{"HOME=" + inv.Home, "PATH=/usr/bin:/bin"},
-	})
+	return ai.Command{
+		Program: inv.Program, Dir: inv.Workspace,
+		Env: []string{"HOME=" + inv.Home, "PATH=/usr/bin:/bin"},
+	}, nil
 }
 
 func (f fakeVendor) ReadOutput(outputDir string) (ai.Output, error) {

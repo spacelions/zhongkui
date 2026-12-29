@@ -1,8 +1,9 @@
 // Run observation and settlement orchestration: inspects a running AI step's
-// process liveness, exit record, vendor output envelope, gate policy and
-// handed-in result file through internal/ai and the registered Vendors,
-// settles outcomes through ClassifyEnd, and stops verified sessions before
-// settling a run while preserving late outputs.
+// process liveness and exit record through internal/runner/process, and its
+// vendor output envelope, gate policy and handed-in result file through
+// internal/ai and the registered Vendors, settles outcomes through
+// ClassifyEnd, and stops verified sessions before settling a run while
+// preserving late outputs.
 
 package runner
 
@@ -17,6 +18,7 @@ import (
 
 	"github.com/spacelions/zhongkui/internal/ai"
 	"github.com/spacelions/zhongkui/internal/check/form"
+	"github.com/spacelions/zhongkui/internal/runner/process"
 )
 
 const maxRunResultBytes = form.MaxBytes + 1
@@ -52,7 +54,7 @@ func readObservationWith(
 		return Observation{}, err
 	}
 	obs := Observation{Alive: alive}
-	ended, ok, eErr := ai.ReadEnded(in.OutputDir, in.RunID)
+	ended, ok, eErr := process.ReadEnded(in.OutputDir, in.RunID)
 	obs.ExitCode, obs.EndedAt, obs.EndedPresent = ended.ExitCode, ended.EndedAt, ok
 	if ok && eErr == nil {
 		obs.EndedValid = true

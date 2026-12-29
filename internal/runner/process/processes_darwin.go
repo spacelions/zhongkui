@@ -5,7 +5,7 @@
 // It skips finished zombie entries and returns each live process's parent,
 // group, session, and microsecond start time.
 
-package ai
+package process
 
 import (
 	"errors"

@@ -1,6 +1,6 @@
 //go:build linux
 
-package ai
+package process
 
 import (
 	"io/fs"

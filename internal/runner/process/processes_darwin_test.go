@@ -1,6 +1,6 @@
 //go:build darwin
 
-package ai
+package process
 
 import (
 	"os"

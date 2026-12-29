@@ -1,35 +1,26 @@
 // Package ai defines the shared interface and types for outside AI review
-// tools, runs each review in an isolated waiting session, tracks and stops
-// verified process trees, and provides shared path, file, and JSON helpers for
-// vendor subpackages. The root package never imports concrete vendor
-// subpackages.
+// tools, and provides shared path, file, and JSON helpers for vendor
+// subpackages. A vendor describes the command to run and never starts it. The
+// root package never imports concrete vendor subpackages.
 package ai
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"slices"
 	"strings"
-	"time"
 )
 
-// Shared run file names and size limits for AI review sessions and hooks.
+// Shared output file name and size limits for AI reviews and hooks.
 const (
 	OutFile        = "out.json"
-	ErrFile        = "err.txt"
-	EndedFile      = "ended"
 	MaxHookBytes   = 1 << 20
 	MaxOutputBytes = 2 << 20
 
-	endedPartFile = "ended.part"
-	systemPath    = "/usr/bin:/bin:/usr/sbin:/sbin"
-	maxEndedBytes = 4096
+	systemPath = "/usr/bin:/bin:/usr/sbin:/sbin"
 )
 
 // Vendor talks to one outside AI review tool, handling its CLI flags, hook
@@ -43,9 +34,7 @@ type Vendor interface {
 	DecodeHookRequest(raw []byte) (HookRequest, error)
 	BuildHookResponse(req HookRequest, spec ResponseSpec) ([]byte, error)
 	ValidateInvocation(inv Invocation) error
-	Start(
-		ctx context.Context, inv Invocation, runID, outputDir string,
-	) (*PendingSession, error)
+	Command(inv Invocation) (Command, error)
 	ReadOutput(outputDir string) (Output, error)
 }
 
@@ -54,6 +43,15 @@ type Invocation struct {
 	Program, Model, Workspace, SettingsFile, SchemaFile string
 	Prompt, Home, TmpDir                                string
 	ExtraPathDirs                                       []string
+}
+
+// Command describes the executable, arguments, working directory, and
+// explicit environment to launch for one AI invocation.
+type Command struct {
+	Program string
+	Args    []string
+	Dir     string
+	Env     []string
 }
 
 // Output is the final JSON envelope emitted by a non-interactive AI review.
@@ -68,13 +66,6 @@ type Output struct {
 // Succeeded reports whether the AI output envelope reported a clean success.
 func (o Output) Succeeded() bool {
 	return o.Status == "SUCCESS" && o.Error == ""
-}
-
-// EndedRecord is the exit metadata atomically recorded by the session wrapper.
-type EndedRecord struct {
-	RunID    string    `json:"run_id"`
-	ExitCode int       `json:"exit_code"`
-	EndedAt  time.Time `json:"ended_at"`
 }
 
 // HookTool classifies a decoded PreToolUse tool request across AI vendors.
@@ -186,25 +177,4 @@ func DecodeOneObject[T any](
 		return zero, errors.New("trailing data")
 	}
 	return value, nil
-}
-
-// ReadEnded reads and validates the wrapper's atomic ended record for
-// expectedRunID inside outputDir. When no ended file exists yet, ok is false.
-func ReadEnded(outputDir, expectedRunID string) (EndedRecord, bool, error) {
-	data, err := ReadPrivateFile(outputDir, EndedFile, maxEndedBytes+1)
-	if errors.Is(err, fs.ErrNotExist) {
-		return EndedRecord{}, false, nil
-	}
-	if err != nil {
-		return EndedRecord{}, false, err
-	}
-	rec, err := DecodeOneObject[EndedRecord](data, maxEndedBytes, true)
-	if err != nil {
-		return EndedRecord{}, true, fmt.Errorf("ended record: %w", err)
-	}
-	if rec.RunID == "" || rec.RunID != expectedRunID || rec.EndedAt.IsZero() {
-		return EndedRecord{}, true,
-			errors.New("ended record run ID or timestamp is invalid")
-	}
-	return rec, true, nil
 }
