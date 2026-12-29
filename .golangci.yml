@@ -84,7 +84,7 @@ linters:
       ignore-comments: false
     lll:
       # A tab counts as one character.
-      line-length: 80
+      line-length: 120
     gocyclo:
       min-complexity: 13
     dupl:
