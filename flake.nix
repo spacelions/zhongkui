@@ -32,6 +32,8 @@
             gitleaks
             govulncheck
             hk
+            # The size hook in hk.pkl reads gh stack's JSON with it.
+            jq
           ];
           shellHook = ''
             # Use this shell's Go toolchain and build settings, not the host's.

@@ -276,10 +276,36 @@ jobs:
       # steps below still run when this step fails (guarded on
       # steps.fetch.outcome == 'success') so lint and title findings appear
       # in the same run.
+      #
+      # A pull request in a stack targets the branch below it, its parent, and
+      # only its own lines count: those since it forked from the parent. zk
+      # still takes the limit, the excluded paths and the git attributes from
+      # main. The parent is looked up now, not taken from the event, which
+      # goes stale, such as after a lower pull request merges. It is fetched
+      # into a fixed name, so it cannot replace origin/main. The count is on
+      # the pull request's own last commit, in a worktree that gets no files,
+      # because the commit checked out here may be a merge into main, which
+      # would add main's newer lines.
       - name: zk verify --only size
         if: github.event_name == 'pull_request'
         shell: bash
-        run: '"$RUNNER_TEMP/zk-bin/zk" verify --only size'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          zk="$RUNNER_TEMP/zk-bin/zk"
+          base=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$NUMBER" --jq .base.ref)
+          if [ "$base" = main ]; then
+            "$zk" verify --only size
+            exit
+          fi
+          git fetch --quiet --no-tags --no-recurse-submodules origin \
+            "+refs/heads/$base:refs/remotes/stack/parent"
+          git worktree add --quiet --no-checkout --detach \
+            "$RUNNER_TEMP/layer" "$HEAD_SHA"
+          cd "$RUNNER_TEMP/layer"
+          "$zk" verify --only size --size-base stack/parent
       # Go's build cache, its module cache and golangci-lint's own cache.
       # The action restores here and saves when the job succeeds.
       #

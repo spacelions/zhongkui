@@ -42,14 +42,22 @@ A client that calls an outside service's API follows the GitHub client, `interna
 
 Keep added product code at or below the `[size]` limit in `.zhongkui/config.toml` (1,000 added lines here, excluding tests, `e2e/`, `internal/testutil/`, `testdata`, `docs/`, top-level Markdown files, `go.sum` and `flake.lock`). `zk verify --only size` enforces this limit in CI and in the `size` pre-push hook in `hk.pkl`.
 
-When a change exceeds the limit, split it into smaller pull requests and push each follow-up split after the previous one merges into `main`, so each pull request stays under the limit against `main`.
+When a change exceeds the limit, split it into smaller pull requests and stack them, as below: the limit then counts each pull request's own lines.
 
 When a single change genuinely cannot be split, stop and ask the maintainer; never skip the pre-push hook or work around the check. The maintainer temporarily raises `max_added_lines` on `main` for that pull request and lowers it back afterwards.
+
+## Stacked pull requests
+
+- Follow-up splits may be stacked with `gh stack` (`gh extension install github/gh-stack --pin v0.3.0`) without waiting for the lower one to merge.
+- Push each newly committed or locally rebased branch by itself, from its own checkout, from the bottom up, and only then run `gh stack submit`. `gh stack push`, `submit` and `sync` push all changed branches at once, which the hook refuses.
+- When `main` moves ahead or conflicts, rebase every branch of the stack, the bottom one included, with `gh stack rebase`, and push each with `--force-with-lease`.
+- After a lower pull request merges, GitHub rebases the rest. Fetch, and reset each remaining branch to its copy on `origin`; do not push a rebase of your own.
+- A pull request that changes settings or lint rules merges to `main` first. A code pull request that fixes a line of `AGENTS.md` may be the bottom of the stack; `Protected files` stays red on the layers above until the maintainer admin-merges it.
 
 ## Commits and pushes
 
 - Never skip a git hook: no `--no-verify`, and no variable that turns hooks off. The secrets scan before a push is the only one before the code is public. When a git hook fails, fix what it found; when the hook itself is broken, stop and ask.
-- Do not rewrite pushed history: no force-push, and no rebase of commits you have pushed. When the branch conflicts with `main`, merge `main` into it.
+- Outside a stack, do not rewrite pushed history: no force-push, and no rebase of commits you have pushed. When the branch conflicts with `main`, merge `main` into it.
 - Do not wrap Markdown or pull request text: write each paragraph or list item on one line.
 
 ## Review comments

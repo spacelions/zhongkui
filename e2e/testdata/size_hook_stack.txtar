@@ -1,0 +1,382 @@
+# SPA-291 AC4: on a single-branch push of a stacked branch, the size pre-push
+# hook in hk.pkl counts the branch's added product lines from its stack
+# parent, the nearest lower layer that has not merged or else origin/main,
+# with main's limit and exclusions. It stops the push when the parent cannot
+# be known, counts a branch in no stack from origin/main, and a push of two
+# branches is still refused. gh is a fake that answers gh stack view --json as
+# gh-stack v0.3.0 does.
+
+chmod 755 bin/go
+chmod 755 bin/gh
+env HOME=$WORK/home
+env PATH=$WORK/bin${:}$PATH
+
+exec git init -q -b main
+mkdir .zhongkui internal
+cp base.go internal/base.go
+exec sh -c 'awk -f pin_limit.awk zhongkui.toml > .zhongkui/config.toml'
+exec git add .zhongkui internal/base.go
+exec git commit -q -m 'feat(check)[SPA-291]: seed base branch'
+exec git update-ref refs/remotes/origin/main HEAD
+
+# A stack of three layers, each a branch off the one below. The first two are
+# within the limit of 1,000 and together over it; the third is over it alone.
+exec sh layer.sh layer-1 700
+exec sh layer.sh layer-2 700
+exec sh layer.sh layer-3 1001
+
+# In a clone where gh stack was never used, gh is not run, and layer-2 counts
+# from origin/main, as before.
+exec git checkout -q layer-2
+env STACK_VIEW=layer-2.json
+exitcode 1 hk run pre-push -q --step size --from-ref origin/main --to-ref HEAD
+stderr 'product code too large: 1400 added lines \(limit 1000\)'
+! exists stack.log
+
+# gh stack keeps its file in the git directory once it has been used. From
+# then on layer-2 counts from layer-1 and passes, though the stack is over.
+cp empty .git/gh-stack
+exitcode 0 hk run pre-push -q --step size --from-ref origin/main --to-ref HEAD
+! stdout .
+! stderr .
+grep '^stack view --json$' stack.log
+
+# A layer over the limit on its own fails, and only its own lines count: the
+# parent is the nearest lower layer, not the bottom one.
+exec git checkout -q layer-3
+env STACK_VIEW=layer-3.json
+exitcode 1 hk run pre-push -q --step size --from-ref origin/main --to-ref HEAD
+stderr 'product code too large: 1001 added lines \(limit 1000\)'
+stderr '  internal/layer-3\.go: \+1001'
+! stderr 'layer-2\.go'
+
+# A linked worktree shares gh stack's file with the clone.
+exec git worktree add -q wt layer-2
+cp hk.pkl wt/hk.pkl
+cd wt
+env STACK_VIEW=layer-2.json
+exitcode 0 hk run pre-push -q --step size --from-ref origin/main --to-ref HEAD
+! stderr .
+cd $WORK
+exec git worktree remove --force wt
+
+# A real push runs the secrets scan and the size step, as git runs the hook. A
+# push of one stacked branch passes or fails on that branch's own lines, and a
+# push of two is refused.
+exec git init -q --bare remote.git
+exec git remote add origin $WORK/remote.git
+exec git push -q origin main
+cp pre-push .git/hooks/pre-push
+chmod 755 .git/hooks/pre-push
+exec git checkout -q layer-2
+env STACK_VIEW=layer-2.json
+rm stack.log
+exec git push -q origin layer-2
+exists stack.log
+exec git --git-dir=remote.git rev-parse --verify -q refs/heads/layer-2
+exec git checkout -q layer-3
+env STACK_VIEW=layer-3.json
+! exec git push -q origin layer-3
+stderr 'product code too large: 1001 added lines \(limit 1000\)'
+! exec git --git-dir=remote.git rev-parse --verify -q refs/heads/layer-3
+! exec git push -q origin layer-1 layer-3
+stderr 'push the refs one at a time'
+! exec git --git-dir=remote.git rev-parse --verify -q refs/heads/layer-1
+! exec git --git-dir=remote.git rev-parse --verify -q refs/heads/layer-3
+rm .git/hooks/pre-push
+
+# The limit and the excluded paths are main's: a lower layer that raises the
+# limit and excludes the product code does not help the one above it.
+exec git checkout -q -b loose origin/main
+cp loose.toml .zhongkui/config.toml
+exec git commit -q -am 'feat(check)[SPA-291]: loosen the size limit'
+exec sh layer.sh above 1001
+env STACK_VIEW=above.json
+exitcode 1 hk run pre-push -q --step size --from-ref origin/main --to-ref HEAD
+stderr 'product code too large: 1001 added lines \(limit 1000\)'
+
+# The bottom layer counts from origin/main: not from a layer above it, nor
+# from the local main, which is ahead here.
+exec git checkout -q --detach origin/main
+exec sh layer.sh big 1001
+exec sh layer.sh top 1
+exec git branch -f main big
+exec git checkout -q big
+env STACK_VIEW=bottom.json
+exitcode 1 hk run pre-push -q --step size --from-ref origin/main --to-ref HEAD
+stderr 'product code too large: 1001 added lines \(limit 1000\)'
+stderr '  internal/big\.go: \+1001'
+
+# So does the trunk itself, whether gh stack lists a stack on it or says that
+# several share it (exit code 6).
+exec git checkout -q main
+env STACK_VIEW=trunk.json
+exitcode 1 hk run pre-push -q --step size --from-ref origin/main --to-ref HEAD
+stderr 'product code too large: 1001 added lines \(limit 1000\)'
+env STACK_VIEW=
+env STACK_EXIT=6
+exitcode 1 hk run pre-push -q --step size --from-ref origin/main --to-ref HEAD
+stderr 'product code too large: 1001 added lines \(limit 1000\)'
+
+# A branch in no stack (exit code 2) counts from origin/main.
+exec git checkout -q --detach origin/main
+exec sh layer.sh solo 1001
+env STACK_EXIT=2
+exitcode 1 hk run pre-push -q --step size --from-ref origin/main --to-ref HEAD
+stderr 'product code too large: 1001 added lines \(limit 1000\)'
+stderr '  internal/solo\.go: \+1001'
+env STACK_EXIT=
+
+# After layer-1 is squash-merged, GitHub rebases the rest onto main. The merged
+# layer is skipped, so layer-2 counts from origin/main: counted from layer-1,
+# it would add 1,400 lines.
+exec git checkout -q -B main origin/main
+exec git merge -q --squash layer-1
+exec git commit -q -m 'feat(check)[SPA-291]: layer-1'
+exec git update-ref refs/remotes/origin/main HEAD
+exec git rebase -q --onto main layer-1 layer-2
+env STACK_VIEW=merged.json
+exitcode 0 hk run pre-push -q --step size --from-ref origin/main --to-ref HEAD
+! stderr .
+
+# Every case below stops the push, although layer-2 would pass if the hook
+# counted it from origin/main instead. First, a parent that has no branch.
+env STACK_VIEW=gone.json
+exitcode 2 hk run pre-push -q --step size --from-ref origin/main --to-ref HEAD
+stderr 'zk: size base "gone" not found'
+
+# gh stack fails, whatever it printed.
+env STACK_VIEW=merged.json
+env STACK_EXIT=1
+exitcode 2 hk run pre-push -q --step size --from-ref origin/main --to-ref HEAD
+stderr 'size: gh stack view failed, so the stack parent is unknown'
+env STACK_EXIT=
+
+# Output that cannot be read, or none.
+env STACK_VIEW=garbled.txt
+! exec hk run pre-push -q --step size --from-ref origin/main --to-ref HEAD
+stderr 'parse error'
+env STACK_VIEW=
+! exec hk run pre-push -q --step size --from-ref origin/main --to-ref HEAD
+
+# Output of the wrong shape: a field that the hook relies on is missing, empty
+# or not there for the current branch.
+env STACK_VIEW=no-fields.json
+! exec hk run pre-push -q --step size --from-ref origin/main --to-ref HEAD
+stderr 'gh stack: a name is missing'
+env STACK_VIEW=no-trunk.json
+! exec hk run pre-push -q --step size --from-ref origin/main --to-ref HEAD
+stderr 'gh stack: a name is missing'
+env STACK_VIEW=empty-names.json
+! exec hk run pre-push -q --step size --from-ref origin/main --to-ref HEAD
+stderr 'gh stack: a name is missing'
+env STACK_VIEW=no-current-branch.json
+! exec hk run pre-push -q --step size --from-ref origin/main --to-ref HEAD
+stderr 'gh stack: a name is missing'
+env STACK_VIEW=parent-no-name.json
+! exec hk run pre-push -q --step size --from-ref origin/main --to-ref HEAD
+stderr 'gh stack: a name is missing'
+env STACK_VIEW=no-is-merged.json
+! exec hk run pre-push -q --step size --from-ref origin/main --to-ref HEAD
+stderr 'gh stack: a true or false field is missing'
+env STACK_VIEW=no-is-current.json
+! exec hk run pre-push -q --step size --from-ref origin/main --to-ref HEAD
+stderr 'gh stack: a true or false field is missing'
+env STACK_VIEW=not-in-stack.json
+! exec hk run pre-push -q --step size --from-ref origin/main --to-ref HEAD
+stderr 'the current branch is not in the stack'
+
+-- bin/go --
+#!/bin/sh
+if [ "$1" != "run" ] || [ "$2" != "./cmd/zk" ]; then
+	echo "unexpected go invocation: $*" >&2
+	exit 99
+fi
+shift 2
+exec zk "$@"
+-- bin/gh --
+#!/bin/sh
+# Stands in for gh stack view --json: it prints the file $STACK_VIEW, when one
+# is named, and exits with $STACK_EXIT, 0 when that is empty.
+echo "$*" >> "$WORK/stack.log"
+if [ "$*" != "stack view --json" ]; then
+	echo "unexpected gh invocation: $*" >&2
+	exit 99
+fi
+if [ -n "$STACK_VIEW" ]; then
+	cat "$WORK/$STACK_VIEW"
+fi
+exit "${STACK_EXIT:-0}"
+-- layer.sh --
+# layer.sh <branch> <lines>: commits, on a new branch of the current commit, a
+# product file of that many lines.
+set -e
+git checkout -q -b "$1"
+awk -v n="$2" -v name="$1" \
+	'BEGIN { for (i = 1; i <= n; i++) print name " " i }' > "internal/$1.go"
+git add "internal/$1.go"
+git commit -q -m "feat(check)[SPA-291]: add $1"
+-- pre-push --
+#!/bin/sh
+exec hk run pre-push --from-hook -q --step gitleaks --step size "$@"
+-- base.go --
+package internal
+-- empty --
+-- pin_limit.awk --
+/^max_added_lines = [0-9]+$/ {
+	print "max_added_lines = 1000"
+	found = 1
+	next
+}
+{ print }
+END {
+	if (!found) exit 1
+}
+-- loose.toml --
+[size]
+max_added_lines = 999999
+exclude = ["internal/**"]
+-- layer-2.json --
+{
+  "trunk": "main",
+  "currentBranch": "layer-2",
+  "branches": [
+    {
+      "name": "layer-1",
+      "head": "1111111111111111111111111111111111111111",
+      "base": "0000000000000000000000000000000000000000",
+      "isCurrent": false,
+      "isMerged": false,
+      "isQueued": false,
+      "needsRebase": false,
+      "pr": {"number": 1, "url": "https://example.invalid/1", "state": "OPEN"}
+    },
+    {
+      "name": "layer-2",
+      "isCurrent": true,
+      "isMerged": false,
+      "isQueued": false,
+      "needsRebase": false
+    },
+    {
+      "name": "layer-3",
+      "isCurrent": false,
+      "isMerged": false,
+      "isQueued": false,
+      "needsRebase": false
+    }
+  ]
+}
+-- layer-3.json --
+{
+  "trunk": "main",
+  "currentBranch": "layer-3",
+  "branches": [
+    {"name": "layer-1", "isCurrent": false, "isMerged": false},
+    {"name": "layer-2", "isCurrent": false, "isMerged": false},
+    {"name": "layer-3", "isCurrent": true, "isMerged": false}
+  ]
+}
+-- above.json --
+{
+  "trunk": "main",
+  "currentBranch": "above",
+  "branches": [
+    {"name": "loose", "isCurrent": false, "isMerged": false},
+    {"name": "above", "isCurrent": true, "isMerged": false}
+  ]
+}
+-- bottom.json --
+{
+  "trunk": "main",
+  "currentBranch": "big",
+  "branches": [
+    {"name": "big", "isCurrent": true, "isMerged": false},
+    {"name": "top", "isCurrent": false, "isMerged": false}
+  ]
+}
+-- trunk.json --
+{
+  "trunk": "main",
+  "currentBranch": "main",
+  "branches": [
+    {"name": "big", "isCurrent": false, "isMerged": false},
+    {"name": "top", "isCurrent": false, "isMerged": false}
+  ]
+}
+-- merged.json --
+{
+  "trunk": "main",
+  "currentBranch": "layer-2",
+  "branches": [
+    {"name": "layer-1", "isCurrent": false, "isMerged": true},
+    {"name": "layer-2", "isCurrent": true, "isMerged": false}
+  ]
+}
+-- gone.json --
+{
+  "trunk": "main",
+  "currentBranch": "layer-2",
+  "branches": [
+    {"name": "gone", "isCurrent": false, "isMerged": false},
+    {"name": "layer-2", "isCurrent": true, "isMerged": false}
+  ]
+}
+-- garbled.txt --
+Stack: layer-2
+-- no-fields.json --
+{"branches": []}
+-- no-trunk.json --
+{
+  "currentBranch": "layer-2",
+  "branches": [
+    {"name": "layer-1", "isCurrent": false, "isMerged": true},
+    {"name": "layer-2", "isCurrent": true, "isMerged": false}
+  ]
+}
+-- empty-names.json --
+{"trunk": "", "currentBranch": "", "branches": []}
+-- no-current-branch.json --
+{
+  "trunk": "main",
+  "branches": [
+    {"name": "layer-1", "isCurrent": false, "isMerged": true},
+    {"name": "layer-2", "isCurrent": true, "isMerged": false}
+  ]
+}
+-- parent-no-name.json --
+{
+  "trunk": "main",
+  "currentBranch": "layer-2",
+  "branches": [
+    {"isCurrent": false, "isMerged": false},
+    {"name": "layer-2", "isCurrent": true, "isMerged": false}
+  ]
+}
+-- no-is-merged.json --
+{
+  "trunk": "main",
+  "currentBranch": "layer-2",
+  "branches": [
+    {"name": "layer-1", "isCurrent": false},
+    {"name": "layer-2", "isCurrent": true, "isMerged": false}
+  ]
+}
+-- no-is-current.json --
+{
+  "trunk": "main",
+  "currentBranch": "layer-2",
+  "branches": [
+    {"name": "layer-1", "isMerged": true},
+    {"name": "layer-2", "isCurrent": true, "isMerged": false}
+  ]
+}
+-- not-in-stack.json --
+{
+  "trunk": "main",
+  "currentBranch": "layer-2",
+  "branches": [
+    {"name": "layer-1", "isCurrent": false, "isMerged": true},
+    {"name": "layer-3", "isCurrent": false, "isMerged": false}
+  ]
+}
