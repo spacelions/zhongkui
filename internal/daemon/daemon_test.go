@@ -151,6 +151,43 @@ func apply(t *testing.T, home string, statements ...string) {
 	}
 }
 
+// kept polls a Linear that answers with list, as the background service
+// polls project p for the first time, through the Linear part's PollCommand,
+// and keeps what it brought in s with poll.
+func kept(t *testing.T, s store.Store, list string, poll store.Poll) {
+	t.Helper()
+	server := httptest.NewServer(testutil.NewFakeAPI(200, list))
+	t.Cleanup(server.Close)
+	writes, failure, err := linear.NewPollCommand(server.URL, unitKey).Run(
+		t.Context(), s, linear.Poll{Projects: []string{"p"}},
+	)
+	if err == nil {
+		err = failure
+	}
+	if err == nil {
+		err = s.KeepPoll(t.Context(), store.Linear, poll, writes...)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// titles returns the title of each issue of the followed projects that s
+// keeps, as the Linear part's IssuesQuery reads them.
+func titles(t *testing.T, s store.Store) []string {
+	t.Helper()
+	snap, err := store.ReadSnapshot(t.Context(), s,
+		linear.NewIssuesQuery().All, github.NewPullRequestsQuery().Open)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var all []string
+	for _, i := range snap.Issues {
+		all = append(all, i.Title)
+	}
+	return all
+}
+
 // unitKey is the Linear key of these tests.
 func unitKey(context.Context) (string, error) {
 	return "lin_api_fake_unit", nil
@@ -585,11 +622,15 @@ func TestStoppedAtHistory(t *testing.T) {
 			`"history":{"nodes":[]}}]}}}`
 	)
 	home := t.TempDir()
-	apply(t, home, following,
-		`insert into issues values ('a', 'SPA-1', 'p', '', `+
-			`'{"id":"a","title":"old","project":{"id":"p"}}')`,
-		`insert into state values ('linear', `+
-			`'{"followedSince":{"p":"2026-01-01T00:00:00Z"}}')`)
+	apply(t, home, following)
+	s := opened(t, home)
+	// Linear has a, titled old, which a first poll kept; the changes of p
+	// count since the start of 2026.
+	kept(t, s, `{"data":{"list":{"pageInfo":{},"nodes":[{"id":"a",`+
+		`"identifier":"SPA-1","title":"old","project":{"id":"p"}}]}}}`,
+		store.Poll{FollowedSince: map[string]time.Time{
+			"p": time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+		}})
 	asked := make(chan struct{}, 1)
 	var hang atomic.Bool
 	hang.Store(true)
@@ -612,12 +653,10 @@ func TestStoppedAtHistory(t *testing.T) {
 	<-asked
 	err := r.ends()
 	if got := column(t, home, `select kind from changes`); err != nil ||
-		len(got) != 0 || !slices.Equal(column(t, home,
-		`select json_extract(issue, '$.title') from issues`), []string{"old"}) {
+		len(got) != 0 || !slices.Equal(titles(t, s), []string{"old"}) {
 		t.Fatal("written:", got, err)
 	}
 	hang.Store(false)
-	s := opened(t, home)
 	for range 2 {
 		began := time.Now().Round(0)
 		r = start(t, f)

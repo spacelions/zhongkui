@@ -3,10 +3,10 @@
 // database, internal/store, holds. The service, internal/daemon, is what asks
 // Linear and GitHub and keeps their answers; this flow reads them.
 //
-// zk follows a repository on GitHub together with Linear projects. An issue is
-// open when its status type is not completed, canceled or duplicate, it is not
-// archived, and its project is followed. A pull request is open when its state
-// is OPEN and its repository is followed.
+// zk follows a repository on GitHub together with Linear projects. The issues
+// shown are those of the followed projects that are open as the Linear part's
+// IssuesQuery.Open reads them. A pull request is open when its state is OPEN
+// and its repository is followed.
 //
 // Show first sees that a service of this version of zk runs, and has
 // internal/launchd start one when none does: the one that runs is the one that

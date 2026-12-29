@@ -80,6 +80,27 @@ func run(t *testing.T, home string, statements ...string) {
 	}
 }
 
+// keptIssues polls a Linear that answers with list, as the background
+// service polls project p, through the Linear part's PollCommand, and keeps
+// what it brought in s.
+func keptIssues(t *testing.T, s store.Store, list string) {
+	t.Helper()
+	server := httptest.NewServer(testutil.NewFakeAPI(200, list))
+	t.Cleanup(server.Close)
+	writes, failure, err := linear.NewPollCommand(server.URL, unitKey).Run(
+		t.Context(), s, linear.Poll{Projects: []string{"p"}},
+	)
+	if err == nil {
+		err = failure
+	}
+	if err == nil {
+		err = s.KeepPoll(t.Context(), store.Linear, store.Poll{}, writes...)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 // write writes text to the file name in home.
 func write(t *testing.T, home, name, text string) {
 	t.Helper()
@@ -147,8 +168,10 @@ func TestShowNothingAdded(t *testing.T) {
 // one of its version running, and replaces one of another version.
 func TestShowStartsOnce(t *testing.T) {
 	home := t.TempDir()
-	run(t, home, following, `insert into issues values `+
-		`('a', 'SPA-1', 'p', '', '{"id":"a","identifier":"SPA-1"}')`)
+	run(t, home, following)
+	// Linear has SPA-1 of p open, which a poll keeps.
+	keptIssues(t, opened(t, home), `{"data":{"list":{"pageInfo":{},`+
+		`"nodes":[{"id":"a","identifier":"SPA-1","project":{"id":"p"}}]}}}`)
 	f, work := flow(t, home)
 	for range 2 {
 		view, err := f.Show(t.Context())
