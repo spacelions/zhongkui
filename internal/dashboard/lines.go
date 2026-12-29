@@ -12,8 +12,8 @@ import (
 
 	"github.com/spacelions/zhongkui/internal/assemble/issue"
 	assemblepullrequest "github.com/spacelions/zhongkui/internal/assemble/pullrequest"
-	"github.com/spacelions/zhongkui/internal/linear"
 	"github.com/spacelions/zhongkui/internal/store"
+	"github.com/spacelions/zhongkui/internal/tracker"
 	"github.com/spacelions/zhongkui/internal/workflow"
 )
 
@@ -47,7 +47,7 @@ func projectReviewLines(
 	now time.Time,
 	reviews map[string]store.ReviewDecision,
 	pullRequests []PullRequest,
-	issues []linear.Issue,
+	issues []tracker.Issue,
 ) map[string][]ReviewLine {
 	if len(reviews) == 0 || len(pullRequests) == 0 {
 		return nil
@@ -72,8 +72,8 @@ func projectReviewLines(
 	return out
 }
 
-func indexIssues(issues []linear.Issue) map[string][]linear.Issue {
-	byID := make(map[string][]linear.Issue, len(issues))
+func indexIssues(issues []tracker.Issue) map[string][]tracker.Issue {
+	byID := make(map[string][]tracker.Issue, len(issues))
 	for _, i := range issues {
 		key := strings.ToUpper(i.Identifier)
 		byID[key] = append(byID[key], i)
@@ -85,7 +85,7 @@ func projectPullRequestLines(
 	now time.Time,
 	dec store.ReviewDecision,
 	pullRequest PullRequest,
-	issuesByID map[string][]linear.Issue,
+	issuesByID map[string][]tracker.Issue,
 ) []ReviewLine {
 	if dec.Skipped {
 		return nil
@@ -107,7 +107,7 @@ func projectPullRequestLines(
 }
 
 func currentCriteria(
-	title string, issuesByID map[string][]linear.Issue,
+	title string, issuesByID map[string][]tracker.Issue,
 ) (string, bool) {
 	ref := assemblepullrequest.ExtractIssueID(title)
 	switch ref.Kind {

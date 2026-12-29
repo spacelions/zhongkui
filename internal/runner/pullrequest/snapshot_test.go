@@ -12,39 +12,39 @@ import (
 
 	"github.com/spacelions/zhongkui/internal/assemble"
 	assemblepullrequest "github.com/spacelions/zhongkui/internal/assemble/pullrequest"
-	"github.com/spacelions/zhongkui/internal/github"
-	"github.com/spacelions/zhongkui/internal/linear"
+	"github.com/spacelions/zhongkui/internal/forge"
 	"github.com/spacelions/zhongkui/internal/polling"
 	"github.com/spacelions/zhongkui/internal/store"
 	"github.com/spacelions/zhongkui/internal/testutil"
+	"github.com/spacelions/zhongkui/internal/tracker"
 )
 
 func TestBuildFactsAllStates(t *testing.T) {
 	t0 := time.Date(2026, 12, 27, 10, 0, 0, 0, time.UTC)
 	followed := []store.Followed{{Repository: "o/r", Project: "p1", Name: "one"}}
 	// Main metadata as the GitHub part hands it over.
-	good := github.MainBranches{"o/r": {
+	good := forge.MainBranches{"o/r": {
 		SHA:          strings.Repeat("a", 40),
-		Settings:     github.SettingsPresent,
+		Settings:     forge.SettingsPresent,
 		SettingsText: "[roles.acceptance]\nvendor = \"gemini\"\nmodel = \"m\"\n",
-		Rules:        github.RulesKnown,
+		Rules:        forge.RulesKnown,
 	}}
 	baseSnap := func() pullRequestSnapshot {
 		head := strings.Repeat("b", 40)
-		pullRequest := github.PullRequest{
+		pullRequest := forge.PullRequest{
 			Number: 1, State: "OPEN", Title: "feat[SPA-10]: ok",
-			Head: head, CreatedAt: t0, Origin: github.OriginSame,
+			Head: head, CreatedAt: t0, Origin: forge.OriginSame,
 			Repository: "o/r",
-			Reviews: []github.Review{
+			Reviews: []forge.Review{
 				{
-					ID: "r1", State: "COMMENTED", Body: "ok",
+					ID: "r1", StateText: "COMMENTED", Body: "ok",
 					URL: "https://x/1", Commit: head,
 				},
-				{ID: "r2", State: "APPROVED", Body: "lgtm", Ours: true},
+				{ID: "r2", StateText: "APPROVED", Body: "lgtm", Ours: true},
 			},
 			// The GitHub part says how the check that main requires stands.
-			RequiredChecks: []github.RequiredCheckOutcome{
-				{Name: "Lint", Outcome: github.CheckPassed},
+			RequiredChecks: []forge.RequiredCheckOutcome{
+				{Name: "Lint", Outcome: forge.CheckPassed},
 			},
 		}
 		return pullRequestSnapshot{
@@ -53,11 +53,11 @@ func TestBuildFactsAllStates(t *testing.T) {
 				Service:   store.Service{Started: t0},
 			},
 			Standings: polling.Standings{
-				Linear: polling.Standing{Current: true},
-				GitHub: polling.Standing{Current: true},
+				Tracker: polling.Standing{Current: true},
+				Forge:   polling.Standing{Current: true},
 			},
 			PullRequest: pullRequest, Found: true,
-			Issues: []linear.Issue{{
+			Issues: []tracker.Issue{{
 				Identifier:  "SPA-10",
 				Description: "## Acceptance criteria\n- AC1: ok",
 			}},
@@ -91,14 +91,14 @@ func TestBuildFactsAllStates(t *testing.T) {
 	facts := buildFacts(
 		good, baseSnap(), "o/r", 1, storedRuns, assemblepullrequest.DiffFact{},
 	)
-	if !facts.Followed || !facts.GitHubPoll.Current ||
-		!facts.LinearPoll.Current || facts.Fork.Presence != assemble.Known ||
+	if !facts.Followed || !facts.ForgePoll.Current ||
+		!facts.TrackerPoll.Current || facts.Fork.Presence != assemble.Known ||
 		facts.Fork.Value ||
 		len(facts.Reviews) != 2 || facts.Reviews[0].Commit == "" ||
 		facts.Reviews[1].Commit != "" ||
 		facts.Issue.Presence != assemble.Known ||
 		facts.Rules != assemble.Known || len(facts.RequiredChecks) != 1 ||
-		facts.RequiredChecks[0].Outcome != github.CheckPassed ||
+		facts.RequiredChecks[0].Outcome != forge.CheckPassed ||
 		len(facts.Runs) != 3 || facts.Runs[0].FindingCount != 1 ||
 		facts.Runs[0].SecuritySignal != assemblepullrequest.SignalYes ||
 		facts.Runs[0].SecurityReason != "touches auth" {
@@ -110,16 +110,18 @@ func TestBuildFactsAllStates(t *testing.T) {
 	waiting := baseSnap()
 	until := t0.Add(time.Minute)
 	waiting.Standings = polling.Standings{
-		Linear: polling.Standing{Failure: "no key"},
-		GitHub: polling.Standing{Failure: "slow down", Until: until},
+		Tracker: polling.Standing{Service: "Linear", Failure: "no key"},
+		Forge: polling.Standing{
+			Service: "GitHub", Failure: "slow down", Until: until,
+		},
 	}
 	facts = buildFacts(
 		good, waiting, "o/r", 1, nil, assemblepullrequest.DiffFact{},
 	)
-	if facts.GitHubPoll != (assemblepullrequest.PollHealth{
-		Failure: "slow down", Until: until,
-	}) || facts.LinearPoll != (assemblepullrequest.PollHealth{
-		Failure: "no key",
+	if facts.ForgePoll != (assemblepullrequest.PollHealth{
+		Service: "GitHub", Failure: "slow down", Until: until,
+	}) || facts.TrackerPoll != (assemblepullrequest.PollHealth{
+		Service: "Linear", Failure: "no key",
 	}) {
 		t.Fatalf("standings not handed on: %+v", facts)
 	}
@@ -127,30 +129,30 @@ func TestBuildFactsAllStates(t *testing.T) {
 	// Missing pull request, legacy fork nil, empty/corrupt main, stale commit.
 	miss := baseSnap()
 	miss.Found = false
-	miss.PullRequest = github.PullRequest{}
+	miss.PullRequest = forge.PullRequest{}
 	facts = buildFacts(good, miss, "o/r", 2, nil, assemblepullrequest.DiffFact{})
 	if !facts.Removed || facts.Repository != "o/r" {
 		t.Fatalf("missing pull request = %+v", facts)
 	}
 
 	gone := baseSnap()
-	gone.PullRequest.State = github.PullRequestGone
+	gone.PullRequest.State = forge.PullRequestGone
 	facts = buildFacts(good, gone, "o/r", 1, nil, assemblepullrequest.DiffFact{})
 	if !facts.Removed {
 		t.Fatalf("pull request gone from GitHub = %+v", facts)
 	}
 
 	legacy := baseSnap()
-	legacy.PullRequest.Origin = github.OriginUnknown
+	legacy.PullRequest.Origin = forge.OriginUnknown
 	facts = buildFacts(
-		github.MainBranches{}, legacy, "o/r", 1, nil, assemblepullrequest.DiffFact{},
+		forge.MainBranches{}, legacy, "o/r", 1, nil, assemblepullrequest.DiffFact{},
 	)
 	if !assemblepullrequest.IsLegacy(facts) {
 		t.Fatalf("legacy = %+v", facts)
 	}
 
 	facts = buildFacts(
-		github.MainBranches{"o/r": {}}, baseSnap(), "o/r", 1, nil,
+		forge.MainBranches{"o/r": {}}, baseSnap(), "o/r", 1, nil,
 		assemblepullrequest.DiffFact{},
 	)
 	if facts.MainSHA != "" {
@@ -165,22 +167,22 @@ func TestBuildFactsSettingsRulesAndIssues(t *testing.T) {
 
 	for _, tc := range []struct {
 		name     string
-		settings github.Settings
-		rules    github.Rules
+		settings forge.Settings
+		rules    forge.Rules
 		wantSet  assemble.Presence
 		wantRule assemble.Presence
 		wantCut  bool
 	}{
 		{
-			"missing_truncated", github.SettingsMissing, github.RulesTruncated,
+			"missing_truncated", forge.SettingsMissing, forge.RulesTruncated,
 			assemble.Absent, assemble.Unavailable, true,
 		},
 		{
-			"unreadable_unknown", github.SettingsUnreadable, github.RulesUnknown,
+			"unreadable_unknown", forge.SettingsUnreadable, forge.RulesUnknown,
 			assemble.Unavailable, assemble.Unavailable, false,
 		},
 		{
-			"unknown_known", github.SettingsUnknown, github.RulesKnown,
+			"unknown_known", forge.SettingsUnknown, forge.RulesKnown,
 			assemble.Unavailable, assemble.Known, false,
 		},
 	} {
@@ -189,14 +191,14 @@ func TestBuildFactsSettingsRulesAndIssues(t *testing.T) {
 				Following: followed,
 				Service:   store.Service{Started: t0},
 			},
-			Standings: polling.Standings{GitHub: polling.Standing{Current: true}},
+			Standings: polling.Standings{Forge: polling.Standing{Current: true}},
 			Found:     true,
-			PullRequest: github.PullRequest{
-				Number: 1, State: "OPEN", Origin: github.OriginSame,
+			PullRequest: forge.PullRequest{
+				Number: 1, State: "OPEN", Origin: forge.OriginSame,
 				Repository: "o/r",
 			},
 		}
-		branches := github.MainBranches{"o/r": {
+		branches := forge.MainBranches{"o/r": {
 			SHA: sha, Settings: tc.settings, Rules: tc.rules,
 		}}
 		facts := buildFacts(
@@ -218,22 +220,25 @@ func TestBuildFactsSettingsRulesAndIssues(t *testing.T) {
 	}
 	if got := buildLinkedIssue(
 		"feat[SPA-9]: dup",
-		[]linear.Issue{{Identifier: "SPA-9"}, {Identifier: "spa-9"}},
+		[]tracker.Issue{{Identifier: "SPA-9"}, {Identifier: "spa-9"}},
 	); !got.Ambiguous {
 		t.Errorf("ambiguous = %+v", got)
 	}
-	// The Linear part names the lists that Linear cut short.
+	// The tracker names the lists that it cut short.
 	wantCut := []string{
 		"state history", "relations", "inverse relations",
 		"attachments", "comments",
 	}
 	got := buildLinkedIssue("feat[SPA-9]: cut",
-		[]linear.Issue{{CutShort: wantCut}})
+		[]tracker.Issue{{CutShort: []tracker.List{
+			tracker.ListHistory, tracker.ListLinks, tracker.ListLinkedFrom,
+			tracker.ListAttachments, tracker.ListComments,
+		}}})
 	if !slices.Equal(got.TruncatedLists, wantCut) {
 		t.Errorf("truncated = %v, want %v", got.TruncatedLists, wantCut)
 	}
 	// matchSnapIssues matches case-insensitively and ignores [SPA-0].
-	allIssues := []linear.Issue{
+	allIssues := []tracker.Issue{
 		{Identifier: "SPA-9"},
 		{Identifier: "SPA-10"},
 	}

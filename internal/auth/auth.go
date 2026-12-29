@@ -15,20 +15,20 @@ import (
 	"fmt"
 
 	"github.com/spacelions/zhongkui/internal/keychain"
-	"github.com/spacelions/zhongkui/internal/linear"
+	"github.com/spacelions/zhongkui/internal/tracker"
 )
 
 // Flow runs zk auth. Use New; the zero value can ask Linear nothing.
 type Flow struct {
 	keychain keychain.Keychain
-	user     linear.UserQuery
+	user     tracker.UserQuery
 	// envKey is the value of LINEAR_API_KEY.
 	envKey string
 }
 
 // New returns a flow that keeps keys in kc and asks Linear through user whose
 // they are. envKey is the value of LINEAR_API_KEY.
-func New(kc keychain.Keychain, user linear.UserQuery, envKey string) Flow {
+func New(kc keychain.Keychain, user tracker.UserQuery, envKey string) Flow {
 	return Flow{keychain: kc, user: user, envKey: envKey}
 }
 
@@ -54,7 +54,7 @@ func (f Flow) Login(ctx context.Context, key string) (string, error) {
 		return "", errors.New("no key on standard input")
 	}
 	user, err := f.user.Of(ctx, key)
-	if errors.Is(err, linear.ErrRefused) {
+	if errors.Is(err, tracker.ErrRefused) {
 		return "", errors.New(
 			"the key was refused by Linear, so zk did not keep it",
 		)
@@ -82,7 +82,7 @@ func (f Flow) Status(ctx context.Context) (Status, error) {
 	}
 	status := Status{Found: true, FromEnv: fromEnv}
 	user, err := f.user.Of(ctx, key)
-	if errors.Is(err, linear.ErrRefused) {
+	if errors.Is(err, tracker.ErrRefused) {
 		status.Refused = true
 		return status, nil
 	}

@@ -1,6 +1,7 @@
 // dashboard.go defines "zk dashboard" and its subcommands (add, remove, stop,
 // and the hidden run and gate commands), formats the plain-text dashboard
-// view, and cleans untrusted text from Linear and GitHub before printing.
+// view, and cleans untrusted text from the tracker and the forge before
+// printing.
 
 package cli
 
@@ -30,8 +31,8 @@ var printed = template.Must(template.New("").Parse(
 {{end}}{{end}}` +
 
 		`{{define "dashboard"}}zk's background service runs, version ` +
-		`{{.Version}}. It asks Linear every {{.LinearInterval}} and GitHub ` +
-		`every {{.GitHubInterval}}.
+		`{{.Version}}. It asks Linear every {{.TrackerInterval}} and GitHub ` +
+		`every {{.ForgeInterval}}.
 
 {{range .Failures}}{{.Service}} gave no response: {{.Reason}}
 {{if .Since}}Its {{.Kind}} below are from {{.Since}}, when it last did.` +
@@ -55,10 +56,10 @@ var printed = template.Must(template.New("").Parse(
 
 // screen is what zk dashboard prints.
 type screen struct {
-	// Version is that of the background service, and LinearInterval and
-	// GitHubInterval are how often it asks.
+	// Version is that of the background service, and TrackerInterval and
+	// ForgeInterval are how often it asks.
 	Version                        string
-	LinearInterval, GitHubInterval time.Duration
+	TrackerInterval, ForgeInterval time.Duration
 	// Failures are the services that gave no response the last time.
 	Failures  []failureScreen
 	Following []dashboard.Followed
@@ -213,15 +214,15 @@ func show(cmd *cobra.Command, name string, data any) error {
 // screenOf lays out view.
 func screenOf(view dashboard.View) screen {
 	s := screen{
-		Version:        line(view.Service.Version),
-		LinearInterval: daemon.LinearInterval,
-		GitHubInterval: daemon.GitHubInterval,
-		Following:      cleanedFollowing(view.Following),
+		Version:         line(view.Service.Version),
+		TrackerInterval: daemon.TrackerInterval,
+		ForgeInterval:   daemon.ForgeInterval,
+		Following:       cleanedFollowing(view.Following),
 	}
-	kinds := map[string]string{"Linear": "issues", "GitHub": "pull requests"}
+	kinds := map[bool]string{false: "issues", true: "pull requests"}
 	for _, o := range view.Outages {
 		s.Failures = append(s.Failures, failureScreen{
-			o.Service, line(o.Reason), kinds[o.Service], at(o.Responded),
+			o.Service, line(o.Reason), kinds[o.Forge], at(o.Responded),
 		})
 	}
 	for _, i := range view.Issues {

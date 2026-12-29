@@ -16,18 +16,18 @@ import (
 	"time"
 
 	assemblepullrequest "github.com/spacelions/zhongkui/internal/assemble/pullrequest"
-	"github.com/spacelions/zhongkui/internal/github"
-	"github.com/spacelions/zhongkui/internal/linear"
+	"github.com/spacelions/zhongkui/internal/forge"
 	"github.com/spacelions/zhongkui/internal/polling"
 	"github.com/spacelions/zhongkui/internal/store"
+	"github.com/spacelions/zhongkui/internal/tracker"
 	"github.com/spacelions/zhongkui/internal/workflow"
 )
 
 // Worker evaluates open pull requests and saves their review decisions.
 type Worker struct {
 	store        store.Store
-	pullRequests github.PullRequestsQuery
-	issues       linear.IssuesQuery
+	pullRequests forge.PullRequestsQuery
+	issues       tracker.IssuesQuery
 	standings    polling.StandingsQuery
 	log          *slog.Logger
 	wake         <-chan struct{}
@@ -38,8 +38,8 @@ type Worker struct {
 type Reads struct {
 	// PullRequests reads the kept pull requests, Issues the kept issues, and
 	// Standings how what zk knows from each outside service stands.
-	PullRequests github.PullRequestsQuery
-	Issues       linear.IssuesQuery
+	PullRequests forge.PullRequestsQuery
+	Issues       tracker.IssuesQuery
 	Standings    polling.StandingsQuery
 }
 

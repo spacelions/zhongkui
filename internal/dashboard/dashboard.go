@@ -1,25 +1,25 @@
 // Package dashboard is the flow behind zk dashboard: it changes what zk
 // follows, sees that zk's background service runs, and returns what zk's
 // database, internal/store, holds. The service, internal/daemon, is what asks
-// Linear and GitHub and keeps their answers; this flow reads them.
+// the tracker and the forge and keeps their answers; this flow reads them.
 //
-// zk follows a repository on GitHub together with Linear projects. The issues
-// shown are those of the followed projects that are open as the Linear part's
-// IssuesQuery.Open reads them. A pull request is open when its state is OPEN
-// and its repository is followed.
+// zk follows a repository on the forge together with projects of the tracker.
+// The issues shown are those of the followed projects that are open as the
+// tracker's IssuesQuery.Open reads them. A pull request is open when its
+// state is open and its repository is followed.
 //
 // Show first sees that a service of this version of zk runs, and has
 // internal/launchd start one when none does: the one that runs is the one that
 // the service's lock and its row in the database both name. It then waits until
-// that service has polled both Linear and GitHub for all that zk follows
-// now, whether they responded or not. When one gave no response, Show hands
-// back what is stored and why. A redirect is different: the clients follow
-// none, and Show returns it as an error. With nothing to follow it starts
-// nothing.
+// that service has polled both the tracker and the forge for all that zk
+// follows now, whether they responded or not. When one gave no response, Show
+// hands back what is stored and why. A redirect is different: the clients
+// follow none, and Show returns it as an error. With nothing to follow it
+// starts nothing.
 //
-// Only Add asks an outside service, Linear, for the projects to follow, through
-// the ProjectsQuery it is handed, which gets the key itself; the key is never
-// stored.
+// Only Add asks an outside service, the tracker, for the projects to follow,
+// through the ProjectsQuery it is handed, which gets the key itself; the key
+// is never stored.
 package dashboard
 
 import (
@@ -30,11 +30,11 @@ import (
 	"slices"
 	"time"
 
-	"github.com/spacelions/zhongkui/internal/github"
+	"github.com/spacelions/zhongkui/internal/forge"
 	"github.com/spacelions/zhongkui/internal/launchd"
-	"github.com/spacelions/zhongkui/internal/linear"
 	"github.com/spacelions/zhongkui/internal/polling"
 	"github.com/spacelions/zhongkui/internal/store"
+	"github.com/spacelions/zhongkui/internal/tracker"
 )
 
 const (
@@ -51,9 +51,9 @@ var ErrNothingAdded = errors.New(
 
 // Flow runs zk dashboard. Use New; the zero value can do nothing.
 type Flow struct {
-	projects     linear.ProjectsQuery
-	issues       linear.IssuesQuery
-	pullRequests github.PullRequestsQuery
+	projects     tracker.ProjectsQuery
+	issues       tracker.IssuesQuery
+	pullRequests forge.PullRequestsQuery
 	progress     polling.ProgressQuery
 	store        store.Store
 	// home is the value of HOME.
@@ -64,18 +64,18 @@ type Flow struct {
 
 // Options is what New makes a Flow of.
 type Options struct {
-	// Projects asks Linear for the projects to follow.
-	Projects linear.ProjectsQuery
+	// Projects asks the tracker for the projects to follow.
+	Projects tracker.ProjectsQuery
 	// Home is the value of HOME, below which the database is.
 	Home string
 	// Version is that of this zk, which the service must have too, and
 	// Program the path of the zk to run it, which must not be empty.
 	Version string
 	Program string
-	// Issues reads the issues that the Linear part keeps, and PullRequests
-	// the pull requests that the GitHub part keeps.
-	Issues       linear.IssuesQuery
-	PullRequests github.PullRequestsQuery
+	// Issues reads the issues that the tracker keeps, and PullRequests the
+	// pull requests that the forge keeps.
+	Issues       tracker.IssuesQuery
+	PullRequests forge.PullRequestsQuery
 	// Progress reads how far the background service's polls have come.
 	Progress polling.ProgressQuery
 	// Store is zk's database, which Show, Add and Remove open and close.
@@ -90,11 +90,11 @@ func New(o Options) Flow {
 	}
 }
 
-// Followed is a repository that zk follows, with one Linear project.
+// Followed is a repository that zk follows, with one project of the tracker.
 type Followed = store.Followed
 
-// PullRequest is a pull request as GitHub answered it.
-type PullRequest = github.PullRequest
+// PullRequest is a pull request as the forge answered it.
+type PullRequest = forge.PullRequest
 
 // Outage is an outside service whose last poll got no response.
 type Outage = polling.Outage
@@ -104,19 +104,20 @@ type Outage = polling.Outage
 type View struct {
 	store.State
 	// Issues are the open ones of the followed projects.
-	Issues []linear.Issue
+	Issues []tracker.Issue
 	// PullRequests are the open ones of the followed repositories.
 	PullRequests []PullRequest
 	// ReviewLines are the current review display lines by pull request key.
 	ReviewLines map[string][]ReviewLine
-	// Outages are the services whose last poll got no response, Linear first.
+	// Outages are the services whose last poll got no response, the tracker
+	// first.
 	Outages []Outage
 }
 
 // Show sees that the service runs, waits for its first polls, and returns what
 // the database then holds. When zk follows nothing, it returns
-// ErrNothingAdded, and when the last poll of Linear or GitHub met a redirect,
-// that is an error too.
+// ErrNothingAdded, and when the last poll of the tracker or the forge met a
+// redirect, that is an error too.
 func (f Flow) Show(ctx context.Context) (view View, err error) {
 	s := f.store
 	if err := s.Open(ctx); err != nil {
@@ -215,7 +216,7 @@ func (f Flow) shown(ctx context.Context, s store.Store) (View, error) {
 	progress, progressErr := f.progress.Now(ctx)
 	issues, issuesErr := f.issues.Open(ctx, state.Projects())
 	pullRequests, pullErr := f.pullRequests.Open(ctx, state.Repositories())
-	slices.SortFunc(issues, func(a, b linear.Issue) int {
+	slices.SortFunc(issues, func(a, b tracker.Issue) int {
 		return cmp.Or(
 			b.Since().Compare(a.Since()),
 			cmp.Compare(a.Identifier, b.Identifier),

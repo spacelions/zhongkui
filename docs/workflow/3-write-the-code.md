@@ -30,7 +30,7 @@ A change to `zk`'s own settings in `.zhongkui/` is checked by a local run before
 
 ## A client of an outside service
 
-A client that calls an outside service's API follows the GitHub client, `internal/github`, and sends its requests through `internal/httpapi`:
+A client that calls an outside service's API follows the GitHub client behind the forge's door, `internal/forge/internal/client`, and sends its requests through `internal/httpapi`:
 
 - **Settings.** Its constructor takes the API's address, and an empty one means the public address. Each call checks the address, and its own arguments that go into it, such as the repository, before it gets the token. A bad setting never stops a command that does not call the API.
 - **Token.** It comes from the environment or, when the system has a login tool, from that tool, such as `gh auth token`. The client gets it when the first request needs it, and keeps it until a request is refused as unauthorized (401). It then gets it once more and, when it is a new one, tries again, once. It never tracks when a token expires. A client whose command checks keys from more than one place, such as `zk auth`, is handed the key with each call instead, checks its settings before the key is sent, and leaves a refusal to its caller.

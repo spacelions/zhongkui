@@ -19,14 +19,15 @@ import (
 	"github.com/spacelions/zhongkui/internal/store/tables"
 )
 
-// The rows of the table state that keep the record of each service.
+// The rows of the table state that keep the record of the tracker's polls and
+// of the forge's; the rows keep their names.
 const (
-	Linear = "linear"
-	GitHub = "github"
+	Tracker = "linear"
+	Forge   = "github"
 )
 
-// Followed is one repository that zk follows with one Linear project, as a
-// record keeps a copy of it.
+// Followed is one repository that zk follows with one project of the tracker,
+// as a record keeps a copy of it.
 type Followed struct {
 	Repository string `json:"repository"`
 	Project    string `json:"project"`
@@ -59,15 +60,15 @@ type Poll struct {
 type Kept struct {
 	// Following is all that zk follows, only to be compared and copied.
 	Following []Followed
-	// Projects are the followed Linear projects, each once, and Repositories
-	// the followed repositories, each once whatever their case.
+	// Projects are the followed projects of the tracker, each once, and
+	// Repositories the followed repositories, each once whatever their case.
 	Projects     []string
 	Repositories []string
 	// Started is when the background service that runs, or ran last,
 	// started, or zero when none has.
 	Started time.Time
-	Linear  Poll
-	GitHub  Poll
+	Tracker Poll
+	Forge   Poll
 }
 
 // row is a row of the table state, with its JSON value read as text.
@@ -113,11 +114,11 @@ func Read(ctx context.Context, s store.Store) (Kept, error) {
 	err = s.Read(ctx, func(ctx context.Context, tx store.Tx) error {
 		var rows []row
 		err := tables.DB(tx).NewSelect().Model(&rows).
-			Where("name IN (?)", bun.List([]string{Linear, GitHub})).Scan(ctx)
+			Where("name IN (?)", bun.List([]string{Tracker, Forge})).Scan(ctx)
 		for _, r := range rows {
-			poll := &k.Linear
-			if r.Name == GitHub {
-				poll = &k.GitHub
+			poll := &k.Tracker
+			if r.Name == Forge {
+				poll = &k.Forge
 			}
 			err = errors.Join(err, decoded(r.Value, poll))
 		}

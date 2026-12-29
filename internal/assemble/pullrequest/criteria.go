@@ -48,7 +48,7 @@ func ExtractIssueID(title string) IssueRef {
 
 // ResolveCriteria resolves the title's issue ref and extracts its criteria.
 func ResolveCriteria(
-	title string, linearPoll PollHealth, linked LinkedIssueFact,
+	title string, trackerPoll PollHealth, linked LinkedIssueFact,
 ) (IssueRef, assemble.Fact[issue.CriteriaResult], FactsOutcome) {
 	ref := ExtractIssueID(title)
 	if ref.Kind != IssueFound {
@@ -60,12 +60,14 @@ func ResolveCriteria(
 		Presence: assemble.Unavailable,
 		Value:    issue.CriteriaResult{HasIssue: true},
 	}
-	if !linearPoll.Current {
-		fact.Reason = cmp.Or(linearPoll.Failure, "waiting for current Linear poll")
-		fact.Due = linearPoll.Until
+	if !trackerPoll.Current {
+		fact.Reason = cmp.Or(trackerPoll.Failure,
+			"waiting for current "+trackerPoll.Service+" poll")
+		fact.Due = trackerPoll.Until
 		return ref, fact, FactsWait
 	}
-	if out, stop := checkIssueFact(ref.Identifier, linked, &fact); stop {
+	out, stop := checkIssueFact(ref.Identifier, trackerPoll.Service, linked, &fact)
+	if stop {
 		return ref, fact, out
 	}
 	res, err := issue.ExtractCriteria(linked.Description)
@@ -79,7 +81,7 @@ func ResolveCriteria(
 }
 
 func checkIssueFact(
-	id string, linked LinkedIssueFact,
+	id, tracker string, linked LinkedIssueFact,
 	fact *assemble.Fact[issue.CriteriaResult],
 ) (FactsOutcome, bool) {
 	switch {
@@ -93,7 +95,7 @@ func checkIssueFact(
 		fact.Reason = "linked issue " + id +
 			" matched multiple issues in followed projects"
 	case len(linked.TruncatedLists) > 0:
-		fact.Reason = "Linear truncated " +
+		fact.Reason = tracker + " truncated " +
 			strings.Join(linked.TruncatedLists, ", ") + " for " + id
 	default:
 		return FactsReady, false

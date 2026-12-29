@@ -39,14 +39,14 @@ import (
 	"github.com/spacelions/zhongkui/internal/cli"
 	"github.com/spacelions/zhongkui/internal/daemon"
 	"github.com/spacelions/zhongkui/internal/dashboard"
+	"github.com/spacelions/zhongkui/internal/forge"
 	"github.com/spacelions/zhongkui/internal/git"
-	"github.com/spacelions/zhongkui/internal/github"
 	"github.com/spacelions/zhongkui/internal/keychain"
-	"github.com/spacelions/zhongkui/internal/linear"
 	"github.com/spacelions/zhongkui/internal/nix"
 	"github.com/spacelions/zhongkui/internal/polling"
 	"github.com/spacelions/zhongkui/internal/runner"
 	"github.com/spacelions/zhongkui/internal/store"
+	"github.com/spacelions/zhongkui/internal/tracker"
 	"github.com/spacelions/zhongkui/internal/verdict"
 	"github.com/spacelions/zhongkui/internal/verify"
 )
@@ -78,33 +78,33 @@ func main() {
 		Stdin:   os.Stdin,
 		Verify:  verify.New(git.Repo{Dir: "."}, nix.Shell{}),
 		Verdict: verdict.New(git.Repo{Dir: "."},
-			github.NewCheckRunCommand(githubURL),
+			forge.NewCheckResultCommand(githubURL),
 			os.Getenv("GITHUB_REPOSITORY")),
-		Auth: auth.New(keychain.Keychain{}, linear.NewUserQuery(linearURL),
+		Auth: auth.New(keychain.Keychain{}, tracker.NewUserQuery(linearURL),
 			linearKey),
 		Dashboard: dashboard.New(dashboard.Options{
-			Projects: linear.NewProjectsQuery(linearURL,
+			Projects: tracker.NewProjectsQuery(linearURL,
 				func(ctx context.Context) (string, error) {
 					return keychain.Keychain{}.LinearKey(ctx, linearKey)
 				}),
 			Home:         home,
 			Version:      info.Main.Version,
 			Program:      program,
-			Issues:       linear.NewIssuesQuery(database),
-			PullRequests: github.NewPullRequestsQuery(database),
+			Issues:       tracker.NewIssuesQuery(database),
+			PullRequests: forge.NewPullRequestsQuery(database),
 			Progress:     polling.NewProgressQuery(database),
 			Store:        database,
 		}),
 		Daemon: daemon.New(daemon.Options{
 			// The service has no LINEAR_API_KEY: launchd passes on nothing.
-			Linear: polling.NewLinear(linear.NewPollCommand(linearURL,
+			Tracker: polling.NewTracker(tracker.NewPollCommand(linearURL,
 				keychain.Keychain{}.KeptLinearKey, database), database),
-			GitHub: polling.NewGitHub(
-				github.NewPollCommand(githubURL, database), database,
+			Forge: polling.NewForge(
+				forge.NewPollCommand(githubURL, database), database,
 			),
 			Standings:    polling.NewStandingsQuery(database),
-			Issues:       linear.NewIssuesQuery(database),
-			PullRequests: github.NewPullRequestsQuery(database),
+			Issues:       tracker.NewIssuesQuery(database),
+			PullRequests: forge.NewPullRequestsQuery(database),
 			Store:        database,
 			Version:      info.Main.Version,
 			Home:         home,

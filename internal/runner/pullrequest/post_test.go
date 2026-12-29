@@ -4,18 +4,20 @@ import (
 	"testing"
 	"time"
 
-	"github.com/spacelions/zhongkui/internal/github"
+	"github.com/spacelions/zhongkui/internal/forge"
 
 	assemblepullrequest "github.com/spacelions/zhongkui/internal/assemble/pullrequest"
 )
 
 func basePostInput(t0 time.Time) PostInput {
 	return PostInput{
-		Now:             t0,
-		Input:           assemblepullrequest.Input{Head: "head-1", Detail: "crit-1"},
-		Marker:          "marker-1",
-		GitHubPoll:      assemblepullrequest.PollHealth{Current: true},
-		GitHubAnswered:  t0,
+		Now:    t0,
+		Input:  assemblepullrequest.Input{Head: "head-1", Detail: "crit-1"},
+		Marker: "marker-1",
+		ForgePoll: assemblepullrequest.PollHealth{
+			Service: "GitHub", Current: true,
+		},
+		ForgeAnswered:   t0,
 		HeadKnown:       true,
 		CurrentHead:     "head-1",
 		CriteriaKnown:   true,
@@ -59,49 +61,51 @@ func TestDecidePostReconciliationAndPending(t *testing.T) {
 	// ignoring non-viewer, pending state, wrong head, or wrong marker.
 	in := basePostInput(t0)
 	in.PostSentAt = t0.Add(-time.Minute)
-	in.Reviews = []github.Review{
+	in.Reviews = []forge.Review{
 		{
-			State: "COMMENTED", Ours: false, Commit: "head-1",
+			StateText: "COMMENTED", Ours: false, Commit: "head-1",
 			Body: FormatReceiptBody("text", "marker-1"), URL: "https://wrong/1",
 		},
 		{
-			State: "PENDING", Ours: false, Commit: "head-1",
+			StateText: "PENDING", Ours: false, Commit: "head-1",
 			Body: FormatReceiptBody("text", "marker-1"), URL: "https://wrong/2",
 		},
 		{
-			State: "COMMENTED", Ours: true, Commit: "head-other",
+			StateText: "COMMENTED", Ours: true, Commit: "head-other",
 			Body: FormatReceiptBody("text", "marker-1"), URL: "https://wrong/3",
 		},
 		{
-			State: "COMMENTED", Ours: true, Commit: "head-1",
+			StateText: "COMMENTED", Ours: true, Commit: "head-1",
 			Body: FormatReceiptBody("text", "marker-other"),
 			URL:  "https://wrong/4",
 		},
 		{
-			State: "COMMENTED", Ours: true, Commit: "head-1",
+			StateText: "COMMENTED", Ours: true, Commit: "head-1",
 			Body: FormatReceiptBody("text", "marker-1"), URL: "https://ok/5",
 		},
 	}
 	got := DecidePost(in)
-	if got.Action != PostComplete || got.Link != "https://ok/5" {
+	if got.Action != PostComplete || got.Link != "https://ok/5" ||
+		got.Reason != "reconciled review receipt from GitHub" {
 		t.Fatalf("reconcile = %+v", got)
 	}
 
 	// Pending send waits when no fresh complete poll happened since send.
 	pending := basePostInput(t0)
 	pending.PostSentAt = t0
-	pending.GitHubAnswered = t0.Add(-time.Second)
-	pending.GitHubUntil = t0.Add(time.Minute)
+	pending.ForgeAnswered = t0.Add(-time.Second)
+	pending.ForgeUntil = t0.Add(time.Minute)
 	got = DecidePost(pending)
 	if got.Action != PostWait || got.ClearPending ||
-		!got.Due.Equal(pending.GitHubUntil) {
+		!got.Due.Equal(pending.ForgeUntil) || got.Reason !=
+		"waiting for fresh GitHub review list to confirm post" {
 		t.Fatalf("unchecked pending = %+v", got)
 	}
 
 	// Pending send confirmed absent on stale input cancels and clears pending.
 	pendingStale := basePostInput(t0)
 	pendingStale.PostSentAt = t0.Add(-time.Minute)
-	pendingStale.GitHubAnswered = t0
+	pendingStale.ForgeAnswered = t0
 	pendingStale.Ended = true
 	got = DecidePost(pendingStale)
 	if got.Action != PostCancel || !got.ClearPending ||
@@ -112,17 +116,18 @@ func TestDecidePostReconciliationAndPending(t *testing.T) {
 	// Pending send confirmed absent before 5m retry clears pending and waits.
 	pendingWait := basePostInput(t0)
 	pendingWait.PostSentAt = t0.Add(-time.Minute)
-	pendingWait.GitHubAnswered = t0
+	pendingWait.ForgeAnswered = t0
 	got = DecidePost(pendingWait)
 	wantDue := pendingWait.PostSentAt.Add(PostRetryDelay)
-	if got.Action != PostWait || !got.ClearPending || !got.Due.Equal(wantDue) {
+	if got.Action != PostWait || !got.ClearPending || !got.Due.Equal(wantDue) ||
+		got.Reason != "post not found on GitHub; waiting to retry" {
 		t.Fatalf("pending retry wait = %+v, want due %v", got, wantDue)
 	}
 
 	// Pending send confirmed absent after 5m retry clears pending and sends.
 	pendingSend := basePostInput(t0)
 	pendingSend.PostSentAt = t0.Add(-PostRetryDelay)
-	pendingSend.GitHubAnswered = t0
+	pendingSend.ForgeAnswered = t0
 	got = DecidePost(pendingSend)
 	if got.Action != PostSend || !got.ClearPending {
 		t.Fatalf("pending ready to resend = %+v", got)
@@ -169,16 +174,18 @@ func TestDecidePostUnsentStates(t *testing.T) {
 	}
 	rateWait := basePostInput(t0)
 	rateWait.NextPostAt = t0.Add(PostRetryDelay)
-	rateWait.GitHubUntil = t0.Add(15 * time.Minute)
+	rateWait.ForgeUntil = t0.Add(15 * time.Minute)
 	if got := DecidePost(rateWait); got.Action != PostWait ||
 		got.Reason != "waiting for GitHub rate limit" ||
-		!got.Due.Equal(rateWait.GitHubUntil) {
+		!got.Due.Equal(rateWait.ForgeUntil) {
 		t.Fatalf("rate wait = %+v", got)
 	}
 
 	// Stale GitHub poll waits with failure or default reason.
 	stalePoll := basePostInput(t0)
-	stalePoll.GitHubPoll = assemblepullrequest.PollHealth{Current: false}
+	stalePoll.ForgePoll = assemblepullrequest.PollHealth{
+		Service: "GitHub", Current: false,
+	}
 	if got := DecidePost(stalePoll); got.Action != PostWait ||
 		got.Reason != "waiting for current GitHub poll" {
 		t.Fatalf("stale poll = %+v", got)

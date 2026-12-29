@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/spacelions/zhongkui/internal/github"
+	"github.com/spacelions/zhongkui/internal/forge"
 
 	"github.com/spacelions/zhongkui/internal/assemble"
 	"github.com/spacelions/zhongkui/internal/assemble/issue"
@@ -310,8 +310,8 @@ func TestBuildFormSpecForcePushForwardAndBack(t *testing.T) {
 		},
 	}
 	// A manual security review with heading Round 1 also exists on GitHub.
-	reviews := []github.Review{{
-		ID: "manual-1", State: "COMMENTED", Ours: true,
+	reviews := []forge.Review{{
+		ID: "manual-1", StateText: "COMMENTED", Ours: true,
 		Commit: c1.Head,
 		Body:   "**Round 1 security review (Gemini)**\n**Nothing must change**",
 	}}

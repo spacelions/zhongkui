@@ -8,8 +8,8 @@ import (
 	"testing"
 
 	"github.com/spacelions/zhongkui/internal/dashboard"
-	"github.com/spacelions/zhongkui/internal/linear"
 	"github.com/spacelions/zhongkui/internal/store"
+	"github.com/spacelions/zhongkui/internal/tracker"
 )
 
 // unitKey is the Linear key of these tests.
@@ -32,7 +32,7 @@ func TestCleanedError(t *testing.T) {
 		Stdout: io.Discard,
 		Stderr: io.Discard,
 		Dashboard: dashboard.New(dashboard.Options{
-			Projects: linear.NewProjectsQuery("", unitKey), Home: home,
+			Projects: tracker.NewProjectsQuery("", unitKey), Home: home,
 			Store: store.New(home),
 		}),
 	})

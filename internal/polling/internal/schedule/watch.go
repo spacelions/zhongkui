@@ -15,8 +15,8 @@ import (
 
 // How often the background service polls each outside service.
 const (
-	LinearInterval = 2 * time.Minute
-	GitHubInterval = time.Minute
+	TrackerInterval = 2 * time.Minute
+	ForgeInterval   = time.Minute
 )
 
 // overlap is how far before the last response a question about changes
@@ -25,8 +25,8 @@ const overlap = time.Hour
 
 // Asking is what one poll of an outside service asks with.
 type Asking struct {
-	// Names are what zk follows of the service, each once: Linear's
-	// projects, or GitHub's repositories.
+	// Names are what zk follows of the service, each once: the tracker's
+	// projects, or the forge's repositories.
 	Names []string
 	// From has, by key, the time from which a change of each followed thing
 	// counts, and Followed since when zk writes its changes down. A thing
@@ -57,22 +57,23 @@ type Side struct {
 	ask         Ask
 }
 
-// LinearSide is Linear, asked with ask about the followed projects.
-func LinearSide(ask Ask) Side {
+// TrackerSide is the tracker, which people call title, asked with ask about
+// the followed projects.
+func TrackerSide(ask Ask, title string) Side {
 	projects := func(k storage.Kept) []string { return k.Projects }
 	return Side{
-		row: storage.Linear, title: "Linear", interval: LinearInterval,
-		last:  func(k storage.Kept) storage.Poll { return k.Linear },
+		row: storage.Tracker, title: title, interval: TrackerInterval,
+		last:  func(k storage.Kept) storage.Poll { return k.Tracker },
 		names: projects, keys: projects, ask: ask,
 	}
 }
 
-// GitHubSide is GitHub, asked with ask about the followed repositories,
-// whose keys are in lower case.
-func GitHubSide(ask Ask) Side {
+// ForgeSide is the forge, which people call title, asked with ask about the
+// followed repositories, whose keys are in lower case.
+func ForgeSide(ask Ask, title string) Side {
 	return Side{
-		row: storage.GitHub, title: "GitHub", interval: GitHubInterval,
-		last:  func(k storage.Kept) storage.Poll { return k.GitHub },
+		row: storage.Forge, title: title, interval: ForgeInterval,
+		last:  func(k storage.Kept) storage.Poll { return k.Forge },
 		names: func(k storage.Kept) []string { return k.Repositories },
 		keys: func(k storage.Kept) []string {
 			keys := make([]string, 0, len(k.Repositories))

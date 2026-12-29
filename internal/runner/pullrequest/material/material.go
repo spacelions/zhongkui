@@ -1,4 +1,4 @@
-// Package material formats pull request, linked Linear issue, changed file
+// Package material formats pull request, linked issue, changed file
 // list, diff and pinned main AGENTS.md evidence into the plain files placed in
 // a review run's private material directory. It uses embedded .tmpl templates,
 // quotes untrusted body lines so they cannot forge headings, performs no
@@ -16,8 +16,8 @@ import (
 	"text/template"
 	"time"
 
-	"github.com/spacelions/zhongkui/internal/github"
-	"github.com/spacelions/zhongkui/internal/linear"
+	"github.com/spacelions/zhongkui/internal/forge"
+	"github.com/spacelions/zhongkui/internal/tracker"
 )
 
 var (
@@ -47,27 +47,27 @@ var (
 // Input holds the complete non-credential evidence rendered into a run's
 // private material directory.
 type Input struct {
-	PullRequest  github.PullRequest
+	PullRequest  forge.PullRequest
 	MainSHA      string
-	Issue        *linear.Issue
+	Issue        *tracker.Issue
 	ChangedFiles []string
 	DiffPatch    []byte
 	AgentsMD     []byte
 }
 
 type pullRequestView struct {
-	PullRequest github.PullRequest
+	PullRequest forge.PullRequest
 	MainSHA     string
 }
 
 type issueThread struct {
-	Root    linear.Comment
-	Replies []linear.Comment
+	Root    tracker.Comment
+	Replies []tracker.Comment
 }
 
 type issueView struct {
-	Issue    linear.Issue
-	History  []linear.StateChange
+	Issue    tracker.Issue
+	History  []tracker.StateChange
 	HasLinks bool
 	Threads  []issueThread
 }
@@ -103,28 +103,28 @@ func executeTemplate(t *template.Template, data any) ([]byte, error) {
 	return buf.Bytes(), err
 }
 
-func buildIssueView(issue linear.Issue) issueView {
+func buildIssueView(issue tracker.Issue) issueView {
 	history := slices.Clone(issue.History)
-	slices.SortFunc(history, func(a, b linear.StateChange) int {
+	slices.SortFunc(history, func(a, b tracker.StateChange) int {
 		return a.StartedAt.Compare(b.StartedAt)
 	})
 	return issueView{
 		Issue:   issue,
 		History: history,
-		HasLinks: len(issue.Relations) > 0 ||
-			len(issue.InverseRelations) > 0 ||
+		HasLinks: len(issue.Links) > 0 ||
+			len(issue.LinkedFrom) > 0 ||
 			len(issue.Attachments) > 0,
 		Threads: buildThreads(issue.Comments),
 	}
 }
 
-func buildThreads(comments []linear.Comment) []issueThread {
+func buildThreads(comments []tracker.Comment) []issueThread {
 	byID := map[string]bool{}
 	for _, c := range comments {
 		byID[c.ID] = true
 	}
-	replies := map[string][]linear.Comment{}
-	var roots []linear.Comment
+	replies := map[string][]tracker.Comment{}
+	var roots []tracker.Comment
 	for _, c := range comments {
 		if c.Parent != "" && byID[c.Parent] {
 			replies[c.Parent] = append(replies[c.Parent], c)
@@ -173,7 +173,7 @@ func quote(s string) string {
 	return strings.Join(lines, "\n")
 }
 
-func commitAuthor(c github.Commit) string {
+func commitAuthor(c forge.Commit) string {
 	return cmp.Or(c.AuthorLogin, c.AuthorName, "unknown")
 }
 

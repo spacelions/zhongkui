@@ -17,10 +17,10 @@ import (
 
 	"github.com/spacelions/zhongkui/internal/assemble"
 	assemblepullrequest "github.com/spacelions/zhongkui/internal/assemble/pullrequest"
-	"github.com/spacelions/zhongkui/internal/github"
-	"github.com/spacelions/zhongkui/internal/linear"
+	"github.com/spacelions/zhongkui/internal/forge"
 	"github.com/spacelions/zhongkui/internal/polling"
 	"github.com/spacelions/zhongkui/internal/store"
+	"github.com/spacelions/zhongkui/internal/tracker"
 	"github.com/spacelions/zhongkui/internal/workflow"
 )
 
@@ -29,9 +29,9 @@ import (
 // and the main branches from their doors.
 type sweepRead struct {
 	store.Snapshot
-	Issues       []linear.Issue
-	PullRequests []github.PullRequest
-	Branches     github.MainBranches
+	Issues       []tracker.Issue
+	PullRequests []forge.PullRequest
+	Branches     forge.MainBranches
 	Standings    polling.Standings
 }
 
@@ -91,7 +91,7 @@ func (w *Worker) refreshDecisions(
 
 func (w *Worker) evaluateSnapshot(snap sweepRead, now time.Time) []Candidate {
 	pullRequests := slices.Clone(snap.PullRequests)
-	slices.SortFunc(pullRequests, func(a, b github.PullRequest) int {
+	slices.SortFunc(pullRequests, func(a, b forge.PullRequest) int {
 		return cmp.Or(
 			a.CreatedAt.Compare(b.CreatedAt), cmp.Compare(a.Key(), b.Key()),
 		)

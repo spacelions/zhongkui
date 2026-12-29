@@ -12,7 +12,7 @@ import (
 // polled both outside services for all that zk follows now, whether they
 // responded or not. It is false while no service has started.
 func Polled(k storage.Kept) bool {
-	return polledNow(k, k.Linear) && polledNow(k, k.GitHub)
+	return polledNow(k, k.Tracker) && polledNow(k, k.Forge)
 }
 
 // Current reports whether what zk knows from the service of p counts: the

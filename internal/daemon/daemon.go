@@ -1,6 +1,6 @@
 // Package daemon is the thin background service shell behind zk dashboard run:
 // daemon.go and log.go hold the service lock and manage the service log, and
-// run polling's PollCommands for Linear and GitHub (internal/polling)
+// run polling's PollCommands for the tracker and the forge (internal/polling)
 // alongside the pull request review worker (internal/runner/pullrequest)
 // against zk's database, internal/store. It only reads from outside APIs,
 // and it does not start or stop itself: zk dashboard does, through launchd.
@@ -15,25 +15,25 @@ import (
 	"sync"
 	"time"
 
-	"github.com/spacelions/zhongkui/internal/github"
-	"github.com/spacelions/zhongkui/internal/linear"
+	"github.com/spacelions/zhongkui/internal/forge"
 	"github.com/spacelions/zhongkui/internal/polling"
 	"github.com/spacelions/zhongkui/internal/runner/pullrequest"
 	"github.com/spacelions/zhongkui/internal/store"
+	"github.com/spacelions/zhongkui/internal/tracker"
 )
 
 // How often the service asks each outside service.
 const (
-	LinearInterval = polling.LinearInterval
-	GitHubInterval = polling.GitHubInterval
+	TrackerInterval = polling.TrackerInterval
+	ForgeInterval   = polling.ForgeInterval
 )
 
 // Flow runs the service. Use New; the zero value can do nothing.
 type Flow struct {
-	linear, github polling.PollCommand
+	tracker, forge polling.PollCommand
 	standings      polling.StandingsQuery
-	issues         linear.IssuesQuery
-	pullRequests   github.PullRequestsQuery
+	issues         tracker.IssuesQuery
+	pullRequests   forge.PullRequestsQuery
 	store          store.Store
 	version        string
 	home           string
@@ -41,13 +41,14 @@ type Flow struct {
 
 // Options is what New makes a Flow of.
 type Options struct {
-	// Linear and GitHub poll each service and keep the record of each poll.
-	Linear, GitHub polling.PollCommand
+	// Tracker and Forge poll each service and keep the record of each poll.
+	Tracker, Forge polling.PollCommand
 	// Standings reads how what zk knows from each service stands.
 	Standings polling.StandingsQuery
-	// Issues and PullRequests read what was kept of Linear and of GitHub.
-	Issues       linear.IssuesQuery
-	PullRequests github.PullRequestsQuery
+	// Issues and PullRequests read what was kept of the tracker and of the
+	// forge.
+	Issues       tracker.IssuesQuery
+	PullRequests forge.PullRequestsQuery
 	// Store is zk's database, which Run opens and closes.
 	Store store.Store
 	// Version is that of this zk, and Home the value of HOME.
@@ -55,10 +56,10 @@ type Options struct {
 	Home    string
 }
 
-// New returns a flow that asks Linear and GitHub as o says.
+// New returns a flow that asks the tracker and the forge as o says.
 func New(o Options) Flow {
 	return Flow{
-		linear: o.Linear, github: o.GitHub, standings: o.Standings,
+		tracker: o.Tracker, forge: o.Forge, standings: o.Standings,
 		issues:       o.Issues,
 		pullRequests: o.PullRequests, store: o.Store, version: o.Version,
 		home: o.Home,
@@ -105,7 +106,7 @@ func (f Flow) Run(ctx context.Context, stderr io.Writer) (err error) {
 			PullRequests: f.pullRequests, Issues: f.issues,
 			Standings: f.standings,
 		}, f.home, log, wake)
-		err = run(ctx, polls(f.linear), polls(f.github), worker.Run)
+		err = run(ctx, polls(f.tracker), polls(f.forge), worker.Run)
 	}
 	if err != nil && ctx.Err() == nil {
 		log.Error("zk's database failed", "error", err)

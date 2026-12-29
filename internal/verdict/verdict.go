@@ -12,7 +12,7 @@
 // finds it as a branch, never a tag, and the flow reads the settings and
 // counts the changes from the one commit it found. internal/report writes
 // the result's title and summary, and the flow posts it on the head commit
-// through internal/github as the "Protected files" check run, a success or
+// through internal/forge as the "Protected files" check run, a success or
 // a failure.
 //
 // A failed check is a result to post, not an error. Run returns an error
@@ -27,8 +27,8 @@ import (
 
 	"github.com/spacelions/zhongkui/internal/check"
 	"github.com/spacelions/zhongkui/internal/config"
+	"github.com/spacelions/zhongkui/internal/forge"
 	"github.com/spacelions/zhongkui/internal/git"
-	"github.com/spacelions/zhongkui/internal/github"
 	"github.com/spacelions/zhongkui/internal/report"
 )
 
@@ -39,14 +39,14 @@ const base = "origin/main"
 // Flow runs zk verdict in one repository.
 type Flow struct {
 	repo       git.Repo
-	checkRun   github.CheckRunCommand
+	checkRun   forge.CheckResultCommand
 	repository string
 }
 
 // New returns the flow that judges commits in repo and writes the results
 // through checkRun on repository, owner/name on GitHub.
 func New(
-	repo git.Repo, checkRun github.CheckRunCommand, repository string,
+	repo git.Repo, checkRun forge.CheckResultCommand, repository string,
 ) Flow {
 	return Flow{repo: repo, checkRun: checkRun, repository: repository}
 }
@@ -79,7 +79,7 @@ func (f Flow) Run(ctx context.Context, head string) error {
 	}
 	touched := check.Protected(settings.Protected, changed)
 	text := report.ProtectedCheckRun(touched)
-	err = f.checkRun.Run(ctx, f.repository, github.CheckResult{
+	err = f.checkRun.Run(ctx, f.repository, forge.CheckResult{
 		Name:    report.ProtectedCheckName,
 		HeadSHA: sha,
 		Passed:  len(touched) == 0,
@@ -88,7 +88,7 @@ func (f Flow) Run(ctx context.Context, head string) error {
 	})
 	// The client says what is wrong with the repository; only here is it
 	// known where the value came from.
-	if errors.Is(err, github.ErrRepository) {
+	if errors.Is(err, forge.ErrRepository) {
 		return fmt.Errorf("GITHUB_REPOSITORY is missing or malformed: %w", err)
 	}
 	return err

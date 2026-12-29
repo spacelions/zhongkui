@@ -1,4 +1,4 @@
-{{- /* Renders pull-request.md from stored GitHub facts. All untrusted body
+{{- /* Renders pull-request.md from stored forge facts. All untrusted body
 text is blockquote-prefixed via quote so it cannot forge headings. */ -}}
 # Pull Request {{.PullRequest.Repository}}#{{.PullRequest.Number}}
 
@@ -28,9 +28,8 @@ None.
 - URL: {{.URL}}
 {{if .Checks}}
 #### Checks
-{{range .Checks}}{{if eq .Kind "check_run"}}
-- CheckRun {{printf "%q" .Name}} (app={{.App}} id={{.AppID}}): status={{.Status}} conclusion={{.Conclusion}} completed={{formatTime .CompletedAt}} url={{.URL}}{{else}}
-- StatusContext {{printf "%q" .Name}}: state={{.State}} created={{formatTime .CreatedAt}} url={{.URL}}{{end}}{{end}}
+{{range .Checks}}
+- Check {{printf "%q" .Name}}: {{.Text}} created={{formatTime .CreatedAt}} completed={{formatTime .CompletedAt}} url={{.URL}}{{end}}
 {{else}}- Checks: none
 {{end}}{{end}}{{end}}
 ## Discussion comments
@@ -45,7 +44,7 @@ None.
 {{if not .PullRequest.Reviews}}
 None.
 {{else}}{{range .PullRequest.Reviews}}
-### Review {{.ID}} by {{or .Author "unknown"}} ({{.State}}, commit {{.Commit}}, at {{formatTime .SubmittedAt}}, {{.URL}})
+### Review {{.ID}} by {{or .Author "unknown"}} ({{.StateText}}, commit {{.Commit}}, at {{formatTime .SubmittedAt}}, {{.URL}})
 
 {{quote .Body}}
 {{range .Comments}}
