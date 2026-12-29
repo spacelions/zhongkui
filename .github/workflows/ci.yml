@@ -19,8 +19,10 @@
 # zk verify --only folder-files, on pull requests and pushes to main. zk
 # reads its settings and the lint rules from main, runs commands inside the
 # repository's Nix dev shell, and exits with a code other than 0 when a check
-# fails, which turns the job red. Tests and coverage still runs go test with
-# coverage directly until zk checks coverage in M4.
+# fails, which turns the job red. Tests and coverage still runs go test
+# directly, with coverage turned on, and then zk verify --only coverage judges
+# the merged coverage by main's [coverage] settings. Running the tests through
+# zk, and checking the coverage of the changed code alone, wait for M4.
 name: CI
 
 on:
@@ -432,8 +434,9 @@ jobs:
       - name: zk verify --only build
         shell: bash
         run: '"$RUNNER_TEMP/zk-bin/zk" verify --only build'
-      # The tests and coverage below run go test directly, inside the pull
-      # request's Nix dev shell, until zk checks coverage (M4).
+      # The two test steps below run go test directly, inside the pull
+      # request's Nix dev shell, until zk runs the tests itself (M4). Each
+      # leaves coverage data for the last step.
       - name: Unit tests
         shell: nix develop -c bash -euo pipefail {0}
         # Every package but e2e, which runs next. -race fails the step on a
@@ -461,45 +464,29 @@ jobs:
           GIT_DIR=/dev/null GOCOVERDIR="$RUNNER_TEMP/e2e" \
             go test -count=1 ./e2e
           go tool covdata textfmt -i="$RUNNER_TEMP/e2e" -o="$RUNNER_TEMP/e2e.out"
-      - name: Coverage
-        shell: nix develop -c bash -euo pipefail {0}
-        # The whole repository's coverage, unit and end-to-end tests
-        # together. Coverage of the changed code waits for zk in M4; with the
-        # threshold at 100%, the whole repository reaching it covers the
-        # changed code too.
+      # The whole repository's coverage, unit and end-to-end tests merged,
+      # judged by [coverage] in main's settings. The coverage of the changed
+      # code alone waits for M4.
+      #
+      # The tests above ran the pull request's code, which could have replaced
+      # zk or changed this checkout, its origin/main included. So zk's
+      # fingerprint is checked again, and main's commit is fetched into a
+      # fresh, empty repository, where zk reads its settings.
+      - name: zk verify --only coverage
+        shell: bash
+        env:
+          MAIN_SHA: ${{ needs.zk.outputs.main-sha }}
+          SHA256: ${{ needs.zk.outputs.sha256 }}
         run: |
-          threshold=100
-          # The packages left out. One that does not exist yet matches
-          # nothing.
-          exclude='^github\.com/spacelions/zhongkui/(cmd/zk/[^/]+:|internal/testutil/|analyzers/cmd/)'
-          { cat "$RUNNER_TEMP/unit.out"; tail -n +2 "$RUNNER_TEMP/e2e.out"; } |
-            grep -v -E "$exclude" > "$RUNNER_TEMP/all.out"
-          # Each line is a block: where it is, its statements, and how often
-          # it ran. A block can appear more than once, and it is covered when
-          # any of its lines ran. Statements are counted here because go tool
-          # cover -func rounds its total and skips function literals outside
-          # functions.
-          awk -v min="$threshold" '
-            NR > 1 {
-              stmts[$1] = $2
-              if (!($1 in ran) || $3 > ran[$1]) ran[$1] = $3
-            }
-            END {
-              for (b in ran) {
-                total += stmts[b]
-                if (ran[b] > 0) covered += stmts[b]
-              }
-              if (total == 0) { print "No coverage data."; exit 1 }
-              printf "Coverage: %d of %d statements, %.1f%% (threshold %d%%)\n",
-                covered, total, int(1000 * covered / total) / 10, min
-              if (covered * 100 >= min * total) exit 0
-              print "Not covered by unit or end-to-end tests:"
-              # By file, then line and column (GNU sort, from the dev shell).
-              cmd = "sort -t: -k1,1 -k2,2V"
-              for (b in ran) if (ran[b] == 0) print b | cmd
-              close(cmd)
-              exit 1
-            }' "$RUNNER_TEMP/all.out"
+          echo "$SHA256  $RUNNER_TEMP/zk-bin/zk" | sha256sum -c -
+          cd "$(mktemp -d)"
+          git init -q
+          git fetch -q --no-tags --no-recurse-submodules --depth=1 \
+            "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            "+$MAIN_SHA:refs/remotes/origin/main"
+          "$RUNNER_TEMP/zk-bin/zk" verify --only coverage \
+            --coverage-data "$RUNNER_TEMP/unit.out" \
+            --coverage-data "$RUNNER_TEMP/e2e.out"
 
   security:
     name: Security
