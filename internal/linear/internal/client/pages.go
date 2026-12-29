@@ -4,23 +4,13 @@ import (
 	"context"
 	"errors"
 	"maps"
+
+	"github.com/spacelions/zhongkui/internal/linear/internal/response"
 )
 
-// page is one page of a list, which every query for a list calls list.
-type page[T any] struct {
-	PageInfo pageInfo `json:"pageInfo"`
-	Nodes    []T      `json:"nodes"`
-}
-
-// pageInfo says whether a list goes on, and from where.
-type pageInfo struct {
-	HasNextPage bool   `json:"hasNextPage"`
-	EndCursor   string `json:"endCursor"`
-}
-
-// pages asks q page after page, and returns the whole list. An answer without
-// a list or without its nodes is an error, never an empty list: a flow would
-// take what is missing for gone. So is a next page without a new cursor,
+// pages asks q page after page, and returns the whole list. A response
+// without a list or without its nodes is an error, never an empty list: a flow
+// would take what is missing for gone. So is a next page without a new cursor,
 // which would never end.
 func pages[T any](
 	ctx context.Context, c Client, key string, q question,
@@ -33,13 +23,13 @@ func pages[T any](
 	asked := map[string]bool{"": true}
 	for {
 		var data struct {
-			List *page[T] `json:"list"`
+			List *response.LinearPage[T] `json:"list"`
 		}
 		if err := c.ask(ctx, key, q, &data); err != nil {
 			return nil, err
 		}
 		if data.List == nil || data.List.Nodes == nil {
-			return nil, errors.New(q.doing + ": the answer has no list")
+			return nil, errors.New(q.doing + ": the response has no list")
 		}
 		all = append(all, data.List.Nodes...)
 		info := data.List.PageInfo
@@ -48,7 +38,7 @@ func pages[T any](
 		}
 		if asked[info.EndCursor] {
 			return nil, errors.New(
-				q.doing + ": the answer's next page has no new cursor",
+				q.doing + ": the response's next page has no new cursor",
 			)
 		}
 		asked[info.EndCursor] = true

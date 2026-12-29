@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/spacelions/zhongkui/internal/linear/internal/issue"
+	"github.com/spacelions/zhongkui/internal/linear/internal/response"
 	"github.com/spacelions/zhongkui/internal/testutil"
 )
 
@@ -20,7 +22,7 @@ func fake(t *testing.T) (*testutil.FakeAPI, Client) {
 	return api, New(server.URL)
 }
 
-// list is an answer with a page of nodes, and what follows the list.
+// list is a response with a page of nodes, and what follows the list.
 func list(nodes, pageInfo string) string {
 	return `{"data":{"list":{"pageInfo":` + pageInfo +
 		`,"nodes":[` + nodes + `]}}}`
@@ -38,7 +40,9 @@ func TestPages(t *testing.T) {
 	api.RespondOnce(200, list(`{"id":"1","name":"one"}`, next))
 	api.RespondOnce(200, list(`{"id":"2","name":"two"}`, last))
 	got, err := client.Projects(t.Context(), "a-key")
-	want := []Project{{"1", "one"}, {"2", "two"}}
+	want := []response.LinearProject{
+		{ID: "1", Name: "one"}, {ID: "2", Name: "two"},
+	}
 	if err != nil || !slices.Equal(got, want) {
 		t.Fatalf("Projects = %v, %v; want %v", got, err, want)
 	}
@@ -50,16 +54,16 @@ func TestPages(t *testing.T) {
 	}
 }
 
-// TestBrokenPages checks that an answer without a list or its nodes is an
+// TestBrokenPages checks that a response without a list or its nodes is an
 // error, not an empty list, and so is a next page without a new cursor, which
 // would never end.
 func TestBrokenPages(t *testing.T) {
-	const noList = "asking Linear for projects: the answer has no list"
-	const noCursor = "asking Linear for projects: the answer's next page " +
+	const noList = "asking Linear for projects: the response has no list"
+	const noCursor = "asking Linear for projects: the response's next page " +
 		"has no new cursor"
 	for _, c := range []struct {
-		want    string
-		answers []string
+		want   string
+		bodies []string
 	}{
 		{noList, []string{`{"data":{}}`}},
 		{noList, []string{`{"data":null}`}},
@@ -73,21 +77,21 @@ func TestBrokenPages(t *testing.T) {
 		}},
 	} {
 		api, client := fake(t)
-		for _, answer := range c.answers {
-			api.RespondOnce(200, answer)
+		for _, body := range c.bodies {
+			api.RespondOnce(200, body)
 		}
 		got, err := client.Projects(t.Context(), "a-key")
 		if got != nil || err == nil || err.Error() != c.want {
-			t.Errorf("%v: %v, %v; want %q", c.answers, got, err, c.want)
+			t.Errorf("%v: %v, %v; want %q", c.bodies, got, err, c.want)
 		}
-		if requests := api.Take(); len(requests) != len(c.answers) {
-			t.Errorf("%v: %d requests", c.answers, len(requests))
+		if requests := api.Take(); len(requests) != len(c.bodies) {
+			t.Errorf("%v: %d requests", c.bodies, len(requests))
 		}
 	}
 }
 
-// issue is an issue whose list of this name goes on when more is true.
-func issue(id, name string, more bool, nodes string) string {
+// withList is an issue whose list of this name goes on when more is true.
+func withList(id, name string, more bool, nodes string) string {
 	goesOn := "false"
 	if more {
 		goesOn = "true"
@@ -101,19 +105,25 @@ func issue(id, name string, more bool, nodes string) string {
 // its lists it is, is asked for again alone, with more of each list, archived
 // or not.
 func TestListsThatGoOn(t *testing.T) {
-	for name, entries := range map[string]func(Issue) int{
-		"relations": func(i Issue) int { return len(i.Relations.Nodes) },
-		"inverseRelations": func(i Issue) int {
+	for name, entries := range map[string]func(response.LinearIssue) int{
+		"relations": func(i response.LinearIssue) int {
+			return len(i.Relations.Nodes)
+		},
+		"inverseRelations": func(i response.LinearIssue) int {
 			return len(i.InverseRelations.Nodes)
 		},
-		"attachments": func(i Issue) int { return len(i.Attachments.Nodes) },
-		"comments":    func(i Issue) int { return len(i.Comments.Nodes) },
+		"attachments": func(i response.LinearIssue) int {
+			return len(i.Attachments.Nodes)
+		},
+		"comments": func(i response.LinearIssue) int {
+			return len(i.Comments.Nodes)
+		},
 	} {
 		api, client := fake(t)
 		api.RespondOnce(200, list(
-			issue("1", name, false, "")+","+issue("2", name, true, "{}"), last,
+			withList("1", name, false, "")+","+withList("2", name, true, "{}"), last,
 		))
-		api.RespondOnce(200, list(issue("2", name, false, "{},{}"), last))
+		api.RespondOnce(200, list(withList("2", name, false, "{},{}"), last))
 		got, err := client.OpenIssues(
 			t.Context(), "a-key", []string{"p"}, time.Time{},
 		)
@@ -145,12 +155,12 @@ func TestListsThatGoOn(t *testing.T) {
 func TestListsNotWhole(t *testing.T) {
 	const notWhole = "asking Linear for issues: cannot get all of SPA-2"
 	for want, again := range map[string]string{
-		notWhole:       list(issue("2", "comments", true, ""), last),
+		notWhole:       list(withList("2", "comments", true, ""), last),
 		notWhole + " ": list("", last),
-		"asking Linear for issues: the answer has no list": `{}`,
+		"asking Linear for issues: the response has no list": `{}`,
 	} {
 		api, client := fake(t)
-		api.RespondOnce(200, list(issue("2", "comments", true, ""), last))
+		api.RespondOnce(200, list(withList("2", "comments", true, ""), last))
 		api.RespondOnce(200, again)
 		got, err := client.IssuesByID(t.Context(), "a-key", "2")
 		if got != nil || err == nil || err.Error() != strings.TrimSpace(want) {
@@ -160,9 +170,10 @@ func TestListsNotWhole(t *testing.T) {
 }
 
 // TestIssuesNotWhole checks that an issue that is null or has no ID makes the
-// answer an error, never a shorter list.
+// response an error, never a shorter list.
 func TestIssuesNotWhole(t *testing.T) {
-	const want = "asking Linear for issues: the answer has an issue without an ID"
+	const want = "asking Linear for issues: " +
+		"the response has an issue without an ID"
 	for _, node := range []string{"null", "{}", `{"id":""}`} {
 		api := testutil.NewFakeAPI(200, `{"data":{"list":{"pageInfo":{},`+
 			`"nodes":[{"id":"a"},`+node+`]}}}`)
@@ -225,8 +236,9 @@ func TestLinkingIssues(t *testing.T) {
 		one+","+one+`,{"issue":{"id":"b","project":null}}`, last,
 	))
 	got, err := client.LinkingIssues(t.Context(), "a-key", "o/r")
-	if err != nil || len(got) != 2 || got["a"] != (Project{"p", "n"}) ||
-		got["b"] != (Project{}) {
+	if err != nil || len(got) != 2 ||
+		got["a"] != (response.LinearProject{ID: "p", Name: "n"}) ||
+		got["b"] != (response.LinearProject{}) {
 		t.Errorf("LinkingIssues = %v, %v", got, err)
 	}
 	requests := api.Take()
@@ -239,8 +251,8 @@ func TestLinkingIssues(t *testing.T) {
 	}
 }
 
-// TestIssue checks that an issue's lists and names are decoded, since all of an
-// answer is stored, and when the issue got its status.
+// TestIssue checks that an issue's lists and names are decoded, since all of a
+// response is kept, and when the issue got its status.
 func TestIssue(t *testing.T) {
 	api, client := fake(t)
 	api.RespondOnce(200, list(`{"id":"1",
@@ -283,13 +295,13 @@ func TestIssue(t *testing.T) {
 		"https://github.com/o/r/pull/1", "https://github.com/o/r/issues/2",
 		"https://example.com/o/r/pull/3", "Ada", "bot", "guest", "",
 	}
-	if i.Since().Hour() != 10 || !(Issue{}).Since().IsZero() ||
+	if issue.Since(i).Hour() != 10 ||
 		!slices.Equal(holds, want) {
 		t.Errorf("issue: %+v, holds %q", i, holds)
 	}
 }
 
-// TestStateHistoryOrderAndTruncation checks that Issue.Since keeps the newest
+// TestStateHistoryOrderAndTruncation checks that issue.Since keeps the newest
 // status time regardless of order, that truncated stateHistory retries with
 // entriesAlone, and that a still-truncated stateHistory stays local without
 // failing the whole poll.
@@ -319,10 +331,11 @@ func TestStateHistoryOrderAndTruncation(t *testing.T) {
 	i := got[0]
 	if !i.StateHistory.PageInfo.HasPreviousPage ||
 		len(i.StateHistory.Nodes) != 3 ||
-		!i.Since().Equal(time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)) ||
+		!issue.Since(i).Equal(time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)) ||
 		i.StateHistory.Nodes[0].State.Name != "Backlog" ||
 		i.StateHistory.Nodes[0].EndedAt.IsZero() {
-		t.Errorf("stateHistory = %+v, since = %v", i.StateHistory, i.Since())
+		t.Errorf("stateHistory = %+v, since = %v", i.StateHistory,
+			issue.Since(i))
 	}
 	if requests := api.Take(); len(requests) != 2 ||
 		!strings.Contains(requests[1].String(), `"each": 250`) {
@@ -385,7 +398,7 @@ func TestLongCommentThread(t *testing.T) {
 	}
 	reply := comments.Nodes[250]
 	if reply.Parent == nil || reply.Parent.ID != "c1" ||
-		reply.Author() != "Bob" || reply.EditedAt.IsZero() {
+		issue.Author(reply) != "Bob" || reply.EditedAt.IsZero() {
 		t.Errorf("reply = %+v", reply)
 	}
 	requests := api.Take()
@@ -428,7 +441,7 @@ func TestLongCommentThreadFailures(t *testing.T) {
 				{200, list(`{"id":"c2"}`, next)},
 			},
 			want: "asking Linear for comments: " +
-				"the answer's next page has no new cursor",
+				"the response's next page has no new cursor",
 		},
 		"other list still cut": {
 			want: "asking Linear for issues: cannot get all of SPA-1",

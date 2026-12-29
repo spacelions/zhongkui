@@ -12,7 +12,9 @@ import (
 
 	"github.com/uptrace/bun"
 
-	"github.com/spacelions/zhongkui/internal/linear/internal/client"
+	"github.com/spacelions/zhongkui/internal/linear/internal/changes"
+	"github.com/spacelions/zhongkui/internal/linear/internal/issue"
+	"github.com/spacelions/zhongkui/internal/linear/internal/response"
 	"github.com/spacelions/zhongkui/internal/store"
 	"github.com/spacelions/zhongkui/internal/store/tables"
 )
@@ -39,8 +41,8 @@ func selected(db bun.IDB) *bun.SelectQuery {
 func scanned(
 	ctx context.Context, s store.Store,
 	where func(*bun.SelectQuery) *bun.SelectQuery,
-) ([]client.Issue, error) {
-	var issues []client.Issue
+) ([]response.LinearIssue, error) {
+	var issues []response.LinearIssue
 	err := s.Read(ctx, func(ctx context.Context, tx store.Tx) error {
 		var texts []string
 		err := where(selected(tables.DB(tx))).Scan(ctx, &texts)
@@ -55,7 +57,7 @@ func scanned(
 // followed or not.
 func Open(
 	ctx context.Context, s store.Store, projects []string,
-) ([]client.Issue, error) {
+) ([]response.LinearIssue, error) {
 	return scanned(ctx, s, func(q *bun.SelectQuery) *bun.SelectQuery {
 		return q.Where("closed = ''").Where("project in (?)", bun.List(projects))
 	})
@@ -65,7 +67,7 @@ func Open(
 // does not ask the database.
 func These(
 	ctx context.Context, s store.Store, ids []string,
-) ([]client.Issue, error) {
+) ([]response.LinearIssue, error) {
 	if len(ids) == 0 {
 		return nil, nil
 	}
@@ -77,19 +79,19 @@ func These(
 // All returns the stored issues of these projects, open or not.
 func All(
 	ctx context.Context, s store.Store, projects []string,
-) ([]client.Issue, error) {
+) ([]response.LinearIssue, error) {
 	return scanned(ctx, s, func(q *bun.SelectQuery) *bun.SelectQuery {
 		return q.Where("project in (?)", bun.List(projects))
 	})
 }
 
 // Keep keeps, in one write of s, these issues, each whole as Linear
-// answered, and the changes in them that the poll that began at asked
+// returned it, and the changes in them that the poll that began at asked
 // noticed. A row that would stay the same is left alone, since all open
 // issues come every few minutes. With an error, nothing is kept.
 func Keep(
-	ctx context.Context, s store.Store, issues []client.Issue,
-	changes []client.Change, asked time.Time,
+	ctx context.Context, s store.Store, issues []response.LinearIssue,
+	changed []changes.Change, asked time.Time,
 ) error {
 	writes := make([]store.Write, 0, len(issues)+1)
 	var failed error
@@ -98,7 +100,7 @@ func Keep(
 		failed = errors.Join(failed, err)
 		row := issueRow{
 			ID: i.ID, Identifier: i.Identifier, Project: i.Project.ID,
-			Closed: i.Closed(), Issue: string(text),
+			Closed: issue.Closed(i), Issue: string(text),
 		}
 		writes = append(writes, tables.Does(tables.Queries().NewInsert().
 			Model(&row).On("CONFLICT (id) DO UPDATE").
@@ -111,13 +113,13 @@ func Keep(
 		return failed
 	}
 	return s.Keep(ctx,
-		append(writes, store.ChangeWrite(changeRows(changes, asked)))...)
+		append(writes, store.ChangeWrite(changeRows(changed, asked)))...)
 }
 
 // changeRows returns the changes of issues as the store takes them.
-func changeRows(changes []client.Change, noticed time.Time) []store.Change {
-	rows := make([]store.Change, 0, len(changes))
-	for _, c := range changes {
+func changeRows(changed []changes.Change, noticed time.Time) []store.Change {
+	rows := make([]store.Change, 0, len(changed))
+	for _, c := range changed {
 		rows = append(rows, store.Change{
 			Service: store.Linear, Item: c.Item,
 			Kind: c.Kind, Old: c.Old, New: c.New, Text: c.Text,
@@ -129,10 +131,10 @@ func changeRows(changes []client.Change, noticed time.Time) []store.Change {
 }
 
 // decoded decodes stored issues.
-func decoded(texts []string) ([]client.Issue, error) {
-	issues := make([]client.Issue, 0, len(texts))
+func decoded(texts []string) ([]response.LinearIssue, error) {
+	issues := make([]response.LinearIssue, 0, len(texts))
 	for _, text := range texts {
-		var i client.Issue
+		var i response.LinearIssue
 		if err := json.Unmarshal([]byte(text), &i); err != nil {
 			return nil, fmt.Errorf("a stored JSON text: %w", err)
 		}

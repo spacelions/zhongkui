@@ -6,9 +6,9 @@ import (
 	"testing"
 )
 
-// TestHistories checks that the history of each issue is read, and that an
-// answer that leaves out an issue, its ID or its entries, or that is no answer,
-// is an error.
+// TestHistories checks that the history of each issue is read, and that a
+// response that leaves out an issue, its ID or its entries, or that is no
+// response, is an error.
 func TestHistories(t *testing.T) {
 	list := func(nodes string) string {
 		return `{"data":{"list":{"pageInfo":{},"nodes":[` + nodes + `]}}}`

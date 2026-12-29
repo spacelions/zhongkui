@@ -3,7 +3,8 @@ package linear
 import (
 	"context"
 
-	"github.com/spacelions/zhongkui/internal/linear/internal/client"
+	"github.com/spacelions/zhongkui/internal/linear/internal/issue"
+	"github.com/spacelions/zhongkui/internal/linear/internal/response"
 	"github.com/spacelions/zhongkui/internal/linear/internal/storage"
 	"github.com/spacelions/zhongkui/internal/store"
 )
@@ -39,7 +40,9 @@ func (q IssuesQuery) All(
 // none without asking when there is no project.
 func (q IssuesQuery) read(
 	ctx context.Context, projects []string,
-	kept func(context.Context, store.Store, []string) ([]client.Issue, error),
+	kept func(
+		context.Context, store.Store, []string,
+	) ([]response.LinearIssue, error),
 ) ([]Issue, error) {
 	if len(projects) == 0 {
 		return nil, nil
@@ -49,7 +52,7 @@ func (q IssuesQuery) read(
 }
 
 // translated returns kept in zk's words.
-func translated(kept []client.Issue) []Issue {
+func translated(kept []response.LinearIssue) []Issue {
 	issues := make([]Issue, 0, len(kept))
 	for _, i := range kept {
 		issues = append(issues, translatedIssue(i))
@@ -58,13 +61,14 @@ func translated(kept []client.Issue) []Issue {
 }
 
 // translatedIssue returns i in zk's words.
-func translatedIssue(i client.Issue) Issue {
+func translatedIssue(i response.LinearIssue) Issue {
 	out := Issue{
 		Identifier: i.Identifier, Title: i.Title, URL: i.URL,
 		Description: i.Description, Priority: i.PriorityLabel,
 		State:   State{Name: i.State.Name, Type: i.State.Type},
 		Project: Project(i.Project), Milestone: i.ProjectMilestone.Name,
-		Creator: i.Creator.Name, CreatedAt: i.CreatedAt, CutShort: cutShort(i),
+		Creator: i.Creator.Name, CreatedAt: i.CreatedAt,
+		CutShort: issue.CutShort(i),
 	}
 	for _, s := range i.StateHistory.Nodes {
 		out.History = append(out.History, StateChange{
@@ -90,33 +94,13 @@ func translatedIssue(i client.Issue) Issue {
 }
 
 // translatedComment returns c in zk's words.
-func translatedComment(c client.Comment) Comment {
+func translatedComment(c response.LinearComment) Comment {
 	out := Comment{
-		ID: c.ID, Author: c.Author(), Body: c.Body, URL: c.URL,
+		ID: c.ID, Author: issue.Author(c), Body: c.Body, URL: c.URL,
 		CreatedAt: c.CreatedAt, EditedAt: c.EditedAt,
 	}
 	if c.Parent != nil {
 		out.Parent = c.Parent.ID
 	}
 	return out
-}
-
-// cutShort names the lists of i that Linear cut short.
-func cutShort(i client.Issue) []string {
-	var cut []string
-	for _, list := range []struct {
-		goesOn bool
-		name   string
-	}{
-		{i.StateHistory.PageInfo.HasPreviousPage, "state history"},
-		{i.Relations.PageInfo.HasNextPage, "relations"},
-		{i.InverseRelations.PageInfo.HasNextPage, "inverse relations"},
-		{i.Attachments.PageInfo.HasNextPage, "attachments"},
-		{i.Comments.PageInfo.HasNextPage, "comments"},
-	} {
-		if list.goesOn {
-			cut = append(cut, list.name)
-		}
-	}
-	return cut
 }

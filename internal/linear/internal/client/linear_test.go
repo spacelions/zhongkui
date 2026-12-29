@@ -19,8 +19,8 @@ func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) {
 	return f(r)
 }
 
-// answered returns a response with status and body.
-func answered(status int, body string) *http.Response {
+// responded returns a response with status and body.
+func responded(status int, body string) *http.Response {
 	return &http.Response{
 		StatusCode: status,
 		Status:     http.StatusText(status),
@@ -33,7 +33,7 @@ func TestDefaultAddress(t *testing.T) {
 	var url string
 	c.http.Transport = roundTrip(func(r *http.Request) (*http.Response, error) {
 		url = r.URL.String()
-		return answered(200, `{"data":{"viewer":{"name":"Ada"}}}`), nil
+		return responded(200, `{"data":{"viewer":{"name":"Ada"}}}`), nil
 	})
 	user, err := c.Viewer(t.Context(), "a-key")
 	if err != nil || user.Name != "Ada" ||
@@ -53,7 +53,7 @@ func TestBadSettings(t *testing.T) {
 	c := New("")
 	c.http.Transport = roundTrip(func(*http.Request) (*http.Response, error) {
 		t.Error("an empty key was sent")
-		return answered(200, "{}"), nil
+		return responded(200, "{}"), nil
 	})
 	_, err = c.Viewer(t.Context(), "")
 	if err == nil || err.Error() != "no Linear key was given" {
@@ -73,7 +73,7 @@ func TestKeyWithLineBreak(t *testing.T) {
 	}
 }
 
-func TestAnswers(t *testing.T) {
+func TestResponses(t *testing.T) {
 	const start = "asking Linear whose key it is: "
 	api := testutil.NewFakeAPI(200, "{}")
 	server := httptest.NewServer(api)
@@ -84,8 +84,8 @@ func TestAnswers(t *testing.T) {
 		status     int
 		body, want string
 	}{
-		{200, "not JSON", start + "the answer is not Linear's JSON"},
-		{200, "{}", start + "the answer names no user"},
+		{200, "not JSON", start + "the response is not Linear's JSON"},
+		{200, "{}", start + "the response names no user"},
 		{
 			200, `{"errors":[{"message":"no a-key here"}]}`,
 			start + "no *** here",
