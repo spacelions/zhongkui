@@ -106,12 +106,19 @@ files = [
   "hk.pkl",
 ]
 
-# Product code size limit: counts added lines since the merge-base in every
-# file that is not listed under exclude. Tests, end-to-end scripts, test
-# helpers, testdata, documentation and lock files are left out so tests and
-# fixtures never push a change over the limit.
-[size]
+# The most lines of product code one pull request may add since the merge-base.
+[pull_request]
 max_added_lines = 1000
+
+# The most Go files of product code one folder may hold.
+[folder]
+max_product_files = 8
+
+# What is not product code: both limits use this one list, case-sensitively
+# from the repository root. Tests, end-to-end scripts, test helpers, testdata,
+# documentation and lock files are left out so tests and fixtures never push a
+# change over either limit.
+[product_code]
 exclude = [
   "**/*_test.go",
   "e2e/**",

@@ -40,9 +40,9 @@ A client that calls an outside service's API follows the GitHub client, `interna
 
 ## Pull request size
 
-Keep added product code at or below the `[size]` limit in `.zhongkui/config.toml` (1,000 added lines here, excluding tests, `e2e/`, `internal/testutil/`, `testdata`, `docs/`, top-level Markdown files, `go.sum` and `flake.lock`). `zk verify --only size` enforces this limit in CI and in the `size` pre-push hook in `hk.pkl`.
+Keep added product code at or below `[pull_request]` `max_added_lines` in `.zhongkui/config.toml` (1,000 added lines here), and the Go files of product code in each folder at or below `[folder]` `max_product_files` (8 here). Both limits leave out what `[product_code]` `exclude` lists: tests, `e2e/`, `internal/testutil/`, `testdata`, `docs/`, top-level Markdown files, `go.sum` and `flake.lock`. `zk verify --only pull-request-lines` and `zk verify --only folder-files` enforce these limits in CI and in the pre-push hook in `hk.pkl`.
 
-When a change exceeds the limit, split it into smaller pull requests and stack them, as below: the limit then counts each pull request's own lines.
+When a change exceeds the line limit, split it into smaller pull requests and stack them, as below: the limit then counts each pull request's own lines.
 
 When a single change genuinely cannot be split, stop and ask the maintainer; never skip the pre-push hook or work around the check. The maintainer temporarily raises `max_added_lines` on `main` for that pull request and lowers it back afterwards.
 

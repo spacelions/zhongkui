@@ -177,7 +177,22 @@ hooks {
               ;;
             esac
           fi
-          go run ./cmd/zk verify --only size --base origin/main --size-base "$from"
+          go run ./cmd/zk verify --only pull-request-lines --base origin/main --lines-base "$from"
+          """#
+      }
+      // Counts the Go files of product code in each folder of the commit being
+      // pushed, stacked or not. The limit and the excluded paths come from
+      // origin/main, as for size. Only CI's result counts.
+      ["folder-files"] {
+        shell = "bash -euo pipefail -c"
+        glob = everything
+        exclude = docs
+        depends = "committed"
+        check = #"""
+          if [[ ${HK_TO_REF-} =~ ^0+$ ]]; then
+            exit 0
+          fi
+          go run ./cmd/zk verify --only folder-files --base origin/main
           """#
       }
       ["golangci-lint"] {

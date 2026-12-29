@@ -42,6 +42,6 @@ The command is `zk`, short for zhongkui.
 
 You need Nix with flakes enabled, and Git 2.54 or newer. Run `nix develop` to enter the Nix dev shell, which has the tools this repository uses.
 
-Entering the shell also registers a pre-push hook, which [hk](https://hk.jdx.dev) runs. The hook scans every push for secrets and checks the commit titles. When a push changes anything other than documentation, the hook also checks the product code size limit and runs the linter and the tests on the commit being pushed.
+Entering the shell also registers a pre-push hook, which [hk](https://hk.jdx.dev) runs. The hook scans every push for secrets and checks the commit titles. When a push changes anything other than documentation, the hook also checks the pull request line limit and the folder file limit, and runs the linter and the tests on the commit being pushed.
 
 Format code with `golangci-lint fmt`.

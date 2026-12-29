@@ -1,0 +1,245 @@
+# SPA-299 AC4: the folder-files pre-push hook in hk.pkl checks the current
+# commit against origin/main using the repository's real .zhongkui/config.toml
+# (8-file folder limit and excludes), and a real push runs both
+# pull-request-lines and folder-files. gh is a fake that answers
+# gh stack view --json, and go a fake that notes its arguments and runs zk.
+
+chmod 755 bin/go
+chmod 755 bin/gh
+env HOME=$WORK/home
+env PATH=$WORK/bin${:}$PATH
+
+exec git init -q -b main
+mkdir .zhongkui internal
+cp zhongkui.toml .zhongkui/config.toml
+cp base.go internal/base.go
+exec git add .zhongkui internal/base.go
+exec git commit -q -m 'feat(verify)[SPA-299]: seed base branch'
+
+# The repository's real .zhongkui/config.toml parses cleanly as-is.
+exitcode 0 zk verify --only folder-files --base main
+! stdout .
+! stderr .
+exitcode 0 zk verify --only pull-request-lines --base main
+! stdout .
+! stderr .
+
+# Pin both limits so temporarily raising one on main never breaks this test,
+# while keeping the real excludes and failing if either line is missing.
+exec sh -c 'awk -f pin_limits.awk zhongkui.toml > .zhongkui/config.toml'
+exec git commit -q --allow-empty -am 'feat(verify)[SPA-299]: pin test limits'
+
+# Without origin/main, the hook fails closed.
+exitcode 2 hk run pre-push -q --step folder-files --from-ref 0000000000000000000000000000000000000000 --to-ref HEAD
+stderr 'base branch origin/main not found'
+
+exec git update-ref refs/remotes/origin/main HEAD
+
+# A folder of exactly 8 product files passes. Each excluded kind would push a
+# folder or the added lines over its limit if it counted: two tests beside the
+# 8 files, 9 Go files in each excluded folder, and 1,001 lines in each excluded
+# file.
+exec git checkout -q -b at-limit main
+exec sh files.sh
+exec git add internal e2e docs README.md go.sum flake.lock
+exec git commit -q -m 'feat(verify)[SPA-299]: fill a folder to the limit'
+exitcode 0 hk run pre-push -q --step size --step folder-files --from-ref origin/main --to-ref HEAD
+! stdout .
+! stderr .
+
+# A ninth product file fails, and the report names only its folder.
+exec git checkout -q -b over-files
+cp one.go internal/at/f9.go
+exec git add internal/at/f9.go
+exec git commit -q -m 'feat(verify)[SPA-299]: add a ninth file'
+exitcode 1 hk run pre-push -q --step folder-files --from-ref origin/main --to-ref HEAD
+stderr 'folders over the product file limit \(limit 8\):'
+stderr '  internal/at: 9 files'
+! stderr '  (internal/at/testdata|internal/testutil|e2e|docs): '
+
+# A push that deletes a branch passes: hk lists no files for it, so it skips
+# the step.
+exitcode 0 hk run pre-push -q --step folder-files --from-ref HEAD --to-ref 0000000000000000000000000000000000000000
+
+# The step's command passes for a deletion too, should hk ever run it then.
+# Nothing makes hk do so, so this runs the command as hk.pkl writes it: on
+# this commit it fails for a push of the commit, and passes for a deletion.
+exec sh -c 'awk -f step.awk hk.pkl > folder-files.sh'
+env HK_TO_REF=HEAD
+exitcode 1 bash -euo pipefail folder-files.sh
+stdout '  internal/at: 9 files'
+env HK_TO_REF=0000000000000000000000000000000000000000
+exitcode 0 bash -euo pipefail folder-files.sh
+! stdout .
+! stderr .
+env HK_TO_REF=
+
+# A real push runs the secrets scan and both limits, as git runs the hook.
+# Within both, it goes through.
+exec git init -q --bare remote.git
+exec git remote add origin $WORK/remote.git
+exec git push -q origin main
+cp pre-push .git/hooks/pre-push
+chmod 755 .git/hooks/pre-push
+exec git checkout -q at-limit
+rm go.log
+exec git push -q origin at-limit
+grep '^run \./cmd/zk verify --only pull-request-lines --base origin/main --lines-base origin/main$' go.log
+grep '^run \./cmd/zk verify --only folder-files --base origin/main$' go.log
+exec git --git-dir=remote.git rev-parse --verify -q refs/heads/at-limit
+
+# Over either limit, it does not.
+exec git checkout -q over-files
+! exec git push -q origin over-files
+stderr 'folders over the product file limit \(limit 8\):'
+stderr '  internal/at: 9 files'
+! exec git --git-dir=remote.git rev-parse --verify -q refs/heads/over-files
+exec git checkout -q main
+exec sh layer.sh over-lines 1001 internal/big.go
+! exec git push -q origin over-lines
+stderr 'product code too large: 1001 added lines \(limit 1000\)'
+! exec git --git-dir=remote.git rev-parse --verify -q refs/heads/over-lines
+
+# In a stack, a layer's lines count from the layer below. layer-2 passes with
+# 703 lines of its own, though the stack adds more than 1,000, and fills a
+# folder to the limit.
+cp empty .git/gh-stack
+exec git checkout -q main
+mkdir internal/stack
+exec sh layer.sh layer-1 700 internal/stack/a.go internal/stack/b.go internal/stack/c.go internal/stack/d.go
+env STACK_VIEW=layer-1.json
+exec git push -q origin layer-1
+exec sh layer.sh layer-2 700 internal/stack/e.go internal/stack/f.go internal/stack/g.go internal/stack/h.go
+env STACK_VIEW=layer-2.json
+rm go.log
+exec git push -q origin layer-2
+grep '^run \./cmd/zk verify --only pull-request-lines --base origin/main --lines-base layer-1$' go.log
+exec git --git-dir=remote.git rev-parse --verify -q refs/heads/layer-2
+
+# Folders are counted as the whole commit holds them: a layer of one line that
+# puts a ninth file in that folder is stopped.
+exec sh layer.sh layer-3 1 internal/stack/i.go
+env STACK_VIEW=layer-3.json
+! exec git push -q origin layer-3
+stderr 'folders over the product file limit \(limit 8\):'
+stderr '  internal/stack: 9 files'
+! exec git --git-dir=remote.git rev-parse --verify -q refs/heads/layer-3
+
+# So is a layer of 1,001 lines of its own with every folder within the limit.
+exec git checkout -q layer-2
+exec sh layer.sh wide 1001 internal/wide.go
+env STACK_VIEW=wide.json
+! exec git push -q origin wide
+stderr 'product code too large: 1001 added lines \(limit 1000\)'
+! stderr 'folders over'
+! exec git --git-dir=remote.git rev-parse --verify -q refs/heads/wide
+
+-- bin/go --
+#!/bin/sh
+echo "$*" >> "$WORK/go.log"
+if [ "$1" != "run" ] || [ "$2" != "./cmd/zk" ]; then
+	echo "unexpected go invocation: $*" >&2
+	exit 99
+fi
+shift 2
+exec zk "$@"
+-- bin/gh --
+#!/bin/sh
+# Stands in for gh stack view --json: it prints the file $STACK_VIEW.
+if [ "$*" != "stack view --json" ]; then
+	echo "unexpected gh invocation: $*" >&2
+	exit 99
+fi
+cat "$WORK/$STACK_VIEW"
+-- files.sh --
+# A folder of 8 product Go files, and more of every kind that is excluded.
+set -e
+mkdir -p internal/at/testdata internal/testutil e2e docs
+for name in f1 f2 f3 f4 f5 f6 f7 f8 a_test b_test; do
+	cp one.go "internal/at/$name.go"
+done
+for dir in internal/at/testdata internal/testutil e2e docs; do
+	for name in f1 f2 f3 f4 f5 f6 f7 f8 f9; do
+		cp one.go "$dir/$name.go"
+	done
+done
+for file in README.md go.sum flake.lock; do
+	awk 'BEGIN { for (i = 1; i <= 1001; i++) print "line " i }' > "$file"
+done
+-- layer.sh --
+# layer.sh <branch> <lines> <path>...: commits, on a new branch of the current
+# commit, a product file of that many lines at the first path and one of a
+# single line at each of the others.
+set -e
+git checkout -q -b "$1"
+awk -v n="$2" 'BEGIN { for (i = 1; i <= n; i++) print "line " i }' > "$3"
+shift 3
+for path; do
+	cp one.go "$path"
+done
+git add internal
+git commit -q -m 'feat(verify)[SPA-299]: add a branch'
+-- pre-push --
+#!/bin/sh
+exec hk run pre-push --from-hook -q --step gitleaks --step size --step folder-files "$@"
+-- pin_limits.awk --
+/^max_added_lines = [0-9]+$/ {
+	print "max_added_lines = 1000"
+	lines = 1
+	next
+}
+/^max_product_files = [0-9]+$/ {
+	print "max_product_files = 8"
+	files = 1
+	next
+}
+{ print }
+END {
+	if (!lines || !files) exit 1
+}
+-- step.awk --
+# Prints the folder-files step's check, the text between its quotes in hk.pkl.
+/\["folder-files"\]/ { step = 1 }
+body && /"""#/ { exit }
+body { print }
+step && /check = #"""/ { body = 1 }
+-- base.go --
+package internal
+-- one.go --
+package one
+-- empty --
+-- layer-1.json --
+{
+  "trunk": "main",
+  "currentBranch": "layer-1",
+  "branches": [{"name": "layer-1", "isCurrent": true, "isMerged": false}]
+}
+-- layer-2.json --
+{
+  "trunk": "main",
+  "currentBranch": "layer-2",
+  "branches": [
+    {"name": "layer-1", "isCurrent": false, "isMerged": false},
+    {"name": "layer-2", "isCurrent": true, "isMerged": false}
+  ]
+}
+-- layer-3.json --
+{
+  "trunk": "main",
+  "currentBranch": "layer-3",
+  "branches": [
+    {"name": "layer-1", "isCurrent": false, "isMerged": false},
+    {"name": "layer-2", "isCurrent": false, "isMerged": false},
+    {"name": "layer-3", "isCurrent": true, "isMerged": false}
+  ]
+}
+-- wide.json --
+{
+  "trunk": "main",
+  "currentBranch": "wide",
+  "branches": [
+    {"name": "layer-1", "isCurrent": false, "isMerged": false},
+    {"name": "layer-2", "isCurrent": false, "isMerged": false},
+    {"name": "wide", "isCurrent": true, "isMerged": false}
+  ]
+}
