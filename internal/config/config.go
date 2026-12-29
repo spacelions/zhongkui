@@ -28,12 +28,10 @@ const (
 
 // Config is the content of .zhongkui/config.toml.
 type Config struct {
-	Commands  Commands  `toml:"commands"`
-	Coverage  Coverage  `toml:"coverage"`
-	Protected Protected `toml:"protected"`
-	// Size is the limit on a pull request, from [size], or else from
-	// [pull_request] and [product_code].
-	Size        Size        `toml:"size"`
+	Commands    Commands    `toml:"commands"`
+	Coverage    Coverage    `toml:"coverage"`
+	Protected   Protected   `toml:"protected"`
+	PullRequest PullRequest `toml:"pull_request"`
 	Folder      Folder      `toml:"folder"`
 	ProductCode ProductCode `toml:"product_code"`
 	Roles       Roles       `toml:"roles"`
@@ -111,7 +109,6 @@ type rawConfig struct {
 	Commands    Commands     `toml:"commands"`
 	Coverage    Coverage     `toml:"coverage"`
 	Protected   Protected    `toml:"protected"`
-	Size        *Size        `toml:"size"`
 	PullRequest *PullRequest `toml:"pull_request"`
 	Folder      *Folder      `toml:"folder"`
 	ProductCode *ProductCode `toml:"product_code"`
@@ -154,7 +151,7 @@ func Parse(data []byte, rev string) (Config, error) {
 	}
 	return Config{
 		Commands: raw.Commands, Coverage: raw.Coverage,
-		Protected: raw.Protected, Size: lim.size,
+		Protected: raw.Protected, PullRequest: lim.pullRequest,
 		Folder: lim.folder, ProductCode: lim.product,
 		Roles: roles, Questions: questions,
 	}, nil

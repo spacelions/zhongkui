@@ -23,9 +23,9 @@ func TestFoldersReport(t *testing.T) {
 	}
 }
 
-// Unlike the files of a size report, every folder is listed.
+// Unlike the files of a report on added lines, every folder is listed.
 func TestFoldersReportListsEveryFolder(t *testing.T) {
-	over := make([]Folder, 3*MaxSizeReportFiles)
+	over := make([]Folder, 3*MaxLinesReportFiles)
 	for i := range over {
 		over[i] = Folder{Path: fmt.Sprintf("d%02d", i), Files: 2}
 	}

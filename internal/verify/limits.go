@@ -14,10 +14,10 @@ import (
 	"github.com/spacelions/zhongkui/internal/report"
 )
 
-// sizeFrom returns the SHA of the commit that the size check counts added
-// lines from: base's, when name is base's own, or else the commit of the
-// branch or commit that name stands for.
-func (f Flow) sizeFrom(
+// linesFrom returns the SHA of the commit that the pull request line check
+// counts added lines from: base's, when name is base's own, or else the commit
+// of the branch or commit that name stands for.
+func (f Flow) linesFrom(
 	ctx context.Context, base git.Branch, name string,
 ) (string, error) {
 	if name == base.Name {
@@ -28,32 +28,32 @@ func (f Flow) sizeFrom(
 		return "", err
 	}
 	if !found {
-		return "", fmt.Errorf("size base %q not found", name)
+		return "", fmt.Errorf("lines base %q not found", name)
 	}
 	return sha, nil
 }
 
-// size runs the product code size check when part is "", "size" or
-// pull-request-lines and the settings configure a positive line limit. It
-// counts from where the current commit forked from the commit from, with the
-// git attributes of base's latest commit. Other single-part runs skip it so
-// they need no merge-base.
-func (f Flow) size(
-	ctx context.Context, base git.Branch, from, part string, cfg config.Size,
-) (report.SizeReport, error) {
-	if (part != "" && part != "size" && part != linesPart) ||
-		cfg.MaxAddedLines <= 0 {
-		return report.SizeReport{}, nil
+// pullRequestLines runs the pull request line check when part is "" or
+// pull-request-lines and the settings set a limit. It counts from where the
+// current commit forked from the commit from, but the files that product
+// leaves out, with the git attributes of base's latest commit. Other
+// single-part runs skip it so they need no merge-base.
+func (f Flow) pullRequestLines(
+	ctx context.Context, base git.Branch, from, part string,
+	cfg config.PullRequest, product config.ProductCode,
+) (report.LinesReport, error) {
+	if (part != "" && part != linesPart) || cfg.MaxAddedLines <= 0 {
+		return report.LinesReport{}, nil
 	}
-	stats, err := f.repo.DiffStats(ctx, base.SHA, from, "HEAD", cfg.Exclude)
+	stats, err := f.repo.DiffStats(ctx, base.SHA, from, "HEAD", product.Exclude)
 	if err != nil {
-		return report.SizeReport{}, err
+		return report.LinesReport{}, err
 	}
-	files := make([]report.SizeFile, len(stats))
+	files := make([]report.LinesFile, len(stats))
 	for i, s := range stats {
-		files[i] = report.SizeFile{Path: s.Path, Added: s.Added}
+		files[i] = report.LinesFile{Path: s.Path, Added: s.Added}
 	}
-	return check.Size(cfg.MaxAddedLines, files), nil
+	return check.PullRequestLines(cfg.MaxAddedLines, files), nil
 }
 
 // folders runs the folder limit check when part is "" or folder-files and

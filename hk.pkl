@@ -140,7 +140,7 @@ hooks {
       // In a stack, only the branch's own lines count: from the nearest lower
       // layer that has not merged, its parent. The limit, the excluded paths
       // and the git attributes still come from main. Only CI's result counts.
-      ["size"] {
+      ["pull-request-lines"] {
         shell = "bash -euo pipefail -c"
         glob = everything
         exclude = docs
@@ -172,7 +172,7 @@ hooks {
                ' <<< "$view") ;;
             2 | 6) ;; # in no stack, or on the trunk that several stacks share
             *)
-              echo "size: gh stack view failed, so the stack parent is unknown" >&2
+              echo "pull-request-lines: gh stack view failed, so the stack parent is unknown" >&2
               exit 2
               ;;
             esac
@@ -182,7 +182,7 @@ hooks {
       }
       // Counts the Go files of product code in each folder of the commit being
       // pushed, stacked or not. The limit and the excluded paths come from
-      // origin/main, as for size. Only CI's result counts.
+      // origin/main, as for pull-request-lines. Only CI's result counts.
       ["folder-files"] {
         shell = "bash -euo pipefail -c"
         glob = everything

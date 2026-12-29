@@ -1,7 +1,6 @@
 // The size limit settings of .zhongkui/config.toml, each named by what it
 // limits: [pull_request] and [folder], and [product_code], the list of paths
-// that both leave out. The old [size] table still stands for [pull_request]
-// and [product_code], in a file that has none of the three.
+// that both leave out. Each table is optional.
 
 package config
 
@@ -12,6 +11,8 @@ import (
 )
 
 // PullRequest is the [pull_request] table, the limit on one pull request.
+// When [pull_request] is omitted, MaxAddedLines is 0 and the check does not
+// run.
 type PullRequest struct {
 	// MaxAddedLines is the most lines of product code it may add.
 	MaxAddedLines int `toml:"max_added_lines"`
@@ -32,23 +33,14 @@ type ProductCode struct {
 
 // limits are the size limit settings, as Config holds them.
 type limits struct {
-	size    Size
-	folder  Folder
-	product ProductCode
+	pullRequest PullRequest
+	folder      Folder
+	product     ProductCode
 }
 
-// validateLimits validates the size limit tables of raw: [pull_request],
-// [folder] and [product_code], or else [size], never both kinds. Either way,
-// size holds the limit on a pull request and what it leaves out.
+// validateLimits validates the size limit tables of raw: [product_code],
+// [pull_request] and [folder].
 func validateLimits(raw rawConfig) (limits, error) {
-	if raw.PullRequest == nil && raw.Folder == nil && raw.ProductCode == nil {
-		size, err := validateSize(raw.Size)
-		return limits{size: size}, err
-	}
-	if raw.Size != nil {
-		return limits{}, errors.New("[size] cannot be set together with " +
-			"[pull_request], [folder] or [product_code]")
-	}
 	product, err := validateProductCode(raw.ProductCode)
 	if err != nil {
 		return limits{}, err
@@ -61,11 +53,7 @@ func validateLimits(raw rawConfig) (limits, error) {
 	if err != nil {
 		return limits{}, err
 	}
-	return limits{
-		size:    Size{MaxAddedLines: pull.MaxAddedLines, Exclude: product.Exclude},
-		folder:  folder,
-		product: product,
-	}, nil
+	return limits{pullRequest: pull, folder: folder, product: product}, nil
 }
 
 func validateProductCode(r *ProductCode) (ProductCode, error) {

@@ -44,7 +44,7 @@ func stack(t *testing.T) string {
 		gitIn(t, dir, "commit", "-q", "-m", file)
 	}
 	gitIn(t, dir, "init", "-q", "-b", "main")
-	commit(".zhongkui/config.toml", "[size]\nmax_added_lines = 1\n")
+	commit(".zhongkui/config.toml", "[pull_request]\nmax_added_lines = 1\n")
 	gitIn(t, dir, "checkout", "-q", "-b", "lower")
 	commit("lower.go", "1\n2\n")
 	gitIn(t, dir, "checkout", "-q", "-b", "upper")
@@ -62,9 +62,9 @@ func gitIn(t *testing.T, dir string, args ...string) {
 	}
 }
 
-// --size-base moves where the [size] count starts. When it is not given it is
-// --base, and an empty value that was given is not found.
-func TestVerifySizeBaseFlag(t *testing.T) {
+// --lines-base moves where the [pull_request] count starts. When it is not
+// given it is --base, and an empty value that was given is not found.
+func TestVerifyLinesBaseFlag(t *testing.T) {
 	flow := verify.New(git.Repo{Dir: stack(t)}, nix.Shell{})
 	const tooLarge = "product code too large: 3 added lines (limit 1)\n"
 	for _, tt := range []struct {
@@ -73,15 +73,17 @@ func TestVerifySizeBaseFlag(t *testing.T) {
 	}{
 		{[]string{"--base", "main"}, tooLarge, "checks failed"},
 		{[]string{"--base", "lower"}, "", ""},
-		{[]string{"--base", "main", "--size-base", "lower"}, "", ""},
+		{[]string{"--base", "main", "--lines-base", "lower"}, "", ""},
 		{
-			[]string{"--base", "main", "--size-base", ""},
-			"", `size base "" not found`,
+			[]string{"--base", "main", "--lines-base", ""},
+			"", `lines base "" not found`,
 		},
 	} {
 		var out bytes.Buffer
 		err := Execute(t.Context(), Options{
-			Args:   append([]string{"verify", "--only", "size"}, tt.args...),
+			Args: append(
+				[]string{"verify", "--only", "pull-request-lines"}, tt.args...,
+			),
 			Stdout: &out,
 			Stderr: &out,
 			Verify: flow,
@@ -98,14 +100,14 @@ func TestVerifySizeBaseFlag(t *testing.T) {
 	}
 }
 
-func TestVerifyOnlyFlagListsSize(t *testing.T) {
+func TestVerifyOnlyFlagListsParts(t *testing.T) {
 	stdout, stderr, err := run(t, "verify", "--help")
 	if err != nil || stderr != "" {
 		t.Fatalf("verify --help = %q, %q, %v", stdout, stderr, err)
 	}
 	for _, want := range []string{
-		"build, lint, test, security or size",
-		"product code size check",
+		"build, lint, test, security, pull-request-lines or folder-files",
+		"pull request line check",
 	} {
 		if !strings.Contains(stdout, want) {
 			t.Errorf("verify --help missing %q:\n%s", want, stdout)
@@ -113,19 +115,45 @@ func TestVerifyOnlyFlagListsSize(t *testing.T) {
 	}
 
 	_, _, err = run(t, "verify", "--only", "unknown")
-	wantErr := "must be build, lint, test, security or size"
+	wantErr := "must be build, lint, test, security, " +
+		"pull-request-lines or folder-files"
 	if err == nil || !strings.Contains(err.Error(), wantErr) {
 		t.Errorf("verify --only unknown = %v, want %q", err, wantErr)
 	}
 }
 
-// The new names give what the old ones give, though the help's line for
-// --only and the message for an unknown part still list the old ones.
-func TestVerifyNewNames(t *testing.T) {
+// --only takes exactly the names of the parts.
+func TestOnlyTakesExactlyThePartNames(t *testing.T) {
+	for _, name := range []string{
+		"build", "lint", "test", "security",
+		"pull-request-lines", "folder-files",
+	} {
+		var p part
+		if err := p.Set(name); err != nil || p.String() != name {
+			t.Errorf("Set(%q) = %v, part %q", name, err, p.String())
+		}
+	}
+	for _, name := range []string{
+		"", "nosuch", "folder", "lines", "Size", "size",
+	} {
+		var p part
+		if err := p.Set(name); err == nil || p.String() != "" {
+			t.Errorf("Set(%q) = %v, part %q; want an error and no part",
+				name, err, p.String())
+		}
+	}
+}
+
+// Each limit's part and option goes by one name. The names that they replaced
+// are refused while the flags are parsed.
+func TestVerifyNames(t *testing.T) {
 	flow := verify.New(git.Repo{Dir: stack(t)}, nix.Shell{})
-	const tooLarge = "product code too large: 3 added lines (limit 1)\n"
-	const together = "if any flags in the group [lines-base size-base] are " +
-		"set none of the others can be; [lines-base size-base] were all set"
+	const (
+		tooLarge = "product code too large: 3 added lines (limit 1)\n"
+		noPart   = `invalid argument "size" for "--only" flag: must be ` +
+			"build, lint, test, security, pull-request-lines or folder-files"
+		noFlag = "unknown flag: --size-base"
+	)
 	for _, tt := range []struct {
 		args            []string
 		report, wantErr string
@@ -141,25 +169,27 @@ func TestVerifyNewNames(t *testing.T) {
 			},
 			"", "",
 		},
+		{[]string{"--only", "size", "--base", "main"}, "", noPart},
 		{
 			[]string{"--only", "size", "--base", "main", "--lines-base", "lower"},
-			"", "",
+			"", noPart,
 		},
 		{[]string{"--only", "folder-files", "--base", "main"}, "", ""},
 		{
 			[]string{"--base", "main", "--lines-base", ""},
-			"", `size base "" not found`,
+			"", `lines base "" not found`,
 		},
 		{
 			[]string{"--base", "main", "--lines-base", "nosuch"},
-			"", `size base "nosuch" not found`,
+			"", `lines base "nosuch" not found`,
 		},
+		{[]string{"--base", "main", "--size-base", "lower"}, "", noFlag},
 		{
 			[]string{
 				"--base", "main", "--lines-base", "lower",
 				"--size-base", "lower",
 			},
-			"", together,
+			"", noFlag,
 		},
 	} {
 		var out bytes.Buffer
@@ -181,7 +211,7 @@ func TestVerifyNewNames(t *testing.T) {
 	}
 }
 
-func TestVerifyHelpSaysTheNewNames(t *testing.T) {
+func TestVerifyHelpSaysTheNames(t *testing.T) {
 	stdout, stderr, err := run(t, "verify", "--help")
 	if err != nil || stderr != "" {
 		t.Fatalf("verify --help = %q, %q, %v", stdout, stderr, err)
@@ -190,10 +220,17 @@ func TestVerifyHelpSaysTheNewNames(t *testing.T) {
 		"--lines-base string",
 		"pull-request-lines",
 		"folder-files",
+		"[pull_request] limit",
 		"[folder] limit",
+		"[product_code]",
 	} {
 		if !strings.Contains(stdout, want) {
 			t.Errorf("verify --help missing %q:\n%s", want, stdout)
+		}
+	}
+	for _, gone := range []string{"--size-base", "[size]"} {
+		if strings.Contains(stdout, gone) {
+			t.Errorf("verify --help still says %q:\n%s", gone, stdout)
 		}
 	}
 }
