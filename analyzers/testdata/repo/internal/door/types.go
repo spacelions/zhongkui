@@ -1,11 +1,11 @@
-// Package door is a front door for the test of BehindTheDoor. It lets a type
-// from behind it out in each way that the check must find, and keeps two
-// that are not a leak.
+// Package door is a front door for the test of the front-door check. Its
+// types.go lets a type from behind it out in each way that the check must
+// find, and keeps two that are not a leak.
 package door
 
 import (
-	"example.com/door/internal"
-	"example.com/door/internal/inside"
+	"example.com/repo/internal/door/internal"
+	"example.com/repo/internal/door/internal/inside"
 )
 
 // Result lets a type out through a function's result.

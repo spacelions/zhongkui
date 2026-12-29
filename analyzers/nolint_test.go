@@ -56,7 +56,7 @@ func TestNoNolint(t *testing.T) {
 			return err
 		case entry.IsDir():
 			return skip(name)
-		case path.Ext(name) != ".go" || strings.HasSuffix(name, "_test.go"):
+		case !product(name):
 			return nil
 		}
 		src, err := fs.ReadFile(root, name)
@@ -100,4 +100,10 @@ func skip(name string) error {
 		return fs.SkipDir
 	}
 	return nil
+}
+
+// product reports whether the file name, in a directory that skip keeps, is
+// Go product code: a .go file that is not a test.
+func product(name string) bool {
+	return path.Ext(name) == ".go" && !strings.HasSuffix(name, "_test.go")
 }
