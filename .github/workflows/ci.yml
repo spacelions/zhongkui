@@ -464,9 +464,11 @@ jobs:
       - name: Coverage
         shell: nix develop -c bash -euo pipefail {0}
         # The whole repository's coverage, unit and end-to-end tests
-        # together. Coverage of the changed code waits for zk in M4.
+        # together. Coverage of the changed code waits for zk in M4; with the
+        # threshold at 100%, the whole repository reaching it covers the
+        # changed code too.
         run: |
-          threshold=95
+          threshold=100
           # The packages left out. One that does not exist yet matches
           # nothing.
           exclude='^github\.com/spacelions/zhongkui/(cmd/zk/[^/]+:|internal/testutil/|analyzers/cmd/)'

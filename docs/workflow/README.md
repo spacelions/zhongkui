@@ -104,6 +104,8 @@ When the maintainer says that a design or implementation is fundamentally wrong 
 
 ## 1. The issue
 
+**A small change the maintainer asks for directly.** When the maintainer asks for a small change in their own words, such as in chat, skip creating a Linear issue, the issue review and the tech spec: the maintainer's words are the approval. Use `[SPA-0]` in the commit and pull request titles, quote the maintainer's words in the pull request description, run one pull request review round, plus the security review when the scan in 5a calls for it or the change touches a sensitive area or a protected file other than the protected documents, and hand the pull request to the maintainer to merge. The light and heavy tiers below apply to all other work.
+
 Start with a short check, before you draft anything: is the work needed, and can it succeed as asked? Look at the code, the permissions and what external services allow.
 
 You write the draft: in this step you are both the writer and the driver. Post it and set the issue to Spec In Progress.
