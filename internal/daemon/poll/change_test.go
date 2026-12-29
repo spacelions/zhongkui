@@ -72,8 +72,7 @@ func TestLongText(t *testing.T) {
 		{Service: store.Linear, Item: "i", Kind: "title", Old: whole, New: whole},
 		{Service: store.Linear, Item: "i", Kind: "comment", Text: text},
 	}...)
-	err := s.KeepPoll(t.Context(), store.GitHub, store.Poll{},
-		store.ChangeWrite(rows))
+	err := s.Keep(t.Context(), store.ChangeWrite(rows))
 	got := column(t, home, `select old_value || '|' || new_value from changes
 		order by id`)
 	want := []string{
@@ -90,7 +89,7 @@ func TestLongText(t *testing.T) {
 // again, also while the service gives no answer, gets a first poll.
 func TestFollowedSince(t *testing.T) {
 	var answer got
-	l, _, _ := turned(t, time.Now(), func() got { return answer })
+	l, _, _ := turned(t, t.TempDir(), time.Now(), func() got { return answer })
 	ctx := t.Context()
 	turn := func() map[string]time.Time {
 		t.Helper()
@@ -154,9 +153,6 @@ func TestFirstPollAfterUpdate(t *testing.T) {
 	api.asked = nil
 	last := store.Poll{Answered: time.Now()}
 	answer, err := askGitHub(t.Context(), gh, followed, last)
-	if err == nil && answer.failure == nil {
-		err = s.KeepPoll(t.Context(), store.GitHub, last, answer.writes...)
-	}
 	if err != nil || answer.failure != nil {
 		t.Fatal(err, answer.failure)
 	}

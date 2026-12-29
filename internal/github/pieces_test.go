@@ -1,16 +1,19 @@
 package github
 
 import (
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/spacelions/zhongkui/internal/github/internal/client"
 	"github.com/spacelions/zhongkui/internal/github/internal/mainbranch"
 	"github.com/spacelions/zhongkui/internal/github/internal/response"
 	"github.com/spacelions/zhongkui/internal/github/internal/storage"
@@ -104,28 +107,53 @@ const stored = `{
     }]}}}}]}
 }`
 
-// keptBy returns a store in a home of its own that keeps the pull request
-// stored and these main branches, as the poll does.
+// keptBy returns the store in home, which keeps the pull request stored and
+// these main branches, as the poll does.
 func keptBy(
-	t *testing.T, branches map[string]mainbranch.Summary,
+	t *testing.T, home string, branches map[string]mainbranch.Summary,
 ) store.Store {
 	t.Helper()
 	var kept response.GitHubPullRequest
 	if err := json.Unmarshal([]byte(stored), &kept); err != nil {
 		t.Fatal(err)
 	}
-	writes, err := storage.Keep([]response.GitHubPullRequest{kept}, nil,
-		time.Now(), nil, branches)
-	s := store.New(t.TempDir())
-	if err = errors.Join(err, s.Open(t.Context())); err != nil {
-		t.Fatal(err)
+	return keeping(t, home, client.Result{
+		PullRequests: []response.GitHubPullRequest{kept}, Main: branches,
+	})
+}
+
+// keeping returns the store in home, which keeps what result brings, as the
+// poll does.
+func keeping(t *testing.T, home string, result client.Result) store.Store {
+	t.Helper()
+	s := store.New(home)
+	err := s.Open(t.Context())
+	if err == nil {
+		err = storage.Keep(t.Context(), s, result, nil, time.Now())
 	}
 	t.Cleanup(func() { _ = s.Close() })
-	err = s.KeepPoll(t.Context(), store.GitHub, store.Poll{}, writes...)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return s
+}
+
+// run makes each statement on the database in home, past the store.
+func run(t *testing.T, home string, statements ...string) {
+	t.Helper()
+	db, err := sql.Open("sqlite", filepath.Join(home, "Library",
+		"Application Support", "zk", "zk.db")+"?_pragma=busy_timeout(5000)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, statement := range statements {
+		if _, err := db.ExecContext(t.Context(), statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // TestPullRequestsQuery checks that a kept pull request and main's metadata
@@ -133,13 +161,14 @@ func keptBy(
 // the case of its repository, and none that is not kept.
 func TestPullRequestsQuery(t *testing.T) {
 	ctx := t.Context()
-	query := NewPullRequestsQuery(keptBy(t, map[string]mainbranch.Summary{
-		"o/r": {
-			SHA: "main", SettingsStatus: "present", SettingsText: "text",
-			RulesStatus:    "known",
-			RequiredChecks: []mainbranch.RequiredCheck{{Name: "Tests", AppID: 15}},
-		},
-	}))
+	query := NewPullRequestsQuery(keptBy(t, t.TempDir(),
+		map[string]mainbranch.Summary{
+			"o/r": {
+				SHA: "main", SettingsStatus: "present", SettingsText: "text",
+				RulesStatus:    "known",
+				RequiredChecks: []mainbranch.RequiredCheck{{Name: "Tests", AppID: 15}},
+			},
+		}))
 	open, err := query.Open(ctx, []string{"o/r"})
 	one, found, oneErr := query.One(ctx, "O/R", 7)
 	branches, branchesErr := query.MainBranches(ctx)
@@ -172,17 +201,9 @@ func TestClosedPullRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 	merged.ID, merged.Number, merged.State = "PR_merged", 8, "MERGED"
-	writes, err := storage.Keep([]response.GitHubPullRequest{merged}, nil,
-		time.Now(), nil, nil)
-	s := store.New(t.TempDir())
-	if err = errors.Join(err, s.Open(ctx)); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = s.Close() })
-	if err = s.KeepPoll(ctx, store.GitHub, store.Poll{}, writes...); err != nil {
-		t.Fatal(err)
-	}
-	query := NewPullRequestsQuery(s)
+	query := NewPullRequestsQuery(keeping(t, t.TempDir(), client.Result{
+		PullRequests: []response.GitHubPullRequest{merged},
+	}))
 	open, err := query.Open(ctx, []string{"o/r"})
 	one, found, oneErr := query.One(ctx, "o/r", 8)
 	if err = errors.Join(err, oneErr); err != nil || len(open) != 0 ||
@@ -196,12 +217,13 @@ func TestClosedPullRequest(t *testing.T) {
 // every read.
 func TestMainBranchOfAnyCase(t *testing.T) {
 	ctx := t.Context()
-	query := NewPullRequestsQuery(keptBy(t, map[string]mainbranch.Summary{
-		"O/R": {
-			SHA: "main", RulesStatus: "known",
-			RequiredChecks: []mainbranch.RequiredCheck{{Name: "Tests", AppID: 15}},
-		},
-	}))
+	query := NewPullRequestsQuery(keptBy(t, t.TempDir(),
+		map[string]mainbranch.Summary{
+			"O/R": {
+				SHA: "main", RulesStatus: "known",
+				RequiredChecks: []mainbranch.RequiredCheck{{Name: "Tests", AppID: 15}},
+			},
+		}))
 	want := []RequiredCheckOutcome{{Name: "Tests", Outcome: CheckPassed}}
 	open, err := query.Open(ctx, []string{"o/r"})
 	one, _, oneErr := query.One(ctx, "o/r", 7)
@@ -219,13 +241,10 @@ func TestMainBranchOfAnyCase(t *testing.T) {
 // database.
 func TestBrokenMainBranches(t *testing.T) {
 	ctx := t.Context()
-	s := keptBy(t, nil)
-	broken := store.Does(store.Queries().NewRaw(
-		`update github_polls set value = 'x' where name = 'main_branches'`,
-	))
-	if err := s.KeepPoll(ctx, store.GitHub, store.Poll{}, broken); err != nil {
-		t.Fatal(err)
-	}
+	home := t.TempDir()
+	s := keptBy(t, home, nil)
+	run(t, home,
+		`update github_polls set value = 'x' where name = 'main_branches'`)
 	query := NewPullRequestsQuery(s)
 	_, openErr := query.Open(ctx, []string{"o/r"})
 	_, _, oneErr := query.One(ctx, "o/r", 7)

@@ -4,14 +4,14 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/uptrace/bun"
-
 	"github.com/spacelions/zhongkui/internal/linear/internal/client"
 	"github.com/spacelions/zhongkui/internal/store"
+	"github.com/spacelions/zhongkui/internal/store/tables"
 )
 
 // opened returns a store in a home of its own.
@@ -30,14 +30,17 @@ func opened(t *testing.T) store.Store {
 	return s
 }
 
-// read runs one read of s.
-func read(
-	t *testing.T, s store.Store, do func(context.Context, bun.IDB) error,
-) {
+// column returns the one column of what query selects from s.
+func column(t *testing.T, s store.Store, query string) []string {
 	t.Helper()
-	if err := s.Read(t.Context(), do); err != nil {
+	var all []string
+	err := s.Read(t.Context(), func(ctx context.Context, tx store.Tx) error {
+		return tables.DB(tx).NewRaw(query).Scan(ctx, &all)
+	})
+	if err != nil {
 		t.Fatal(err)
 	}
+	return all
 }
 
 // kept keeps these issues and changes with s, as a poll that began at asked.
@@ -46,11 +49,7 @@ func kept(
 	changes []client.Change, asked time.Time,
 ) {
 	t.Helper()
-	writes, err := Keep(issues, changes, asked)
-	if err == nil {
-		err = s.KeepPoll(t.Context(), store.Linear, store.Poll{}, writes...)
-	}
-	if err != nil {
+	if err := Keep(t.Context(), s, issues, changes, asked); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -90,47 +89,40 @@ func TestKeepAndRead(t *testing.T) {
 		{Item: "1", Kind: "title", Old: whole, New: whole, Who: "Ada"},
 		{Item: "1", Kind: "comment", Text: "\n one\n\ntwo\nthree"},
 	}, time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC))
-	read(t, s, func(ctx context.Context, db bun.IDB) error {
-		open, openErr := Open(ctx, db, []string{"p"})
-		these, theseErr := These(ctx, db, []string{"2", "3", "none"})
-		all, allErr := All(ctx, db, []string{"p", "q"})
-		if err := errors.Join(openErr, theseErr, allErr); err != nil {
-			t.Fatal(err)
+	open, openErr := Open(ctx, s, []string{"p"})
+	these, theseErr := These(ctx, s, []string{"2", "3", "none"})
+	all, allErr := All(ctx, s, []string{"p", "q"})
+	if err := errors.Join(openErr, theseErr, allErr); err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]struct{ got, want []string }{
+		"Open":  {titles(open), []string{"one"}},
+		"These": {titles(these), []string{"two", "three"}},
+		"All":   {titles(all), []string{"one", "two", "three"}},
+	} {
+		if !slices.Equal(c.got, c.want) {
+			t.Errorf("%s: %q, want %q", name, c.got, c.want)
 		}
-		for name, c := range map[string]struct{ got, want []string }{
-			"Open":  {titles(open), []string{"one"}},
-			"These": {titles(these), []string{"two", "three"}},
-			"All":   {titles(all), []string{"one", "two", "three"}},
-		} {
-			if !slices.Equal(c.got, c.want) {
-				t.Errorf("%s: %q, want %q", name, c.got, c.want)
-			}
-		}
-		var rows []string
-		err := db.NewSelect().Table("issues").
-			ColumnExpr("id || identifier || project || '|' || closed").
-			Order("id").Scan(ctx, &rows)
-		want := []string{"1SPA-1p|", "2SPA-2p|finished", "3SPA-3q|"}
-		if err != nil || !slices.Equal(rows, want) {
-			t.Errorf("rows: %q, %v", rows, err)
-		}
-		// A long text's first lines go into the new value; the old one is
-		// kept whole.
-		var changes []string
-		err = db.NewSelect().Table("changes").
-			ColumnExpr("service || item || kind || old_value || '|' || "+
-				"new_value || who || noticed").Order("id").Scan(ctx, &changes)
-		wantChanges := []string{
-			"linear1title" + whole + "|" + whole + "Ada2026-01-02T03:04:05Z",
-			"linear1comment|one\ntwo2026-01-02T03:04:05Z",
-		}
-		if err != nil || !slices.Equal(changes, wantChanges) {
-			t.Errorf("changes: %q, %v", changes, err)
-		}
-		return nil
-	})
+	}
+	rows := column(t, s, `select id || identifier || project || '|' || closed
+		from issues order by id`)
+	if want := []string{"1SPA-1p|", "2SPA-2p|finished", "3SPA-3q|"}; !slices.
+		Equal(rows, want) {
+		t.Errorf("rows: %q", rows)
+	}
+	// A long text's first lines go into the new value; the old one is kept
+	// whole.
+	changes := column(t, s, `select service || item || kind || old_value ||
+		'|' || new_value || who || noticed from changes order by id`)
+	wantChanges := []string{
+		"linear1title" + whole + "|" + whole + "Ada2026-01-02T03:04:05Z",
+		"linear1comment|one\ntwo2026-01-02T03:04:05Z",
+	}
+	if !slices.Equal(changes, wantChanges) {
+		t.Errorf("changes: %q", changes)
+	}
 	// With no ID, These does not ask the database.
-	none, err := These(ctx, nil, nil)
+	none, err := These(ctx, s, nil)
 	if err != nil || none != nil {
 		t.Error("These of none:", none, err)
 	}
@@ -138,12 +130,24 @@ func TestKeepAndRead(t *testing.T) {
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
-	err = s.Read(ctx, func(ctx context.Context, db bun.IDB) error {
-		_, err := These(ctx, db, []string{"1"})
-		return err
-	})
-	if err == nil {
+	if _, err = These(ctx, s, []string{"1"}); err == nil {
 		t.Error("read a closed database")
+	}
+}
+
+// TestKeepNothingOnError checks that an issue that cannot be encoded keeps
+// nothing of the poll.
+func TestKeepNothingOnError(t *testing.T) {
+	s := opened(t)
+	bad := made("2", "p", "two", false)
+	bad.CreatedAt = time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC)
+	err := Keep(t.Context(), s,
+		[]client.Issue{made("1", "p", "one", false), bad},
+		[]client.Change{{Item: "1", Kind: "comment"}}, time.Now())
+	rows := column(t, s, `select count(*) from issues
+		union all select count(*) from changes`)
+	if err == nil || !slices.Equal(rows, []string{"0", "0"}) {
+		t.Error("kept:", rows, err)
 	}
 }
 
@@ -156,10 +160,10 @@ func TestSameRowsStay(t *testing.T) {
 		t.Helper()
 		kept(t, s, []client.Issue{issue}, nil, time.Time{})
 		// The count is that of the store's one connection, since it opened.
-		var changes int
-		read(t, s, func(ctx context.Context, db bun.IDB) error {
-			return db.NewRaw("select total_changes()").Scan(ctx, &changes)
-		})
+		changes, err := strconv.Atoi(column(t, s, "select total_changes()")[0])
+		if err != nil {
+			t.Fatal(err)
+		}
 		return changes
 	}
 	before := keep()
@@ -176,8 +180,8 @@ func TestSameRowsStay(t *testing.T) {
 		written = append(written, after-before)
 		before = after
 	}
-	// Each time the poll's own row is written, and the row that changed.
-	want := []int{1, 2, 2, 2, 2}
+	// Each time the row that changed, and none when none did.
+	want := []int{0, 1, 1, 1, 1}
 	if !slices.Equal(written, want) {
 		t.Error(written)
 	}
@@ -188,27 +192,22 @@ func TestSameRowsStay(t *testing.T) {
 func TestBrokenRows(t *testing.T) {
 	ctx := t.Context()
 	s := opened(t)
-	err := s.KeepPoll(ctx, store.Linear, store.Poll{}, store.Does(
-		store.Queries().NewRaw(
-			`insert into issues values ('b', 'SPA-2', 'p', '', 'no JSON')`,
-		),
-	))
+	err := s.Keep(ctx, tables.Does(tables.Queries().NewRaw(
+		`insert into issues values ('b', 'SPA-2', 'p', '', 'no JSON')`,
+	)))
 	if err != nil {
 		t.Fatal(err)
 	}
-	read(t, s, func(ctx context.Context, db bun.IDB) error {
-		_, openErr := Open(ctx, db, []string{"p"})
-		_, theseErr := These(ctx, db, []string{"b"})
-		_, allErr := All(ctx, db, []string{"p"})
-		for name, err := range map[string]error{
-			"Open": openErr, "These": theseErr, "All": allErr,
-		} {
-			if err == nil || !strings.Contains(err.Error(), "a stored JSON text") {
-				t.Errorf("%s: %v", name, err)
-			}
+	_, openErr := Open(ctx, s, []string{"p"})
+	_, theseErr := These(ctx, s, []string{"b"})
+	_, allErr := All(ctx, s, []string{"p"})
+	for name, err := range map[string]error{
+		"Open": openErr, "These": theseErr, "All": allErr,
+	} {
+		if err == nil || !strings.Contains(err.Error(), "a stored JSON text") {
+			t.Errorf("%s: %v", name, err)
 		}
-		return nil
-	})
+	}
 }
 
 // odd would end a statement that took it as its own text, and start another.
@@ -227,32 +226,30 @@ func TestOddValues(t *testing.T) {
 	open.Identifier = "SPA-1" + odd
 	closed := made("b", "q", odd+"\x00 after", true)
 	kept(t, s, []client.Issue{open, closed}, nil, time.Now())
-	read(t, s, func(ctx context.Context, db bun.IDB) error {
-		got, err := Open(ctx, db, []string{project})
-		byID, idErr := These(ctx, db, []string{"a" + odd, "b"})
-		if err = errors.Join(err, idErr); err != nil ||
-			len(got) != 1 || got[0].ID != "a"+odd ||
-			got[0].Title != odd+"\x00 after" || len(byID) != 2 {
-			t.Error(got, byID, err)
-		}
-		_, openNUL := Open(ctx, db, []string{project + "\x00"})
-		_, idNUL := These(ctx, db, []string{"b\x00"})
-		if openNUL == nil || idNUL == nil {
-			t.Error("a NUL went through:", openNUL, idNUL)
-		}
-		return nil
-	})
-	writes, err := Keep([]client.Issue{made("c\x00", "p", "", false)}, nil,
-		time.Now())
-	if err != nil ||
-		s.KeepPoll(ctx, store.Linear, store.Poll{}, writes...) == nil {
-		t.Error("a NUL was kept:", err)
+	got, err := Open(ctx, s, []string{project})
+	byID, idErr := These(ctx, s, []string{"a" + odd, "b"})
+	if err = errors.Join(err, idErr); err != nil ||
+		len(got) != 1 || got[0].ID != "a"+odd ||
+		got[0].Title != odd+"\x00 after" || len(byID) != 2 {
+		t.Error(got, byID, err)
 	}
-	read(t, s, func(ctx context.Context, db bun.IDB) error {
-		all, err := All(ctx, db, []string{project, "q", "p"})
-		if err != nil || len(all) != 2 {
-			t.Error("written:", all, err)
-		}
-		return nil
-	})
+	// The identifier, which no read finds an issue by, as it is in its column.
+	if identifiers := column(t, s, `select identifier from issues
+		where id <> 'b'`); !slices.Equal(identifiers, []string{"SPA-1" + odd}) {
+		t.Errorf("identifier: %q", identifiers)
+	}
+	_, openNUL := Open(ctx, s, []string{project + "\x00"})
+	_, idNUL := These(ctx, s, []string{"b\x00"})
+	if openNUL == nil || idNUL == nil {
+		t.Error("a NUL went through:", openNUL, idNUL)
+	}
+	err = Keep(ctx, s, []client.Issue{made("c\x00", "p", "", false)}, nil,
+		time.Now())
+	if err == nil {
+		t.Error("a NUL was kept")
+	}
+	all, err := All(ctx, s, []string{project, "q", "p"})
+	if err != nil || len(all) != 2 {
+		t.Error("written:", all, err)
+	}
 }

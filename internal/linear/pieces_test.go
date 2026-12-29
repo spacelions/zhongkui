@@ -2,17 +2,17 @@ package linear
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"net/http/httptest"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/uptrace/bun"
 
 	"github.com/spacelions/zhongkui/internal/store"
 	"github.com/spacelions/zhongkui/internal/testutil"
@@ -106,26 +106,39 @@ func TestProjectsQueryWithoutKey(t *testing.T) {
 }
 
 // opened returns a store in a home of its own, that keeps these rows of the
-// table issues, each as id, identifier, project, closed and the kept text.
-func opened(t *testing.T, rows ...[5]string) store.Store {
+// table issues, each as id, identifier, project, closed and the kept text,
+// and the home.
+func opened(t *testing.T, rows ...[5]string) (store.Store, string) {
 	t.Helper()
-	s := store.New(t.TempDir())
-	err := s.Open(t.Context())
-	if err != nil {
+	home := t.TempDir()
+	s := store.New(home)
+	if err := s.Open(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = s.Close() })
+	db := database(t, home)
 	for _, r := range rows {
-		err = errors.Join(err, s.KeepPoll(t.Context(), store.Linear,
-			store.Poll{}, store.Does(store.Queries().NewRaw(
-				"insert into issues values (?, ?, ?, ?, ?)",
-				r[0], r[1], r[2], r[3], r[4],
-			))))
+		_, err := db.ExecContext(t.Context(),
+			"insert into issues values (?, ?, ?, ?, ?)",
+			r[0], r[1], r[2], r[3], r[4])
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
+	return s, home
+}
+
+// database returns the database in home, past the store, closed when the
+// test ends.
+func database(t *testing.T, home string) *sql.DB {
+	t.Helper()
+	db, err := sql.Open("sqlite", filepath.Join(home, "Library",
+		"Application Support", "zk", "zk.db")+"?_pragma=busy_timeout(5000)")
 	if err != nil {
 		t.Fatal(err)
 	}
-	return s
+	t.Cleanup(func() { _ = db.Close() })
+	return db
 }
 
 // served returns a PollCommand that asks api with the key "a-key", and
@@ -139,29 +152,32 @@ func served(t *testing.T, api *testutil.FakeAPI, s store.Store) PollCommand {
 	}, s)
 }
 
-// polled runs command on s with poll and keeps what it brought.
-func polled(t *testing.T, command PollCommand, s store.Store, poll Poll) {
+// polled runs command with poll, which keeps what it brought.
+func polled(t *testing.T, command PollCommand, poll Poll) {
 	t.Helper()
-	writes, failure, err := command.Run(t.Context(), poll)
-	if err == nil {
-		err = failure
-	}
-	if err == nil {
-		err = s.KeepPoll(t.Context(), store.Linear, store.Poll{}, writes...)
-	}
-	if err != nil {
+	failure, err := command.Run(t.Context(), poll)
+	if err = errors.Join(err, failure); err != nil {
 		t.Fatal(err)
 	}
 }
 
-// column returns the one column of what query selects from s.
-func column(t *testing.T, s store.Store, query string) []string {
+// column returns the one column of what query selects from the database in
+// home.
+func column(t *testing.T, home, query string) []string {
 	t.Helper()
-	var all []string
-	err := s.Read(t.Context(), func(ctx context.Context, db bun.IDB) error {
-		return db.NewRaw(query).Scan(ctx, &all)
-	})
+	rows, err := database(t, home).QueryContext(t.Context(), query)
 	if err != nil {
+		t.Fatal(err)
+	}
+	var all []string
+	for rows.Next() {
+		var value string
+		if err := rows.Scan(&value); err != nil {
+			t.Fatal(err)
+		}
+		all = append(all, value)
+	}
+	if err := rows.Err(); err != nil {
 		t.Fatal(err)
 	}
 	return all
@@ -174,7 +190,7 @@ var following = Poll{Projects: []string{"p"}}
 // given, and by ID the kept open issues that are no longer listed, one that
 // Linear does not return counting as deleted, all asked with the key.
 func TestPollCommand(t *testing.T) {
-	s := opened(t,
+	s, home := opened(t,
 		[5]string{"a", "SPA-1", "p", "", `{"id":"a"}`},
 		[5]string{
 			"b", "SPA-2", "p", "",
@@ -188,7 +204,7 @@ func TestPollCommand(t *testing.T) {
 		`"project":{"id":"p"},"state":{"type":"completed"}}`, last))
 	poll := following
 	poll.ChangedSince = time.Date(2026, 1, 2, 2, 4, 5, 0, time.UTC)
-	polled(t, served(t, api, s), s, poll)
+	polled(t, served(t, api, s), poll)
 	requests := api.Take()
 	if len(requests) != 2 ||
 		!strings.Contains(requests[0].String(), "2026-01-02T02:04:05Z") ||
@@ -196,7 +212,7 @@ func TestPollCommand(t *testing.T) {
 		!strings.Contains(requests[1].String(), `"archived": true`) {
 		t.Error("requests:", requests)
 	}
-	closed := column(t, s, `select id || ' ' || closed from issues
+	closed := column(t, home, `select id || ' ' || closed from issues
 		where closed <> '' order by id`)
 	if want := []string{"a finished", "b archived or deleted"}; !slices.Equal(
 		closed, want,
@@ -208,36 +224,41 @@ func TestPollCommand(t *testing.T) {
 // TestPollCommandFails checks that without a key, or an answer to either
 // question, a poll has its reason and nothing to keep.
 func TestPollCommandFails(t *testing.T) {
-	s := opened(t, [5]string{"a", "SPA-1", "p", "", `{"id":"a"}`})
+	s, home := opened(t, [5]string{"a", "SPA-1", "p", "", `{"id":"a"}`})
 	api := testutil.NewFakeAPI(500, "{}")
 	command := served(t, api, s)
 	for _, first := range []string{"", list("", last)} {
 		if first != "" {
 			api.RespondOnce(200, first)
 		}
-		writes, failure, err := command.Run(t.Context(), following)
-		if err != nil || failure == nil || writes != nil ||
+		failure, err := command.Run(t.Context(), following)
+		if err != nil || failure == nil ||
 			!strings.Contains(failure.Error(), "500") {
-			t.Error(writes, failure, err)
+			t.Error(failure, err)
 		}
 	}
-	// An answer that is not whole gives nothing to keep, not even its good
-	// issue, and is no failure of the database.
+	// An answer that is not whole keeps nothing, not even its good issue,
+	// and is no failure of the database.
 	api.RespondOnce(200, list(`{"id":"b"},null`, last))
-	writes, failure, err := command.Run(t.Context(), following)
-	if err != nil || failure == nil || writes != nil ||
+	failure, err := command.Run(t.Context(), following)
+	if err != nil || failure == nil ||
 		!strings.Contains(failure.Error(), "without an ID") {
-		t.Error(writes, failure, err)
+		t.Error(failure, err)
 	}
 	api.Take()
 	none := errors.New("no Linear key")
 	command.key = func(context.Context) (string, error) { return "", none }
-	writes, failure, err = command.Run(t.Context(), following)
-	if err != nil || !errors.Is(failure, none) || writes != nil {
-		t.Error(writes, failure, err)
+	failure, err = command.Run(t.Context(), following)
+	if err != nil || !errors.Is(failure, none) {
+		t.Error(failure, err)
 	}
 	if requests := api.Take(); len(requests) != 0 {
 		t.Error("asked without a key:", requests)
+	}
+	if ids := column(t, home, `select id from issues`); !slices.Equal(
+		ids, []string{"a"},
+	) {
+		t.Error("kept without an answer:", ids)
 	}
 }
 
@@ -249,7 +270,7 @@ var titled = list(`{"id":"a","title":"new","project":{"id":"p",`+
 // poll without an answer to it keeps nothing, and that a comment asks for
 // none.
 func TestPollCommandHistory(t *testing.T) {
-	s := opened(t, [5]string{
+	s, home := opened(t, [5]string{
 		"a", "SPA-1", "p", "",
 		`{"id":"a","title":"old","project":{"id":"p"}}`,
 	})
@@ -258,18 +279,19 @@ func TestPollCommandHistory(t *testing.T) {
 	api := testutil.NewFakeAPI(200, titled)
 	api.On("history(", 500, "{}")
 	command := served(t, api, s)
-	writes, failure, err := command.Run(t.Context(), poll)
-	if err != nil || failure == nil || writes != nil ||
+	failure, err := command.Run(t.Context(), poll)
+	if err != nil || failure == nil ||
 		!strings.HasPrefix(failure.Error(),
-			"asking Linear for the history of issues: ") {
-		t.Error(writes, failure, err)
+			"asking Linear for the history of issues: ") ||
+		len(column(t, home, `select kind from changes`)) != 0 {
+		t.Error(failure, err)
 	}
 	api.Take()
 	api.Respond(200, list(`{"id":"a","title":"old","project":{"id":"p"},`+
 		`"comments":{"nodes":[{"id":"c","createdAt":"2099-01-01T00:00:00Z"}]}}`,
 		last))
-	polled(t, command, s, poll)
-	changes := column(t, s, `select kind from changes`)
+	polled(t, command, poll)
+	changes := column(t, home, `select kind from changes`)
 	if requests := api.Take(); len(requests) != 1 ||
 		!slices.Equal(changes, []string{"comment"}) {
 		t.Error(requests, changes)
@@ -283,9 +305,9 @@ func TestPollCommandBrokenRows(t *testing.T) {
 		"open": {"b", "SPA-2", "p", "", "no JSON"},
 		"came": {"a", "SPA-1", "p", "finished", "no JSON"},
 	} {
-		s := opened(t, row)
+		s, _ := opened(t, row)
 		command := served(t, testutil.NewFakeAPI(200, titled), s)
-		_, failure, err := command.Run(t.Context(), following)
+		failure, err := command.Run(t.Context(), following)
 		if err == nil || failure != nil {
 			t.Error(name, "read a broken issue:", failure, err)
 		}
@@ -322,7 +344,7 @@ const keptByMain = `{"id":"I1","identifier":"SPA-7","title":"Title",` +
 // TestIssuesQuery checks that an issue kept by main's code, before the front
 // door, is read back by each read in zk's words with nothing lost.
 func TestIssuesQuery(t *testing.T) {
-	s := opened(t, [5]string{"I1", "SPA-7", "p", "", keptByMain})
+	s, _ := opened(t, [5]string{"I1", "SPA-7", "p", "", keptByMain})
 	query := NewIssuesQuery(s)
 	open, err := query.Open(t.Context(), []string{"p"})
 	all, allErr := query.All(t.Context(), []string{"p"})
@@ -364,7 +386,7 @@ func TestIssuesQueryCutShort(t *testing.T) {
 		if i >= 0 {
 			goesOn[i], want = true, []string{names[i]}
 		}
-		s := opened(t, [5]string{"I1", "SPA-1", "p", "", cutText(goesOn)})
+		s, _ := opened(t, [5]string{"I1", "SPA-1", "p", "", cutText(goesOn)})
 		issues, err := NewIssuesQuery(s).All(t.Context(), []string{"p"})
 		if err != nil || len(issues) != 1 ||
 			!slices.Equal(issues[0].CutShort, want) {
@@ -376,7 +398,7 @@ func TestIssuesQueryCutShort(t *testing.T) {
 // TestIssuesQueryBroken checks that a kept issue that does not decode fails
 // each read, and that a read of no project does not ask the database.
 func TestIssuesQueryBroken(t *testing.T) {
-	s := opened(t, [5]string{"b", "SPA-2", "p", "", "no JSON"})
+	s, _ := opened(t, [5]string{"b", "SPA-2", "p", "", "no JSON"})
 	query := NewIssuesQuery(s)
 	_, openErr := query.Open(t.Context(), []string{"p"})
 	_, allErr := query.All(t.Context(), []string{"p"})

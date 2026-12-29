@@ -2,10 +2,7 @@ package github
 
 import (
 	"context"
-	"errors"
 	"strings"
-
-	"github.com/uptrace/bun"
 
 	"github.com/spacelions/zhongkui/internal/github/internal/mainbranch"
 	"github.com/spacelions/zhongkui/internal/github/internal/pullrequest"
@@ -35,17 +32,11 @@ func (q PullRequestsQuery) Open(
 	if len(repositories) == 0 {
 		return nil, nil
 	}
-	var kept []response.GitHubPullRequest
-	var mains map[string]mainbranch.Summary
-	err := q.store.Read(ctx, func(ctx context.Context, db bun.IDB) error {
-		var openErr, mainsErr error
-		kept, openErr = storage.Open(ctx, db, repositories)
-		mains, mainsErr = keptMainBranches(ctx, db)
-		return errors.Join(openErr, mainsErr)
-	})
+	kept, mains, err := storage.Open(ctx, q.store, repositories)
+	lower := lowered(mains)
 	pullRequests := make([]PullRequest, 0, len(kept))
 	for _, p := range kept {
-		pullRequests = append(pullRequests, withChecks(p, mains))
+		pullRequests = append(pullRequests, withChecks(p, lower))
 	}
 	return pullRequests, err
 }
@@ -56,49 +47,34 @@ func (q PullRequestsQuery) Open(
 func (q PullRequestsQuery) One(
 	ctx context.Context, repository string, number int,
 ) (PullRequest, bool, error) {
-	var kept response.GitHubPullRequest
-	var found bool
-	var mains map[string]mainbranch.Summary
-	err := q.store.Read(ctx, func(ctx context.Context, db bun.IDB) error {
-		var oneErr, mainsErr error
-		kept, found, oneErr = storage.One(ctx, db, repository, number)
-		mains, mainsErr = keptMainBranches(ctx, db)
-		return errors.Join(oneErr, mainsErr)
-	})
+	kept, found, mains, err := storage.One(ctx, q.store, repository, number)
 	if err != nil || !found {
 		return PullRequest{}, false, err
 	}
-	return withChecks(kept, mains), true, nil
+	return withChecks(kept, lowered(mains)), true, nil
 }
 
 // MainBranches returns what was kept of each repository's main branch.
 func (q PullRequestsQuery) MainBranches(
 	ctx context.Context,
 ) (MainBranches, error) {
-	var kept map[string]mainbranch.Summary
-	err := q.store.Read(ctx, func(ctx context.Context, db bun.IDB) error {
-		var mainsErr error
-		kept, mainsErr = keptMainBranches(ctx, db)
-		return mainsErr
-	})
+	kept, err := storage.MainBranches(ctx, q.store)
 	branches := make(MainBranches, len(kept))
-	for repository, branch := range kept {
+	for repository, branch := range lowered(kept) {
 		branches[repository] = translatedMainBranch(branch)
 	}
 	return branches, err
 }
 
-// keptMainBranches returns, inside db, what was kept of each repository's
-// main branch, by lower-case owner/name.
-func keptMainBranches(
-	ctx context.Context, db bun.IDB,
-) (map[string]mainbranch.Summary, error) {
-	kept, err := storage.MainBranches(ctx, db)
+// lowered returns kept by lower-case owner/name.
+func lowered(
+	kept map[string]mainbranch.Summary,
+) map[string]mainbranch.Summary {
 	lower := make(map[string]mainbranch.Summary, len(kept))
 	for repository, branch := range kept {
 		lower[strings.ToLower(repository)] = branch
 	}
-	return lower, err
+	return lower
 }
 
 // withChecks returns p in zk's words, with how each check that its main

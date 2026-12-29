@@ -7,10 +7,13 @@ import (
 	"slices"
 
 	"github.com/uptrace/bun"
+	"github.com/uptrace/bun/schema"
+
+	"github.com/spacelions/zhongkui/internal/store/tables"
 )
 
 // The store keeps no table of pull requests itself: the GitHub part does,
-// through the store's openings. These test helpers play that part, with the
+// through its storage room. These test helpers play that part, with the
 // table that the store's upgrades make.
 
 type pullRequestRow struct {
@@ -30,24 +33,19 @@ type PullRequest struct {
 	Answer     any
 }
 
-// PullRequestWrite is the write that keeps these pull requests, through Does.
+// PullRequestWrite is the write that keeps these pull requests, built with
+// tables.
 func PullRequestWrite(pullRequests []PullRequest) Write {
-	queries := make([]*bun.InsertQuery, 0, len(pullRequests))
+	statements := make([]schema.QueryAppender, 0, len(pullRequests))
 	for _, p := range pullRequests {
 		row := pullRequestRow{
 			Repository: p.Repository, Number: p.Number,
 			Closed: p.Closed, PullRequest: document{p.Answer},
 		}
-		queries = append(queries, Queries().NewInsert().Model(&row).
-			On("CONFLICT (repository, number) DO UPDATE").
-			Where("pull_request_row.closed <> excluded.closed "+
-				"or pull_request_row.pull_request <> excluded.pull_request"))
+		statements = append(statements, tables.Queries().NewInsert().
+			Model(&row).On("CONFLICT (repository, number) DO UPDATE"))
 	}
-	var write Write
-	for _, q := range queries {
-		write.statements = append(write.statements, Does(q).statements...)
-	}
-	return write
+	return tables.Does(statements...)
 }
 
 // openPulls reads the open pull requests of repositories, as an

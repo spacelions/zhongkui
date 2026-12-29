@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	"github.com/uptrace/bun"
+
+	"github.com/spacelions/zhongkui/internal/store/tables"
 )
 
 // openAt returns the store in home, after opening it.
@@ -46,9 +48,9 @@ func readOpenIssues(
 	ctx context.Context, s Store, projects []string,
 ) ([]answer, error) {
 	var issues []answer
-	err := s.Read(ctx, func(ctx context.Context, db bun.IDB) error {
+	err := s.Read(ctx, func(ctx context.Context, tx Tx) error {
 		var err error
-		issues, err = openIssues[answer](ctx, db, projects)
+		issues, err = openIssues[answer](ctx, tables.DB(tx), projects)
 		return err
 	})
 	return issues, err
@@ -78,7 +80,7 @@ func TestAnswerComesBack(t *testing.T) {
 	err := s.Follow(ctx, "o/r",
 		[]Followed{{Repository: "o/r", Project: "p", Name: "one"}})
 	if err == nil {
-		err = s.KeepPoll(ctx, Linear, Poll{}, IssueWrite([]Issue{
+		err = s.Keep(ctx, IssueWrite([]Issue{
 			{ID: "a", Identifier: "SPA-1", Project: "p", Answer: want},
 		}))
 	}
@@ -133,16 +135,17 @@ func TestBrokenPullRequest(t *testing.T) {
 func TestWriteAllOrNothing(t *testing.T) {
 	ctx := t.Context()
 	s := opened(t, t.TempDir())
-	good := Issue{ID: "a", Identifier: "SPA-1"}
-	for name, last := range map[string]statement{
-		"not SQL":         {text: "nonsense"},
-		"not JSON":        {`select ?`, []any{document{func() {}}}},
-		"an empty ID":     IssueWrite([]Issue{{}}).statements[0],
-		"a missing value": {`insert into state values ('x', null)`, nil},
+	good := IssueWrite([]Issue{{ID: "a", Identifier: "SPA-1"}})
+	raw := func(query string, args ...any) Write {
+		return tables.Does(tables.Queries().NewRaw(query, args...))
+	}
+	for name, last := range map[string]Write{
+		"not SQL":         raw("nonsense"),
+		"not JSON":        raw(`select ?`, document{func() {}}),
+		"an empty ID":     IssueWrite([]Issue{{}}),
+		"a missing value": raw(`insert into state values ('x', null)`),
 	} {
-		all := IssueWrite([]Issue{good}).statements
-		all = append(all, rowStatement(Linear, Poll{}), last)
-		if err := s.write(ctx, all...); err == nil {
+		if err := s.Keep(ctx, good, rowWrite(Linear, Poll{}), last); err == nil {
 			t.Error(name, "went through")
 		}
 	}
@@ -154,10 +157,8 @@ func TestWriteAllOrNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	all := IssueWrite([]Issue{good}).statements
-	all = append(all, rowStatement(Linear, Poll{}),
-		statement{text: `insert into c values (1)`})
-	err = s.write(ctx, all...)
+	err = s.Keep(ctx, good, rowWrite(Linear, Poll{}),
+		raw(`insert into c values (1)`))
 	if err == nil || !strings.Contains(err.Error(), s.path) {
 		t.Error("a write that fails at its end:", err)
 	}
@@ -240,7 +241,8 @@ func TestWriteCancelled(t *testing.T) {
 				t.Error(err)
 			}
 		}})
-		wantCancelled(t, s, s.write(ctx, statement{text: "select 1"}))
+		wantCancelled(t, s, s.Keep(ctx,
+			tables.Does(tables.Queries().NewRaw("select 1"))))
 	}
 }
 

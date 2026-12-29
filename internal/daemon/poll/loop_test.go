@@ -3,24 +3,25 @@ package poll
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/uptrace/bun"
-
 	"github.com/spacelions/zhongkui/internal/linear"
 	"github.com/spacelions/zhongkui/internal/store"
+	"github.com/spacelions/zhongkui/internal/testutil"
 )
 
-// turned is a loop whose outside service is a function, for one turn at a time.
+// turned is a loop on the database in home whose outside service is a
+// function, for one turn at a time.
 func turned(
-	t *testing.T, started time.Time, answer func() got,
+	t *testing.T, home string, started time.Time, answer func() got,
 ) (*Loop, *int, *bytes.Buffer) {
 	t.Helper()
-	home := t.TempDir()
 	apply(t, home, following)
 	var log bytes.Buffer
 	asked := new(int)
@@ -74,7 +75,7 @@ func TestWhenToPoll(t *testing.T) {
 			Service: started, Following: one, Asked: now.Add(time.Hour),
 		}, 1},
 	} {
-		l, asked, _ := turned(t, started, func() got { return got{} })
+		l, asked, _ := turned(t, t.TempDir(), started, func() got { return got{} })
 		err := l.store.KeepPoll(t.Context(), store.Linear, c.last)
 		if err == nil {
 			err = l.turn(t.Context())
@@ -92,7 +93,7 @@ func TestNothingFollowed(t *testing.T) {
 	answered := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	until := answered.Add(time.Hour)
 	started := time.Now().Round(0)
-	l, asked, log := turned(t, started, func() got { return got{} })
+	l, asked, log := turned(t, t.TempDir(), started, func() got { return got{} })
 	ctx := t.Context()
 	err := l.store.Unfollow(ctx, "o/r")
 	if err == nil {
@@ -127,7 +128,7 @@ func TestNothingFollowed(t *testing.T) {
 func TestWaitOutlastsTheList(t *testing.T) {
 	until := time.Now().Add(time.Hour).Round(0)
 	started := time.Now().Round(0)
-	l, asked, _ := turned(t, started, func() got { return got{} })
+	l, asked, _ := turned(t, t.TempDir(), started, func() got { return got{} })
 	ctx := t.Context()
 	err := l.store.KeepPoll(ctx, store.Linear,
 		store.Poll{Failure: "slow down", Redirected: true, Until: until})
@@ -157,12 +158,13 @@ func TestWaitOutlastsTheList(t *testing.T) {
 // when the last answer came and what had been seen.
 func TestFailureKeeps(t *testing.T) {
 	answered := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
-	l, _, log := turned(t, time.Now(), func() got {
+	home := t.TempDir()
+	apply(t, home, `insert into github_polls values ('seen', '{"a":"b"}')`)
+	l, _, log := turned(t, home, time.Now(), func() got {
 		return got{failure: errors.New("no luck")}
 	})
 	ctx := t.Context()
-	err := l.store.KeepPoll(ctx, store.Linear, store.Poll{Answered: answered},
-		pollRow("seen", `{"a":"b"}`))
+	err := l.store.KeepPoll(ctx, store.Linear, store.Poll{Answered: answered})
 	if err == nil {
 		err = l.turn(ctx)
 	}
@@ -170,31 +172,20 @@ func TestFailureKeeps(t *testing.T) {
 	poll := state.Linear
 	if err != nil || readErr != nil || poll.Failure != "no luck" ||
 		!poll.Answered.Equal(answered) ||
-		pollValue(t, l.store, "seen") != `{"a":"b"}` ||
+		pollValue(t, home, "seen") != `{"a":"b"}` ||
 		!poll.Until.IsZero() ||
 		!strings.Contains(log.String(), `error="no luck"`) {
 		t.Error(poll, err, readErr, log.String())
 	}
 }
 
-// pollRow is an answer that keeps a row of the GitHub part's table
-// github_polls, as the GitHub part does.
-func pollRow(name, value string) store.Write {
-	return store.Does(store.Queries().NewRaw(`insert into github_polls
-		values (?, ?) on conflict (name) do update set value = excluded.value`,
-		name, value))
-}
-
-// pollValue returns the value of a row of github_polls that s keeps.
-func pollValue(t *testing.T, s store.Store, name string) string {
+// pollValue returns the value of a row of github_polls in home.
+func pollValue(t *testing.T, home, name string) string {
 	t.Helper()
-	var values []string
-	err := s.Read(t.Context(), func(ctx context.Context, db bun.IDB) error {
-		return db.NewRaw(`select value from github_polls where name = ?`,
-			name).Scan(ctx, &values)
-	})
-	if err != nil || len(values) != 1 {
-		t.Fatal(values, err)
+	values := column(t, home,
+		`select value from github_polls where name = '`+name+`'`)
+	if len(values) != 1 {
+		t.Fatal(values)
 	}
 	return values[0]
 }
@@ -205,14 +196,15 @@ func pollValue(t *testing.T, s store.Store, name string) string {
 func TestLoopNotifiesWorker(t *testing.T) {
 	started := time.Now().Round(0)
 	branches := `{"o/r":{"sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}`
-	l, _, _ := turned(t, started, func() got {
-		return got{writes: []store.Write{pollRow("main_branches", branches)}}
-	})
+	home := t.TempDir()
+	apply(t, home,
+		`insert into github_polls values ('main_branches', '`+branches+`')`)
+	l, _, _ := turned(t, home, started, func() got { return got{} })
 	wake := make(chan struct{}, 1)
 	l.wake = wake
 	ctx := t.Context()
 
-	// Normal request poll notifies worker and writes main.
+	// Normal request poll notifies worker.
 	if err := l.turn(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -251,7 +243,7 @@ func TestLoopNotifiesWorker(t *testing.T) {
 	default:
 		t.Fatal("expected wake on server-wait follow change")
 	}
-	if got := pollValue(t, l.store, "main_branches"); got != branches {
+	if got := pollValue(t, home, "main_branches"); got != branches {
 		t.Fatalf("server wait dropped main: %s", got)
 	}
 
@@ -293,5 +285,53 @@ func TestLoopNoRequestKeepPollError(t *testing.T) {
 	}
 	if len(wake) != 0 {
 		t.Fatal("worker was woken despite failed KeepPoll")
+	}
+}
+
+// TestPollKeptBeforeRecord checks that the Linear part keeps what a poll
+// brought before the poll itself is kept, and that a poll that cannot be kept
+// loses nothing: the next poll asks again from the older time, and notes no
+// change twice.
+func TestPollKeptBeforeRecord(t *testing.T) {
+	home := t.TempDir()
+	answered := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	last, err := json.Marshal(store.Poll{
+		Following: followed.Following, Answered: answered,
+		FollowedSince: map[string]time.Time{"p": answered},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	apply(t, home, following,
+		`insert into issues values ('a', 'SPA-1', 'p', '', `+
+			`'{"id":"a","identifier":"SPA-1","project":{"id":"p"}}')`,
+		`insert into state values ('linear', '`+string(last)+`')`,
+		`create trigger refuse_state before insert on state `+
+			`begin select raise(abort, 'no'); end`)
+	s := opened(t, home)
+	api := testutil.NewFakeAPI(200, issues([3]string{
+		"a", "SPA-1",
+		`,"comments":{"nodes":[{"id":"c","createdAt":"2099-01-01T00:00:00Z"}]}`,
+	}))
+	lin, _ := served(t, s, api, api)
+	l := NewLinear(lin, Options{
+		Store: s, Log: slog.New(slog.DiscardHandler), Started: time.Now(),
+	})
+	ctx := t.Context()
+	for i, refused := range []bool{true, false} {
+		if !refused {
+			apply(t, home, `drop trigger refuse_state`)
+		}
+		err := l.turn(ctx)
+		requests := api.Take()
+		state, readErr := store.ReadState(ctx, s)
+		changes := column(t, home, `select kind from changes`)
+		if (err != nil) != refused || readErr != nil ||
+			state.Linear.Answered.Equal(answered) == !refused ||
+			len(requests) == 0 ||
+			!strings.Contains(requests[0].String(), "2026-01-02T02:04:05Z") ||
+			!slices.Equal(changes, []string{"comment"}) {
+			t.Error(i, err, readErr, state.Linear, changes, requests)
+		}
 	}
 }

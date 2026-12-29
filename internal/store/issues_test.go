@@ -8,10 +8,13 @@ import (
 	"strings"
 
 	"github.com/uptrace/bun"
+	"github.com/uptrace/bun/schema"
+
+	"github.com/spacelions/zhongkui/internal/store/tables"
 )
 
 // The store keeps no table of issues itself: the Linear part does, through
-// the store's openings. These test helpers play that part, with the table
+// its storage room. These test helpers play that part, with the table
 // that the store's upgrades make.
 
 type issueRow struct {
@@ -33,19 +36,18 @@ type Issue struct {
 	Answer     any
 }
 
-// IssueWrite is the write that keeps these issues, through Does.
+// IssueWrite is the write that keeps these issues, built with tables.
 func IssueWrite(issues []Issue) Write {
-	var write Write
+	statements := make([]schema.QueryAppender, 0, len(issues))
 	for _, i := range issues {
 		row := issueRow{
 			ID: i.ID, Identifier: i.Identifier, Project: i.Project,
 			Closed: i.Closed, Issue: document{i.Answer},
 		}
-		write.statements = append(write.statements,
-			Does(Queries().NewInsert().Model(&row).
-				On("CONFLICT (id) DO UPDATE")).statements...)
+		statements = append(statements, tables.Queries().NewInsert().
+			Model(&row).On("CONFLICT (id) DO UPDATE"))
 	}
-	return write
+	return tables.Does(statements...)
 }
 
 // issuesOf reads the issues of projects that where takes, by ID.

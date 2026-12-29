@@ -100,7 +100,7 @@ type gitHub struct {
 func (g gitHub) keep(
 	ctx context.Context, s store.Store, poll store.Poll,
 ) error {
-	writes, failure, err := github.NewPollCommand(g.url, s).Run(ctx,
+	failure, err := github.NewPollCommand(g.url, s).Run(ctx,
 		github.Poll{Repositories: []string{"o/r"}, Asked: poll.Asked})
 	if err == nil {
 		err = failure
@@ -108,7 +108,7 @@ func (g gitHub) keep(
 	if err != nil {
 		return err
 	}
-	return s.KeepPoll(ctx, store.GitHub, poll, writes...)
+	return s.KeepPoll(ctx, store.GitHub, poll)
 }
 
 // seedRepo has s follow o/r and keep a poll of a fake GitHub whose o/r has
@@ -561,7 +561,7 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 		`"state":{"type":"completed"},"project":{"id":"p1"}}]}}}`)
 	linServer := httptest.NewServer(linAPI)
 	t.Cleanup(linServer.Close)
-	writes, failure, err := linear.NewPollCommand(linServer.URL,
+	failure, err := linear.NewPollCommand(linServer.URL,
 		func(context.Context) (string, error) { return "a-key", nil }, sU,
 	).Run(t.Context(), linear.Poll{Projects: []string{"p1"}, Asked: nowU})
 	if err == nil {
@@ -575,7 +575,7 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 			Service:   stateU.Service.Started,
 			Following: []store.Followed{{Repository: "o/r", Project: "p1", Name: "one"}},
 			Asked:     nowU, Answered: nowU,
-		}, writes...)
+		})
 	}
 	if err != nil {
 		t.Fatal(err)

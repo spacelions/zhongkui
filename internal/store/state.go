@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/uptrace/bun"
+
+	"github.com/spacelions/zhongkui/internal/store/tables"
 )
 
 // The names of the rows of the table state.
@@ -137,10 +139,14 @@ func (v State) Repositories() []string {
 	return slices.CompactFunc(names, strings.EqualFold)
 }
 
-// read reads the state inside tx.
+// read reads the state inside tx. With nothing followed, Following stays nil.
 func (v *State) read(ctx context.Context, tx bun.Tx) error {
-	err := tx.NewSelect().Model(&v.Following).
+	var followed []followedRow
+	err := tx.NewSelect().Model(&followed).
 		Order("repository", "name", "project").Scan(ctx)
+	for _, f := range followed {
+		v.Following = append(v.Following, f.Followed)
+	}
 	var rows []stateText
 	err = errors.Join(err, tx.NewSelect().Model(&rows).Scan(ctx))
 	for _, row := range rows {
@@ -178,16 +184,15 @@ func readRow(ctx context.Context, tx bun.Tx, name string, value any) error {
 	return err
 }
 
-// rowStatement is the statement that makes value the row name of the table
-// state.
-func rowStatement(name string, value any) statement {
-	return does(queries.NewInsert().Replace().
+// rowWrite is the write that makes value the row name of the table state.
+func rowWrite(name string, value any) Write {
+	return tables.Does(tables.Queries().NewInsert().Replace().
 		Model(&stateRow{Name: name, Value: document{value}}))
 }
 
 // Started writes down that service runs.
 func (s Store) Started(ctx context.Context, service Service) error {
-	return s.write(ctx, rowStatement(serviceRow, service))
+	return s.Keep(ctx, rowWrite(serviceRow, service))
 }
 
 // KeepReviews writes the stored pull request review decisions, deleting the
@@ -196,23 +201,21 @@ func (s Store) KeepReviews(
 	ctx context.Context, reviews map[string]ReviewDecision,
 ) error {
 	if len(reviews) == 0 {
-		return s.write(ctx, does(queries.NewDelete().Model((*stateRow)(nil)).
-			Where("name = ?", Reviews)))
+		return s.Keep(ctx, tables.Does(tables.Queries().NewDelete().
+			Model((*stateRow)(nil)).Where("name = ?", Reviews)))
 	}
-	return s.write(ctx, rowStatement(Reviews, reviews))
+	return s.Keep(ctx, rowWrite(Reviews, reviews))
 }
 
 // KeepPoll writes the last poll of the outside service that name names, Linear
-// or GitHub, and in the same transaction what it answered. A stored server
-// wait deadline that is still later than the poll is preserved.
-func (s Store) KeepPoll(
-	ctx context.Context, name string, poll Poll, writes ...Write,
-) error {
+// or GitHub. What the poll brought, its front door kept before. A stored
+// server wait deadline that is still later than the poll is preserved.
+func (s Store) KeepPoll(ctx context.Context, name string, poll Poll) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return s.failed(err)
 	}
-	if err := keepPollInTx(ctx, tx, name, poll, writes); err != nil {
+	if err := keepPollInTx(ctx, tx, name, poll); err != nil {
 		return s.failed(ended(ctx, errors.Join(err, tx.Rollback())))
 	}
 	if err := tx.Commit(); err != nil {
@@ -222,7 +225,7 @@ func (s Store) KeepPoll(
 }
 
 func keepPollInTx(
-	ctx context.Context, tx bun.Tx, name string, poll Poll, writes []Write,
+	ctx context.Context, tx bun.Tx, name string, poll Poll,
 ) error {
 	var current Poll
 	if err := readRow(ctx, tx, name, &current); err != nil {
@@ -232,14 +235,5 @@ func keepPollInTx(
 		(poll.Asked.IsZero() || current.Until.After(poll.Asked)) {
 		poll.Until = current.Until
 	}
-	var statements []statement
-	for _, a := range writes {
-		statements = append(statements, a.statements...)
-	}
-	for _, c := range append(statements, rowStatement(name, poll)) {
-		if _, err := tx.ExecContext(ctx, c.text, c.args...); err != nil {
-			return err
-		}
-	}
-	return nil
+	return tables.Exec(ctx, tx, rowWrite(name, poll))
 }

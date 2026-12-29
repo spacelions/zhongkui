@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -39,6 +38,10 @@ func TestStateComesBack(t *testing.T) {
 				WaitSince: map[string]time.Time{"review": started},
 			},
 		},
+	}
+	// Nothing followed is no list at all, as the poll keeps it.
+	if empty, err := ReadState(ctx, s); err != nil || empty.Following != nil {
+		t.Error("nothing followed:", empty.Following, err)
 	}
 	err := s.Follow(ctx, "o/r", following)
 	for _, write := range []func() error{
@@ -131,46 +134,6 @@ func TestUnknownStateRowIgnored(t *testing.T) {
 	want := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	if err != nil || !got.Linear.Answered.Equal(want) {
 		t.Error(got, err)
-	}
-}
-
-// TestSameRowsStay checks that a write writes a row only when it changes it.
-func TestSameRowsStay(t *testing.T) {
-	ctx := t.Context()
-	s := opened(t, t.TempDir())
-	pull := PullRequest{Repository: "o/r", Number: 1, Answer: "one"}
-	keep := func() int {
-		t.Helper()
-		err := s.KeepPoll(ctx, GitHub, Poll{},
-			PullRequestWrite([]PullRequest{pull}))
-		// The count is that of the one connection, since it was opened.
-		var changes int
-		if err == nil {
-			err = s.db.QueryRowContext(ctx,
-				"select total_changes()").Scan(&changes)
-		}
-		if err != nil {
-			t.Fatal(err)
-		}
-		return changes
-	}
-	before := keep()
-	var written []int
-	for _, change := range []func(){
-		func() {},
-		func() { pull.Closed = "merged" },
-		func() { pull.Answer = "two" },
-		func() { pull.Repository = "O/R" },
-	} {
-		change()
-		after := keep()
-		written = append(written, after-before)
-		before = after
-	}
-	// Each time the poll's own row is written, and the row that changed.
-	want := []int{1, 2, 2, 1}
-	if !slices.Equal(written, want) {
-		t.Error(written)
 	}
 }
 
@@ -324,9 +287,12 @@ func TestKeepPollErrors(t *testing.T) {
 		t.Error("expected corrupt existing poll error")
 	}
 	s2 := opened(t, t.TempDir())
-	err := s2.KeepPoll(ctx, GitHub, Poll{}, IssueWrite([]Issue{{}}))
-	if err == nil {
-		t.Error("expected exec error on empty issue ID")
+	if _, err := s2.db.ExecContext(ctx, `create trigger refuse before insert
+		on state begin select raise(abort, 'no'); end`); err != nil {
+		t.Fatal(err)
+	}
+	if err := s2.KeepPoll(ctx, GitHub, Poll{}); err == nil {
+		t.Error("expected exec error on a refused poll row")
 	}
 	s3 := opened(t, t.TempDir())
 	cctx, ccancel := context.WithCancel(ctx)
