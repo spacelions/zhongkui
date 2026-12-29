@@ -74,7 +74,9 @@ During stabilization the round numbers are kept: if the tech spec review keeps p
 
 ### Reviews
 
-- Every review is one round. One more round follows only to re-check the fix for a real must-change item that was not trivial; there is never a third round, except the re-check of a stacked pull request that a fix in a lower layer changed (step 5).
+- Every stage has a hard cap of 2 review rounds: round 1, and at most one round 2, only to re-check the fix for a real must-change item that was not trivial. This holds for the issue review, the tech spec review and the pull request review alike. Agents never start a round 3.
+- When round 2, or any later round, still leaves a `Must change` item unresolved, including one it newly raised, stop. Put the item under "Decisions for the maintainer" on the maintainer's page, with both sides' positions and a recommendation, and take it straight to the maintainer. When a real blocker remains, that is, anything other than a disputed item, such as an accepted item that is not fixed or a feature that still fails, move the issue to Spec Needs Input, Design Needs Input or Code Needs Input. When only disputed items remain, which were declined and which the reviewer still holds, the issue goes on to the stage's Awaiting Approval status, for a pull request through the hand-over (step 6).
+- Only an explicit instruction from the maintainer starts another round: ordering a redo, changing the criteria, commenting to request changes, asking for a review, or saying to go on with an issue that the reviewer opposed or that was released. Each one starts one new round, numbered on from the earlier ones; only a redo counts from 1 again, with a new cap. Any other answer starts no round: do what it says, bring the page up to date and move the work on. The one automatic exception is in a pull request stack: when a fix in a lower layer changes an upper layer's own diff, that layer gets one more re-check round (step 5).
 - The reviewer comes from a different vendor than every agent that wrote or changed the work it reviews. A fresh session of the same model brings a new view, but the same blind spots.
 - Start each round as a fresh session of the reviewer, with its sheet: for an issue or a tech spec, in a clean checkout of the latest main branch; for a pull request, in a clean checkout of its head commit. The reviewer reads the material itself; nobody hands it excerpts.
 - A reviewer only reads, plus the one outside action it is there for. The limit covers outside tools, such as Linear, GitHub and Notion, and the repository itself: a reviewer never changes the checkout or the pull request's branch. It may build, run tests and make recordings in temporary directories outside the checkout. Its one outside action is one comment on the issue in Linear for the issue and tech spec reviews; its review on the pull request, as a comment review, for the pull request and security reviews; and the comment with the walk-through video. Every other outside write is denied: set this up in the tool's permission settings when you start the review.
@@ -112,21 +114,22 @@ You write the draft: in this step you are both the writer and the driver. Post i
 
 **A criterion that can be checked** is defined on the sheet for reviewing an issue.
 
-**Review or not.** You decide whether an issue gets the issue review, without asking the maintainer:
+**Review or not.** You decide whether an issue gets the issue review, without asking the maintainer, by its tier:
 
-- Always reviewed: a change to a protected file (`.zhongkui/config.toml` lists them) or to a sensitive area, and a design choice, such as a new dependency or a change to what users see.
-- May be skipped: a small mechanical change, such as a test-only refactoring or a typo.
-- When unsure, review.
+- Heavy tier, always reviewed: a change to a protected file (`.zhongkui/config.toml` lists them) or to a sensitive area (`AGENTS.md` lists them under "Security"), a new dependency, a new boundary between modules or a new front door that later code will copy, or a design choice, in what users see or in the architecture, where the what is still open.
+- Light tier, skipped by default: any other routine, non-sensitive work, such as a bug fix with clear acceptance criteria, an internal cleanup or refactoring within existing boundaries, a change to tests, or a documentation fix. Once the page is written, move the issue straight to Spec Awaiting Approval, with the one-line reason under "Decisions for the maintainer".
+- When unsure whether a change touches a sensitive area, treat it as sensitive, as `AGENTS.md` says, and review.
 
 The page says, under "Decisions for the maintainer", whether the issue is reviewed, with a one-line reason. When the maintainer asks for a review that was skipped, start it at once, and record the miss in a comment on the issue whose first line is `**Driver: review decision missed**` and which says why the review was skipped. A review that turns out not to have been needed is recorded the same way, with the first line `**Driver: review decision wasted**`. The look back after each milestone counts both kinds.
 
 **The review.** It happens on the Linear issue, with the sheet for reviewing an issue. The reviewer checks that the work is worth doing, that the what is right, and that each criterion can be checked.
 
-- Each round: the reviewer posts one new comment on the issue. You reply in that comment's thread, handle every item in one of four ways: changing the draft, answering, declining with a reason, or passing it to the maintainer; and rewrite the draft and its page. The next round checks what changed and your replies.
+- There are at most 2 rounds, as "Reviews" says: round 1, then at most one round 2 to re-check.
+- Each round: the reviewer posts one new comment on the issue. You reply in that comment's thread, handle every item in one of four ways: changing the draft, answering, declining with a reason, or passing it to the maintainer; and rewrite the draft and its page. Round 2, when there is one, checks what changed and your replies.
 - When the reviewer says the whole issue should not be done, that is its first must-change item, and in that round it reviews nothing else. Agree or say why not, bring the page up to date, and move the issue to Spec Needs Input.
-- Points still in dispute after the rounds go on the page under "Decisions for the maintainer", with each side's reasons.
+- After the last round, round 2 at the latest, do not revise the draft for another one. Every item still unresolved, including one that round 2 newly raised, goes straight on the page under "Decisions for the maintainer", with each side's position and your recommendation. Move the issue to Spec Needs Input when a real blocker remains, and to Spec Awaiting Approval when only disputed items remain.
 
-**Statuses.** Until the maintainer approves, move the issue's status so that it shows who has to act: Spec In Progress while you and the reviewer go back and forth, and Spec Awaiting Approval once the page is up to date, or Spec Needs Input when the rounds stopped because the reviewer opposes the whole issue. An issue that gets no review goes to Spec Awaiting Approval once its page is written.
+**Statuses.** Until the maintainer approves, move the issue's status so that it shows who has to act: Spec In Progress while you and the reviewer go back and forth, and Spec Awaiting Approval once the page is up to date, or Spec Needs Input when the rounds stopped because the reviewer opposes the whole issue or a real blocker remains. An issue that gets no review goes to Spec Awaiting Approval once its page is written.
 
 **Approval.** Only the maintainer approves an issue, in one of three ways:
 
@@ -138,22 +141,28 @@ No agent ever moves an issue to Todo without one of the last two, except to rele
 
 **Going back.**
 
-- When you and the reviewer cannot go on without the maintainer's answer, move the issue to Spec Needs Input; once the maintainer answers, move it back to Spec In Progress, and the review goes on.
-- When the reviewer says the whole issue should not be done and the rounds stopped for that, the maintainer decides. To drop it, the maintainer moves the issue to Canceled. To go on, the maintainer says so in a comment on the issue, and you move the issue back to Spec In Progress, so that the next reviewer reads the decision. Whether to do the work is then settled: later reviews no longer oppose the whole issue, only its details and whether a part can be cut. The detail review gets one round of its own, numbered on from the earlier rounds, with a re-check when needed.
+- When you and the reviewer cannot go on without the maintainer's answer, or a real blocker remains after the last round, move the issue to Spec Needs Input; once the maintainer answers, move it back to Spec In Progress. When the answer changed the criteria or asked for changes, one new round reviews the change. Otherwise the review goes on within its 2 rounds, or, when they have run, you bring the draft and its page up to date and move the issue to Spec Awaiting Approval.
+- When the reviewer says the whole issue should not be done and the rounds stopped for that, the maintainer decides. To drop it, the maintainer moves the issue to Canceled. To go on, the maintainer says so in a comment on the issue, and you move the issue back to Spec In Progress, so that the next reviewer reads the decision. Whether to do the work is then settled: later reviews no longer oppose the whole issue, only its details and whether a part can be cut. The detail review is one new round, which that decision starts, numbered on from the earlier rounds. It is therefore round 2 or later, so no re-check follows it, and what it leaves unresolved goes to the maintainer as after any last round. Only the maintainer can ask for another one.
 - If a chosen option, or any later edit before the issue is picked, changes a criterion in a way the review did not cover, mark the "Latest" line as a draft again and move the issue back to Spec In Progress.
 
 ## 2. The tech spec
 
-**Whether there is one.** When you pick an approved issue, once the issues that block it are done, decide yourself whether it gets a tech spec, and say so in one line with the reason, in a comment on the issue. Write one when the how is still open: the first of a kind that later code will copy, or a design choice in a sensitive area. The number of changed lines alone does not decide. No comment from the maintainer is needed to skip it, though the maintainer may also say so with the comment that says no tech spec is needed. When there is a tech spec, the maintainer still approves it. An issue with no tech spec goes from Todo straight to Code In Progress (step 3).
+**Whether there is one.** When you pick an approved issue, once the issues that block it are done, decide yourself whether it gets a tech spec, by its tier, and say so in one line with the reason, in a comment on the issue:
+
+- Heavy tier, write one: the how is genuinely open, because the work is the first of a kind that later code will copy, sets a new boundary between modules or a new front door, or needs a non-trivial design choice in a sensitive area.
+- Light tier, skipped by default: any other routine work, such as a non-sensitive feature, a bug fix, an internal cleanup, a change to tests, or a mechanical update to configuration or documentation. Record the one-line reason in a comment on the issue, and move the issue straight from Todo to Code In Progress (step 3).
+
+The number of changed lines alone does not decide. No comment from the maintainer is needed to skip the tech spec, though the maintainer may also say so with the comment that says no tech spec is needed, and the issue then moves the same way. When there is a tech spec, the maintainer still approves it.
 
 **The pick.** Move the issue from Todo to Design In Progress, and hand the writer the sheet for writing a tech spec. The writer is the agent that will write the code: the vendor of the coding role in `.zhongkui/config.toml`, today Claude. The reviewer comes from the other vendor, today Gemini. Both use their vendor's strongest model.
 
 **The review.** Start each round with the sheet for reviewing a tech spec.
 
-- Each round: the reviewer posts one new comment on the issue, with its verdict, and from round 2 on says which points from the last round are settled. The writer replies in that comment's thread, handles every item in one of the four ways, and brings the tech spec and the page up to date; you post what the writer hands you. The next round checks what changed and the writer's replies.
-- Points still in dispute after the rounds go on the page under "Decisions for the maintainer", with each side's reasons.
+- There are at most 2 rounds, as "Reviews" says: round 1, then at most one round 2 to re-check.
+- Each round: the reviewer posts one new comment on the issue, with its verdict, and from round 2 on says which points from the last round are settled. The writer replies in that comment's thread, handles every item in one of the four ways, and brings the tech spec and the page up to date; you post what the writer hands you. Round 2, when there is one, checks what changed and the writer's replies.
+- After the last round, round 2 at the latest, the writer does not revise the tech spec for another one. Every item still unresolved, including one that round 2 newly raised, goes straight on the page under "Decisions for the maintainer", with each side's position and a recommendation. Move the issue to Design Needs Input when a real blocker remains, and to Design Awaiting Approval when only disputed items remain.
 
-**Statuses.** Keep the issue in Design In Progress while the writer and the reviewer go back and forth, move it to Design Needs Input for a clarification, and to Design Awaiting Approval once the review is done and the page is up to date.
+**Statuses.** Keep the issue in Design In Progress while the writer and the reviewer go back and forth, move it to Design Needs Input for a clarification or when a real blocker remains after the last round, and to Design Awaiting Approval once the review is done and the page is up to date.
 
 **Approval.** The maintainer approves the tech spec with the approval comment. A tech spec counts as approved only when all three of these hold: the tech spec section has no "May be stale" mark; since the latest pick, the latest move from Todo to Design In Progress in Linear's status history, the issue has not been back in Todo, and a tech spec review round has run since that pick and since any later move from Design Awaiting Approval back to Design In Progress; and after the latest review round, and its re-check if there was one, the maintainer posted the approval comment. An issue has no tech spec when the driver said so in a comment on the issue, with the reason, or when the maintainer posted the comment that says no tech spec is needed.
 
@@ -161,7 +170,7 @@ Take the time of the latest pick from Linear's status history, which records whe
 
 **Going back.**
 
-- When the work needs the maintainer's answer or decision, or the tech spec runs into the what (an acceptance criterion is wrong or cannot be met, or one is missing), move the issue to Design Needs Input. Once the maintainer answers, move it back to Design In Progress, and when the answer changed the acceptance criteria, one new round reviews the change.
+- When the work needs the maintainer's answer or decision, or the tech spec runs into the what (an acceptance criterion is wrong or cannot be met, or one is missing), move the issue to Design Needs Input. Once the maintainer answers, move it back to Design In Progress. When the answer changed the acceptance criteria or asked for changes, one new round reviews the change. Otherwise the review goes on within its 2 rounds, or, when they have run, the writer brings the tech spec and the page up to date and the issue goes on to Design Awaiting Approval.
 - When the maintainer comments on an issue in Design Awaiting Approval instead of approving it, handle the comments and move the issue back to Design In Progress. The writer brings the tech spec up to date, one new round reviews the change, numbered on from the earlier ones, and the writer brings the page up to date before the issue goes back to Design Awaiting Approval.
 - When the maintainer changes the acceptance criteria, the issue stays in this step, and the tech spec follows the change.
 - To drop the work, the maintainer moves the issue to Canceled.
@@ -195,7 +204,7 @@ Which review a pull request gets:
 
 **Rounds.**
 
-1. One review round, with the sheet for reviewing a pull request. When the scan calls for it, the security review runs alongside, with its sheet, in a fresh session with the vendor and the model of the acceptance role in `.zhongkui/config.toml`.
+1. One review round, with the sheet for reviewing a pull request (5a). A non-sensitive pull request gets only this review. Launch the security review (5b) only when the scan in 5a matches a sensitive area or a scan rule in `docs/workflow/shared/sensitive-areas-and-scan-rules.md`, or when the change plainly touches a sensitive area or a protected file other than the protected documents; when unsure whether an area is sensitive, treat it as sensitive, as `AGENTS.md` says. Never launch it speculatively on non-sensitive work. It runs with its sheet, in a fresh session with the vendor and the model of the acceptance role in `.zhongkui/config.toml`.
 2. When something must change, one fixing round follows, and the fix comes back through step 4.
 3. When the fix was for a real must-change item that was not trivial, one re-check round follows, with the security review if the fix touches a sensitive area. Nothing is fixed after it.
 4. Then the walk-through video, where there is one, as the sheet for handing over says.

@@ -213,6 +213,22 @@ linters:
             - "${base-path}/internal/lang/**"
             - "${base-path}/internal/workflow/**"
             - "${base-path}/internal/assemble/**"
+          allow:
+            - "github.com/spacelions/zhongkui/internal/check$"
+            - "github.com/spacelions/zhongkui/internal/check/"
+            - "github.com/spacelions/zhongkui/internal/report$"
+            - "github.com/spacelions/zhongkui/internal/report/"
+            - "github.com/spacelions/zhongkui/internal/config$"
+            - "github.com/spacelions/zhongkui/internal/config/"
+            - "github.com/spacelions/zhongkui/internal/lang$"
+            - "github.com/spacelions/zhongkui/internal/lang/"
+            - "github.com/spacelions/zhongkui/internal/workflow$"
+            - "github.com/spacelions/zhongkui/internal/workflow/"
+            - "github.com/spacelions/zhongkui/internal/assemble$"
+            - "github.com/spacelions/zhongkui/internal/assemble/"
+            - "github.com/spacelions/zhongkui/internal/forge$"
+            - "github.com/spacelions/zhongkui/internal/testutil$"
+            - "github.com/spacelions/zhongkui/internal/testutil/"
           deny:
             - pkg: "os/exec"
               desc: judging code never starts a process
@@ -246,50 +262,10 @@ linters:
               desc: go/importer starts `go list`; parse with go/parser
             - pkg: "golang.org/x/tools/go/packages"
               desc: go/packages starts `go list`; parse with go/parser
-            - pkg: "github.com/spacelions/zhongkui/internal/forge/"
-              desc: judging never imports the outside world
-            - pkg: "github.com/spacelions/zhongkui/internal/git$"
-              desc: judging never imports the outside world
-            - pkg: "github.com/spacelions/zhongkui/internal/git/"
-              desc: judging never imports the outside world
-            - pkg: "github.com/spacelions/zhongkui/internal/nix"
-              desc: judging never imports the outside world
-            - pkg: "github.com/spacelions/zhongkui/internal/keychain"
-              desc: judging never imports the outside world
-            - pkg: "github.com/spacelions/zhongkui/internal/tracker"
-              desc: judging never imports the outside world
-            - pkg: "github.com/spacelions/zhongkui/internal/launchd"
-              desc: judging never imports the outside world
-            - pkg: "github.com/spacelions/zhongkui/internal/ai$"
-              desc: judging never imports the outside world
-            - pkg: "github.com/spacelions/zhongkui/internal/ai/"
-              desc: judging never imports the outside world
-            - pkg: "github.com/spacelions/zhongkui/internal/sandbox"
-              desc: judging never imports the outside world
-            - pkg: "github.com/spacelions/zhongkui/internal/verify"
-              desc: dependencies only point down
-            - pkg: "github.com/spacelions/zhongkui/internal/verdict"
-              desc: dependencies only point down
-            - pkg: "github.com/spacelions/zhongkui/internal/auth"
-              desc: dependencies only point down
-            - pkg: "github.com/spacelions/zhongkui/internal/dashboard"
-              desc: dependencies only point down
-            - pkg: "github.com/spacelions/zhongkui/internal/daemon"
-              desc: dependencies only point down
-            - pkg: "github.com/spacelions/zhongkui/internal/runner"
-              desc: dependencies only point down
-            - pkg: "github.com/spacelions/zhongkui/internal/polling$"
-              desc: dependencies only point down
-            - pkg: "github.com/spacelions/zhongkui/internal/polling/"
-              desc: dependencies only point down
-            - pkg: "github.com/spacelions/zhongkui/internal/following$"
-              desc: dependencies only point down
-            - pkg: "github.com/spacelions/zhongkui/internal/following/"
-              desc: dependencies only point down
-            - pkg: "github.com/spacelions/zhongkui/internal/store"
-              desc: dependencies only point down
-            - pkg: "github.com/spacelions/zhongkui/internal/cli"
-              desc: dependencies only point down
+            - pkg: "github.com/spacelions/zhongkui$"
+              desc: judging never imports the outside world or higher layers
+            - pkg: "github.com/spacelions/zhongkui/"
+              desc: judging never imports the outside world or higher layers
 
         # Of judging, only internal/assemble takes the forge's shapes, through
         # its front door; judging-stays-pure keeps everything behind the door
@@ -357,217 +333,108 @@ linters:
               desc: workflow is generic and imports only the standard library
 
         # Outside world: forge, tracker, git, nix, keychain, launchd, ai,
-        # sandbox.
-        outside-world-stays-thin:
-          list-mode: lax
-          files:
-            - "${base-path}/internal/forge/**"
-            - "${base-path}/internal/tracker/**"
-            - "${base-path}/internal/git/**"
-            - "${base-path}/internal/nix/**"
-            - "${base-path}/internal/keychain/**"
-            - "${base-path}/internal/launchd/**"
-            - "${base-path}/internal/ai/**"
-            - "${base-path}/internal/sandbox/**"
-          deny:
-            - pkg: "github.com/spacelions/zhongkui/internal/check"
-              desc: the outside world never imports judging
-            - pkg: "github.com/spacelions/zhongkui/internal/report"
-              desc: the outside world never imports judging
-            - pkg: "github.com/spacelions/zhongkui/internal/config"
-              desc: the outside world never imports judging
-            - pkg: "github.com/spacelions/zhongkui/internal/lang"
-              desc: the outside world never imports judging
-            - pkg: "github.com/spacelions/zhongkui/internal/workflow"
-              desc: the outside world never imports judging
-            - pkg: "github.com/spacelions/zhongkui/internal/assemble"
-              desc: the outside world never imports judging
-            - pkg: "github.com/spacelions/zhongkui/internal/verify"
-              desc: dependencies only point down
-            - pkg: "github.com/spacelions/zhongkui/internal/verdict"
-              desc: dependencies only point down
-            - pkg: "github.com/spacelions/zhongkui/internal/auth"
-              desc: dependencies only point down
-            - pkg: "github.com/spacelions/zhongkui/internal/dashboard"
-              desc: dependencies only point down
-            - pkg: "github.com/spacelions/zhongkui/internal/daemon"
-              desc: dependencies only point down
-            - pkg: "github.com/spacelions/zhongkui/internal/runner"
-              desc: dependencies only point down
-            - pkg: "github.com/spacelions/zhongkui/internal/polling$"
-              desc: dependencies only point down
-            - pkg: "github.com/spacelions/zhongkui/internal/polling/"
-              desc: dependencies only point down
-            - pkg: "github.com/spacelions/zhongkui/internal/following$"
-              desc: dependencies only point down
-            - pkg: "github.com/spacelions/zhongkui/internal/following/"
-              desc: dependencies only point down
-            - pkg: "github.com/spacelions/zhongkui/internal/cli"
-              desc: dependencies only point down
-        # A package for an outside service may keep its own tables through the
-        # store; so far only internal/forge and internal/tracker do.
-        outside-world-keeps-no-tables:
-          list-mode: lax
-          files:
-            - "${base-path}/internal/git/**"
-            - "${base-path}/internal/nix/**"
-            - "${base-path}/internal/keychain/**"
-            - "${base-path}/internal/launchd/**"
-            - "${base-path}/internal/ai/**"
-            - "${base-path}/internal/sandbox/**"
-          deny:
-            - pkg: "github.com/spacelions/zhongkui/internal/store"
-              desc: so far only the forge and the tracker keep their own tables
+        # sandbox. A package for an outside service may keep its own tables
+        # through the store; so far only internal/forge and internal/tracker do.
+        # In every allowlist, testutil-only-in-tests keeps testutil to the tests.
         forge-alone:
           list-mode: lax
           files: ["${base-path}/internal/forge/**"]
+          allow:
+            - "github.com/spacelions/zhongkui/internal/forge$"
+            - "github.com/spacelions/zhongkui/internal/forge/"
+            - "github.com/spacelions/zhongkui/internal/httpapi$"
+            - "github.com/spacelions/zhongkui/internal/httpapi/"
+            - "github.com/spacelions/zhongkui/internal/store$"
+            - "github.com/spacelions/zhongkui/internal/store/"
+            - "github.com/spacelions/zhongkui/internal/testutil$"
+            - "github.com/spacelions/zhongkui/internal/testutil/"
           deny:
-            - pkg: "github.com/spacelions/zhongkui/internal/git$"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/git/"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/nix"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/keychain"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/launchd"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/ai$"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/ai/"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/sandbox"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/tracker"
-              desc: outside-world packages never import each other
+            - pkg: "github.com/spacelions/zhongkui$"
+              desc: outside-world packages never import each other, judging or higher layers
+            - pkg: "github.com/spacelions/zhongkui/"
+              desc: outside-world packages never import each other, judging or higher layers
         tracker-alone:
           list-mode: lax
           files: ["${base-path}/internal/tracker/**"]
+          allow:
+            - "github.com/spacelions/zhongkui/internal/tracker$"
+            - "github.com/spacelions/zhongkui/internal/tracker/"
+            - "github.com/spacelions/zhongkui/internal/httpapi$"
+            - "github.com/spacelions/zhongkui/internal/httpapi/"
+            - "github.com/spacelions/zhongkui/internal/store$"
+            - "github.com/spacelions/zhongkui/internal/store/"
+            - "github.com/spacelions/zhongkui/internal/testutil$"
+            - "github.com/spacelions/zhongkui/internal/testutil/"
           deny:
-            - pkg: "github.com/spacelions/zhongkui/internal/git$"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/git/"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/nix"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/keychain"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/launchd"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/ai$"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/ai/"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/sandbox"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/forge"
-              desc: outside-world packages never import each other
+            - pkg: "github.com/spacelions/zhongkui$"
+              desc: outside-world packages never import each other, judging or higher layers
+            - pkg: "github.com/spacelions/zhongkui/"
+              desc: outside-world packages never import each other, judging or higher layers
         git-alone:
           list-mode: lax
           files: ["${base-path}/internal/git/**"]
+          allow:
+            - "github.com/spacelions/zhongkui/internal/git$"
+            - "github.com/spacelions/zhongkui/internal/git/"
+            - "github.com/spacelions/zhongkui/internal/testutil$"
+            - "github.com/spacelions/zhongkui/internal/testutil/"
           deny:
-            - pkg: "github.com/spacelions/zhongkui/internal/nix"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/keychain"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/launchd"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/ai$"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/ai/"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/sandbox"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/forge"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/tracker"
-              desc: outside-world packages never import each other
+            - pkg: "github.com/spacelions/zhongkui$"
+              desc: outside-world packages never import each other, judging or higher layers
+            - pkg: "github.com/spacelions/zhongkui/"
+              desc: outside-world packages never import each other, judging or higher layers
         nix-alone:
           list-mode: lax
           files: ["${base-path}/internal/nix/**"]
+          allow:
+            - "github.com/spacelions/zhongkui/internal/nix$"
+            - "github.com/spacelions/zhongkui/internal/nix/"
+            - "github.com/spacelions/zhongkui/internal/testutil$"
+            - "github.com/spacelions/zhongkui/internal/testutil/"
           deny:
-            - pkg: "github.com/spacelions/zhongkui/internal/git$"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/git/"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/keychain"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/launchd"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/ai$"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/ai/"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/sandbox"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/forge"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/tracker"
-              desc: outside-world packages never import each other
+            - pkg: "github.com/spacelions/zhongkui$"
+              desc: outside-world packages never import each other, judging or higher layers
+            - pkg: "github.com/spacelions/zhongkui/"
+              desc: outside-world packages never import each other, judging or higher layers
         keychain-alone:
           list-mode: lax
           files: ["${base-path}/internal/keychain/**"]
+          allow:
+            - "github.com/spacelions/zhongkui/internal/keychain$"
+            - "github.com/spacelions/zhongkui/internal/keychain/"
+            - "github.com/spacelions/zhongkui/internal/testutil$"
+            - "github.com/spacelions/zhongkui/internal/testutil/"
           deny:
-            - pkg: "github.com/spacelions/zhongkui/internal/git$"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/git/"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/nix"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/launchd"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/ai$"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/ai/"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/sandbox"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/forge"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/tracker"
-              desc: outside-world packages never import each other
+            - pkg: "github.com/spacelions/zhongkui$"
+              desc: outside-world packages never import each other, judging or higher layers
+            - pkg: "github.com/spacelions/zhongkui/"
+              desc: outside-world packages never import each other, judging or higher layers
         launchd-alone:
           list-mode: lax
           files: ["${base-path}/internal/launchd/**"]
+          allow:
+            - "github.com/spacelions/zhongkui/internal/launchd$"
+            - "github.com/spacelions/zhongkui/internal/launchd/"
+            - "github.com/spacelions/zhongkui/internal/testutil$"
+            - "github.com/spacelions/zhongkui/internal/testutil/"
           deny:
-            - pkg: "github.com/spacelions/zhongkui/internal/git$"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/git/"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/nix"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/keychain"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/ai$"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/ai/"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/sandbox"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/forge"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/tracker"
-              desc: outside-world packages never import each other
+            - pkg: "github.com/spacelions/zhongkui$"
+              desc: outside-world packages never import each other, judging or higher layers
+            - pkg: "github.com/spacelions/zhongkui/"
+              desc: outside-world packages never import each other, judging or higher layers
         ai-alone:
           list-mode: lax
           files: ["${base-path}/internal/ai/**"]
+          allow:
+            - "github.com/spacelions/zhongkui/internal/ai$"
+            - "github.com/spacelions/zhongkui/internal/ai/"
+            - "github.com/spacelions/zhongkui/internal/testutil$"
+            - "github.com/spacelions/zhongkui/internal/testutil/"
           deny:
-            - pkg: "github.com/spacelions/zhongkui/internal/git$"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/git/"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/nix"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/keychain"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/launchd"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/sandbox"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/forge"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/tracker"
-              desc: outside-world packages never import each other
+            - pkg: "github.com/spacelions/zhongkui$"
+              desc: outside-world packages never import each other, judging or higher layers
+            - pkg: "github.com/spacelions/zhongkui/"
+              desc: outside-world packages never import each other, judging or higher layers
         ai-root-no-vendors:
           list-mode: lax
           files: ["${base-path}/internal/ai/*.go"]
@@ -577,25 +444,16 @@ linters:
         sandbox-alone:
           list-mode: lax
           files: ["${base-path}/internal/sandbox/**"]
+          allow:
+            - "github.com/spacelions/zhongkui/internal/sandbox$"
+            - "github.com/spacelions/zhongkui/internal/sandbox/"
+            - "github.com/spacelions/zhongkui/internal/testutil$"
+            - "github.com/spacelions/zhongkui/internal/testutil/"
           deny:
-            - pkg: "github.com/spacelions/zhongkui/internal/git$"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/git/"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/nix"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/keychain"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/launchd"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/ai$"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/ai/"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/forge"
-              desc: outside-world packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/tracker"
-              desc: outside-world packages never import each other
+            - pkg: "github.com/spacelions/zhongkui$"
+              desc: outside-world packages never import each other, judging or higher layers
+            - pkg: "github.com/spacelions/zhongkui/"
+              desc: outside-world packages never import each other, judging or higher layers
 
         # Shared by the API clients: httpapi.
         httpapi-only-in-clients:
@@ -703,176 +561,137 @@ linters:
               desc: the store imports nothing else of zk; flows hand it the data
 
         # Flow: verify, verdict, auth, dashboard, daemon.
-        flows-stay-below-cli:
-          list-mode: lax
-          files:
-            - "${base-path}/internal/verify/**"
-            - "${base-path}/internal/verdict/**"
-            - "${base-path}/internal/auth/**"
-            - "${base-path}/internal/dashboard/**"
-            - "${base-path}/internal/daemon/**"
-          deny:
-            - pkg: "github.com/spacelions/zhongkui/internal/cli"
-              desc: dependencies only point down
         verify-alone:
           list-mode: lax
           files: ["${base-path}/internal/verify/**"]
+          allow:
+            - "github.com/spacelions/zhongkui/internal/verify$"
+            - "github.com/spacelions/zhongkui/internal/verify/"
+            - "github.com/spacelions/zhongkui/internal/check$"
+            - "github.com/spacelions/zhongkui/internal/check/"
+            - "github.com/spacelions/zhongkui/internal/report$"
+            - "github.com/spacelions/zhongkui/internal/report/"
+            - "github.com/spacelions/zhongkui/internal/config$"
+            - "github.com/spacelions/zhongkui/internal/config/"
+            - "github.com/spacelions/zhongkui/internal/lang$"
+            - "github.com/spacelions/zhongkui/internal/lang/"
+            - "github.com/spacelions/zhongkui/internal/git$"
+            - "github.com/spacelions/zhongkui/internal/git/"
+            - "github.com/spacelions/zhongkui/internal/nix$"
+            - "github.com/spacelions/zhongkui/internal/nix/"
+            - "github.com/spacelions/zhongkui/internal/testutil$"
+            - "github.com/spacelions/zhongkui/internal/testutil/"
           deny:
-            - pkg: "github.com/spacelions/zhongkui/internal/verdict"
-              desc: flow packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/auth"
-              desc: flow packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/dashboard"
-              desc: flow packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/daemon"
-              desc: flow packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/runner"
-              desc: only daemon, dashboard and the gate command use the runner
-            - pkg: "github.com/spacelions/zhongkui/internal/ai$"
-              desc: CI and auth flows never launch AI
-            - pkg: "github.com/spacelions/zhongkui/internal/ai/"
-              desc: CI and auth flows never launch AI
-            - pkg: "github.com/spacelions/zhongkui/internal/sandbox"
-              desc: CI and auth flows never launch sandboxed AI
-            - pkg: "github.com/spacelions/zhongkui/internal/polling$"
-              desc: only the daemon, zk dashboard and the review runner use polling
-            - pkg: "github.com/spacelions/zhongkui/internal/polling/"
-              desc: only the daemon, zk dashboard and the review runner use polling
-            - pkg: "github.com/spacelions/zhongkui/internal/following$"
-              desc: only the daemon, zk dashboard, polling and the review runner use what zk follows
-            - pkg: "github.com/spacelions/zhongkui/internal/following/"
-              desc: only the daemon, zk dashboard, polling and the review runner use what zk follows
+            - pkg: "github.com/spacelions/zhongkui$"
+              desc: verify imports only the judging it runs, git and nix; it never launches AI
+            - pkg: "github.com/spacelions/zhongkui/"
+              desc: verify imports only the judging it runs, git and nix; it never launches AI
         verdict-alone:
           list-mode: lax
           files: ["${base-path}/internal/verdict/**"]
+          allow:
+            - "github.com/spacelions/zhongkui/internal/verdict$"
+            - "github.com/spacelions/zhongkui/internal/verdict/"
+            - "github.com/spacelions/zhongkui/internal/check$"
+            - "github.com/spacelions/zhongkui/internal/check/"
+            - "github.com/spacelions/zhongkui/internal/report$"
+            - "github.com/spacelions/zhongkui/internal/report/"
+            - "github.com/spacelions/zhongkui/internal/config$"
+            - "github.com/spacelions/zhongkui/internal/config/"
+            - "github.com/spacelions/zhongkui/internal/forge$"
+            - "github.com/spacelions/zhongkui/internal/forge/"
+            - "github.com/spacelions/zhongkui/internal/git$"
+            - "github.com/spacelions/zhongkui/internal/git/"
+            - "github.com/spacelions/zhongkui/internal/testutil$"
+            - "github.com/spacelions/zhongkui/internal/testutil/"
           deny:
-            - pkg: "github.com/spacelions/zhongkui/internal/verify"
-              desc: flow packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/auth"
-              desc: flow packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/dashboard"
-              desc: flow packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/daemon"
-              desc: flow packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/runner"
-              desc: only daemon, dashboard and the gate command use the runner
-            - pkg: "github.com/spacelions/zhongkui/internal/nix"
-              desc: verdict never enters nix or runs pull request code
-            - pkg: "github.com/spacelions/zhongkui/internal/ai$"
-              desc: CI and auth flows never launch AI
-            - pkg: "github.com/spacelions/zhongkui/internal/ai/"
-              desc: CI and auth flows never launch AI
-            - pkg: "github.com/spacelions/zhongkui/internal/sandbox"
-              desc: CI and auth flows never launch sandboxed AI
-            - pkg: "github.com/spacelions/zhongkui/internal/polling$"
-              desc: only the daemon, zk dashboard and the review runner use polling
-            - pkg: "github.com/spacelions/zhongkui/internal/polling/"
-              desc: only the daemon, zk dashboard and the review runner use polling
-            - pkg: "github.com/spacelions/zhongkui/internal/following$"
-              desc: only the daemon, zk dashboard, polling and the review runner use what zk follows
-            - pkg: "github.com/spacelions/zhongkui/internal/following/"
-              desc: only the daemon, zk dashboard, polling and the review runner use what zk follows
-        auth-alone:
-          list-mode: lax
-          files: ["${base-path}/internal/auth/**"]
-          deny:
-            - pkg: "github.com/spacelions/zhongkui/internal/verify"
-              desc: flow packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/verdict"
-              desc: flow packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/dashboard"
-              desc: flow packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/daemon"
-              desc: flow packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/runner"
-              desc: only daemon, dashboard and the gate command use the runner
-            - pkg: "github.com/spacelions/zhongkui/internal/ai$"
-              desc: CI and auth flows never launch AI
-            - pkg: "github.com/spacelions/zhongkui/internal/ai/"
-              desc: CI and auth flows never launch AI
-            - pkg: "github.com/spacelions/zhongkui/internal/sandbox"
-              desc: CI and auth flows never launch sandboxed AI
-            - pkg: "github.com/spacelions/zhongkui/internal/polling$"
-              desc: only the daemon, zk dashboard and the review runner use polling
-            - pkg: "github.com/spacelions/zhongkui/internal/polling/"
-              desc: only the daemon, zk dashboard and the review runner use polling
-            - pkg: "github.com/spacelions/zhongkui/internal/following$"
-              desc: only the daemon, zk dashboard, polling and the review runner use what zk follows
-            - pkg: "github.com/spacelions/zhongkui/internal/following/"
-              desc: only the daemon, zk dashboard, polling and the review runner use what zk follows
-        dashboard-alone:
-          list-mode: lax
-          files: ["${base-path}/internal/dashboard/**"]
-          deny:
-            - pkg: "github.com/spacelions/zhongkui/internal/verify"
-              desc: flow packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/verdict"
-              desc: flow packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/auth"
-              desc: flow packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/daemon"
-              desc: flow packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/ai$"
-              desc: dashboard stops runs through internal/runner, not ai directly
-            - pkg: "github.com/spacelions/zhongkui/internal/ai/"
-              desc: dashboard stops runs through internal/runner, not ai directly
-            - pkg: "github.com/spacelions/zhongkui/internal/sandbox"
-              desc: dashboard never launches sandboxed processes
-            - pkg: "github.com/spacelions/zhongkui/internal/runner/"
-              desc: dashboard uses only the generic runner root, not runner subpackages
-            - pkg: "github.com/spacelions/zhongkui/internal/keychain"
-              desc: the tracker's pieces fetch the key, handed a function by cmd/zk
-        daemon-alone:
-          list-mode: lax
-          files: ["${base-path}/internal/daemon/**"]
-          deny:
-            - pkg: "github.com/spacelions/zhongkui/internal/verify"
-              desc: flow packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/verdict"
-              desc: flow packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/auth"
-              desc: flow packages never import each other
-            - pkg: "github.com/spacelions/zhongkui/internal/dashboard"
-              desc: flow packages never import each other
-        daemon-stays-a-shell:
-          list-mode: lax
-          files: ["${base-path}/internal/daemon/**"]
-          deny:
-            - pkg: "github.com/spacelions/zhongkui/internal/ai$"
-              desc: daemon stays a thin service shell; work belongs in runner or judging
-            - pkg: "github.com/spacelions/zhongkui/internal/ai/"
-              desc: daemon stays a thin service shell; work belongs in runner or judging
-            - pkg: "github.com/spacelions/zhongkui/internal/sandbox"
-              desc: daemon stays a thin service shell; work belongs in runner or judging
-            - pkg: "github.com/spacelions/zhongkui/internal/git$"
-              desc: daemon stays a thin service shell; work belongs in runner or judging
-            - pkg: "github.com/spacelions/zhongkui/internal/git/"
-              desc: daemon stays a thin service shell; work belongs in runner or judging
-            - pkg: "github.com/spacelions/zhongkui/internal/assemble"
-              desc: daemon stays a thin service shell; work belongs in runner or judging
-            - pkg: "github.com/spacelions/zhongkui/internal/workflow"
-              desc: daemon stays a thin service shell; work belongs in runner or judging
-            - pkg: "github.com/spacelions/zhongkui/internal/check"
-              desc: daemon stays a thin service shell; work belongs in runner or judging
-            - pkg: "github.com/spacelions/zhongkui/internal/config"
-              desc: daemon stays a thin service shell; work belongs in runner or judging
-            - pkg: "github.com/spacelions/zhongkui/internal/launchd"
-              desc: daemon stays a thin service shell; work belongs in runner or judging
-            - pkg: "github.com/spacelions/zhongkui/internal/nix"
-              desc: daemon stays a thin service shell; work belongs in runner or judging
-            - pkg: "github.com/spacelions/zhongkui/internal/report"
-              desc: daemon stays a thin service shell; work belongs in runner or judging
-            - pkg: "github.com/spacelions/zhongkui/internal/lang"
-              desc: daemon stays a thin service shell; work belongs in runner or judging
+            - pkg: "github.com/spacelions/zhongkui$"
+              desc: verdict never enters nix, runs pull request code, launches AI or imports another flow
+            - pkg: "github.com/spacelions/zhongkui/"
+              desc: verdict never enters nix, runs pull request code, launches AI or imports another flow
         # Outside tests, only cmd/zk and auth, which keeps and checks keys, use
         # the keychain. The tracker's pieces in the daemon and in zk
         # dashboard get the kept key through a function that cmd/zk hands them.
-        daemon-no-keychain:
+        auth-alone:
+          list-mode: lax
+          files: ["${base-path}/internal/auth/**"]
+          allow:
+            - "github.com/spacelions/zhongkui/internal/auth$"
+            - "github.com/spacelions/zhongkui/internal/auth/"
+            - "github.com/spacelions/zhongkui/internal/keychain$"
+            - "github.com/spacelions/zhongkui/internal/keychain/"
+            - "github.com/spacelions/zhongkui/internal/tracker$"
+            - "github.com/spacelions/zhongkui/internal/tracker/"
+            - "github.com/spacelions/zhongkui/internal/testutil$"
+            - "github.com/spacelions/zhongkui/internal/testutil/"
+          deny:
+            - pkg: "github.com/spacelions/zhongkui$"
+              desc: auth imports only the keychain and the tracker
+            - pkg: "github.com/spacelions/zhongkui/"
+              desc: auth imports only the keychain and the tracker
+        dashboard-alone:
+          list-mode: lax
+          files: ["${base-path}/internal/dashboard/**"]
+          allow:
+            - "github.com/spacelions/zhongkui/internal/dashboard$"
+            - "github.com/spacelions/zhongkui/internal/dashboard/"
+            - "github.com/spacelions/zhongkui/internal/runner$"
+            - "github.com/spacelions/zhongkui/internal/polling$"
+            - "github.com/spacelions/zhongkui/internal/polling/"
+            - "github.com/spacelions/zhongkui/internal/following$"
+            - "github.com/spacelions/zhongkui/internal/following/"
+            - "github.com/spacelions/zhongkui/internal/store$"
+            - "github.com/spacelions/zhongkui/internal/store/"
+            - "github.com/spacelions/zhongkui/internal/assemble$"
+            - "github.com/spacelions/zhongkui/internal/assemble/"
+            - "github.com/spacelions/zhongkui/internal/workflow$"
+            - "github.com/spacelions/zhongkui/internal/workflow/"
+            - "github.com/spacelions/zhongkui/internal/check$"
+            - "github.com/spacelions/zhongkui/internal/check/"
+            - "github.com/spacelions/zhongkui/internal/report$"
+            - "github.com/spacelions/zhongkui/internal/report/"
+            - "github.com/spacelions/zhongkui/internal/config$"
+            - "github.com/spacelions/zhongkui/internal/config/"
+            - "github.com/spacelions/zhongkui/internal/forge$"
+            - "github.com/spacelions/zhongkui/internal/forge/"
+            - "github.com/spacelions/zhongkui/internal/tracker$"
+            - "github.com/spacelions/zhongkui/internal/tracker/"
+            - "github.com/spacelions/zhongkui/internal/git$"
+            - "github.com/spacelions/zhongkui/internal/git/"
+            - "github.com/spacelions/zhongkui/internal/launchd$"
+            - "github.com/spacelions/zhongkui/internal/launchd/"
+            - "github.com/spacelions/zhongkui/internal/testutil$"
+            - "github.com/spacelions/zhongkui/internal/testutil/"
+          deny:
+            - pkg: "github.com/spacelions/zhongkui$"
+              desc: dashboard uses only the generic runner root, and no other flow, ai, sandbox or keychain
+            - pkg: "github.com/spacelions/zhongkui/"
+              desc: dashboard uses only the generic runner root, and no other flow, ai, sandbox or keychain
+        daemon-alone:
           list-mode: lax
           files: ["${base-path}/internal/daemon/**"]
+          allow:
+            - "github.com/spacelions/zhongkui/internal/daemon$"
+            - "github.com/spacelions/zhongkui/internal/daemon/"
+            - "github.com/spacelions/zhongkui/internal/runner$"
+            - "github.com/spacelions/zhongkui/internal/runner/"
+            - "github.com/spacelions/zhongkui/internal/polling$"
+            - "github.com/spacelions/zhongkui/internal/polling/"
+            - "github.com/spacelions/zhongkui/internal/following$"
+            - "github.com/spacelions/zhongkui/internal/following/"
+            - "github.com/spacelions/zhongkui/internal/store$"
+            - "github.com/spacelions/zhongkui/internal/store/"
+            - "github.com/spacelions/zhongkui/internal/forge$"
+            - "github.com/spacelions/zhongkui/internal/forge/"
+            - "github.com/spacelions/zhongkui/internal/tracker$"
+            - "github.com/spacelions/zhongkui/internal/tracker/"
+            - "github.com/spacelions/zhongkui/internal/testutil$"
+            - "github.com/spacelions/zhongkui/internal/testutil/"
           deny:
-            - pkg: "github.com/spacelions/zhongkui/internal/keychain"
-              desc: the tracker's pieces fetch the key, handed a function by cmd/zk
+            - pkg: "github.com/spacelions/zhongkui$"
+              desc: daemon stays a thin service shell; work belongs in runner or judging
+            - pkg: "github.com/spacelions/zhongkui/"
+              desc: daemon stays a thin service shell; work belongs in runner or judging
 
         # Polling: internal/polling, below the runner and above the store,
         # judging and the outside world. It imports no flow, cli, runner,
@@ -881,49 +700,24 @@ linters:
         polling-alone:
           list-mode: lax
           files: ["${base-path}/internal/polling/**"]
+          allow:
+            - "github.com/spacelions/zhongkui/internal/polling$"
+            - "github.com/spacelions/zhongkui/internal/polling/"
+            - "github.com/spacelions/zhongkui/internal/following$"
+            - "github.com/spacelions/zhongkui/internal/following/"
+            - "github.com/spacelions/zhongkui/internal/store$"
+            - "github.com/spacelions/zhongkui/internal/store/"
+            - "github.com/spacelions/zhongkui/internal/forge$"
+            - "github.com/spacelions/zhongkui/internal/forge/"
+            - "github.com/spacelions/zhongkui/internal/tracker$"
+            - "github.com/spacelions/zhongkui/internal/tracker/"
+            - "github.com/spacelions/zhongkui/internal/testutil$"
+            - "github.com/spacelions/zhongkui/internal/testutil/"
           deny:
-            - pkg: "github.com/spacelions/zhongkui/internal/verify"
-              desc: polling sits below the flows and never imports them
-            - pkg: "github.com/spacelions/zhongkui/internal/verdict"
-              desc: polling sits below the flows and never imports them
-            - pkg: "github.com/spacelions/zhongkui/internal/auth"
-              desc: polling sits below the flows and never imports them
-            - pkg: "github.com/spacelions/zhongkui/internal/dashboard"
-              desc: polling sits below the flows and never imports them
-            - pkg: "github.com/spacelions/zhongkui/internal/daemon"
-              desc: polling sits below the flows and never imports them
-            - pkg: "github.com/spacelions/zhongkui/internal/cli"
-              desc: dependencies only point down
-            - pkg: "github.com/spacelions/zhongkui/internal/runner"
-              desc: polling only polls outside services and keeps its record
-            - pkg: "github.com/spacelions/zhongkui/internal/ai$"
-              desc: polling only polls; other work belongs in the runner or judging
-            - pkg: "github.com/spacelions/zhongkui/internal/ai/"
-              desc: polling only polls; other work belongs in the runner or judging
-            - pkg: "github.com/spacelions/zhongkui/internal/sandbox"
-              desc: polling only polls; other work belongs in the runner or judging
-            - pkg: "github.com/spacelions/zhongkui/internal/git$"
-              desc: polling only polls; other work belongs in the runner or judging
-            - pkg: "github.com/spacelions/zhongkui/internal/git/"
-              desc: polling only polls; other work belongs in the runner or judging
-            - pkg: "github.com/spacelions/zhongkui/internal/assemble"
-              desc: polling only polls; other work belongs in the runner or judging
-            - pkg: "github.com/spacelions/zhongkui/internal/workflow"
-              desc: polling only polls; other work belongs in the runner or judging
-            - pkg: "github.com/spacelions/zhongkui/internal/check"
-              desc: polling only polls; other work belongs in the runner or judging
-            - pkg: "github.com/spacelions/zhongkui/internal/config"
-              desc: polling only polls; other work belongs in the runner or judging
-            - pkg: "github.com/spacelions/zhongkui/internal/launchd"
-              desc: polling only polls; other work belongs in the runner or judging
-            - pkg: "github.com/spacelions/zhongkui/internal/nix"
-              desc: polling only polls; other work belongs in the runner or judging
-            - pkg: "github.com/spacelions/zhongkui/internal/report"
-              desc: polling only polls; other work belongs in the runner or judging
-            - pkg: "github.com/spacelions/zhongkui/internal/lang"
-              desc: polling only polls; other work belongs in the runner or judging
-            - pkg: "github.com/spacelions/zhongkui/internal/keychain"
-              desc: the tracker's pieces fetch the key, handed a function by cmd/zk
+            - pkg: "github.com/spacelions/zhongkui$"
+              desc: polling only polls and keeps its record; other work belongs in the runner or judging
+            - pkg: "github.com/spacelions/zhongkui/"
+              desc: polling only polls and keeps its record; other work belongs in the runner or judging
 
         # Following: internal/following, what zk follows, below polling and
         # above the store. It imports nothing else of zk but the store, which
@@ -950,53 +744,80 @@ linters:
         runner-stays-below-flows:
           list-mode: lax
           files: ["${base-path}/internal/runner/**"]
+          allow:
+            - "github.com/spacelions/zhongkui/internal/runner$"
+            - "github.com/spacelions/zhongkui/internal/runner/"
+            - "github.com/spacelions/zhongkui/internal/polling$"
+            - "github.com/spacelions/zhongkui/internal/polling/"
+            - "github.com/spacelions/zhongkui/internal/following$"
+            - "github.com/spacelions/zhongkui/internal/following/"
+            - "github.com/spacelions/zhongkui/internal/store$"
+            - "github.com/spacelions/zhongkui/internal/store/"
+            - "github.com/spacelions/zhongkui/internal/assemble$"
+            - "github.com/spacelions/zhongkui/internal/assemble/"
+            - "github.com/spacelions/zhongkui/internal/workflow$"
+            - "github.com/spacelions/zhongkui/internal/workflow/"
+            - "github.com/spacelions/zhongkui/internal/check$"
+            - "github.com/spacelions/zhongkui/internal/check/"
+            - "github.com/spacelions/zhongkui/internal/report$"
+            - "github.com/spacelions/zhongkui/internal/report/"
+            - "github.com/spacelions/zhongkui/internal/config$"
+            - "github.com/spacelions/zhongkui/internal/config/"
+            - "github.com/spacelions/zhongkui/internal/lang$"
+            - "github.com/spacelions/zhongkui/internal/lang/"
+            - "github.com/spacelions/zhongkui/internal/forge$"
+            - "github.com/spacelions/zhongkui/internal/forge/"
+            - "github.com/spacelions/zhongkui/internal/tracker$"
+            - "github.com/spacelions/zhongkui/internal/tracker/"
+            - "github.com/spacelions/zhongkui/internal/git$"
+            - "github.com/spacelions/zhongkui/internal/git/"
+            - "github.com/spacelions/zhongkui/internal/nix$"
+            - "github.com/spacelions/zhongkui/internal/nix/"
+            - "github.com/spacelions/zhongkui/internal/sandbox$"
+            - "github.com/spacelions/zhongkui/internal/sandbox/"
+            - "github.com/spacelions/zhongkui/internal/ai$"
+            - "github.com/spacelions/zhongkui/internal/testutil$"
+            - "github.com/spacelions/zhongkui/internal/testutil/"
           deny:
-            - pkg: "github.com/spacelions/zhongkui/internal/cli"
-              desc: dependencies only point down
-            - pkg: "github.com/spacelions/zhongkui/internal/verify"
-              desc: runner sits below flows and never imports them
-            - pkg: "github.com/spacelions/zhongkui/internal/verdict"
-              desc: runner sits below flows and never imports them
-            - pkg: "github.com/spacelions/zhongkui/internal/auth"
-              desc: runner sits below flows and never imports them
-            - pkg: "github.com/spacelions/zhongkui/internal/dashboard"
-              desc: runner sits below flows and never imports them
-            - pkg: "github.com/spacelions/zhongkui/internal/daemon"
-              desc: runner sits below flows and never imports them
-            - pkg: "github.com/spacelions/zhongkui/internal/keychain"
-              desc: runner never reads keychain keys or manages the launchd agent
-            - pkg: "github.com/spacelions/zhongkui/internal/launchd"
-              desc: runner never reads keychain keys or manages the launchd agent
+            - pkg: "github.com/spacelions/zhongkui$"
+              desc: runner sits below flows, and uses only the internal/ai root, never vendor subpackages
+            - pkg: "github.com/spacelions/zhongkui/"
+              desc: runner sits below flows, and uses only the internal/ai root, never vendor subpackages
         runner-root-stays-generic:
           list-mode: lax
           files: ["${base-path}/internal/runner/*.go"]
+          allow:
+            - "github.com/spacelions/zhongkui/internal/runner$"
+            - "github.com/spacelions/zhongkui/internal/ai$"
+            - "github.com/spacelions/zhongkui/internal/sandbox$"
+            - "github.com/spacelions/zhongkui/internal/sandbox/"
+            - "github.com/spacelions/zhongkui/internal/check$"
+            - "github.com/spacelions/zhongkui/internal/check/"
+            - "github.com/spacelions/zhongkui/internal/report$"
+            - "github.com/spacelions/zhongkui/internal/report/"
+            - "github.com/spacelions/zhongkui/internal/config$"
+            - "github.com/spacelions/zhongkui/internal/config/"
+            - "github.com/spacelions/zhongkui/internal/lang$"
+            - "github.com/spacelions/zhongkui/internal/lang/"
+            - "github.com/spacelions/zhongkui/internal/workflow$"
+            - "github.com/spacelions/zhongkui/internal/workflow/"
+            - "github.com/spacelions/zhongkui/internal/store$"
+            - "github.com/spacelions/zhongkui/internal/store/"
+            - "github.com/spacelions/zhongkui/internal/git$"
+            - "github.com/spacelions/zhongkui/internal/git/"
+            - "github.com/spacelions/zhongkui/internal/nix$"
+            - "github.com/spacelions/zhongkui/internal/nix/"
+            - "github.com/spacelions/zhongkui/internal/testutil$"
+            - "github.com/spacelions/zhongkui/internal/testutil/"
           deny:
-            - pkg: "github.com/spacelions/zhongkui/internal/forge"
-              desc: the generic runner root stays independent of the forge
-            - pkg: "github.com/spacelions/zhongkui/internal/tracker"
-              desc: the generic runner root stays independent of the tracker
-            - pkg: "github.com/spacelions/zhongkui/internal/assemble"
-              desc: the generic runner root stays independent of assemble
-            - pkg: "github.com/spacelions/zhongkui/internal/runner/"
-              desc: the generic runner root never imports domain subpackages
-            - pkg: "github.com/spacelions/zhongkui/internal/polling$"
-              desc: the generic runner root stays independent of polling
-            - pkg: "github.com/spacelions/zhongkui/internal/polling/"
-              desc: the generic runner root stays independent of polling
-            - pkg: "github.com/spacelions/zhongkui/internal/following$"
-              desc: the generic runner root stays independent of what zk follows
-            - pkg: "github.com/spacelions/zhongkui/internal/following/"
-              desc: the generic runner root stays independent of what zk follows
-        runner-hides-vendors:
-          list-mode: lax
-          files: ["${base-path}/internal/runner/**"]
-          deny:
-            - pkg: "github.com/spacelions/zhongkui/internal/ai/"
-              desc: runner uses only the unified internal/ai root, never concrete vendor subpackages
+            - pkg: "github.com/spacelions/zhongkui$"
+              desc: the generic runner root knows no forge, tracker, polling, following, assemble or runner subpackage
+            - pkg: "github.com/spacelions/zhongkui/"
+              desc: the generic runner root knows no forge, tracker, polling, following, assemble or runner subpackage
         runner-subpackages-no-ai:
           list-mode: lax
           # Subpackage tests construct runner.Vendors through internal/ai's
-          # Vendor interface; runner-hides-vendors still blocks concrete
+          # Vendor interface; runner-stays-below-flows still blocks concrete
           # vendor subpackages everywhere under internal/runner.
           files:
             - "${base-path}/internal/runner/**"
@@ -1042,58 +863,13 @@ linters:
         testutil-stays-a-helper:
           list-mode: lax
           files: ["${base-path}/internal/testutil/**"]
+          allow:
+            - "github.com/spacelions/zhongkui/internal/testutil$"
+            - "github.com/spacelions/zhongkui/internal/testutil/"
           deny:
-            - pkg: "github.com/spacelions/zhongkui/internal/cli"
+            - pkg: "github.com/spacelions/zhongkui$"
               desc: testutil holds generic helpers, not product code
-            - pkg: "github.com/spacelions/zhongkui/internal/verify"
-              desc: testutil holds generic helpers, not product code
-            - pkg: "github.com/spacelions/zhongkui/internal/verdict"
-              desc: testutil holds generic helpers, not product code
-            - pkg: "github.com/spacelions/zhongkui/internal/check"
-              desc: testutil holds generic helpers, not product code
-            - pkg: "github.com/spacelions/zhongkui/internal/lang"
-              desc: testutil holds generic helpers, not product code
-            - pkg: "github.com/spacelions/zhongkui/internal/workflow"
-              desc: testutil holds generic helpers, not product code
-            - pkg: "github.com/spacelions/zhongkui/internal/assemble"
-              desc: testutil holds generic helpers, not product code
-            - pkg: "github.com/spacelions/zhongkui/internal/forge"
-              desc: testutil holds generic helpers, not product code
-            - pkg: "github.com/spacelions/zhongkui/internal/tracker"
-              desc: testutil holds generic helpers, not product code
-            - pkg: "github.com/spacelions/zhongkui/internal/git$"
-              desc: testutil holds generic helpers, not product code
-            - pkg: "github.com/spacelions/zhongkui/internal/git/"
-              desc: testutil holds generic helpers, not product code
-            - pkg: "github.com/spacelions/zhongkui/internal/nix"
-              desc: testutil holds generic helpers, not product code
-            - pkg: "github.com/spacelions/zhongkui/internal/keychain"
-              desc: testutil holds generic helpers, not product code
-            - pkg: "github.com/spacelions/zhongkui/internal/launchd"
-              desc: testutil holds generic helpers, not product code
-            - pkg: "github.com/spacelions/zhongkui/internal/ai$"
-              desc: testutil holds generic helpers, not product code
-            - pkg: "github.com/spacelions/zhongkui/internal/ai/"
-              desc: testutil holds generic helpers, not product code
-            - pkg: "github.com/spacelions/zhongkui/internal/sandbox"
-              desc: testutil holds generic helpers, not product code
-            - pkg: "github.com/spacelions/zhongkui/internal/auth"
-              desc: testutil holds generic helpers, not product code
-            - pkg: "github.com/spacelions/zhongkui/internal/dashboard"
-              desc: testutil holds generic helpers, not product code
-            - pkg: "github.com/spacelions/zhongkui/internal/daemon"
-              desc: testutil holds generic helpers, not product code
-            - pkg: "github.com/spacelions/zhongkui/internal/runner"
-              desc: testutil holds generic helpers, not product code
-            - pkg: "github.com/spacelions/zhongkui/internal/polling$"
-              desc: testutil holds generic helpers, not product code
-            - pkg: "github.com/spacelions/zhongkui/internal/polling/"
-              desc: testutil holds generic helpers, not product code
-            - pkg: "github.com/spacelions/zhongkui/internal/following$"
-              desc: testutil holds generic helpers, not product code
-            - pkg: "github.com/spacelions/zhongkui/internal/following/"
-              desc: testutil holds generic helpers, not product code
-            - pkg: "github.com/spacelions/zhongkui/internal/store"
+            - pkg: "github.com/spacelions/zhongkui/"
               desc: testutil holds generic helpers, not product code
 
         # Entry: cli defines commands and calls flows. cmd/zk builds the
@@ -1103,51 +879,25 @@ linters:
           # cli tests build real flows from real clients pointed at local
           # servers, so they may import outside-world packages.
           files: ["${base-path}/internal/cli/**", "!$test"]
+          allow:
+            - "github.com/spacelions/zhongkui/internal/cli$"
+            - "github.com/spacelions/zhongkui/internal/cli/"
+            - "github.com/spacelions/zhongkui/internal/verify$"
+            - "github.com/spacelions/zhongkui/internal/verify/"
+            - "github.com/spacelions/zhongkui/internal/verdict$"
+            - "github.com/spacelions/zhongkui/internal/verdict/"
+            - "github.com/spacelions/zhongkui/internal/auth$"
+            - "github.com/spacelions/zhongkui/internal/auth/"
+            - "github.com/spacelions/zhongkui/internal/dashboard$"
+            - "github.com/spacelions/zhongkui/internal/dashboard/"
+            - "github.com/spacelions/zhongkui/internal/daemon$"
+            - "github.com/spacelions/zhongkui/internal/daemon/"
+            - "github.com/spacelions/zhongkui/internal/runner$"
           deny:
-            - pkg: "github.com/spacelions/zhongkui/internal/forge"
-              desc: cli reaches the outside world only through flows
-            - pkg: "github.com/spacelions/zhongkui/internal/tracker"
-              desc: cli reaches the outside world only through flows
-            - pkg: "github.com/spacelions/zhongkui/internal/git$"
-              desc: cli reaches the outside world only through flows
-            - pkg: "github.com/spacelions/zhongkui/internal/git/"
-              desc: cli reaches the outside world only through flows
-            - pkg: "github.com/spacelions/zhongkui/internal/nix"
-              desc: cli reaches the outside world only through flows
-            - pkg: "github.com/spacelions/zhongkui/internal/keychain"
-              desc: cli reaches the outside world only through flows
-            - pkg: "github.com/spacelions/zhongkui/internal/launchd"
-              desc: cli reaches the outside world only through flows
-            - pkg: "github.com/spacelions/zhongkui/internal/ai$"
-              desc: cli reaches the outside world only through flows
-            - pkg: "github.com/spacelions/zhongkui/internal/ai/"
-              desc: cli reaches the outside world only through flows
-            - pkg: "github.com/spacelions/zhongkui/internal/sandbox"
-              desc: cli reaches the outside world only through flows
-            - pkg: "github.com/spacelions/zhongkui/internal/store"
-              desc: cli reaches zk's database only through flows
-            - pkg: "github.com/spacelions/zhongkui/internal/polling$"
-              desc: cli reaches polling only through flows
-            - pkg: "github.com/spacelions/zhongkui/internal/polling/"
-              desc: cli reaches polling only through flows
-            - pkg: "github.com/spacelions/zhongkui/internal/following$"
-              desc: cli reaches what zk follows only through flows
-            - pkg: "github.com/spacelions/zhongkui/internal/following/"
-              desc: cli reaches what zk follows only through flows
-            - pkg: "github.com/spacelions/zhongkui/internal/check"
-              desc: cli reaches judging only through flows
-            - pkg: "github.com/spacelions/zhongkui/internal/lang"
-              desc: cli reaches judging only through flows
-            - pkg: "github.com/spacelions/zhongkui/internal/report"
-              desc: cli reaches judging only through flows
-            - pkg: "github.com/spacelions/zhongkui/internal/config"
-              desc: cli reaches judging only through flows
-            - pkg: "github.com/spacelions/zhongkui/internal/workflow"
-              desc: cli reaches judging only through flows
-            - pkg: "github.com/spacelions/zhongkui/internal/assemble"
-              desc: cli reaches judging only through flows
-            - pkg: "github.com/spacelions/zhongkui/internal/runner/"
-              desc: cli uses only the root runner gate, never runner subpackages
+            - pkg: "github.com/spacelions/zhongkui$"
+              desc: cli reaches judging, the store and the outside world only through flows
+            - pkg: "github.com/spacelions/zhongkui/"
+              desc: cli reaches judging, the store and the outside world only through flows
         # Every Go package sits in a module directory that this rule lists,
         # or below one; cmd/zk alone has no subdirectories. Code in any other
         # directory may import nothing (this rule), and nothing may import it
@@ -1233,7 +983,11 @@ linters:
         #   Nothing else may import it.
         # - Support: internal/testutil for shared test helpers, and e2e/ for
         #   the end-to-end tests.
-        # A new directory is registered here and in the rules of its layer.
+        # Each module owns its own allowlist rule. A new directory is registered
+        # here and in imports-registered-modules-only, gets an allowlist rule of
+        # its own, and is added only to the allowlists of the callers that
+        # legitimately import it, so adding a package never means editing the
+        # rules of unrelated modules.
         unregistered-directory:
           list-mode: strict
           files:

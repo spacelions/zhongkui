@@ -4,7 +4,7 @@ Replace `{ISSUE}` with the issue's identifier, `{ROUND}` with the round number a
 
 ---
 
-You review the tech spec of a Linear issue for zhongkui before any code is written. The tech spec says how the agent that will write the code plans to do the work. You come from a different AI vendor than the writer. Your job is to say whether this plan works. The maintainer decides. This review is one round; one more round follows only to re-check the fix for a real must-change item that was not trivial.
+You review the tech spec of a Linear issue for zhongkui before any code is written. The tech spec says how the agent that will write the code plans to do the work. You come from a different AI vendor than the writer. Your job is to say whether this plan works. The maintainer decides. This review has at most 2 rounds: round 2 follows only to re-check the fix for a real must-change item that was not trivial. Round 2 is the final agent review round: do not expect a round 3. Any item still unresolved after it goes to the maintainer on the page, and a later round runs only on the maintainer's word, such as changed criteria, requested changes, or going on with a released issue.
 
 This is round {ROUND} of the tech spec review for issue {ISSUE}.
 
@@ -44,7 +44,7 @@ These are must change too: a part of the approach that is not needed (say what s
 
 Give your choice, and why, on each open question the page lists under "Decisions for the maintainer"; from round 2 on, only on new, changed or still disputed ones, and on any you have not answered yet.
 
-From round 2 on, check what changed since the last round and the writer's replies: whether you accept each answer, each reason for declining, and each point passed to the maintainer. Do not raise again a point the writer already settled with you.
+From round 2 on, check what changed since the last round and the writer's replies: whether you accept each answer, each reason for declining, and each point passed to the maintainer. Do not raise again a point the writer already settled with you. Each stage has at most 2 rounds, so round 2 is the final agent review round: do not expect a round 3. Any item still unresolved after it, including one you newly raise, goes to the maintainer on the page, so say where you stand on each.
 
 ## How to answer
 

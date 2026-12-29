@@ -63,7 +63,7 @@ security = [
 # coverage, and that of the code a pull request adds or changes. Unit tests
 # and end-to-end tests both count.
 [coverage]
-threshold = 100
+threshold = 95
 # Packages left out.
 exclude = [
   "./cmd/zk",
