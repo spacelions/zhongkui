@@ -49,3 +49,5 @@ func Size(r SizeReport) string {
 	b.WriteString("split this change into smaller pull requests.\n")
 	return b.String()
 }
+
+// Throwaway probe layer 2.
