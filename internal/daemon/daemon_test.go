@@ -22,6 +22,7 @@ import (
 
 	"github.com/spacelions/zhongkui/internal/github"
 	"github.com/spacelions/zhongkui/internal/linear"
+	"github.com/spacelions/zhongkui/internal/polling"
 	"github.com/spacelions/zhongkui/internal/store"
 	"github.com/spacelions/zhongkui/internal/testutil"
 )
@@ -213,11 +214,13 @@ func served(
 	hub := httptest.NewServer(onGitHub)
 	t.Cleanup(hub.Close)
 	s := store.New(home)
+	linearPoll := linear.NewPollCommand(lin.URL, unitKey, s)
 	return New(Options{
-		Linear: linear.NewPollCommand(lin.URL, unitKey, s),
-		Issues: linear.NewIssuesQuery(s), Poll: github.NewPollCommand(hub.URL, s),
-		PullRequests: github.NewPullRequestsQuery(s), Store: s,
-		Version: "v1", Home: home,
+		Linear:       polling.NewLinear(linearPoll, s),
+		GitHub:       polling.NewGitHub(github.NewPollCommand(hub.URL, s), s),
+		Issues:       linear.NewIssuesQuery(s),
+		PullRequests: github.NewPullRequestsQuery(s),
+		Store:        s, Version: "v1", Home: home,
 	})
 }
 
@@ -396,9 +399,13 @@ func simulated(t *testing.T, w web) (Flow, string) {
 	apply(t, home, following)
 	s := store.New(home)
 	return New(Options{
-		Linear:       linear.NewPollCommand("http://"+linHost, unitKey, s),
+		Linear: polling.NewLinear(
+			linear.NewPollCommand("http://"+linHost, unitKey, s), s,
+		),
+		GitHub: polling.NewGitHub(
+			github.NewPollCommand("http://"+hubHost, s), s,
+		),
 		Issues:       linear.NewIssuesQuery(s),
-		Poll:         github.NewPollCommand("http://"+hubHost, s),
 		PullRequests: github.NewPullRequestsQuery(s),
 		Store:        s,
 		Version:      "v1", Home: home,

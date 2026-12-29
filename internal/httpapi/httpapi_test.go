@@ -412,6 +412,12 @@ func TestWait(t *testing.T) {
 		until.After(time.Now().Add(90*time.Second)) {
 		t.Error("asked to wait:", until, backOff)
 	}
+	// A wait that the server asks for counts without backing off too.
+	until, backOff = Wait(statusError(t, http.StatusForbidden,
+		http.Header{"Retry-After": {"90"}}))
+	if backOff || until.Before(before.Add(90*time.Second)) {
+		t.Error("asked to wait without backing off:", until, backOff)
+	}
 	for _, err := range []error{nil, errors.New("no"), ErrRedirect} {
 		if until, backOff := Wait(err); backOff || !until.IsZero() {
 			t.Error(err, until, backOff)

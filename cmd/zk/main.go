@@ -44,6 +44,7 @@ import (
 	"github.com/spacelions/zhongkui/internal/keychain"
 	"github.com/spacelions/zhongkui/internal/linear"
 	"github.com/spacelions/zhongkui/internal/nix"
+	"github.com/spacelions/zhongkui/internal/polling"
 	"github.com/spacelions/zhongkui/internal/runner"
 	"github.com/spacelions/zhongkui/internal/store"
 	"github.com/spacelions/zhongkui/internal/verdict"
@@ -95,10 +96,12 @@ func main() {
 		}),
 		Daemon: daemon.New(daemon.Options{
 			// The service has no LINEAR_API_KEY: launchd passes on nothing.
-			Linear: linear.NewPollCommand(linearURL,
-				keychain.Keychain{}.KeptLinearKey, database),
+			Linear: polling.NewLinear(linear.NewPollCommand(linearURL,
+				keychain.Keychain{}.KeptLinearKey, database), database),
+			GitHub: polling.NewGitHub(
+				github.NewPollCommand(githubURL, database), database,
+			),
 			Issues:       linear.NewIssuesQuery(database),
-			Poll:         github.NewPollCommand(githubURL, database),
 			PullRequests: github.NewPullRequestsQuery(database),
 			Store:        database,
 			Version:      info.Main.Version,

@@ -173,3 +173,32 @@ func TestFirstLines(t *testing.T) {
 		}
 	}
 }
+
+// TestLongText checks that of a long text its first lines are kept in the new
+// value, after what else it has, and that the other values are kept whole.
+func TestLongText(t *testing.T) {
+	s := opened(t, t.TempDir())
+	const text = "\n one\n\ntwo\nthree"
+	whole := strings.Repeat("a", 201) + "\nb\nc"
+	rows := []Change{
+		{Service: GitHub, Item: "i", Kind: "review", New: "COMMENTED", Text: text},
+		{Service: GitHub, Item: "i", Kind: "review", New: "APPROVED", Text: "\n \n"},
+		{Service: GitHub, Item: "i", Kind: "comment", Text: text},
+		{Service: Linear, Item: "i", Kind: "title", Old: whole, New: whole},
+		{Service: Linear, Item: "i", Kind: "comment", Text: text},
+	}
+	err := s.Keep(t.Context(), ChangeWrite(rows))
+	var got []string
+	if err == nil {
+		err = s.db.NewSelect().Table("changes").
+			ColumnExpr("old_value || '|' || new_value").OrderExpr("id").
+			Scan(t.Context(), &got)
+	}
+	want := []string{
+		"|COMMENTED: one\ntwo", "|APPROVED", "|one\ntwo",
+		whole + "|" + whole, "|one\ntwo",
+	}
+	if err != nil || !slices.Equal(got, want) {
+		t.Errorf("%q, %v", got, err)
+	}
+}

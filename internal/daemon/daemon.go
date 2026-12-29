@@ -1,9 +1,9 @@
 // Package daemon is the thin background service shell behind zk dashboard run:
 // daemon.go and log.go hold the service lock and manage the service log, and
-// run the Linear and GitHub polling loops (internal/daemon/poll) alongside the
-// pull request review worker (internal/runner/pullrequest) against zk's
-// database, internal/store. It only reads from outside APIs, and it does not
-// start or stop itself: zk dashboard does, through launchd.
+// run polling's PollCommands for Linear and GitHub (internal/polling)
+// alongside the pull request review worker (internal/runner/pullrequest)
+// against zk's database, internal/store. It only reads from outside APIs,
+// and it does not start or stop itself: zk dashboard does, through launchd.
 package daemon
 
 import (
@@ -15,37 +15,35 @@ import (
 	"sync"
 	"time"
 
-	"github.com/spacelions/zhongkui/internal/daemon/poll"
 	"github.com/spacelions/zhongkui/internal/github"
 	"github.com/spacelions/zhongkui/internal/linear"
+	"github.com/spacelions/zhongkui/internal/polling"
 	"github.com/spacelions/zhongkui/internal/runner/pullrequest"
 	"github.com/spacelions/zhongkui/internal/store"
 )
 
 // How often the service asks each outside service.
 const (
-	LinearInterval = poll.LinearInterval
-	GitHubInterval = poll.GitHubInterval
+	LinearInterval = polling.LinearInterval
+	GitHubInterval = polling.GitHubInterval
 )
 
 // Flow runs the service. Use New; the zero value can do nothing.
 type Flow struct {
-	linear       linear.PollCommand
-	issues       linear.IssuesQuery
-	poll         github.PollCommand
-	pullRequests github.PullRequestsQuery
-	store        store.Store
-	version      string
-	home         string
+	linear, github polling.PollCommand
+	issues         linear.IssuesQuery
+	pullRequests   github.PullRequestsQuery
+	store          store.Store
+	version        string
+	home           string
 }
 
 // Options is what New makes a Flow of.
 type Options struct {
-	// Linear polls Linear, and Issues reads what was kept of it.
-	Linear linear.PollCommand
-	Issues linear.IssuesQuery
-	// Poll polls GitHub, and PullRequests reads what was kept of it.
-	Poll         github.PollCommand
+	// Linear and GitHub poll each service and keep the record of each poll.
+	Linear, GitHub polling.PollCommand
+	// Issues and PullRequests read what was kept of Linear and of GitHub.
+	Issues       linear.IssuesQuery
 	PullRequests github.PullRequestsQuery
 	// Store is zk's database, which Run opens and closes.
 	Store store.Store
@@ -57,7 +55,7 @@ type Options struct {
 // New returns a flow that asks Linear and GitHub as o says.
 func New(o Options) Flow {
 	return Flow{
-		linear: o.Linear, issues: o.Issues, poll: o.Poll,
+		linear: o.Linear, github: o.GitHub, issues: o.Issues,
 		pullRequests: o.PullRequests, store: o.Store, version: o.Version,
 		home: o.Home,
 	}
@@ -94,15 +92,15 @@ func (f Flow) Run(ctx context.Context, stderr io.Writer) (err error) {
 	})
 	if err == nil {
 		wake := make(chan struct{}, 1)
-		pollOpts := poll.Options{
-			Store: s, Log: log, Started: started, Wake: wake,
+		polls := func(c polling.PollCommand) func(context.Context) error {
+			return func(ctx context.Context) error {
+				return c.Run(ctx, started, log, wake)
+			}
 		}
-		lin := poll.NewLinear(f.linear, pollOpts)
-		hub := poll.NewGitHub(f.poll, pollOpts)
 		worker := pullrequest.NewWorker(
 			s, f.pullRequests, f.issues, f.home, log, wake,
 		)
-		err = run(ctx, lin.Run, hub.Run, worker.Run)
+		err = run(ctx, polls(f.linear), polls(f.github), worker.Run)
 	}
 	if err != nil && ctx.Err() == nil {
 		log.Error("zk's database failed", "error", err)
