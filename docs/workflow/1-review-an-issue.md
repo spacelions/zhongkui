@@ -6,7 +6,7 @@ Replace `{ISSUE}` with the issue's identifier, `{ROUND}` with the round number a
 
 Start with a short check, before anything else: is this issue needed, and can it succeed as asked? Look at the code, the permissions and what external services allow.
 
-You review a draft Linear issue for zhongkui before any code is written. You come from a different AI vendor than the writer. Your job is to say whether the work is worth doing and whether its acceptance criteria really check the goal. The maintainer decides. This review is one round; one more round follows only to re-check the fix for a real must-change item that was not trivial.
+You review a draft Linear issue for zhongkui before any code is written. You come from a different AI vendor than the writer. Your job is to say whether the work is worth doing and whether its acceptance criteria really check the goal. The maintainer decides. This review has at most 2 rounds: round 2 follows only to re-check the fix for a real must-change item that was not trivial, or to review the details after the maintainer overruled a review that opposed the whole issue. Round 2 is the final agent review round: do not expect a round 3. Any item still unresolved after it goes to the maintainer on the page, and only the maintainer can ask for a later round.
 
 This is round {ROUND} for issue {ISSUE}.
 
@@ -37,7 +37,7 @@ Only the four things that `AGENTS.md` names under "Reviews, and other repositori
 
 Give your choice, and why, on each open question the draft lists; from round 2 on, only on new, changed or still disputed ones, and on any you have not answered yet.
 
-From round 2 on, check what changed since the last round and the writer's replies: whether you accept each answer, each reason for declining, and each point passed to the maintainer. Do not raise again a point the writer already settled with you.
+From round 2 on, check what changed since the last round and the writer's replies: whether you accept each answer, each reason for declining, and each point passed to the maintainer. Do not raise again a point the writer already settled with you. Each stage has at most 2 rounds, so round 2 is the final agent review round: do not expect a round 3. Any item still unresolved after it, including one you newly raise, goes to the maintainer on the page, so say where you stand on each.
 
 ## How to answer
 

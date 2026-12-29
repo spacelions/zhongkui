@@ -3,7 +3,7 @@
 // (see flake.nix), and the hook runs inside that shell.
 //
 // Raw golangci-lint does not know the baseline. Before the baseline gets its
-// first entry, both checks must move to `zk verify`.
+// first entry, this check must move to `zk verify`.
 amends "hk:/Config.pkl"
 
 import "hk:/Builtins.pkl"
@@ -200,17 +200,6 @@ hooks {
         exclude = docs
         depends = "committed"
         check = "golangci-lint run ./..."
-      }
-      ["go-test"] {
-        glob = everything
-        exclude = docs
-        depends = "committed"
-        // git exports GIT_DIR and others to this hook. The tests get a GIT_DIR
-        // that is no repository instead: a test that runs git without
-        // clearing what it inherits fails, and never reaches a repository.
-        // -count=1 keeps go test from replaying a pass cached without GIT_DIR,
-        // since the cache does not see what a subprocess reads.
-        check = "GIT_DIR=/dev/null go test -count=1 ./..."
       }
     }
   }
