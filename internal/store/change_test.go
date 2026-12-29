@@ -7,6 +7,13 @@ import (
 	"time"
 )
 
+// linear and github are names of outside services, which the store keeps
+// changes of as it is handed them.
+const (
+	linear = "linear"
+	github = "github"
+)
+
 // rowsOf returns each change of item of service, as an opened card reads them.
 const rowsOf = `select id || '|' || kind || '|' || old_value || '|' ||
 	new_value || '|' || who || '|' || through_program || '|' || happened ||
@@ -50,30 +57,30 @@ func TestChanges(t *testing.T) {
 		return Change{Service: service, Item: item, Kind: kind, Noticed: at}
 	}
 	full := Change{
-		Service: Linear, Item: "a", Kind: "status", Old: "Todo", New: "Done",
+		Service: linear, Item: "a", Kind: "status", Old: "Todo", New: "Done",
 		Who: "Ada", ThroughProgram: true, Happened: at, Noticed: at,
 		Link: "https://linear.app/x",
 	}
 	err := s.Keep(ctx, ChangeWrite([]Change{
 		full,
-		change(Linear, "A", "title"),
+		change(linear, "A", "title"),
 		change("gitlab", "group/project!12", "merged"),
 	}))
 	if err == nil {
 		err = s.Keep(ctx,
-			ChangeWrite([]Change{change(Linear, "a", "comment")}),
+			ChangeWrite([]Change{change(linear, "a", "comment")}),
 			ChangeWrite(nil))
 	}
 	if err != nil {
 		t.Fatal(err)
 	}
 	for item, want := range map[[2]string][]string{
-		{Linear, "a"}: {
+		{linear, "a"}: {
 			"1|status|Todo|Done|Ada|1|2026-12-26T08:30:00Z|" +
 				"2026-12-26T08:30:00Z|https://linear.app/x",
 			"4|comment||||0||2026-12-26T08:30:00Z|",
 		},
-		{Linear, "A"}: {"2|title||||0||2026-12-26T08:30:00Z|"},
+		{linear, "A"}: {"2|title||||0||2026-12-26T08:30:00Z|"},
 		{"gitlab", "group/project!12"}: {
 			"3|merged||||0||2026-12-26T08:30:00Z|",
 		},
@@ -86,7 +93,7 @@ func TestChanges(t *testing.T) {
 	var id, parent, unused int
 	var detail string
 	err = s.db.DB.QueryRowContext(ctx, "explain query plan "+rowsOf,
-		Linear, "a").Scan(&id, &parent, &unused, &detail)
+		linear, "a").Scan(&id, &parent, &unused, &detail)
 	if err != nil || !strings.Contains(detail, "USING INDEX changes_item") ||
 		strings.Contains(detail, "TEMP B-TREE") {
 		t.Error("the plan:", detail, err)
@@ -98,13 +105,13 @@ func TestChanges(t *testing.T) {
 func TestChangesTogether(t *testing.T) {
 	ctx := t.Context()
 	s := opened(t, t.TempDir())
-	err := s.Keep(ctx, rowWrite(Linear, Poll{Failure: "written"}),
-		ChangeWrite([]Change{{Service: Linear, Item: "a", Kind: "title"}}),
-		ChangeWrite([]Change{{Service: Linear, Kind: "title"}}))
+	err := s.Keep(ctx, rowWrite(serviceRow, Service{PID: 7}),
+		ChangeWrite([]Change{{Service: linear, Item: "a", Kind: "title"}}),
+		ChangeWrite([]Change{{Service: linear, Kind: "title"}}))
 	state, readErr := ReadState(ctx, s)
-	if err == nil || readErr != nil || state.Linear.Failure != "" ||
-		len(changesOf(t, s, Linear, "a")) != 0 {
-		t.Error("written in part:", err, readErr, state.Linear)
+	if err == nil || readErr != nil || state.Service.PID != 0 ||
+		len(changesOf(t, s, linear, "a")) != 0 {
+		t.Error("written in part:", err, readErr, state.Service)
 	}
 }
 
@@ -181,11 +188,11 @@ func TestLongText(t *testing.T) {
 	const text = "\n one\n\ntwo\nthree"
 	whole := strings.Repeat("a", 201) + "\nb\nc"
 	rows := []Change{
-		{Service: GitHub, Item: "i", Kind: "review", New: "COMMENTED", Text: text},
-		{Service: GitHub, Item: "i", Kind: "review", New: "APPROVED", Text: "\n \n"},
-		{Service: GitHub, Item: "i", Kind: "comment", Text: text},
-		{Service: Linear, Item: "i", Kind: "title", Old: whole, New: whole},
-		{Service: Linear, Item: "i", Kind: "comment", Text: text},
+		{Service: github, Item: "i", Kind: "review", New: "COMMENTED", Text: text},
+		{Service: github, Item: "i", Kind: "review", New: "APPROVED", Text: "\n \n"},
+		{Service: github, Item: "i", Kind: "comment", Text: text},
+		{Service: linear, Item: "i", Kind: "title", Old: whole, New: whole},
+		{Service: linear, Item: "i", Kind: "comment", Text: text},
 	}
 	err := s.Keep(t.Context(), ChangeWrite(rows))
 	var got []string

@@ -14,6 +14,7 @@ import (
 	assemblepullrequest "github.com/spacelions/zhongkui/internal/assemble/pullrequest"
 	"github.com/spacelions/zhongkui/internal/github"
 	"github.com/spacelions/zhongkui/internal/linear"
+	"github.com/spacelions/zhongkui/internal/polling"
 	"github.com/spacelions/zhongkui/internal/store"
 	"github.com/spacelions/zhongkui/internal/testutil"
 )
@@ -50,10 +51,10 @@ func TestBuildFactsAllStates(t *testing.T) {
 			State: store.State{
 				Following: followed,
 				Service:   store.Service{Started: t0},
-				GitHub: store.Poll{
-					Service: t0, Following: followed, Answered: t0,
-				},
-				Linear: store.Poll{Service: t0, Following: followed, Answered: t0},
+			},
+			Standings: polling.Standings{
+				Linear: polling.Standing{Current: true},
+				GitHub: polling.Standing{Current: true},
 			},
 			PullRequest: pullRequest, Found: true,
 			Issues: []linear.Issue{{
@@ -104,14 +105,23 @@ func TestBuildFactsAllStates(t *testing.T) {
 		t.Fatalf("happy facts = %+v", facts)
 	}
 
-	// Poll from an earlier daemon run is NOT current after restart.
-	restarted := baseSnap()
-	restarted.State.Service.Started = t0.Add(time.Minute)
+	// What polling says of each service is what judging gets; whether a
+	// poll from an earlier service run counts is tested with polling.
+	waiting := baseSnap()
+	until := t0.Add(time.Minute)
+	waiting.Standings = polling.Standings{
+		Linear: polling.Standing{Failure: "no key"},
+		GitHub: polling.Standing{Failure: "slow down", Until: until},
+	}
 	facts = buildFacts(
-		good, restarted, "o/r", 1, nil, assemblepullrequest.DiffFact{},
+		good, waiting, "o/r", 1, nil, assemblepullrequest.DiffFact{},
 	)
-	if facts.GitHubPoll.Current || facts.LinearPoll.Current {
-		t.Fatalf("stale service polls treated as current: %+v", facts)
+	if facts.GitHubPoll != (assemblepullrequest.PollHealth{
+		Failure: "slow down", Until: until,
+	}) || facts.LinearPoll != (assemblepullrequest.PollHealth{
+		Failure: "no key",
+	}) {
+		t.Fatalf("standings not handed on: %+v", facts)
 	}
 
 	// Missing pull request, legacy fork nil, empty/corrupt main, stale commit.
@@ -178,11 +188,9 @@ func TestBuildFactsSettingsRulesAndIssues(t *testing.T) {
 			State: store.State{
 				Following: followed,
 				Service:   store.Service{Started: t0},
-				GitHub: store.Poll{
-					Service: t0, Following: followed, Answered: t0,
-				},
 			},
-			Found: true,
+			Standings: polling.Standings{GitHub: polling.Standing{Current: true}},
+			Found:     true,
 			PullRequest: github.PullRequest{
 				Number: 1, State: "OPEN", Origin: github.OriginSame,
 				Repository: "o/r",

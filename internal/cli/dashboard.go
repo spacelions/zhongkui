@@ -66,8 +66,8 @@ type screen struct {
 	Rows []string
 }
 
-// failureScreen is a service that gave no response: why, what zk keeps of its
-// answers, and when it last gave one, or "".
+// failureScreen is a service that gave no response: why, what zk keeps of
+// it, and when it last responded, or "".
 type failureScreen struct{ Service, Reason, Kind, Since string }
 
 // newDashboard builds zk dashboard and its commands, which run flow, and, for
@@ -218,14 +218,10 @@ func screenOf(view dashboard.View) screen {
 		GitHubInterval: daemon.GitHubInterval,
 		Following:      cleanedFollowing(view.Following),
 	}
-	if why := view.Linear.Failure; why != "" {
+	kinds := map[string]string{"Linear": "issues", "GitHub": "pull requests"}
+	for _, o := range view.Outages {
 		s.Failures = append(s.Failures, failureScreen{
-			"Linear", line(why), "issues", at(view.Linear.Answered),
-		})
-	}
-	if why := view.GitHub.Failure; why != "" {
-		s.Failures = append(s.Failures, failureScreen{
-			"GitHub", line(why), "pull requests", at(view.GitHub.Answered),
+			o.Service, line(o.Reason), kinds[o.Service], at(o.Responded),
 		})
 	}
 	for _, i := range view.Issues {

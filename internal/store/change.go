@@ -13,8 +13,8 @@ import (
 // Change is one change of something at an outside service, to keep. Nothing
 // changes or deletes it later.
 type Change struct {
-	// Service is the outside service, Linear or GitHub, as the rows of the
-	// table state name it. It is not the type Service, which is zk's own.
+	// Service names the outside service, as the part that keeps the change
+	// names it. It is not the type Service, which is zk's own.
 	Service string
 	// Item is that service's own key of what changed.
 	Item string

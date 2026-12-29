@@ -92,6 +92,7 @@ func main() {
 			Program:      program,
 			Issues:       linear.NewIssuesQuery(database),
 			PullRequests: github.NewPullRequestsQuery(database),
+			Progress:     polling.NewProgressQuery(database),
 			Store:        database,
 		}),
 		Daemon: daemon.New(daemon.Options{
@@ -101,6 +102,7 @@ func main() {
 			GitHub: polling.NewGitHub(
 				github.NewPollCommand(githubURL, database), database,
 			),
+			Standings:    polling.NewStandingsQuery(database),
 			Issues:       linear.NewIssuesQuery(database),
 			PullRequests: github.NewPullRequestsQuery(database),
 			Store:        database,

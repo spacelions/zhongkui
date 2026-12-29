@@ -33,12 +33,13 @@ import (
 	"github.com/spacelions/zhongkui/internal/github"
 	"github.com/spacelions/zhongkui/internal/launchd"
 	"github.com/spacelions/zhongkui/internal/linear"
+	"github.com/spacelions/zhongkui/internal/polling"
 	"github.com/spacelions/zhongkui/internal/store"
 )
 
 const (
-	// firstAnswers is how long Show waits for the service's first polls.
-	firstAnswers = 2 * time.Minute
+	// firstPolls is how long Show waits for the service's first polls.
+	firstPolls = 2 * time.Minute
 	// readInterval is how often it reads the database meanwhile.
 	readInterval = 50 * time.Millisecond
 )
@@ -53,6 +54,7 @@ type Flow struct {
 	projects     linear.ProjectsQuery
 	issues       linear.IssuesQuery
 	pullRequests github.PullRequestsQuery
+	progress     polling.ProgressQuery
 	store        store.Store
 	// home is the value of HOME.
 	home    string
@@ -74,6 +76,8 @@ type Options struct {
 	// the pull requests that the GitHub part keeps.
 	Issues       linear.IssuesQuery
 	PullRequests github.PullRequestsQuery
+	// Progress reads how far the background service's polls have come.
+	Progress polling.ProgressQuery
 	// Store is zk's database, which Show, Add and Remove open and close.
 	Store store.Store
 }
@@ -82,7 +86,7 @@ type Options struct {
 func New(o Options) Flow {
 	return Flow{
 		projects: o.Projects, issues: o.Issues, pullRequests: o.PullRequests,
-		store: o.Store, home: o.Home, version: o.Version, program: o.Program,
+		progress: o.Progress, store: o.Store, home: o.Home, version: o.Version, program: o.Program,
 	}
 }
 
@@ -91,6 +95,9 @@ type Followed = store.Followed
 
 // PullRequest is a pull request as GitHub answered it.
 type PullRequest = github.PullRequest
+
+// Outage is an outside service whose last poll got no response.
+type Outage = polling.Outage
 
 // View is what zk dashboard shows. Its issues come with the latest status
 // change first, and its pull requests with the latest update first.
@@ -102,6 +109,8 @@ type View struct {
 	PullRequests []PullRequest
 	// ReviewLines are the current review display lines by pull request key.
 	ReviewLines map[string][]ReviewLine
+	// Outages are the services whose last poll got no response, Linear first.
+	Outages []Outage
 }
 
 // Show sees that the service runs, waits for its first polls, and returns what
@@ -125,14 +134,15 @@ func (f Flow) Show(ctx context.Context) (view View, err error) {
 		return View{}, err
 	}
 	view, err = f.shown(ctx, s)
-	return view, cmp.Or(err, redirected(view.State))
+	return view, cmp.Or(err, redirected(view.Outages))
 }
 
-// redirected returns the failure that is a redirect, which stops zk, or nil.
-func redirected(state store.State) error {
-	for _, poll := range []store.Poll{state.Linear, state.GitHub} {
-		if poll.Redirected {
-			return errors.New(poll.Failure)
+// redirected returns the reason of the first outage that is a redirect,
+// which stops zk, or nil.
+func redirected(outages []Outage) error {
+	for _, o := range outages {
+		if o.Redirected {
+			return errors.New(o.Reason)
 		}
 	}
 	return nil
@@ -153,7 +163,7 @@ func (f Flow) serve(ctx context.Context, s store.Store) error {
 	if err != nil {
 		return err
 	}
-	deadline := time.Now().Add(firstAnswers)
+	deadline := time.Now().Add(firstPolls)
 	for {
 		running, polled, err := f.service(ctx, s)
 		if err != nil || running && polled {
@@ -161,7 +171,7 @@ func (f Flow) serve(ctx context.Context, s store.Store) error {
 		}
 		if !time.Now().Before(deadline) {
 			return fmt.Errorf("zk's background service gave no first response "+
-				"within %v; see %s", firstAnswers, store.LogFile(f.home))
+				"within %v; see %s", firstPolls, store.LogFile(f.home))
 		}
 		select {
 		case <-ctx.Done():
@@ -183,29 +193,26 @@ func (f Flow) start(ctx context.Context) error {
 }
 
 // service reports whether a service of this version runs, and whether it has
-// polled both outside services for all that zk follows.
+// polled both outside services for all that zk follows. It reads the
+// service and its lock before the polls, so a newer service is never paired
+// with an older one's polls.
 func (f Flow) service(
 	ctx context.Context, s store.Store,
 ) (running, polled bool, err error) {
-	state, err := store.ReadState(ctx, s)
-	if err != nil {
-		return false, false, err
-	}
-	holder, err := store.ServiceHolder(f.home)
+	state, stateErr := store.ReadState(ctx, s)
+	holder, holderErr := store.ServiceHolder(f.home)
 	running = holder != 0 && holder == state.Service.PID &&
 		state.Service.Version == f.version
-	polled = true
-	for _, poll := range []store.Poll{state.Linear, state.GitHub} {
-		polled = polled && poll.Service.Equal(state.Service.Started) &&
-			slices.Equal(poll.Following, state.Following)
-	}
-	return running, polled, err
+	progress, progressErr := f.progress.Now(ctx)
+	return running, progress.Polled,
+		errors.Join(stateErr, holderErr, progressErr)
 }
 
 // shown reads what Show returns: the state from s, then the issues and the
 // pull requests from their owners.
 func (f Flow) shown(ctx context.Context, s store.Store) (View, error) {
 	state, err := store.ReadState(ctx, s)
+	progress, progressErr := f.progress.Now(ctx)
 	issues, issuesErr := f.issues.Open(ctx, state.Projects())
 	pullRequests, pullErr := f.pullRequests.Open(ctx, state.Repositories())
 	slices.SortFunc(issues, func(a, b linear.Issue) int {
@@ -228,5 +235,6 @@ func (f Flow) shown(ctx context.Context, s store.Store) (View, error) {
 		ReviewLines: projectReviewLines(
 			time.Now().UTC().Round(0), state.Reviews, pullRequests, issues,
 		),
-	}, errors.Join(err, issuesErr, pullErr)
+		Outages: progress.Outages,
+	}, errors.Join(err, progressErr, issuesErr, pullErr)
 }

@@ -145,7 +145,7 @@ func TestWriteAllOrNothing(t *testing.T) {
 		"an empty ID":     IssueWrite([]Issue{{}}),
 		"a missing value": raw(`insert into state values ('x', null)`),
 	} {
-		if err := s.Keep(ctx, good, rowWrite(Linear, Poll{}), last); err == nil {
+		if err := s.Keep(ctx, good, rowWrite(serviceRow, Service{}), last); err == nil {
 			t.Error(name, "went through")
 		}
 	}
@@ -157,7 +157,7 @@ func TestWriteAllOrNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = s.Keep(ctx, good, rowWrite(Linear, Poll{}),
+	err = s.Keep(ctx, good, rowWrite(serviceRow, Service{}),
 		raw(`insert into c values (1)`))
 	if err == nil || !strings.Contains(err.Error(), s.path) {
 		t.Error("a write that fails at its end:", err)

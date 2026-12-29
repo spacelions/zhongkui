@@ -91,10 +91,10 @@ func (s Side) Row() string { return s.row }
 // since returns from when to ask for changes after the last poll, or the zero
 // time before the first response.
 func since(last storage.Poll) time.Time {
-	if last.Answered.IsZero() {
+	if last.Responded.IsZero() {
 		return time.Time{}
 	}
-	return last.Answered.Add(-overlap)
+	return last.Responded.Add(-overlap)
 }
 
 // watched is what the poll that is being made writes down the changes of.

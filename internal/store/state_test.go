@@ -1,7 +1,6 @@
 package store
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -19,14 +18,6 @@ func TestStateComesBack(t *testing.T) {
 	want := State{
 		Following: following,
 		Service:   Service{PID: 7, Version: "v1", Started: started},
-		Linear: Poll{
-			Service: started, Following: following, Asked: started,
-			Answered: started, Failure: "no", Redirected: true, Until: started,
-		},
-		GitHub: Poll{
-			Service:       started,
-			FollowedSince: map[string]time.Time{"o/r": started},
-		},
 		Reviews: map[string]ReviewDecision{
 			"o/r#1": {
 				HeadSHA: "abc", Criteria: "## Acceptance criteria\n- AC1",
@@ -39,15 +30,13 @@ func TestStateComesBack(t *testing.T) {
 			},
 		},
 	}
-	// Nothing followed is no list at all, as the poll keeps it.
+	// Nothing followed is no list at all, as a poll's record keeps it.
 	if empty, err := ReadState(ctx, s); err != nil || empty.Following != nil {
 		t.Error("nothing followed:", empty.Following, err)
 	}
 	err := s.Follow(ctx, "o/r", following)
 	for _, write := range []func() error{
 		func() error { return s.Started(ctx, want.Service) },
-		func() error { return s.KeepPoll(ctx, Linear, want.Linear) },
-		func() error { return s.KeepPoll(ctx, GitHub, want.GitHub) },
 		func() error { return s.KeepReviews(ctx, want.Reviews) },
 	} {
 		if err == nil {
@@ -60,52 +49,10 @@ func TestStateComesBack(t *testing.T) {
 	}
 }
 
-// TestPollRowOfMain checks that a GitHub poll row that main at aeaddc1
-// wrote, with the keys seen and main that the GitHub part keeps elsewhere
-// now, is read without them, and written again.
-func TestPollRowOfMain(t *testing.T) {
-	ctx := t.Context()
-	s := opened(t, t.TempDir())
-	_, err := s.db.ExecContext(ctx, `insert into state values ('github',
-		'{"service":"2026-01-02T03:04:05Z","following":null,`+
-		`"asked":"2026-01-02T03:04:05Z","answered":"2026-01-02T03:04:05Z",`+
-		`"failure":"","until":"0001-01-01T00:00:00Z",`+
-		`"seen":{"PR_1":"m1"},"main":{"o/r":{"sha":"abc"}}}')`)
-	answered := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
-	got, readErr := ReadState(ctx, s)
-	if err != nil || readErr != nil || !got.GitHub.Answered.Equal(answered) {
-		t.Fatal(got.GitHub, err, readErr)
-	}
-	if err := s.KeepPoll(ctx, GitHub, Poll{Failure: "down"}); err != nil {
-		t.Fatal(err)
-	}
-	if got, err := ReadState(ctx, s); err != nil ||
-		got.GitHub.Failure != "down" {
-		t.Error(got.GitHub, err)
-	}
-}
-
-// TestRowsOfAnEarlierZK checks that the rows that zk wrote before it had a
-// service are read, and name no service.
-func TestRowsOfAnEarlierZK(t *testing.T) {
-	s := opened(t, t.TempDir())
-	_, err := s.db.ExecContext(t.Context(), `insert into state values
-		('linear', '{"answered":"2026-01-02T03:04:05Z"}')`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err := ReadState(t.Context(), s)
-	want := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
-	if err != nil || !got.Linear.Answered.Equal(want) ||
-		!got.Linear.Service.IsZero() || !got.GitHub.Answered.IsZero() {
-		t.Error(got, err)
-	}
-}
-
 // TestBrokenState checks that a row of the state that cannot be decoded is an
 // error.
 func TestBrokenState(t *testing.T) {
-	for _, name := range []string{serviceRow, Linear, GitHub, Reviews} {
+	for _, name := range []string{serviceRow, Reviews} {
 		s := opened(t, t.TempDir())
 		_, err := s.db.ExecContext(t.Context(),
 			`insert into state values (?, 'not JSON')`, name)
@@ -119,20 +66,20 @@ func TestBrokenState(t *testing.T) {
 	}
 }
 
-// TestUnknownStateRowIgnored checks that a row in the state table whose name
-// is not recognized is ignored without error.
+// TestUnknownStateRowIgnored checks that a row in the state table that is
+// not the store's own, such as one that polling keeps or one that a later zk
+// writes, is ignored without error.
 func TestUnknownStateRowIgnored(t *testing.T) {
 	ctx := t.Context()
 	s := opened(t, t.TempDir())
 	_, err := s.db.ExecContext(ctx, `insert into state values
-		('future', 'not JSON'),
-		('linear', '{"answered":"2026-01-02T03:04:05Z"}')`)
+		('future', 'not JSON'), ('linear', 'not JSON'),
+		('service', '{"pid":7}')`)
 	if err != nil {
 		t.Fatal(err)
 	}
 	got, err := ReadState(ctx, s)
-	want := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
-	if err != nil || !got.Linear.Answered.Equal(want) {
+	if err != nil || got.Service.PID != 7 {
 		t.Error(got, err)
 	}
 }
@@ -228,83 +175,4 @@ func TestKeepReviewsDelete(t *testing.T) {
 	if err != nil || state.Reviews != nil {
 		t.Error(state.Reviews, err)
 	}
-}
-
-// TestKeepPollPreservesLaterUntil checks that a stored server wait deadline
-// later than a new poll is preserved, and cleared once Asked passes it.
-func TestKeepPollPreservesLaterUntil(t *testing.T) {
-	ctx := t.Context()
-	s := opened(t, t.TempDir())
-	t0 := time.Date(2026, 12, 27, 10, 0, 0, 0, time.UTC)
-	later := t0.Add(30 * time.Minute)
-	if err := s.KeepPoll(ctx, GitHub, Poll{Until: later}); err != nil {
-		t.Fatal(err)
-	}
-	// Zero Asked (for example, follow-list update) keeps later Until.
-	if err := s.KeepPoll(ctx, GitHub, Poll{Failure: "wait"}); err != nil {
-		t.Fatal(err)
-	}
-	got, err := ReadState(ctx, s)
-	if err != nil || !got.GitHub.Until.Equal(later) {
-		t.Fatalf("zero Asked dropped Until: %v, %v", got.GitHub, err)
-	}
-	// Earlier Asked with shorter Until still keeps later Until.
-	err = s.KeepPoll(ctx, GitHub, Poll{
-		Asked: t0.Add(10 * time.Minute), Until: t0.Add(20 * time.Minute),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err = ReadState(ctx, s)
-	if err != nil || !got.GitHub.Until.Equal(later) {
-		t.Fatalf("earlier Asked dropped Until: %v, %v", got.GitHub, err)
-	}
-	// Asked at or after stored Until lets a fresh poll clear Until.
-	err = s.KeepPoll(ctx, GitHub, Poll{Asked: later, Answered: later})
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err = ReadState(ctx, s)
-	if err != nil || !got.GitHub.Until.IsZero() {
-		t.Fatalf("expired Until stayed: %v, %v", got.GitHub, err)
-	}
-}
-
-// TestKeepPollErrors checks BeginTx, corrupt row read, exec and commit errors.
-func TestKeepPollErrors(t *testing.T) {
-	ctx := t.Context()
-	s := opened(t, t.TempDir())
-	canceled, cancel := context.WithCancel(ctx)
-	cancel()
-	if err := s.KeepPoll(canceled, GitHub, Poll{}); err == nil {
-		t.Error("expected BeginTx error on canceled context")
-	}
-	if _, err := s.db.ExecContext(ctx,
-		`insert into state values ('github', 'not JSON')`); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.KeepPoll(ctx, GitHub, Poll{}); err == nil {
-		t.Error("expected corrupt existing poll error")
-	}
-	s2 := opened(t, t.TempDir())
-	if _, err := s2.db.ExecContext(ctx, `create trigger refuse before insert
-		on state begin select raise(abort, 'no'); end`); err != nil {
-		t.Fatal(err)
-	}
-	if err := s2.KeepPoll(ctx, GitHub, Poll{}); err == nil {
-		t.Error("expected exec error on a refused poll row")
-	}
-	s3 := opened(t, t.TempDir())
-	cctx, ccancel := context.WithCancel(ctx)
-	s3.db = s3.db.WithQueryHook(before{"COMMIT", func() {
-		ccancel()
-		conn, cerr := s3.db.Conn(t.Context())
-		if cerr == nil {
-			cerr = conn.Close()
-		}
-		if cerr != nil {
-			t.Error(cerr)
-		}
-	}})
-	wantCancelled(t, s3, s3.KeepPoll(cctx, GitHub, Poll{}))
 }

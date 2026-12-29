@@ -100,14 +100,27 @@ union all select name || value from state`
 // bunTables are the names of bun's tables that a database holds.
 const bunTables = `select name from sqlite_schema where name like 'bun%'`
 
-// checkKept checks that the data of listSchema is still in s, and reads well.
+// checkKept checks that the data of listSchema is still in s, and reads well,
+// with the record of a poll, which polling keeps, as it was written.
 func checkKept(t *testing.T, s Store) {
 	t.Helper()
 	view, err := readView(t.Context(), s)
+	poll := stateValue(t, s.db, "linear")
 	if err != nil || len(view.Following) != 1 || len(view.Issues) != 1 ||
-		view.Issues[0].Title != "Kept" || view.Linear.Answered.IsZero() {
-		t.Error("after the migrations:", view, err)
+		view.Issues[0].Title != "Kept" ||
+		poll != `{"answered":"2026-12-25T10:00:00Z"}` {
+		t.Error("after the migrations:", view, poll, err)
 	}
+}
+
+// stateValue returns the text of the row name of the table state in db.
+func stateValue(t *testing.T, db *bun.DB, name string) string {
+	t.Helper()
+	values := column(t, db, `select value from state where name = '`+name+`'`)
+	if len(values) != 1 {
+		t.Fatal("rows of", name, values)
+	}
+	return values[0]
 }
 
 // copies returns the names of the files beside the database but itself.
@@ -173,7 +186,7 @@ func TestMigrateChanges(t *testing.T) {
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
-	s = opened(t, home)
+	opened(t, home) // runs the migration
 	copied := "before-20261226000003_changes"
 	if got := copies(t, path); !slices.Equal(got, []string{copied}) {
 		t.Fatal("copies:", got)
@@ -182,10 +195,10 @@ func TestMigrateChanges(t *testing.T) {
 		t.Error("the copy got", got)
 	}
 	want := []string{"changes", "changes_item"}
-	state, err := ReadState(t.Context(), s)
-	if got := column(t, db, made); err != nil || !slices.Equal(got, want) ||
-		state.Linear.Failure != "kept" {
-		t.Error("after the migration:", got, state.Linear, err)
+	poll := stateValue(t, db, "linear")
+	if got := column(t, db, made); !slices.Equal(got, want) ||
+		poll != `{"failure":"kept"}` {
+		t.Error("after the migration:", got, poll)
 	}
 }
 
@@ -203,7 +216,7 @@ func TestMigrateRuns(t *testing.T) {
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
-	s = opened(t, home)
+	opened(t, home) // runs the migration
 	copied := "before-20261227000001_runs"
 	if got := copies(t, path); !slices.Equal(got, []string{copied}) {
 		t.Fatal("copies:", got)
@@ -212,10 +225,10 @@ func TestMigrateRuns(t *testing.T) {
 		t.Error("the copy got", got)
 	}
 	want := []string{"runs", "runs_pull_request", "runs_running"}
-	state, err := ReadState(t.Context(), s)
-	if got := column(t, db, made); err != nil || !slices.Equal(got, want) ||
-		state.GitHub.Failure != "kept" {
-		t.Error("after the migration:", got, state.GitHub, err)
+	poll := stateValue(t, db, "github")
+	if got := column(t, db, made); !slices.Equal(got, want) ||
+		poll != `{"failure":"kept"}` {
+		t.Error("after the migration:", got, poll)
 	}
 }
 
@@ -234,7 +247,7 @@ func TestMigrateGitHubPolls(t *testing.T) {
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
-	s = opened(t, home)
+	opened(t, home) // runs the migration
 	copied := "before-20261228000001_github_polls"
 	if got := copies(t, path); !slices.Equal(got, []string{copied}) {
 		t.Fatal("copies:", got)
@@ -242,12 +255,11 @@ func TestMigrateGitHubPolls(t *testing.T) {
 	if got := column(t, raw(t, path+"."+copied), made); len(got) != 0 {
 		t.Error("the copy got", got)
 	}
-	state, err := ReadState(t.Context(), s)
 	rows := column(t, db, `select name from github_polls`)
-	if got := column(t, db, made); err != nil ||
-		!slices.Equal(got, []string{"github_polls"}) || len(rows) != 0 ||
-		state.GitHub.Failure != "kept" {
-		t.Error("after the migration:", got, rows, state.GitHub, err)
+	poll := stateValue(t, db, "github")
+	if got := column(t, db, made); !slices.Equal(got, []string{"github_polls"}) ||
+		len(rows) != 0 || !strings.HasPrefix(poll, `{"failure":"kept",`) {
+		t.Error("after the migration:", got, rows, poll)
 	}
 }
 
