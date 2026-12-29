@@ -18,12 +18,14 @@
 #   check until the baseline arrives in M3, and only findings beyond the
 #   baseline after that. zk adds its own flags to this command, for
 #   machine-readable output and the base branch's .golangci.yml.
-# - From M4, test also fails when coverage misses the threshold: zk runs the
-#   tests with coverage turned on, merging unit and end-to-end coverage, so
-#   the test command here may change then. The new command must make the
-#   tests really run each time, for example with -count=1: CI restores Go's
-#   build cache, and go test would otherwise replay results from it, which
-#   runs no test and leaves the end-to-end coverage data empty.
+# - test does not judge coverage yet. CI's Tests and coverage job runs go test
+#   itself, with coverage turned on, and `zk verify --only coverage` judges
+#   the data by [coverage] below. From M4, zk runs the tests with coverage
+#   itself, and test also fails when coverage is too low, so the test command
+#   here may change then. The new command must make the tests really run each
+#   time, for example with -count=1: CI restores Go's build cache, and go test
+#   would otherwise replay results from it, which runs no test and leaves the
+#   end-to-end coverage data empty.
 # - test runs with the race detector (-race), so a data race that a test runs
 #   into fails it. The zk that the end-to-end tests build does not have it.
 #   GORACE= clears the detector's options, which can hide every report, and
@@ -59,11 +61,13 @@ security = [
   "govulncheck ./...",
 ]
 
-# Both numbers must reach the threshold, in percent: the whole repository's
-# coverage, and that of the code a pull request adds or changes. Unit tests
-# and end-to-end tests both count.
+# The coverage that the whole repository must reach, in percent. CI checks it
+# with `zk verify --only coverage`; unit tests and end-to-end tests both count.
+# threshold is the default: it applies to all the code that no entry in
+# [coverage.overrides] takes, judged together. The coverage of the code a pull
+# request adds or changes is not checked on its own until M4.
 [coverage]
-threshold = 100
+threshold = 95
 # Packages left out.
 exclude = [
   "./cmd/zk",
@@ -72,6 +76,20 @@ exclude = [
   # copy, so listing it in the pull request that adds it would be too late.
   "./analyzers/cmd/...",
 ]
+
+# Folders with a threshold of their own instead of the default, each judged by
+# itself. `/...` takes in everything below the folder.
+[coverage.overrides]
+"./internal/assemble/..." = 100
+"./internal/auth/..." = 100
+"./internal/check/..." = 100
+"./internal/config/..." = 100
+"./internal/keychain/..." = 100
+"./internal/lang/..." = 100
+"./internal/report/..." = 100
+"./internal/verdict/..." = 100
+"./internal/verify/..." = 100
+"./internal/workflow/..." = 100
 
 # Changing anything in either list fails the protected-files check and needs
 # the maintainer's admin merge. In these patterns `*` never crosses a `/`,
