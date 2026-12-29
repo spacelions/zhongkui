@@ -33,9 +33,11 @@ func TestFrontDoors(t *testing.T) {
 
 // TestFrontDoorsCatch runs the check on the planted repository in
 // testdata/repo. Its door, internal/door, lets a type from behind it out in
-// each way that the check must find, keeps two that are not a leak, and
-// declares a shape in a piece's file and in another file; internal/plain has
-// no rooms, so it is no door, whatever it declares.
+// each way that the check must find, and keeps two that are not a leak. It
+// declares shapes in a piece's file, some spelled almost as the piece, in a
+// file with an empty stem and in another file, and has a package beside it
+// next to a testdata and an underscore directory, which may stand there.
+// internal/plain has no rooms, so it is no door, whatever it declares.
 func TestFrontDoorsCatch(t *testing.T) {
 	got, err := frontDoors(t.Context(), filepath.Join("testdata", "repo"))
 	if err != nil {
@@ -47,10 +49,17 @@ func TestFrontDoorsCatch(t *testing.T) {
 		leak   = " from behind the front door; " +
 			"translate it into a type of types.go"
 	)
+	const only = "; only the file's own piece, exported, poll in any " +
+		"case and then Command, may be declared there, and shapes go in " +
+		"types.go"
 	want := []string{
-		"internal/door/command_poll.go declares type Extra; only the " +
-			"file's own piece, poll and Command in any case, may be " +
-			"declared there, and shapes go in types.go",
+		"internal/door/side is a package beside the front door; " +
+			"put it under internal/door/internal/",
+		"internal/door/command_.go declares type Command; " +
+			"shapes go in types.go",
+		"internal/door/command_poll.go declares type Extra" + only,
+		"internal/door/command_poll.go declares type pollCommand" + only,
+		"internal/door/command_poll.go declares type Pollcommand" + only,
 		"internal/door/door.go declares type Stray; shapes go in types.go",
 	}
 	for _, name := range []string{
@@ -107,6 +116,10 @@ func frontDoors(ctx context.Context, root string) ([]string, error) {
 			continue
 		}
 		doors++
+		sides, err := sideDoors(door, dir)
+		if err != nil {
+			return nil, err
+		}
 		shapes, err := strayShapes(door, dir)
 		if err != nil {
 			return nil, err
@@ -115,7 +128,7 @@ func frontDoors(ctx context.Context, root string) ([]string, error) {
 		if err != nil {
 			return nil, err
 		}
-		found = append(found, shapes...)
+		found = append(append(found, sides...), shapes...)
 		for _, leak := range leaks {
 			found = append(found, door+": "+leak+" from behind the front "+
 				"door; translate it into a type of types.go")
@@ -128,10 +141,37 @@ func frontDoors(ctx context.Context, root string) ([]string, error) {
 	return found, nil
 }
 
+// sideDoors returns each directory right under the front door in dir, named
+// door from the repository's top directory, other than its internal/ and
+// those that skip leaves out: a package there would be a way past the door.
+// It follows symbolic links.
+func sideDoors(door, dir string) ([]string, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	var found []string
+	for _, entry := range entries {
+		name := path.Join(door, entry.Name())
+		if entry.Name() == "internal" || skip(name) != nil {
+			continue
+		}
+		info, err := os.Stat(filepath.Join(dir, entry.Name()))
+		if err != nil {
+			return nil, err
+		}
+		if info.IsDir() {
+			found = append(found, name+" is a package beside the front "+
+				"door; put it under "+door+"/internal/")
+		}
+	}
+	return found, nil
+}
+
 // strayShapes returns each type that a Go file of the front door in dir,
 // named door from the repository's top directory, declares outside types.go
-// and that is not the file's own piece: XxxCommand for command_xxx.go and
-// XxxQuery for query_xxx.go, matched in any case.
+// and that is not the file's own piece: an exported XxxCommand for
+// command_xxx.go and XxxQuery for query_xxx.go, with xxx in any case.
 func strayShapes(door, dir string) ([]string, error) {
 	names, err := filepath.Glob(filepath.Join(dir, "*.go"))
 	if err != nil {
@@ -163,11 +203,11 @@ func strayShapes(door, dir string) ([]string, error) {
 				case suffix == "":
 					found = append(found, path.Join(door, base)+
 						" declares type "+got+"; shapes go in types.go")
-				case !strings.EqualFold(got, stem+suffix):
+				case !isPiece(got, stem, suffix):
 					found = append(found, path.Join(door, base)+
 						" declares type "+got+"; only the file's own piece, "+
-						stem+" and "+suffix+" in any case, may be declared "+
-						"there, and shapes go in types.go")
+						"exported, "+stem+" in any case and then "+suffix+
+						", may be declared there, and shapes go in types.go")
 				}
 			}
 		}
@@ -175,16 +215,25 @@ func strayShapes(door, dir string) ([]string, error) {
 	return found, nil
 }
 
+// isPiece reports whether the type name is the piece of a file with stem
+// and suffix: exported, and stem in any case followed by suffix.
+func isPiece(name, stem, suffix string) bool {
+	rest, ok := strings.CutSuffix(name, suffix)
+	return ok && token.IsExported(name) && strings.EqualFold(rest, stem)
+}
+
 // piece returns the stem and the suffix of the one type that a front-door
 // file may declare: poll and Command for command_poll.go, pullrequests and
-// Query for query_pullrequests.go, and no suffix for any other file.
+// Query for query_pullrequests.go, and no suffix for any other file, such as
+// command_.go.
 func piece(file string) (string, string) {
 	stem := strings.TrimSuffix(file, ".go")
-	if rest, ok := strings.CutPrefix(stem, "command_"); ok {
-		return rest, "Command"
-	}
-	if rest, ok := strings.CutPrefix(stem, "query_"); ok {
-		return rest, "Query"
+	for prefix, suffix := range map[string]string{
+		"command_": "Command", "query_": "Query",
+	} {
+		if rest, ok := strings.CutPrefix(stem, prefix); ok && rest != "" {
+			return rest, suffix
+		}
 	}
 	return stem, ""
 }
