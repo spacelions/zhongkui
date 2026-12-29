@@ -32,7 +32,7 @@
             gitleaks
             govulncheck
             hk
-            # The size hook in hk.pkl reads gh stack's JSON with it.
+            # The pull-request-lines hook in hk.pkl reads gh stack's JSON with it.
             jq
           ];
           shellHook = ''

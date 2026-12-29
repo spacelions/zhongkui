@@ -15,8 +15,8 @@
 // cobra's generated completion command is turned off.
 //
 // zk verify --only runs one part of the checks alone. The flag takes only
-// a name that verify.IsPart accepts, and fails while the flags are parsed,
-// before anything runs.
+// a name in verify.Parts, and fails while the flags are parsed, before
+// anything runs.
 //
 // Each command gets the flow it runs from cmd/zk through Options, so this
 // package reaches git, nix, GitHub, Linear, the keychain, zk's database and

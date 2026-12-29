@@ -15,8 +15,11 @@ import (
 	"github.com/spacelions/zhongkui/internal/testutil"
 )
 
-func TestPartsAndPickSize(t *testing.T) {
-	want := []string{"build", "lint", "test", "security", "size"}
+func TestPartsAndPickLimits(t *testing.T) {
+	want := []string{
+		"build", "lint", "test", "security",
+		"pull-request-lines", "folder-files",
+	}
 	if got := Parts(); !slices.Equal(got, want) {
 		t.Errorf("Parts() = %q, want %q", got, want)
 	}
@@ -26,14 +29,16 @@ func TestPartsAndPickSize(t *testing.T) {
 		Test:     "go test ./...",
 		Security: []string{"gitleaks"},
 	}
-	got := pick(cmds, "size")
-	if got.Build != "" || got.Lint != "" || got.Test != "" ||
-		len(got.Security) != 0 {
-		t.Errorf("pick(cmds, size) = %+v, want empty commands", got)
+	for _, name := range []string{"pull-request-lines", "folder-files"} {
+		got := pick(cmds, name)
+		if got.Build != "" || got.Lint != "" || got.Test != "" ||
+			len(got.Security) != 0 {
+			t.Errorf("pick(cmds, %s) = %+v, want empty commands", name, got)
+		}
 	}
 }
 
-func TestRunSizePartAndCombined(t *testing.T) {
+func TestRunLinesPartAndCombined(t *testing.T) {
 	dir := initRepo(t, `
 [protected]
 documents = ["AGENTS.md"]
@@ -41,11 +46,13 @@ documents = ["AGENTS.md"]
 [commands]
 build = "echo should not run"
 
-[size]
+[pull_request]
 max_added_lines = 5
+
+[product_code]
 exclude = ["**/*_test.go"]
 `)
-	// A missing nix binary guarantees --only size never invokes nix.
+	// A missing nix binary guarantees the lines part never invokes nix.
 	t.Setenv("PATH", filepath.Join(t.TempDir(), "empty")+
 		string(os.PathListSeparator)+dirOfProgram(t, "git"))
 	flow := New(git.Repo{Dir: dir}, nix.Shell{})
@@ -56,46 +63,49 @@ exclude = ["**/*_test.go"]
 	writeFile(t, dir, "a_test.go", strings.Repeat("x\n", 50))
 	runGit(t, dir, "add", ".")
 	runGit(t, dir, "commit", "-q", "-m", "small change")
-	out, err := flow.Run(t.Context(), "main", "main", "size")
+	out, err := flow.Run(t.Context(), "main", "main", "pull-request-lines")
 	if err != nil || out != "" {
-		t.Fatalf("Run(main, size) small = %q, %v; want empty pass", out, err)
+		t.Fatalf("Run(main, lines) small = %q, %v; want empty pass", out, err)
 	}
 
-	// Over limit fails with size report alone even when AGENTS.md changed.
+	// Over limit fails with the lines report alone even when AGENTS.md changed.
 	runGit(t, dir, "checkout", "-q", "-b", "large", "main")
 	writeFile(t, dir, "AGENTS.md", "changed\n")
 	writeFile(t, dir, "b.go", "1\n2\n3\n4\n5\n6\n")
 	runGit(t, dir, "add", ".")
 	runGit(t, dir, "commit", "-q", "-m", "large change")
-	out, err = flow.Run(t.Context(), "main", "main", "size")
+	out, err = flow.Run(t.Context(), "main", "main", "pull-request-lines")
 	want := "product code too large: 7 added lines (limit 5)\n" +
 		"  b.go: +6\n" +
 		"  AGENTS.md: +1\n" +
 		"split this change into smaller pull requests.\n"
 	if err != nil || out != want {
-		t.Fatalf("Run(main, size) large =\n%q, %v\nwant:\n%q", out, err, want)
+		t.Fatalf("Run(main, lines) large =\n%q, %v\nwant:\n%q", out, err, want)
 	}
 
 	// Orphan branch returns git diff-tree error.
 	runGit(t, dir, "checkout", "-q", "--orphan", "lonely")
 	runGit(t, dir, "commit", "-q", "--allow-empty", "-m", "lonely")
-	if _, err := flow.Run(t.Context(), "main", "main", "size"); err == nil ||
+	if _, err := flow.Run(t.Context(), "main", "main", "pull-request-lines"); err == nil ||
 		!strings.Contains(err.Error(), "no merge base found") {
-		t.Fatalf("Run(main, size) orphan = %v, want no merge base found", err)
+		t.Fatalf("Run(main, lines) orphan = %v, want no merge base found", err)
 	}
 
-	// Omitted [size] passes with --only size.
-	noSizeDir := initRepo(t, "[commands]\nbuild = \"echo nope\"\n")
-	noSizeFlow := New(git.Repo{Dir: noSizeDir}, nix.Shell{})
-	out, err = noSizeFlow.Run(t.Context(), "main", "main", "size")
+	// Omitted [pull_request] passes with --only pull-request-lines.
+	noLimitDir := initRepo(t, "[commands]\nbuild = \"echo nope\"\n")
+	noLimitFlow := New(git.Repo{Dir: noLimitDir}, nix.Shell{})
+	out, err = noLimitFlow.Run(
+		t.Context(), "main", "main", "pull-request-lines",
+	)
 	if err != nil || out != "" {
-		t.Fatalf("Run without [size] = %q, %v; want empty pass", out, err)
+		t.Fatalf("Run without [pull_request] = %q, %v; want empty pass",
+			out, err)
 	}
 }
 
-func TestRunSizeBase(t *testing.T) {
+func TestRunLinesBase(t *testing.T) {
 	dir := initRepo(t, "[commands]\nbuild = \"echo never\"\n\n"+
-		"[size]\nmax_added_lines = 5\n")
+		"[pull_request]\nmax_added_lines = 5\n")
 	// With no nix, a build that starts would fail with another error.
 	t.Setenv("PATH", filepath.Join(t.TempDir(), "empty")+
 		string(os.PathListSeparator)+dirOfProgram(t, "git"))
@@ -110,22 +120,22 @@ func TestRunSizeBase(t *testing.T) {
 	runGit(t, dir, "commit", "-q", "-m", "upper layer")
 
 	// From main both layers count; from lower, only the upper one.
-	out, err := flow.Run(t.Context(), "main", "main", "size")
+	out, err := flow.Run(t.Context(), "main", "main", "pull-request-lines")
 	want := "product code too large: 9 added lines (limit 5)\n"
 	if err != nil || !strings.HasPrefix(out, want) {
 		t.Fatalf("Run from main = %q, %v; want prefix %q", out, err, want)
 	}
-	out, err = flow.Run(t.Context(), "main", "lower", "size")
+	out, err = flow.Run(t.Context(), "main", "lower", "pull-request-lines")
 	if err != nil || out != "" {
 		t.Fatalf("Run from lower = %q, %v; want empty pass", out, err)
 	}
 
-	// An unknown or empty size base stops the run, whatever the part,
+	// An unknown or empty lines base stops the run, whatever the part,
 	// before any check.
 	for _, part := range append(Parts(), "") {
 		for _, name := range []string{"nosuch", ""} {
 			out, err = flow.Run(t.Context(), "main", name, part)
-			want := fmt.Sprintf("size base %q not found", name)
+			want := fmt.Sprintf("lines base %q not found", name)
 			if err == nil || err.Error() != want || out != "" {
 				t.Errorf("Run(main, %q, %q) = %q, %v; want error %q",
 					name, part, out, err, want)
@@ -135,16 +145,18 @@ func TestRunSizeBase(t *testing.T) {
 
 	// git's own error comes through.
 	runGit(t, dir, "update-ref", "refs/remotes/origin/tree", "main^{tree}")
-	_, err = flow.Run(t.Context(), "main", "origin/tree", "size")
+	_, err = flow.Run(
+		t.Context(), "main", "origin/tree", "pull-request-lines",
+	)
 	if err == nil || !strings.HasPrefix(err.Error(), "git rev-parse: ") {
 		t.Errorf("Run from a branch that is a tree = %v", err)
 	}
 }
 
-// A size base that is the base branch is the very commit the settings came
+// A lines base that is the base branch is the very commit the settings came
 // from, however the branch moves during the run.
-func TestRunSizeCountsFromTheBaseCommitItFound(t *testing.T) {
-	dir := initRepo(t, "[size]\nmax_added_lines = 5\n")
+func TestRunLinesCountFromTheBaseCommitItFound(t *testing.T) {
+	dir := initRepo(t, "[pull_request]\nmax_added_lines = 5\n")
 	runGit(t, dir, "checkout", "-q", "-b", "topic")
 	writeFile(t, dir, "a.go", "1\n2\n3\n4\n5\n6\n")
 	runGit(t, dir, "add", ".")
@@ -159,7 +171,7 @@ func TestRunSizeCountsFromTheBaseCommitItFound(t *testing.T) {
 		"esac\n")
 
 	out, err := New(git.Repo{Dir: dir}, nix.Shell{}).
-		Run(t.Context(), "main", "main", "size")
+		Run(t.Context(), "main", "main", "pull-request-lines")
 	want := "product code too large: 6 added lines (limit 5)\n"
 	if err != nil || !strings.HasPrefix(out, want) {
 		t.Fatalf("Run = %q, %v; want prefix %q", out, err, want)
@@ -220,32 +232,6 @@ func dirOfProgram(t *testing.T, name string) string {
 	return filepath.Dir(path)
 }
 
-func TestIsPartAndPickNewNames(t *testing.T) {
-	for _, name := range append(Parts(), "pull-request-lines", "folder-files") {
-		if !IsPart(name) {
-			t.Errorf("IsPart(%q) = false, want true", name)
-		}
-	}
-	for _, name := range []string{"", "nosuch", "folder", "lines", "Size"} {
-		if IsPart(name) {
-			t.Errorf("IsPart(%q) = true, want false", name)
-		}
-	}
-	cmds := config.Commands{
-		Build:    "go build ./...",
-		Lint:     "golangci-lint run ./...",
-		Test:     "go test ./...",
-		Security: []string{"gitleaks"},
-	}
-	for _, name := range []string{"pull-request-lines", "folder-files"} {
-		got := pick(cmds, name)
-		if got.Build != "" || got.Lint != "" || got.Test != "" ||
-			len(got.Security) != 0 {
-			t.Errorf("pick(cmds, %s) = %+v, want empty commands", name, got)
-		}
-	}
-}
-
 func TestRunBothLimits(t *testing.T) {
 	dir := initRepo(t, `
 [commands]
@@ -280,7 +266,6 @@ exclude = ["**/*_test.go"]
 		"split each folder by what its parts belong to.\n"
 	for part, want := range map[string]string{
 		"pull-request-lines": lines,
-		"size":               lines,
 		"folder-files":       folders,
 	} {
 		out, err := flow.Run(t.Context(), "main", "main", part)

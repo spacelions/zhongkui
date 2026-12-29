@@ -1,5 +1,5 @@
-# SPA-287 AC6: the size pre-push hook in hk.pkl checks the current commit
-# against origin/main using the repository's real .zhongkui/config.toml
+# SPA-287 AC6: the pull-request-lines pre-push hook in hk.pkl checks the
+# current commit against origin/main using the repository's real .zhongkui/config.toml
 # (1,000-line product code limit and excludes). It passes at or below 1,000
 # product lines even with large excluded files, fails at 1,001 product lines,
 # exits 0 on a branch-deletion push, and fails closed when origin/main or the
@@ -17,7 +17,7 @@ exec git add .zhongkui internal/base.go
 exec git commit -q -m 'feat(check)[SPA-287]: seed base branch'
 
 # The repository's real .zhongkui/config.toml parses cleanly as-is.
-exitcode 0 zk verify --only size --base main
+exitcode 0 zk verify --only pull-request-lines --base main
 ! stdout .
 ! stderr .
 
@@ -28,7 +28,7 @@ exec sh -c 'awk -f pin_limit.awk zhongkui.toml > .zhongkui/config.toml'
 exec git commit -q --allow-empty -am 'feat(check)[SPA-287]: pin test limit'
 
 # Without origin/main, the hook fails closed.
-exitcode 2 hk run pre-push -q --step size --from-ref 0000000000000000000000000000000000000000 --to-ref HEAD
+exitcode 2 hk run pre-push -q --step pull-request-lines --from-ref 0000000000000000000000000000000000000000 --to-ref HEAD
 stderr 'base branch origin/main not found'
 
 exec git update-ref refs/remotes/origin/main HEAD
@@ -48,23 +48,23 @@ exec sh -c 'awk "BEGIN { for (i = 1; i <= 500; i++) print \"sum \" i }" > go.sum
 exec sh -c 'awk "BEGIN { for (i = 1; i <= 500; i++) print \"lock \" i }" > flake.lock'
 exec git add internal/prod.go foo_test.go e2e/x.go internal/testutil/x.go internal/foo/testdata/x.go docs/x.md README.md go.sum flake.lock
 exec git commit -q -m 'feat(check)[SPA-287]: add 1000 product lines and excluded files'
-exitcode 0 hk run pre-push -q --step size --from-ref origin/main --to-ref HEAD
+exitcode 0 hk run pre-push -q --step pull-request-lines --from-ref origin/main --to-ref HEAD
 ! stdout .
 ! stderr .
 
 # Adding 1 more product line (1,001 total) fails the pre-push hook with the
-# size report.
+# report on added lines.
 exec sh -c 'printf "extra\n" > internal/extra.go'
 exec git add internal/extra.go
 exec git commit -q -m 'feat(check)[SPA-287]: exceed 1000 lines by one'
-exitcode 1 hk run pre-push -q --step size --from-ref origin/main --to-ref HEAD
+exitcode 1 hk run pre-push -q --step pull-request-lines --from-ref origin/main --to-ref HEAD
 stderr 'product code too large: 1001 added lines \(limit 1000\)'
 stderr '  internal/prod\.go: \+1000'
 stderr '  internal/extra\.go: \+1'
 stderr 'split this change into smaller pull requests\.'
 
 # Branch-deletion push (all-zero target ref) exits 0 cleanly.
-exitcode 0 hk run pre-push -q --step size --from-ref HEAD --to-ref 0000000000000000000000000000000000000000
+exitcode 0 hk run pre-push -q --step pull-request-lines --from-ref HEAD --to-ref 0000000000000000000000000000000000000000
 exitcode 0 hk run pre-push -q --step committed --from-ref HEAD --to-ref 0000000000000000000000000000000000000000
 
 # Orphan branch with no merge-base against origin/main fails closed.
@@ -73,7 +73,7 @@ exec git rm -q -rf --cached .
 exec sh -c 'printf "lonely\n" > internal/lonely.go'
 exec git add internal/lonely.go
 exec git commit -q -m 'feat(check)[SPA-287]: unrelated history'
-exitcode 2 hk run pre-push -q --step size --from-ref 0000000000000000000000000000000000000000 --to-ref HEAD
+exitcode 2 hk run pre-push -q --step pull-request-lines --from-ref 0000000000000000000000000000000000000000 --to-ref HEAD
 stderr 'zk: git diff-tree: no merge base found'
 
 -- bin/go --

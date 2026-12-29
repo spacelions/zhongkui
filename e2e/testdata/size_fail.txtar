@@ -1,7 +1,7 @@
 # SPA-287 AC2: when added product lines exceed the base branch's limit, zk
-# verify --only size fails with exit code 1, lists the largest files capped at
-# 20, and never starts nix. Full zk verify reports protected files, size,
-# failed commands and lint findings together. Attempts to raise the limit on
+# verify --only pull-request-lines fails with exit code 1, lists the largest
+# files capped at 20, and never starts nix. Full zk verify reports protected
+# files, added lines, failed commands and lint findings together. Attempts to raise the limit on
 # the current branch, use uppercase test names, place code under a markdown
 # directory name, move code out of excluded testdata, or hide Go files with
 # .gitattributes all fail; missing merge-base exits 2.
@@ -21,14 +21,14 @@ exec git add -A
 exec git commit -q -m 'base settings'
 
 # Over limit (11 lines across 3 files, with ties broken alphabetically): fails
-# --only size with exit code 1 and never starts nix.
+# --only pull-request-lines with exit code 1 and never starts nix.
 exec git checkout -q -b over-limit main
 exec sh -c 'awk "BEGIN { for (i = 1; i <= 5; i++) print \"x \" i }" > internal/big.go'
 exec sh -c 'awk "BEGIN { for (i = 1; i <= 3; i++) print \"x \" i }" > internal/z.go'
 exec sh -c 'awk "BEGIN { for (i = 1; i <= 3; i++) print \"x \" i }" > internal/a.go'
 exec git add -A
 exec git commit -q -m 'exceed limit by one line'
-exitcode 1 zk verify --base main --only size
+exitcode 1 zk verify --base main --only pull-request-lines
 cmp stdout want_over_limit.txt
 ! stderr .
 ! exists nix.log
@@ -39,12 +39,13 @@ exec sh -c 'awk "BEGIN { for (i = 1; i <= 5; i++) print \"top \" i }" > internal
 exec sh -c 'for n in $(seq -w 1 21); do printf "line\n" > "internal/f${n}.go"; done'
 exec git add -A
 exec git commit -q -m 'add 22 product files'
-exitcode 1 zk verify --base main --only size
+exitcode 1 zk verify --base main --only pull-request-lines
 cmp stdout want_many_files.txt
 ! stderr .
 ! exists nix.log
 
-# Full zk verify combines protected files, size, failed commands and lint.
+# Full zk verify combines protected files, added lines, failed commands and
+# lint.
 exec git checkout -q -b combined over-limit
 cp rules_changed.txt AGENTS.md
 exec git commit -q -am 'change protected file too'
@@ -59,7 +60,7 @@ exec git checkout -q -b loosen-config over-limit
 cp loose.toml .zhongkui/config.toml
 exec git commit -q -am 'try to raise limit'
 rm nix.log lint.log lint-config.yml lint-config-path.txt
-exitcode 1 zk verify --base main --only size
+exitcode 1 zk verify --base main --only pull-request-lines
 stdout '^product code too large: 13 added lines \(limit 10\)$'
 ! stderr .
 ! exists nix.log
@@ -69,7 +70,7 @@ exec git checkout -q -b upper-test main
 exec sh -c 'awk "BEGIN { for (i = 1; i <= 12; i++) print \"x \" i }" > big_TEST.go'
 exec git add big_TEST.go
 exec git commit -q -m 'add big_TEST.go'
-exitcode 1 zk verify --base main --only size
+exitcode 1 zk verify --base main --only pull-request-lines
 cmp stdout want_upper_test.txt
 ! stderr .
 ! exists nix.log
@@ -80,7 +81,7 @@ mkdir README.md
 exec sh -c 'awk "BEGIN { for (i = 1; i <= 12; i++) print \"x \" i }" > README.md/big.go'
 exec git add README.md/big.go
 exec git commit -q -m 'add README.md/big.go'
-exitcode 1 zk verify --base main --only size
+exitcode 1 zk verify --base main --only pull-request-lines
 cmp stdout want_md_dir.txt
 ! stderr .
 ! exists nix.log
@@ -89,7 +90,7 @@ cmp stdout want_md_dir.txt
 exec git checkout -q -b move-testdata main
 exec git mv testdata/seed.go internal/moved.go
 exec git commit -q -m 'move testdata into internal'
-exitcode 1 zk verify --base main --only size
+exitcode 1 zk verify --base main --only pull-request-lines
 cmp stdout want_moved.txt
 ! stderr .
 ! exists nix.log
@@ -101,7 +102,7 @@ cp gitattributes .gitattributes
 exec sh -c 'awk "BEGIN { for (i = 1; i <= 12; i++) print \"x \" i }" > internal/hidden.go'
 exec git add .gitattributes internal/hidden.go
 exec git commit -q -m 'try to mark go files binary'
-exitcode 1 zk verify --base main --only size
+exitcode 1 zk verify --base main --only pull-request-lines
 cmp stdout want_attrs.txt
 ! stderr .
 ! exists nix.log
@@ -109,26 +110,27 @@ cmp stdout want_attrs.txt
 # Shallow clone / missing merge-base fails closed with exit code 2.
 exec git checkout -q --orphan lonely
 exec git commit -q -m 'unrelated history'
-exitcode 2 zk verify --base main --only size
+exitcode 2 zk verify --base main --only pull-request-lines
 ! stdout .
 stderr '^zk: git diff-tree: no merge base found$'
 ! exists nix.log
 
-# Invalid [size] configuration on the base branch fails closed with exit code 2.
-exec git checkout -q -b bad-size-config main
-cp bad_size.toml .zhongkui/config.toml
-exec git commit -q -am 'set invalid zero size limit'
-exitcode 2 zk verify --base bad-size-config --only size
+# Invalid [pull_request] configuration on the base branch fails closed with
+# exit code 2.
+exec git checkout -q -b bad-limit-config main
+cp bad_limit.toml .zhongkui/config.toml
+exec git commit -q -am 'set invalid zero line limit'
+exitcode 2 zk verify --base bad-limit-config --only pull-request-lines
 ! stdout .
-stderr '\Azk: \.zhongkui/config\.toml on bad-size-config:\n'
-stderr 'size\.max_added_lines must be at least 1'
+stderr '\Azk: \.zhongkui/config\.toml on bad-limit-config:\n'
+stderr 'pull_request\.max_added_lines must be at least 1'
 ! exists nix.log
 
 # Bypass attempt: Git pathspec environment variables cannot disable excludes
 # or turn case-sensitive excludes case-insensitive.
 exec git checkout -q over-limit
 env GIT_LITERAL_PATHSPECS=1
-exitcode 1 zk verify --base main --only size
+exitcode 1 zk verify --base main --only pull-request-lines
 cmp stdout want_over_limit.txt
 ! stderr .
 ! exists nix.log
@@ -136,7 +138,7 @@ cmp stdout want_over_limit.txt
 env GIT_LITERAL_PATHSPECS=0
 exec git checkout -q upper-test
 env GIT_ICASE_PATHSPECS=1
-exitcode 1 zk verify --base main --only size
+exitcode 1 zk verify --base main --only pull-request-lines
 cmp stdout want_upper_test.txt
 ! stderr .
 ! exists nix.log
@@ -155,19 +157,23 @@ documents = ["AGENTS.md"]
 build = "go build ./..."
 lint = "golangci-lint run ./..."
 
-[size]
+[pull_request]
 max_added_lines = 10
+
+[product_code]
 exclude = [
   "**/*_test.go",
   "**/testdata/**",
   "*.md",
 ]
 -- loose.toml --
-[size]
+[pull_request]
 max_added_lines = 999999
+
+[product_code]
 exclude = ["internal/**"]
--- bad_size.toml --
-[size]
+-- bad_limit.toml --
+[pull_request]
 max_added_lines = 0
 -- golangci.yml --
 version: "2"

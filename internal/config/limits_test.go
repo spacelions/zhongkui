@@ -15,22 +15,22 @@ func TestParseLimitsValid(t *testing.T) {
 			"exclude = [\"**/*_test.go\", \"docs/**\", \"*.md\"]\n"
 	)
 	for _, tt := range []struct {
-		name, data    string
-		lines, files  int
-		leftOut, size []string
+		name, data   string
+		lines, files int
+		leftOut      []string
 	}{
 		{name: "no table", data: "[protected]\ndocuments = []\n"},
 		{
 			name: "every table", data: pullRequest + folder + productCode,
-			lines: 1000, files: 8, leftOut: exclude, size: exclude,
+			lines: 1000, files: 8, leftOut: exclude,
 		},
 		{
 			name: "no [pull_request]", data: folder + productCode,
-			files: 8, leftOut: exclude, size: exclude,
+			files: 8, leftOut: exclude,
 		},
 		{
 			name: "no [folder]", data: pullRequest + productCode,
-			lines: 1000, leftOut: exclude, size: exclude,
+			lines: 1000, leftOut: exclude,
 		},
 		{
 			name: "no [product_code]", data: pullRequest + folder,
@@ -40,7 +40,7 @@ func TestParseLimitsValid(t *testing.T) {
 		{name: "[folder] alone", data: folder, files: 8},
 		{
 			name: "[product_code] alone", data: productCode,
-			leftOut: exclude, size: exclude,
+			leftOut: exclude,
 		},
 		{name: "empty [product_code]", data: "[product_code]\n"},
 		{
@@ -49,24 +49,17 @@ func TestParseLimitsValid(t *testing.T) {
 				"[folder]\nmax_product_files = 1\n",
 			lines: 1, files: 1,
 		},
-		{
-			name: "[size] still sets the limit on a pull request",
-			data: "[size]\nmax_added_lines = 1000\n" +
-				"exclude = [\"**/*_test.go\", \"docs/**\", \"*.md\"]\n",
-			lines: 1000, size: exclude,
-		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			got, err := Parse([]byte(tt.data), "main")
 			if err != nil {
 				t.Fatalf("Parse: %v", err)
 			}
-			if got.Size.MaxAddedLines != tt.lines ||
+			if got.PullRequest.MaxAddedLines != tt.lines ||
 				got.Folder.MaxProductFiles != tt.files ||
-				!slices.Equal(got.ProductCode.Exclude, tt.leftOut) ||
-				!slices.Equal(got.Size.Exclude, tt.size) {
-				t.Errorf("Size = %+v, Folder = %+v, ProductCode = %+v",
-					got.Size, got.Folder, got.ProductCode)
+				!slices.Equal(got.ProductCode.Exclude, tt.leftOut) {
+				t.Errorf("PullRequest = %+v, Folder = %+v, ProductCode = %+v",
+					got.PullRequest, got.Folder, got.ProductCode)
 			}
 		})
 	}
@@ -76,10 +69,10 @@ func TestParseLimitsErrors(t *testing.T) {
 	const (
 		noLines = "pull_request.max_added_lines must be at least 1"
 		noFiles = "folder.max_product_files must be at least 1"
-		mixed   = "[size] cannot be set together with " +
-			"[pull_request], [folder] or [product_code]"
-		size = "[size]\nmax_added_lines = 100\n"
-		bad  = "[product_code]\nexclude = [\"a?.go\"]\n"
+		// How strict decoding marks a table that the settings do not have.
+		noSize = "1| [size]\n |  ~~~~ missing table"
+		size   = "[size]\nmax_added_lines = 100\n"
+		bad    = "[product_code]\nexclude = [\"a?.go\"]\n"
 		// The pattern is quoted as it was read.
 		malformed = `product_code.exclude has malformed pattern "a?.go"`
 	)
@@ -97,12 +90,18 @@ func TestParseLimitsErrors(t *testing.T) {
 				"[folder]\nmax_product_files = 1\n" + bad,
 			malformed,
 		},
-		{"[size] with [pull_request]", size + "[pull_request]\n", mixed},
-		{"[size] with [folder]", size + "[folder]\n", mixed},
-		{"[size] with [product_code]", size + "[product_code]\n", mixed},
+		{
+			"[size] no longer sets the limit on a pull request",
+			"[size]\nmax_added_lines = 1000\n" +
+				"exclude = [\"**/*_test.go\", \"docs/**\", \"*.md\"]\n",
+			noSize,
+		},
+		{"[size] with [pull_request]", size + "[pull_request]\n", noSize},
+		{"[size] with [folder]", size + "[folder]\n", noSize},
+		{"[size] with [product_code]", size + "[product_code]\n", noSize},
 		{
 			"bad [size] beside a new table",
-			"[size]\n[folder]\nmax_product_files = 8\n", mixed,
+			"[size]\n[folder]\nmax_product_files = 8\n", noSize,
 		},
 		{
 			"exclude under [pull_request]",

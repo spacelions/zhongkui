@@ -1,5 +1,5 @@
-# SPA-291 AC4: on a single-branch push of a stacked branch, the size pre-push
-# hook in hk.pkl counts the branch's added product lines from its stack
+# SPA-291 AC4: on a single-branch push of a stacked branch, the
+# pull-request-lines pre-push hook in hk.pkl counts the branch's added product lines from its stack
 # parent, the nearest lower layer that has not merged or else origin/main,
 # with main's limit and exclusions. It stops the push when the parent cannot
 # be known, counts a branch in no stack from origin/main, and a push of two
@@ -29,14 +29,14 @@ exec sh layer.sh layer-3 1001
 # from origin/main, as before.
 exec git checkout -q layer-2
 env STACK_VIEW=layer-2.json
-exitcode 1 hk run pre-push -q --step size --from-ref origin/main --to-ref HEAD
+exitcode 1 hk run pre-push -q --step pull-request-lines --from-ref origin/main --to-ref HEAD
 stderr 'product code too large: 1400 added lines \(limit 1000\)'
 ! exists stack.log
 
 # gh stack keeps its file in the git directory once it has been used. From
 # then on layer-2 counts from layer-1 and passes, though the stack is over.
 cp empty .git/gh-stack
-exitcode 0 hk run pre-push -q --step size --from-ref origin/main --to-ref HEAD
+exitcode 0 hk run pre-push -q --step pull-request-lines --from-ref origin/main --to-ref HEAD
 ! stdout .
 ! stderr .
 grep '^stack view --json$' stack.log
@@ -45,7 +45,7 @@ grep '^stack view --json$' stack.log
 # parent is the nearest lower layer, not the bottom one.
 exec git checkout -q layer-3
 env STACK_VIEW=layer-3.json
-exitcode 1 hk run pre-push -q --step size --from-ref origin/main --to-ref HEAD
+exitcode 1 hk run pre-push -q --step pull-request-lines --from-ref origin/main --to-ref HEAD
 stderr 'product code too large: 1001 added lines \(limit 1000\)'
 stderr '  internal/layer-3\.go: \+1001'
 ! stderr 'layer-2\.go'
@@ -55,13 +55,13 @@ exec git worktree add -q wt layer-2
 cp hk.pkl wt/hk.pkl
 cd wt
 env STACK_VIEW=layer-2.json
-exitcode 0 hk run pre-push -q --step size --from-ref origin/main --to-ref HEAD
+exitcode 0 hk run pre-push -q --step pull-request-lines --from-ref origin/main --to-ref HEAD
 ! stderr .
 cd $WORK
 exec git worktree remove --force wt
 
-# A real push runs the secrets scan and the size step, as git runs the hook. A
-# push of one stacked branch passes or fails on that branch's own lines, and a
+# A real push runs the secrets scan and the pull-request-lines step, as git
+# runs the hook. A push of one stacked branch passes or fails on that branch's own lines, and a
 # push of two is refused.
 exec git init -q --bare remote.git
 exec git remote add origin $WORK/remote.git
@@ -89,10 +89,10 @@ rm .git/hooks/pre-push
 # limit and excludes the product code does not help the one above it.
 exec git checkout -q -b loose origin/main
 cp loose.toml .zhongkui/config.toml
-exec git commit -q -am 'feat(check)[SPA-291]: loosen the size limit'
+exec git commit -q -am 'feat(check)[SPA-291]: loosen the line limit'
 exec sh layer.sh above 1001
 env STACK_VIEW=above.json
-exitcode 1 hk run pre-push -q --step size --from-ref origin/main --to-ref HEAD
+exitcode 1 hk run pre-push -q --step pull-request-lines --from-ref origin/main --to-ref HEAD
 stderr 'product code too large: 1001 added lines \(limit 1000\)'
 
 # The bottom layer counts from origin/main: not from a layer above it, nor
@@ -103,7 +103,7 @@ exec sh layer.sh top 1
 exec git branch -f main big
 exec git checkout -q big
 env STACK_VIEW=bottom.json
-exitcode 1 hk run pre-push -q --step size --from-ref origin/main --to-ref HEAD
+exitcode 1 hk run pre-push -q --step pull-request-lines --from-ref origin/main --to-ref HEAD
 stderr 'product code too large: 1001 added lines \(limit 1000\)'
 stderr '  internal/big\.go: \+1001'
 
@@ -111,18 +111,18 @@ stderr '  internal/big\.go: \+1001'
 # several share it (exit code 6).
 exec git checkout -q main
 env STACK_VIEW=trunk.json
-exitcode 1 hk run pre-push -q --step size --from-ref origin/main --to-ref HEAD
+exitcode 1 hk run pre-push -q --step pull-request-lines --from-ref origin/main --to-ref HEAD
 stderr 'product code too large: 1001 added lines \(limit 1000\)'
 env STACK_VIEW=
 env STACK_EXIT=6
-exitcode 1 hk run pre-push -q --step size --from-ref origin/main --to-ref HEAD
+exitcode 1 hk run pre-push -q --step pull-request-lines --from-ref origin/main --to-ref HEAD
 stderr 'product code too large: 1001 added lines \(limit 1000\)'
 
 # A branch in no stack (exit code 2) counts from origin/main.
 exec git checkout -q --detach origin/main
 exec sh layer.sh solo 1001
 env STACK_EXIT=2
-exitcode 1 hk run pre-push -q --step size --from-ref origin/main --to-ref HEAD
+exitcode 1 hk run pre-push -q --step pull-request-lines --from-ref origin/main --to-ref HEAD
 stderr 'product code too large: 1001 added lines \(limit 1000\)'
 stderr '  internal/solo\.go: \+1001'
 env STACK_EXIT=
@@ -136,54 +136,54 @@ exec git commit -q -m 'feat(check)[SPA-291]: layer-1'
 exec git update-ref refs/remotes/origin/main HEAD
 exec git rebase -q --onto main layer-1 layer-2
 env STACK_VIEW=merged.json
-exitcode 0 hk run pre-push -q --step size --from-ref origin/main --to-ref HEAD
+exitcode 0 hk run pre-push -q --step pull-request-lines --from-ref origin/main --to-ref HEAD
 ! stderr .
 
 # Every case below stops the push, although layer-2 would pass if the hook
 # counted it from origin/main instead. First, a parent that has no branch.
 env STACK_VIEW=gone.json
-exitcode 2 hk run pre-push -q --step size --from-ref origin/main --to-ref HEAD
-stderr 'zk: size base "gone" not found'
+exitcode 2 hk run pre-push -q --step pull-request-lines --from-ref origin/main --to-ref HEAD
+stderr 'zk: lines base "gone" not found'
 
 # gh stack fails, whatever it printed.
 env STACK_VIEW=merged.json
 env STACK_EXIT=1
-exitcode 2 hk run pre-push -q --step size --from-ref origin/main --to-ref HEAD
-stderr 'size: gh stack view failed, so the stack parent is unknown'
+exitcode 2 hk run pre-push -q --step pull-request-lines --from-ref origin/main --to-ref HEAD
+stderr 'pull-request-lines: gh stack view failed, so the stack parent is unknown'
 env STACK_EXIT=
 
 # Output that cannot be read, or none.
 env STACK_VIEW=garbled.txt
-! exec hk run pre-push -q --step size --from-ref origin/main --to-ref HEAD
+! exec hk run pre-push -q --step pull-request-lines --from-ref origin/main --to-ref HEAD
 stderr 'parse error'
 env STACK_VIEW=
-! exec hk run pre-push -q --step size --from-ref origin/main --to-ref HEAD
+! exec hk run pre-push -q --step pull-request-lines --from-ref origin/main --to-ref HEAD
 
 # Output of the wrong shape: a field that the hook relies on is missing, empty
 # or not there for the current branch.
 env STACK_VIEW=no-fields.json
-! exec hk run pre-push -q --step size --from-ref origin/main --to-ref HEAD
+! exec hk run pre-push -q --step pull-request-lines --from-ref origin/main --to-ref HEAD
 stderr 'gh stack: a name is missing'
 env STACK_VIEW=no-trunk.json
-! exec hk run pre-push -q --step size --from-ref origin/main --to-ref HEAD
+! exec hk run pre-push -q --step pull-request-lines --from-ref origin/main --to-ref HEAD
 stderr 'gh stack: a name is missing'
 env STACK_VIEW=empty-names.json
-! exec hk run pre-push -q --step size --from-ref origin/main --to-ref HEAD
+! exec hk run pre-push -q --step pull-request-lines --from-ref origin/main --to-ref HEAD
 stderr 'gh stack: a name is missing'
 env STACK_VIEW=no-current-branch.json
-! exec hk run pre-push -q --step size --from-ref origin/main --to-ref HEAD
+! exec hk run pre-push -q --step pull-request-lines --from-ref origin/main --to-ref HEAD
 stderr 'gh stack: a name is missing'
 env STACK_VIEW=parent-no-name.json
-! exec hk run pre-push -q --step size --from-ref origin/main --to-ref HEAD
+! exec hk run pre-push -q --step pull-request-lines --from-ref origin/main --to-ref HEAD
 stderr 'gh stack: a name is missing'
 env STACK_VIEW=no-is-merged.json
-! exec hk run pre-push -q --step size --from-ref origin/main --to-ref HEAD
+! exec hk run pre-push -q --step pull-request-lines --from-ref origin/main --to-ref HEAD
 stderr 'gh stack: a true or false field is missing'
 env STACK_VIEW=no-is-current.json
-! exec hk run pre-push -q --step size --from-ref origin/main --to-ref HEAD
+! exec hk run pre-push -q --step pull-request-lines --from-ref origin/main --to-ref HEAD
 stderr 'gh stack: a true or false field is missing'
 env STACK_VIEW=not-in-stack.json
-! exec hk run pre-push -q --step size --from-ref origin/main --to-ref HEAD
+! exec hk run pre-push -q --step pull-request-lines --from-ref origin/main --to-ref HEAD
 stderr 'the current branch is not in the stack'
 
 -- bin/go --
@@ -218,7 +218,7 @@ git add "internal/$1.go"
 git commit -q -m "feat(check)[SPA-291]: add $1"
 -- pre-push --
 #!/bin/sh
-exec hk run pre-push --from-hook -q --step gitleaks --step size "$@"
+exec hk run pre-push --from-hook -q --step gitleaks --step pull-request-lines "$@"
 -- base.go --
 package internal
 -- empty --
@@ -233,8 +233,10 @@ END {
 	if (!found) exit 1
 }
 -- loose.toml --
-[size]
+[pull_request]
 max_added_lines = 999999
+
+[product_code]
 exclude = ["internal/**"]
 -- layer-2.json --
 {

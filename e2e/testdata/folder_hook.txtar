@@ -43,7 +43,7 @@ exec git checkout -q -b at-limit main
 exec sh files.sh
 exec git add internal e2e docs README.md go.sum flake.lock
 exec git commit -q -m 'feat(verify)[SPA-299]: fill a folder to the limit'
-exitcode 0 hk run pre-push -q --step size --step folder-files --from-ref origin/main --to-ref HEAD
+exitcode 0 hk run pre-push -q --step pull-request-lines --step folder-files --from-ref origin/main --to-ref HEAD
 ! stdout .
 ! stderr .
 
@@ -181,7 +181,7 @@ git add internal
 git commit -q -m 'feat(verify)[SPA-299]: add a branch'
 -- pre-push --
 #!/bin/sh
-exec hk run pre-push --from-hook -q --step gitleaks --step size --step folder-files "$@"
+exec hk run pre-push --from-hook -q --step gitleaks --step pull-request-lines --step folder-files "$@"
 -- pin_limits.awk --
 /^max_added_lines = [0-9]+$/ {
 	print "max_added_lines = 1000"

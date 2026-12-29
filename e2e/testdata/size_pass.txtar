@@ -1,8 +1,8 @@
 # SPA-287 AC1: when added product lines stay at or below the base branch's
-# [size].max_added_lines limit, zk verify and zk verify --only size print
-# nothing and exit 0, even when excluded files add many lines, product files
-# are deleted, or a large product file is renamed with a small edit. Running
-# --only size never starts nix.
+# [pull_request].max_added_lines limit, zk verify and zk verify
+# --only pull-request-lines print nothing and exit 0, even when excluded files
+# add many lines, product files are deleted, or a large product file is renamed
+# with a small edit. Running --only pull-request-lines never starts nix.
 
 fakenix
 
@@ -42,8 +42,8 @@ exec git add -A
 exec git commit -q -m 'add lines on main after fork'
 exec git checkout -q within-limit
 
-# --only size passes and never starts nix.
-exitcode 0 zk verify --base main --only size
+# --only pull-request-lines passes and never starts nix.
+exitcode 0 zk verify --base main --only pull-request-lines
 ! stdout .
 ! stderr .
 ! exists nix.log
@@ -59,20 +59,21 @@ exec git checkout -q -b pure-delete main
 exec git rm -q internal/drop.go
 exec git commit -q -m 'delete product file'
 rm nix.log
-exitcode 0 zk verify --base main --only size
+exitcode 0 zk verify --base main --only pull-request-lines
 ! stdout .
 ! stderr .
 ! exists nix.log
 
-# Without [size] on the base branch, --only size passes without starting nix.
-exec git checkout -q -b no-size main
-cp no_size.toml .zhongkui/config.toml
-exec git commit -q -am 'omit size section'
-exec git checkout -q -b large-when-disabled no-size
+# Without [pull_request] on the base branch, --only pull-request-lines passes
+# without starting nix.
+exec git checkout -q -b no-limit main
+cp no_limit.toml .zhongkui/config.toml
+exec git commit -q -am 'omit the limit'
+exec git checkout -q -b large-when-disabled no-limit
 exec sh -c 'awk "BEGIN { for (i = 1; i <= 50; i++) print \"x \" i }" > internal/big.go'
 exec git add -A
 exec git commit -q -m 'add 50 lines'
-exitcode 0 zk verify --base no-size --only size
+exitcode 0 zk verify --base no-limit --only pull-request-lines
 ! stdout .
 ! stderr .
 ! exists nix.log
@@ -81,8 +82,10 @@ exitcode 0 zk verify --base no-size --only size
 [commands]
 build = "echo built"
 
-[size]
+[pull_request]
 max_added_lines = 10
+
+[product_code]
 exclude = [
   "**/*_test.go",
   "e2e/**",
@@ -92,7 +95,7 @@ exclude = [
   "go.sum",
   "flake.lock",
 ]
--- no_size.toml --
+-- no_limit.toml --
 [commands]
 build = "echo built"
 -- want_build_nix.txt --

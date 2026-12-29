@@ -1,9 +1,10 @@
-# SPA-299 AC2: while zk's own settings switch over, the old and the new names
-# give the same result: [size] and [pull_request] with [product_code], --only
-# size and --only pull-request-lines, --size-base and --lines-base. An empty,
-# unknown or unrelated --lines-base exits 2, and so does a run given both
-# options, or settings that mix [size] with a new table (AC1). Running
-# --only pull-request-lines never starts nix.
+# SPA-299 AC2: each limit goes by one name: [pull_request] with
+# [product_code], --only pull-request-lines and --lines-base. The names they
+# replaced exit 2: --only size and --size-base while zk reads its flags, and a
+# [size] table, alone or beside a new one, while it reads the base branch's
+# settings, naming .zhongkui/config.toml and that branch (AC1). So does an
+# empty, unknown or unrelated --lines-base. Running --only pull-request-lines
+# never starts nix.
 
 fakenix
 
@@ -24,34 +25,39 @@ cp eleven.go docs/up.txt
 exec git add internal docs
 exec git commit -q -m 'upper layer'
 
-# One base branch with the old settings, one with the new, the same numbers.
+# One base branch with the old [size] table, one with the new tables, the same
+# numbers.
 exec sh base.sh old old.toml
 exec sh base.sh new new.toml
 
-# The old part and the new one give the same report, whichever settings.
-exitcode 1 zk verify --base old --only size
-cmp stdout want_stack.txt
-! stderr .
-exitcode 1 zk verify --base old --only pull-request-lines
-cmp stdout want_stack.txt
-! stderr .
-exitcode 1 zk verify --base new --only size
-cmp stdout want_stack.txt
-! stderr .
+# The new names give the report.
 exitcode 1 zk verify --base new --only pull-request-lines
 cmp stdout want_stack.txt
 ! stderr .
 
-# --lines-base counts from the parent, as --size-base does.
+# The old table is refused, naming the file and the base branch.
+exitcode 2 zk verify --base old --only pull-request-lines
+! stdout .
+cmp stderr want_old_table.txt
+
+# The old part is refused, whichever settings the base branch holds.
+exitcode 2 zk verify --base old --only size
+! stdout .
+cmp stderr want_old_part.txt
+exitcode 2 zk verify --base new --only size
+! stdout .
+cmp stderr want_old_part.txt
+
+# --lines-base counts from the parent. The old names are refused there too.
 exitcode 0 zk verify --base new --only pull-request-lines --lines-base lower
 ! stdout .
 ! stderr .
-exitcode 0 zk verify --base new --only pull-request-lines --size-base lower
+exitcode 2 zk verify --base new --only pull-request-lines --size-base lower
 ! stdout .
-! stderr .
-exitcode 0 zk verify --base old --only size --lines-base lower
+cmp stderr want_old_option.txt
+exitcode 2 zk verify --base old --only size --lines-base lower
 ! stdout .
-! stderr .
+cmp stderr want_old_part.txt
 exec git update-ref refs/remotes/stack/parent lower
 exitcode 0 zk verify --base new --only pull-request-lines --lines-base stack/parent
 ! stdout .
@@ -105,31 +111,38 @@ exitcode 2 zk verify --base new --only pull-request-lines --lines-base lonely
 ! stdout .
 stderr '^zk: git diff-tree: no merge base found$'
 
-# The two options are one setting under two names, so a run takes one.
+# A full run refuses --size-base, alone or beside --lines-base.
+exitcode 2 zk verify --base new --size-base lower
+! stdout .
+cmp stderr want_old_option.txt
 exitcode 2 zk verify --base new --lines-base lower --size-base lower
 ! stdout .
-cmp stderr want_both.txt
+cmp stderr want_old_option.txt
 
-# A settings file takes one form. [size] beside any new table is refused.
+# It refuses [size] too, alone or beside any new table.
+exitcode 2 zk verify --base old
+! stdout .
+cmp stderr want_old_table.txt
 exec sh base.sh mixed-lines mixed_lines.toml
 exitcode 2 zk verify --base mixed-lines
 ! stdout .
 cmp stderr want_mixed.txt
 exec sh base.sh mixed-folder mixed_folder.toml
-exitcode 2 zk verify --base mixed-folder --only size
+exitcode 2 zk verify --base mixed-folder --only pull-request-lines
 ! stdout .
 stderr '\Azk: \.zhongkui/config\.toml on mixed-folder:\n'
-stderr '^\[size\] cannot be set together with'
+stderr '^1\| \[size\]\n \|  ~~~~ missing table$'
 exec sh base.sh mixed-product mixed_product.toml
 exitcode 2 zk verify --base mixed-product --only folder-files
 ! stdout .
 stderr '\Azk: \.zhongkui/config\.toml on mixed-product:\n'
-stderr '^\[size\] cannot be set together with'
+stderr '^1\| \[size\]\n \|  ~~~~ missing table$'
 
-# None of the runs above started nix, though both forms declare a build.
+# None of the runs above started nix, though the old and the new settings each
+# declare a build.
 ! exists nix.log
 
-# A run of every check takes both options too.
+# A run of every check takes the new names.
 exitcode 1 zk verify --base new
 cmp stdout want_stack.txt
 exitcode 0 zk verify --base new --lines-base lower
@@ -228,11 +241,26 @@ product code too large: 11 added lines (limit 10)
   internal/big.go: +11
 split this change into smaller pull requests.
 -- want_unknown.txt --
-zk: size base "nosuch" not found
+zk: lines base "nosuch" not found
 -- want_empty.txt --
-zk: size base "" not found
--- want_both.txt --
-zk: if any flags in the group [lines-base size-base] are set none of the others can be; [lines-base size-base] were all set
+zk: lines base "" not found
+-- want_old_part.txt --
+zk: invalid argument "size" for "--only" flag: must be build, lint, test, security, pull-request-lines or folder-files
+-- want_old_option.txt --
+zk: unknown flag: --size-base
+-- want_old_table.txt --
+zk: .zhongkui/config.toml on old:
+1| [commands]
+2| build = "echo built"
+3|
+4| [size]
+ |  ~~~~ missing table
+5| max_added_lines = 10
+6| exclude = ["docs/**"]
 -- want_mixed.txt --
 zk: .zhongkui/config.toml on mixed-lines:
-[size] cannot be set together with [pull_request], [folder] or [product_code]
+1| [size]
+ |  ~~~~ missing table
+2| max_added_lines = 10
+3|
+4| [pull_request]

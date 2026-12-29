@@ -1,10 +1,10 @@
-# SPA-291 AC1: zk verify --size-base counts the added product lines for the
-# [size] limit from where the current commit forked from that branch or
+# SPA-291 AC1: zk verify --lines-base counts the added product lines for the
+# [pull_request] limit from where the current commit forked from that branch or
 # commit, while the settings, the lint rules, the diff attributes and the
 # protected files still come from --base. So a lower layer that raises the
 # limit, excludes more, marks files binary or loosens the lint rules cannot
-# help the one above it. Without --size-base the count is from --base, as
-# before. An unknown, empty or unrelated size base exits 2.
+# help the one above it. Without --lines-base the count is from --base, as
+# before. An unknown, empty or unrelated lines base exits 2.
 
 fakenix
 fakelint
@@ -29,30 +29,30 @@ exec git add -A
 exec git commit -q -m 'upper layer'
 
 # Counted from its parent, the upper layer passes, and nix never starts.
-exitcode 0 zk verify --base main --only size --size-base lower
+exitcode 0 zk verify --base main --only pull-request-lines --lines-base lower
 ! stdout .
 ! stderr .
 ! exists nix.log
 
 # Without the option, the count is from --base.
-exitcode 1 zk verify --base main --only size
+exitcode 1 zk verify --base main --only pull-request-lines
 cmp stdout want_stack.txt
 ! stderr .
 
-# A commit works as the size base, and so does a remote-tracking branch with
+# A commit works as the lines base, and so does a remote-tracking branch with
 # no local one.
-exitcode 0 sh -c 'zk verify --base main --only size --size-base "$(git rev-parse lower)"'
+exitcode 0 sh -c 'zk verify --base main --only pull-request-lines --lines-base "$(git rev-parse lower)"'
 ! stdout .
 ! stderr .
 exec git update-ref refs/remotes/stack/parent lower
-exitcode 0 zk verify --base main --only size --size-base stack/parent
+exitcode 0 zk verify --base main --only pull-request-lines --lines-base stack/parent
 ! stdout .
 ! stderr .
 
 # A tag named like the branch never takes its place: counted from the tag,
 # which is at main, this layer would be over.
 exec git tag lower main
-exitcode 0 zk verify --base main --only size --size-base lower
+exitcode 0 zk verify --base main --only pull-request-lines --lines-base lower
 ! stdout .
 ! stderr .
 exec git tag -d lower
@@ -62,7 +62,7 @@ exec git checkout -q -b big lower
 cp eleven.go internal/big.go
 exec git add -A
 exec git commit -q -m 'big upper layer'
-exitcode 1 zk verify --base main --only size --size-base lower
+exitcode 1 zk verify --base main --only pull-request-lines --lines-base lower
 cmp stdout want_big.txt
 ! stderr .
 
@@ -81,51 +81,51 @@ exec git checkout -q -b above-loose loose
 cp eleven.go internal/big.go
 exec git add -A
 exec git commit -q -m 'layer above the loose one'
-exitcode 1 zk verify --base main --only size --size-base loose
+exitcode 1 zk verify --base main --only pull-request-lines --lines-base loose
 cmp stdout want_big.txt
 ! stderr .
 
 # A full run hands golangci-lint main's .golangci.yml, and still reports the
 # protected files that the lower layer changed.
 env LINT_STDOUT=clean.json LINT_STDERR= LINT_CODE=0
-exitcode 1 zk verify --base main --size-base loose
+exitcode 1 zk verify --base main --lines-base loose
 cmp stdout want_full.txt
 ! stderr .
 cmp lint-config.yml strict.yml
 
-# An unknown or empty size base stops the run before anything else, whatever
+# An unknown or empty lines base stops the run before anything else, whatever
 # the part: nix never starts.
 rm nix.log
-exitcode 2 zk verify --base main --only size --size-base nosuch
+exitcode 2 zk verify --base main --only pull-request-lines --lines-base nosuch
 ! stdout .
 cmp stderr want_unknown.txt
-exitcode 2 zk verify --base main --only lint --size-base nosuch
+exitcode 2 zk verify --base main --only lint --lines-base nosuch
 ! stdout .
 cmp stderr want_unknown.txt
-exitcode 2 zk verify --base main --size-base ''
+exitcode 2 zk verify --base main --lines-base ''
 ! stdout .
 cmp stderr want_empty.txt
-exitcode 2 zk verify --base main --only build --size-base=$UNSET
+exitcode 2 zk verify --base main --only build --lines-base=$UNSET
 ! stdout .
 cmp stderr want_empty.txt
 ! exists nix.log
 
-# A size base that shares no commit with the current one has no fork to count
+# A lines base that shares no commit with the current one has no fork to count
 # from.
 exec git checkout -q --orphan lonely
 exec git commit -q -m 'unrelated history'
 exec git checkout -q upper
-exitcode 2 zk verify --base main --only size --size-base lonely
+exitcode 2 zk verify --base main --only pull-request-lines --lines-base lonely
 ! stdout .
 stderr '^zk: git diff-tree: no merge base found$'
-exitcode 2 zk verify --base main --size-base lonely
+exitcode 2 zk verify --base main --lines-base lonely
 ! stdout .
 stderr '^zk: git diff-tree: no merge base found$'
 ! exists nix.log
 
 # The help says what the option is.
 exitcode 0 zk verify --help
-stdout '^      --size-base string +count the added lines for the \[size\] limit'
+stdout '^      --lines-base string +count the added lines for the \[pull_request\] limit'
 ! stderr .
 
 -- settings.toml --
@@ -136,15 +136,19 @@ files = [".zhongkui/**", ".golangci.yml", "**/.gitattributes"]
 [commands]
 lint = "golangci-lint run ./..."
 
-[size]
+[pull_request]
 max_added_lines = 10
+
+[product_code]
 exclude = ["*.md"]
 -- loose.toml --
 [commands]
 lint = "golangci-lint run ./..."
 
-[size]
+[pull_request]
 max_added_lines = 999999
+
+[product_code]
 exclude = ["internal/**"]
 -- strict.yml --
 version: "2"
@@ -214,6 +218,6 @@ product code too large: 11 added lines (limit 10)
   internal/big.go: +11
 split this change into smaller pull requests.
 -- want_unknown.txt --
-zk: size base "nosuch" not found
+zk: lines base "nosuch" not found
 -- want_empty.txt --
-zk: size base "" not found
+zk: lines base "" not found
