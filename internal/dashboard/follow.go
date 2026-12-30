@@ -12,6 +12,7 @@ import (
 	"github.com/spacelions/zhongkui/internal/follow"
 	"github.com/spacelions/zhongkui/internal/forge"
 	"github.com/spacelions/zhongkui/internal/git"
+	"github.com/spacelions/zhongkui/internal/sharedkernel"
 	"github.com/spacelions/zhongkui/internal/tracker"
 )
 
@@ -47,11 +48,7 @@ func (e *ProjectError) Error() string {
 func (f Flow) Add(
 	ctx context.Context, folder string, names []string,
 ) (added Added, err error) {
-	repository, err := repositoryOf(ctx, folder)
-	if err != nil {
-		return Added{}, err
-	}
-	repo, err := follow.ParseRepository(repository)
+	repo, err := repositoryOf(ctx, folder)
 	if err != nil {
 		return Added{}, err
 	}
@@ -60,7 +57,7 @@ func (f Flow) Add(
 		return Added{}, err
 	}
 	defer func() { err = errors.Join(err, s.Close()) }()
-	added, err = f.choose(ctx, repository, names)
+	added, err = f.choose(ctx, repo, names)
 	if err != nil {
 		return Added{}, err
 	}
@@ -78,11 +75,7 @@ func (f Flow) Add(
 func (f Flow) Remove(
 	ctx context.Context, folder string,
 ) (repository string, err error) {
-	repository, err = repositoryOf(ctx, folder)
-	if err != nil {
-		return "", err
-	}
-	repo, err := follow.ParseRepository(repository)
+	repo, err := repositoryOf(ctx, folder)
 	if err != nil {
 		return "", err
 	}
@@ -91,32 +84,43 @@ func (f Flow) Remove(
 		return "", err
 	}
 	defer func() { err = errors.Join(err, s.Close()) }()
-	return repository, f.followed.Unfollow(ctx, repo)
+	return repo.String(), f.followed.Unfollow(ctx, repo)
 }
 
-// repositoryOf returns the repository on the forge, as owner/name, of the
-// remote origin of the repository that folder is in.
-func repositoryOf(ctx context.Context, folder string) (string, error) {
+// repositoryOf returns the validated repository on the forge, as owner/name,
+// of the remote origin of the repository that folder is in.
+func repositoryOf(
+	ctx context.Context, folder string,
+) (sharedkernel.Repository, error) {
 	address, err := git.Repo{Dir: folder}.Origin(ctx)
 	if err != nil {
-		return "", err
+		return sharedkernel.Repository{}, err
 	}
-	return forge.RepositoryOf(address)
+	raw, err := forge.RepositoryOf(address)
+	if err != nil {
+		return sharedkernel.Repository{}, err
+	}
+	repo, err := sharedkernel.ParseRepository(raw)
+	if err != nil {
+		return sharedkernel.Repository{},
+			fmt.Errorf("followed repository %q: %w", raw, err)
+	}
+	return repo, nil
 }
 
-// choose returns the projects that zk is to follow with repository.
+// choose returns the projects that zk is to follow with repo.
 func (f Flow) choose(
-	ctx context.Context, repository string, names []string,
+	ctx context.Context, repo sharedkernel.Repository, names []string,
 ) (Added, error) {
 	if len(names) > 0 {
-		return f.named(ctx, repository, names)
+		return f.named(ctx, repo, names)
 	}
-	return f.found(ctx, repository)
+	return f.found(ctx, repo)
 }
 
 // named returns the projects with these names, whatever their case, each once.
 func (f Flow) named(
-	ctx context.Context, repository string, names []string,
+	ctx context.Context, repo sharedkernel.Repository, names []string,
 ) (Added, error) {
 	all, err := f.projects.All(ctx)
 	if err != nil {
@@ -134,7 +138,7 @@ func (f Flow) named(
 			if !taken[p.ID] {
 				taken[p.ID] = true
 				added.Following = append(added.Following, Followed{
-					Repository: repository, Project: p.ID, Name: p.Name,
+					Repository: repo.String(), Project: p.ID, Name: p.Name,
 				})
 			}
 		}
@@ -149,10 +153,11 @@ func (f Flow) named(
 }
 
 // found returns the project that most of the issues are in that link a pull
-// request of repository; of two with as many, the first by name.
+// request of repo; of two with as many, the first by name.
 func (f Flow) found(
-	ctx context.Context, repository string,
+	ctx context.Context, repo sharedkernel.Repository,
 ) (Added, error) {
+	repository := repo.String()
 	linking, err := f.projects.Linking(ctx, repository)
 	if err != nil {
 		return Added{}, err

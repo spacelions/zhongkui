@@ -65,10 +65,6 @@ func (w fileWatchlist) Follow(
 	ctx context.Context, repository sharedkernel.Repository,
 	projects []follow.Project,
 ) error {
-	if repository.String() == "" {
-		_, err := follow.ParseRepository("")
-		return err
-	}
 	cur, err := w.Now(ctx)
 	if err != nil {
 		return err
@@ -87,10 +83,6 @@ func (w fileWatchlist) Follow(
 func (w fileWatchlist) Unfollow(
 	ctx context.Context, repository sharedkernel.Repository,
 ) error {
-	if repository.String() == "" {
-		_, err := follow.ParseRepository("")
-		return err
-	}
 	cur, err := w.Now(ctx)
 	if err != nil {
 		return err

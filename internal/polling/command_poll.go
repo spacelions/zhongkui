@@ -86,7 +86,12 @@ func read(
 			Name:       f.Name,
 		})
 	}
-	k.Projects, k.Repositories = now.Projects(), now.Repositories()
+	k.Projects = now.Projects()
+	repos := now.Repositories()
+	k.Repositories = make([]string, 0, len(repos))
+	for _, repo := range repos {
+		k.Repositories = append(k.Repositories, repo.String())
+	}
 	return k, err
 }
 

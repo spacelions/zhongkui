@@ -240,7 +240,9 @@ func (f Flow) shown(ctx context.Context, s store.Store) (View, error) {
 	state, err := store.ReadState(ctx, s)
 	progress, progressErr := f.progress.Now(ctx)
 	issues, issuesErr := f.issues.Open(ctx, followed.Projects())
-	pullRequests, pullErr := f.pullRequests.Open(ctx, followed.Repositories())
+	pullRequests, pullErr := f.pullRequests.Open(
+		ctx, repositoryNames(followed.Repositories()),
+	)
 	slices.SortFunc(issues, func(a, b tracker.Issue) int {
 		return cmp.Or(
 			b.Since().Compare(a.Since()),
@@ -272,4 +274,12 @@ func (f Flow) shown(ctx context.Context, s store.Store) (View, error) {
 		),
 		Outages: progress.Outages,
 	}, errors.Join(followedErr, err, progressErr, issuesErr, pullErr)
+}
+
+func repositoryNames(repos []sharedkernel.Repository) []string {
+	names := make([]string, 0, len(repos))
+	for _, repo := range repos {
+		names = append(names, repo.String())
+	}
+	return names
 }
