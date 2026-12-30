@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/spacelions/zhongkui/internal/ai"
+	"github.com/spacelions/zhongkui/internal/ai/agy"
 	"github.com/spacelions/zhongkui/internal/check/form"
 	"github.com/spacelions/zhongkui/internal/runner"
 )
@@ -56,6 +58,7 @@ func TestDashboardGateCommand(t *testing.T) {
 		Stdin:  strings.NewReader(req),
 		Stdout: &stdout,
 		Stderr: &stderr,
+		Gate:   runner.NewGate(ai.NewRegistry(agy.New())),
 	})
 	if err != nil || strings.TrimSpace(stdout.String()) != `{"decision":"allow"}` {
 		t.Fatalf("gate allow: stdout=%q err=%v", stdout.String(), err)

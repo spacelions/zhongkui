@@ -5,160 +5,177 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 )
 
-func TestPrepare(t *testing.T) {
-	progDir := t.TempDir()
-	fakeAgy := filepath.Join(progDir, "agy")
-	if err := os.WriteFile(fakeAgy, []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", progDir)
-
-	base := t.TempDir()
-	runDir := filepath.Join(base, "run")
-	workDir := filepath.Join(runDir, "workspace")
-	home := filepath.Join(base, "home")
-	tmpDir := filepath.Join(runDir, "tmp")
-	for _, d := range []string{workDir, home, tmpDir} {
-		if err := os.MkdirAll(d, 0o700); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	for _, bad := range []string{"", "   ", "claude", " gemini "} {
-		if _, err := Prepare(Assignment{Vendor: bad}); !errors.Is(err, ErrVendor) {
-			t.Errorf("Prepare(vendor=%q) = %v, want ErrVendor", bad, err)
-		}
-	}
-
-	// Known vendor with invalid assignment returns room error, not ErrVendor.
-	if _, err := Prepare(Assignment{Vendor: "gemini"}); err == nil ||
-		errors.Is(err, ErrVendor) {
-		t.Fatalf("Prepare(invalid assignment) = %v", err)
-	}
-
-	a := Assignment{
-		Vendor:        "gemini",
-		Model:         "gemini-4-neon-xhigh",
-		Instructions:  "Review PR #42",
-		RunDir:        runDir,
-		WorkDir:       workDir,
-		Home:          home,
-		TmpDir:        tmpDir,
-		ExtraPathDirs: []string{"/opt/bin"},
-		Gate:          []string{filepath.Join(runDir, "gate-bin"), "check", filepath.Join(runDir, "gate.json")},
-		Form:          []byte(`{"type":"object"}`),
-	}
-	got, err := Prepare(a)
-	if err != nil {
-		t.Fatalf("Prepare: %v", err)
-	}
-	if got.Path != fakeAgy || got.Dir != workDir || len(got.Files) != 4 ||
-		!slices.Contains(got.Args, a.Model) || !slices.Contains(got.Args, a.Instructions) {
-		t.Fatalf("unexpected Program: %+v", got)
-	}
+type stubAdapter struct {
+	name      string
+	prepareFn func(Assignment) (Program, error)
+	replyFn   func(string, []byte, func(ToolUse) Decision) ([]byte, error)
+	reportFn  func(string, string) (Report, error)
 }
 
-func TestReply(t *testing.T) {
-	called := false
-	for _, bad := range []string{"", "claude", " gemini "} {
-		if _, err := Reply(bad, "", []byte(`{}`), func(ToolUse) Decision {
-			called = true
+func (s stubAdapter) Name() string { return s.name }
+
+func (s stubAdapter) Prepare(a Assignment) (Program, error) {
+	return s.prepareFn(a)
+}
+
+func (s stubAdapter) Reply(
+	home string, raw []byte, decide func(ToolUse) Decision,
+) ([]byte, error) {
+	return s.replyFn(home, raw, decide)
+}
+
+func (s stubAdapter) ReadReport(outputDir, fileName string) (Report, error) {
+	return s.reportFn(outputDir, fileName)
+}
+
+func TestRegistryRoutesAndFailsClosed(t *testing.T) {
+	// Zero Registry rejects every vendor with ErrVendor.
+	var zero Registry
+	if _, err := zero.Prepare(Assignment{Vendor: "alpha"}); !errors.Is(err, ErrVendor) {
+		t.Errorf("zero Prepare = %v, want ErrVendor", err)
+	}
+	if _, err := zero.Reply("alpha", "", nil, func(ToolUse) Decision {
+		return Decision{Kind: DecisionAllow}
+	}); !errors.Is(err, ErrVendor) {
+		t.Errorf("zero Reply = %v, want ErrVendor", err)
+	}
+	if _, err := zero.ReadReport("alpha", "", "out.json"); !errors.Is(err, ErrVendor) {
+		t.Errorf("zero ReadReport = %v, want ErrVendor", err)
+	}
+
+	stub := stubAdapter{
+		name: "  alpha  ",
+		prepareFn: func(a Assignment) (Program, error) {
+			return Program{Path: "/bin/alpha", Args: []string{a.Model}}, nil
+		},
+		replyFn: func(home string, raw []byte, decide func(ToolUse) Decision) ([]byte, error) {
+			dec := decide(ToolUse{Kind: ToolRead, Path: filepath.Join(home, string(raw))})
+			return []byte(dec.Kind), nil
+		},
+		reportFn: func(outputDir, fileName string) (Report, error) {
+			return Report{
+				Done:    true,
+				Session: filepath.Join(outputDir, fileName),
+				Result:  json.RawMessage(`{"ok":true}`),
+			}, nil
+		},
+	}
+	reg := NewRegistry(nil, stubAdapter{name: "   "}, stub)
+
+	// Narrow ports all accept Registry.
+	var (
+		prep Preparer  = reg
+		resp Responder = reg
+		rep  Reporter  = reg
+	)
+
+	// Blank, padded, or unknown vendor names fail with ErrVendor.
+	for _, bad := range []string{"", "   ", "beta", " alpha "} {
+		if _, err := prep.Prepare(Assignment{Vendor: bad}); !errors.Is(err, ErrVendor) {
+			t.Errorf("Prepare(%q) = %v, want ErrVendor", bad, err)
+		}
+		if _, err := resp.Reply(bad, "", nil, func(ToolUse) Decision {
 			return Decision{Kind: DecisionAllow}
 		}); !errors.Is(err, ErrVendor) {
-			t.Errorf("Reply(vendor=%q) = %v, want ErrVendor", bad, err)
+			t.Errorf("Reply(%q) = %v, want ErrVendor", bad, err)
+		}
+		if _, err := rep.ReadReport(bad, "/dir", "out.json"); !errors.Is(err, ErrVendor) {
+			t.Errorf("ReadReport(%q) = %v, want ErrVendor", bad, err)
 		}
 	}
-	if called {
-		t.Error("unknown vendor invoked decision callback")
-	}
-	if _, err := Reply("gemini", "", []byte(`{}`), nil); err == nil {
+
+	if _, err := resp.Reply("alpha", "/home", []byte("f"), nil); err == nil {
 		t.Error("Reply(nil callback) succeeded")
 	}
 
-	home := t.TempDir()
-	sessDir := filepath.Join(home, ".gemini", "antigravity-cli", "brain", "c1")
-	if err := os.MkdirAll(sessDir, 0o700); err != nil {
-		t.Fatal(err)
+	gotProg, err := prep.Prepare(Assignment{Vendor: "alpha", Model: "m1"})
+	if err != nil || gotProg.Path != "/bin/alpha" || len(gotProg.Args) != 1 || gotProg.Args[0] != "m1" {
+		t.Fatalf("Prepare = %+v, %v", gotProg, err)
 	}
-	rawRead := `{"hookEventName":"PreToolUse","conversationId":"c1",` +
-		`"artifactDirectoryPath":"` + sessDir + `",` +
-		`"toolCall":{"name":"read_file","args":{"Path":"` +
-		filepath.Join(sessDir, "out.txt") + `"}}}`
-	var seen ToolUse
-	reply, err := Reply("gemini", home, []byte(rawRead), func(u ToolUse) Decision {
-		seen = u
+	var seenPath string
+	gotReply, err := resp.Reply("alpha", "/home", []byte("doc.md"), func(u ToolUse) Decision {
+		seenPath = u.Path
 		return Decision{Kind: DecisionAllow}
 	})
-	if err != nil || string(reply) != `{"decision":"allow"}` {
-		t.Fatalf("Reply(read) = %q, %v", reply, err)
+	if err != nil || string(gotReply) != "allow" || seenPath != "/home/doc.md" {
+		t.Fatalf("Reply = %q (seen=%q), %v", gotReply, seenPath, err)
 	}
-	if seen.Kind != ToolRead || seen.Name != "read_file" ||
-		!slices.Equal(seen.OwnOutput, []string{sessDir}) {
-		t.Fatalf("unexpected read ToolUse: %+v", seen)
-	}
-
-	rawCmd := `{"hookEventName":"PreToolUse","toolCall":{"name":"run_command",` +
-		`"args":{"CommandLine":"go test ./...","BypassSandbox":true,"IsDaemon":true}}}`
-	reply, err = Reply("gemini", home, []byte(rawCmd), func(u ToolUse) Decision {
-		if u.Kind != ToolCommand || !u.Unconfined || !u.Detached {
-			t.Errorf("unexpected command ToolUse: %+v", u)
-		}
-		return Decision{Kind: DecisionRewrite, Command: "'/run/try.sh' -- 'go test ./...'"}
-	})
-	if err != nil || !strings.Contains(string(reply), `"BypassSandbox":true`) {
-		t.Fatalf("Reply(rewrite) = %q, %v", reply, err)
-	}
-
-	rawTask := `{"hookEventName":"PreToolUse","conversationId":"c1",` +
-		`"toolCall":{"name":"manage_task","args":{"Action":"status","TaskId":"c1/t1"}}}`
-	reply, err = Reply("gemini", home, []byte(rawTask), func(u ToolUse) Decision {
-		if u.Kind != ToolTask || u.Task != TaskInspect || !u.OwnTask {
-			t.Errorf("unexpected task ToolUse: %+v", u)
-		}
-		return Decision{Kind: DecisionDeny, Reason: "blocked"}
-	})
-	if err != nil || string(reply) != `{"decision":"deny","reason":"blocked"}` {
-		t.Fatalf("Reply(deny) = %q, %v", reply, err)
+	gotRep, err := rep.ReadReport("alpha", "/logs", "out.json")
+	if err != nil || !gotRep.Done || gotRep.Session != "/logs/out.json" {
+		t.Fatalf("ReadReport = %+v, %v", gotRep, err)
 	}
 }
 
-func TestReadReport(t *testing.T) {
-	// Unknown vendor fails with ErrVendor before reading any file.
-	if _, err := ReadReport("claude", filepath.Join(t.TempDir(), "absent"), "out.json"); !errors.Is(err, ErrVendor) {
-		t.Fatalf("ReadReport(claude) = %v, want ErrVendor", err)
+func TestPathAndQuoteHelpers(t *testing.T) {
+	for _, good := range []string{"/a", "/usr/bin/tool", "/dir with 'q'/x"} {
+		if !ValidAbsPath(good) {
+			t.Errorf("ValidAbsPath(%q) = false, want true", good)
+		}
 	}
-	if _, err := ReadReport("gemini", filepath.Join(t.TempDir(), "absent"), "out.json"); err == nil ||
-		errors.Is(err, ErrVendor) {
-		t.Fatalf("ReadReport(missing dir) = %v", err)
+	for _, bad := range []string{
+		"", "/", "rel/path", "/a\x00b", "/a\nb", "/a\rb",
+	} {
+		if ValidAbsPath(bad) {
+			t.Errorf("ValidAbsPath(%q) = true, want false", bad)
+		}
 	}
 
+	if got := QuotePOSIX("echo 'hi' $(id)"); got != `'echo '\''hi'\'' $(id)'` {
+		t.Errorf("QuotePOSIX = %q", got)
+	}
+
+	got := BuildPath("/opt/bin", []string{"", "/opt/bin", "/usr/bin", "/extra"})
+	want := "/opt/bin:/usr/bin:/extra:/bin:/usr/sbin:/sbin"
+	if got != want {
+		t.Errorf("BuildPath = %q, want %q", got, want)
+	}
+}
+
+func TestReadPrivateFileAndDecodeOneObject(t *testing.T) {
 	dir := t.TempDir()
-	raw := `{"conversation_id":"sess-7","status":"SUCCESS","structured_output":{"ok":true}}`
-	if err := os.WriteFile(filepath.Join(dir, "out.json"), []byte(raw), 0o600); err != nil {
+	if err := os.WriteFile(
+		filepath.Join(dir, "sample.json"), []byte(`{"name":"ok"}`), 0o600,
+	); err != nil {
 		t.Fatal(err)
 	}
-	rep, err := ReadReport("gemini", dir, "out.json")
-	if err != nil || !rep.Done || rep.Failure != "" || rep.Session != "sess-7" {
-		t.Fatalf("ReadReport = %+v, %v", rep, err)
+	data, err := ReadPrivateFile(dir, "sample.json", 64)
+	if err != nil || string(data) != `{"name":"ok"}` {
+		t.Fatalf("ReadPrivateFile = %q, %v", data, err)
 	}
-	var parsed map[string]bool
-	if err := json.Unmarshal(rep.Result, &parsed); err != nil || !parsed["ok"] {
-		t.Fatalf("ReadReport.Result = %q, err=%v", rep.Result, err)
+	if _, err := ReadPrivateFile(
+		filepath.Join(dir, "missing-dir"), "sample.json", 64,
+	); err == nil {
+		t.Error("ReadPrivateFile succeeded on missing dir")
+	}
+	if _, err := ReadPrivateFile(dir, "missing.json", 64); err == nil {
+		t.Error("ReadPrivateFile succeeded on missing file")
 	}
 
-	failRaw := `{"conversation_id":"sess-8","status":"ERROR","error":"rate limited"}`
-	if err := os.WriteFile(filepath.Join(dir, "fail.json"), []byte(failRaw), 0o600); err != nil {
-		t.Fatal(err)
+	type sample struct {
+		Name string `json:"name"`
 	}
-	failRep, err := ReadReport("gemini", dir, "fail.json")
-	if err != nil || failRep.Done ||
-		failRep.Failure != "AI program error: rate limited" ||
-		failRep.Session != "sess-8" {
-		t.Fatalf("ReadReport(error) = %+v, %v", failRep, err)
+	got, err := DecodeOneObject[sample]([]byte(`{"name":"ok","x":1}`), 64, false)
+	if err != nil || got.Name != "ok" {
+		t.Fatalf("non-strict DecodeOneObject = %+v, %v", got, err)
+	}
+	if _, err := DecodeOneObject[sample](
+		[]byte(`{"name":"ok","x":1}`), 64, true,
+	); err == nil {
+		t.Error("strict DecodeOneObject accepted unknown field")
+	}
+	for name, raw := range map[string][]byte{
+		"oversized": []byte(strings.Repeat(" ", 65)),
+		"empty":     []byte("   "),
+		"array":     []byte("[]"),
+		"bad json":  []byte("{broken"),
+		"trailing":  []byte(`{"name":"ok"}{}`),
+	} {
+		if _, err := DecodeOneObject[sample](raw, 64, false); err == nil {
+			t.Errorf("DecodeOneObject(%s) unexpectedly succeeded", name)
+		}
 	}
 }

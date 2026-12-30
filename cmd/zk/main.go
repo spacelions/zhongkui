@@ -34,6 +34,8 @@ import (
 	"os/signal"
 	"runtime/debug"
 
+	"github.com/spacelions/zhongkui/internal/ai"
+	"github.com/spacelions/zhongkui/internal/ai/agy"
 	"github.com/spacelions/zhongkui/internal/auth"
 	"github.com/spacelions/zhongkui/internal/cli"
 	"github.com/spacelions/zhongkui/internal/daemon"
@@ -44,6 +46,7 @@ import (
 	"github.com/spacelions/zhongkui/internal/keychain"
 	"github.com/spacelions/zhongkui/internal/nix"
 	"github.com/spacelions/zhongkui/internal/polling"
+	"github.com/spacelions/zhongkui/internal/runner"
 	"github.com/spacelions/zhongkui/internal/store"
 	"github.com/spacelions/zhongkui/internal/tracker"
 	"github.com/spacelions/zhongkui/internal/verdict"
@@ -70,6 +73,7 @@ func main() {
 	// piece that reads or keeps what zk saw gets it when it is made.
 	database := store.New(home)
 	followed := following.NewFollowedQuery(database)
+	aiAdapters := ai.NewRegistry(agy.New())
 	err = cli.Execute(ctx, cli.Options{
 		Version: info.Main.Version,
 		Args:    os.Args[1:],
@@ -112,6 +116,7 @@ func main() {
 			Version:      info.Main.Version,
 			Home:         home,
 		}),
+		Gate: runner.NewGate(aiAdapters),
 	})
 	stop()
 	if errors.Is(err, cli.ErrChecksFailed) {

@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/spacelions/zhongkui/internal/ai"
 )
 
 func ownOutputDirs(home, sessionID, reportedDir string) []string {
@@ -40,11 +42,11 @@ func isRealSessionDir(realBase, sessionID string) bool {
 	return statErr == nil && closeErr == nil && fi.IsDir()
 }
 
-func ownTask(sessionID string, action TaskAction, taskID string) bool {
+func ownTask(sessionID string, action ai.TaskAction, taskID string) bool {
 	if sessionID == "" {
 		return false
 	}
-	if action == TaskList {
+	if action == ai.TaskList {
 		return true
 	}
 	if prefix, rest, hasSlash := strings.Cut(taskID, "/"); hasSlash {

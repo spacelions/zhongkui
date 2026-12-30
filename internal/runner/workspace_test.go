@@ -2,7 +2,6 @@ package runner
 
 import (
 	"bytes"
-	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
@@ -47,19 +46,28 @@ func TestIsRunOwnedPath(t *testing.T) {
 func TestWorkspaceSetupControlsAndCleanup(t *testing.T) {
 	testutil.FakeProgram(t, "sandbox-exec", testutil.FakeSandboxExec)
 	testutil.FakeProgram(t, "nix", testutil.FakeNix)
-	testutil.FakeProgram(t, "agy", "#!/bin/sh\nexit 0\n")
-	fakeAgy, err := exec.LookPath("agy")
-	if err != nil {
-		t.Fatalf("LookPath(agy): %v", err)
-	}
-
-	// Fake zk prints its arguments line by line so we prove the real room's
-	// written hook invokes the exact handed-in gate command.
-	fakeZK := filepath.Join(t.TempDir(), "zk")
-	zkSrc := "#!/bin/sh\nfor a in \"$@\"; do printf '%s\\n' \"$a\"; done\n"
-	if err := os.WriteFile(fakeZK, []byte(zkSrc), 0o700); err != nil {
+	fakeBin := filepath.Join(t.TempDir(), "fake-ai")
+	if err := os.WriteFile(fakeBin, []byte("#!/bin/sh\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
+	// Fake zk prints its arguments line by line so we can prove the written
+	// hook invokes the exact handed-in gate command.
+	fakeZK := filepath.Join(t.TempDir(), "zk")
+	zkSrc := "#!/bin/sh\nfor a in \"$@\"; do printf '%s\\n' \"$a\"; done\n"
+	if err := testutil.WriteProgram(fakeZK, []byte(zkSrc), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	var seen ai.Assignment
+	base := fakeAdapter{name: "alpha", program: fakeBin}
+	preparer := ai.NewRegistry(fakeAdapter{
+		name:    "alpha",
+		program: fakeBin,
+		progFn: func(a ai.Assignment) (ai.Program, error) {
+			seen = a
+			return base.Prepare(a)
+		},
+	})
 
 	home := t.TempDir()
 	paths, err := SetupWorkspace(home, "run-1")
@@ -76,36 +84,36 @@ func TestWorkspaceSetupControlsAndCleanup(t *testing.T) {
 	}
 
 	spec := form.Spec{
-		Form: form.Review, Version: form.Version, Reviewer: "Gemini", Round: 1,
+		Form: form.Review, Version: form.Version, Reviewer: "Alpha", Round: 1,
 	}
-	step, err := PrepareControls(ControlOptions{
-		Home: home, Program: fakeZK, Vendor: "gemini",
+	step, err := PrepareControls(preparer, ControlOptions{
+		Home: home, Program: fakeZK, Vendor: "alpha",
 		RunID: "run-1", Model: "model-1", Prompt: "Review it",
 		Paths: paths, FormSpec: spec, AgentsMD: []byte("# AGENTS\n"),
 	})
 	if err != nil {
 		t.Fatalf("PrepareControls: %v", err)
 	}
-	if step.program.Path != fakeAgy || step.program.Dir != paths.WorkspaceDir ||
-		!slices.Contains(step.program.Args, "model-1") ||
-		!slices.Contains(step.program.Args, "Review it") ||
-		!slices.Contains(step.program.Env, "HOME="+home) ||
-		!slices.Contains(step.program.Env, "TMPDIR="+paths.VendorTmpDir) ||
-		slices.Contains(step.program.Env, "TMPDIR="+paths.ScratchDir) {
+	if seen.Vendor != "alpha" || seen.Model != "model-1" ||
+		seen.Instructions != "Review it" || seen.RunDir != paths.RunDir ||
+		seen.WorkDir != paths.WorkspaceDir || seen.Home != home ||
+		seen.TmpDir != paths.VendorTmpDir || seen.TmpDir == paths.ScratchDir ||
+		!slices.Equal(seen.Gate, []string{paths.ZKPath, "dashboard", "gate", paths.GatePath}) ||
+		len(seen.Form) == 0 {
+		t.Fatalf("unexpected assignment handed to adapter: %+v", seen)
+	}
+	if step.program.Path != fakeBin || step.program.Dir != paths.WorkspaceDir ||
+		!slices.Contains(step.program.Env, "HOME="+home) {
 		t.Fatalf("unexpected prepared program: %+v", step.program)
 	}
-
-	hookPath := filepath.Join(paths.RunDir, "hook.sh")
-	settingsPath := filepath.Join(paths.RunDir, "settings.json")
-	hooksPath := filepath.Join(paths.WorkspaceDir, ".agents", "hooks.json")
 	for p, wantPerm := range map[string]os.FileMode{
-		paths.ZKPath:                             0o700,
-		paths.GatePath:                           0o600,
-		hookPath:                                 0o700,
-		settingsPath:                             0o600,
-		filepath.Join(paths.RunDir, "form.json"): 0o600,
-		hooksPath:                                0o600,
-		filepath.Join(paths.WorkspaceDir, "AGENTS.md"): 0o600,
+		paths.ZKPath:                                              0o700,
+		paths.GatePath:                                            0o600,
+		filepath.Join(paths.RunDir, "hook.sh"):                    0o700,
+		filepath.Join(paths.RunDir, "config.json"):                0o600,
+		filepath.Join(paths.RunDir, "form.json"):                  0o600,
+		filepath.Join(paths.WorkspaceDir, "vendor", "hooks.json"): 0o600,
+		filepath.Join(paths.WorkspaceDir, "AGENTS.md"):            0o600,
 	} {
 		info, err := os.Stat(p)
 		if err != nil || info.Mode().Perm() != wantPerm {
@@ -113,41 +121,12 @@ func TestWorkspaceSetupControlsAndCleanup(t *testing.T) {
 		}
 	}
 
-	// Verify settings.json and workspace/.agents/hooks.json point to hookPath,
-	// then execute the command read from settings.json against fake zk.
-	type hookEntry struct {
-		Command string `json:"command"`
-	}
-	type matcherGroup struct {
-		Hooks []hookEntry `json:"hooks"`
-	}
-	type hookDef struct {
-		PreToolUse []matcherGroup `json:"PreToolUse"`
-	}
-	var settings struct {
-		Hooks map[string]hookDef `json:"hooks"`
-	}
-	rawSettings, err := os.ReadFile(settingsPath)
-	if err != nil || json.Unmarshal(rawSettings, &settings) != nil {
-		t.Fatalf("reading settings.json: %v", err)
-	}
-	var hooks map[string]hookDef
-	rawHooks, err := os.ReadFile(hooksPath)
-	if err != nil || json.Unmarshal(rawHooks, &hooks) != nil {
-		t.Fatalf("reading hooks.json: %v", err)
-	}
-	wantHookCmd := quotePOSIX(hookPath)
-	settingsCmd := settings.Hooks["zk-gate"].PreToolUse[0].Hooks[0].Command
-	hooksCmd := hooks["zk-gate"].PreToolUse[0].Hooks[0].Command
-	if settingsCmd != wantHookCmd || hooksCmd != wantHookCmd {
-		t.Fatalf("hook commands = %q / %q, want %q",
-			settingsCmd, hooksCmd, wantHookCmd)
-	}
+	// Execute the written hook.sh and compare the exact words handed to zk.
 	out, err := exec.CommandContext(
-		t.Context(), "/bin/sh", "-c", settingsCmd,
+		t.Context(), filepath.Join(paths.RunDir, "hook.sh"),
 	).Output()
 	if err != nil {
-		t.Fatalf("running written hook command: %v", err)
+		t.Fatalf("running written hook.sh: %v", err)
 	}
 	gotArgs := strings.Split(strings.TrimSuffix(string(out), "\n"), "\n")
 	wantArgs := []string{"dashboard", "gate", paths.GatePath}
@@ -189,11 +168,16 @@ func TestWorkspaceSetupControlsAndCleanup(t *testing.T) {
 func TestWorkspaceErrorPaths(t *testing.T) {
 	testutil.FakeProgram(t, "sandbox-exec", testutil.FakeSandboxExec)
 	testutil.FakeProgram(t, "nix", testutil.FakeNix)
-	testutil.FakeProgram(t, "agy", "#!/bin/sh\nexit 0\n")
+	fakeBin := filepath.Join(t.TempDir(), "fake-ai")
+	if err := os.WriteFile(fakeBin, []byte("#!/bin/sh\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	fakeZK := filepath.Join(t.TempDir(), "zk")
 	if err := os.WriteFile(fakeZK, []byte("#!/bin/sh\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
+	fa := fakeAdapter{name: "alpha", program: fakeBin}
+	preparer := ai.NewRegistry(fa)
 
 	// SetupWorkspace validation and open/mkdir failures.
 	if _, err := SetupWorkspace("rel", "run-1"); err == nil {
@@ -240,50 +224,64 @@ func TestWorkspaceErrorPaths(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Launch(
-		t.Context(), PreparedStep{}, "r", t.TempDir(),
-	); err == nil {
-		t.Error("Launch(empty) succeeded")
+	// Nil preparer and unknown vendor fail with ai.ErrVendor before touching RunDir.
+	if _, err := PrepareControls(nil, ControlOptions{
+		Vendor: "alpha",
+	}); !errors.Is(err, ai.ErrVendor) {
+		t.Errorf("PrepareControls(nil) = %v, want ErrVendor", err)
+	}
+	if _, err := PrepareControls(preparer, ControlOptions{
+		Vendor: "beta",
+	}); !errors.Is(err, ai.ErrVendor) {
+		t.Errorf("PrepareControls(beta) = %v, want ErrVendor", err)
 	}
 	validSpec := form.Spec{
-		Form: form.Review, Version: form.Version, Reviewer: "Gemini", Round: 1,
+		Form: form.Review, Version: form.Version, Reviewer: "Alpha", Round: 1,
 	}
-	// Unknown vendor fails with ai.ErrVendor even with only Vendor set, and
-	// before touching RunDir.
-	if _, err := PrepareControls(ControlOptions{
-		Vendor: "claude",
+	if _, err := PrepareControls(preparer, ControlOptions{
+		Vendor: "beta", Paths: paths, FormSpec: validSpec,
 	}); !errors.Is(err, ai.ErrVendor) {
-		t.Errorf("PrepareControls(only vendor) = %v, want ErrVendor", err)
-	}
-	if _, err := PrepareControls(ControlOptions{
-		Vendor: "claude", Paths: paths, FormSpec: validSpec,
-	}); !errors.Is(err, ai.ErrVendor) {
-		t.Errorf("PrepareControls(claude) = %v, want ErrVendor", err)
+		t.Errorf("PrepareControls(beta+paths) = %v, want ErrVendor", err)
 	}
 	for _, untouched := range []string{"try.sb", "try.sh", "zk", "gate.json"} {
 		if _, err := os.Lstat(filepath.Join(paths.RunDir, untouched)); !os.IsNotExist(err) {
 			t.Errorf("unknown vendor left %s behind: %v", untouched, err)
 		}
 	}
-	// Invalid assignment (empty model) fails Program before touching RunDir.
-	if _, err := PrepareControls(ControlOptions{
-		Home: home, Program: fakeZK, Vendor: "gemini",
-		RunID: "run-err", Model: "", Prompt: "p", Paths: paths,
-		FormSpec: validSpec,
-	}); err == nil || errors.Is(err, ai.ErrVendor) {
-		t.Errorf("PrepareControls(empty model) = %v", err)
+	if _, err := Launch(
+		t.Context(), PreparedStep{}, "r", t.TempDir(),
+	); err == nil {
+		t.Error("Launch(empty) succeeded")
 	}
-	// Invalid form spec fails form.Schema.
-	if _, err := PrepareControls(ControlOptions{
-		Home: home, Program: fakeZK, Vendor: "gemini",
+	// Colliding adapter file fails before touching RunDir.
+	clashPrep := ai.NewRegistry(fakeAdapter{
+		name: "alpha",
+		progFn: func(ai.Assignment) (ai.Program, error) {
+			return ai.Program{
+				Path:  fakeBin,
+				Files: []ai.File{{Path: "gate.json", Data: []byte("{}")}},
+			}, nil
+		},
+	})
+	if _, err := PrepareControls(clashPrep, ControlOptions{
+		Home: home, Program: fakeZK, Vendor: "alpha",
 		RunID: "run-err", Model: "m", Prompt: "p", Paths: paths,
-		FormSpec: form.Spec{Form: "unknown", Version: 99},
-	}); err == nil {
-		t.Error("PrepareControls invalid schema succeeded")
+		FormSpec: validSpec,
+	}); err == nil || !strings.Contains(err.Error(), "collides") {
+		t.Errorf("PrepareControls(colliding file) = %v", err)
+	}
+	for _, bad := range []string{
+		"zk", "gate.json", "result.json", "try.sb", "try.sh",
+		filepath.Join("workspace", "AGENTS.md"),
+		"checkout/a", "material/a", "tmp/a", "../escape", "/abs",
+	} {
+		if err := checkVendorFiles([]ai.File{{Path: bad}}); err == nil {
+			t.Errorf("checkVendorFiles(%q) unexpectedly succeeded", bad)
+		}
 	}
 	// Missing checkout dir fails sandbox.Prepare.
-	if _, err := PrepareControls(ControlOptions{
-		Home: home, Program: fakeZK, Vendor: "gemini",
+	if _, err := PrepareControls(preparer, ControlOptions{
+		Home: home, Program: fakeZK, Vendor: "alpha",
 		RunID: "run-err", Model: "m", Prompt: "p", Paths: paths,
 		FormSpec: validSpec,
 	}); err == nil {
@@ -293,22 +291,39 @@ func TestWorkspaceErrorPaths(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Bad program path fails copyExecutable.
-	if _, err := PrepareControls(ControlOptions{
-		Home: home, Program: "rel/zk", Vendor: "gemini",
+	if _, err := PrepareControls(preparer, ControlOptions{
+		Home: home, Program: "rel/zk", Vendor: "alpha",
 		RunID: "run-err", Model: "m", Prompt: "p", Paths: paths,
 		FormSpec: validSpec,
 	}); err == nil {
 		t.Error("PrepareControls relative zk succeeded")
 	}
-	// Invalid gate policy (relative MaterialDir) fails validateGatePolicy.
-	badMatPaths := paths
-	badMatPaths.MaterialDir = "rel/material"
-	if _, err := PrepareControls(ControlOptions{
-		Home: home, Program: fakeZK, Vendor: "gemini",
-		RunID: "run-err", Model: "m", Prompt: "p", Paths: badMatPaths,
+	// Invalid form spec fails form.Schema.
+	if _, err := PrepareControls(preparer, ControlOptions{
+		Home: home, Program: fakeZK, Vendor: "alpha",
+		RunID: "run-err", Model: "m", Prompt: "p", Paths: paths,
+		FormSpec: form.Spec{Form: "unknown", Version: 99},
+	}); err == nil {
+		t.Error("PrepareControls invalid schema succeeded")
+	}
+	// Invalid gate policy (bad Home) fails validateGatePolicy.
+	if _, err := PrepareControls(preparer, ControlOptions{
+		Home: "rel/home", Program: fakeZK, Vendor: "alpha",
+		RunID: "run-err", Model: "m", Prompt: "p", Paths: paths,
 		FormSpec: validSpec,
 	}); err == nil {
 		t.Error("PrepareControls invalid gate policy succeeded")
+	}
+	// Failing Prepare propagates cleanly.
+	badPrep := ai.NewRegistry(fakeAdapter{
+		name: "alpha", program: fakeBin, progErr: errors.New("bad program"),
+	})
+	if _, err := PrepareControls(badPrep, ControlOptions{
+		Home: home, Program: fakeZK, Vendor: "alpha",
+		RunID: "run-err", Model: "m", Prompt: "p", Paths: paths,
+		FormSpec: validSpec,
+	}); err == nil {
+		t.Error("PrepareControls failing Prepare succeeded")
 	}
 	// Symlink at gate.json fails writeRunFiles.
 	if err := os.Remove(paths.GatePath); err != nil && !os.IsNotExist(err) {
@@ -319,23 +334,12 @@ func TestWorkspaceErrorPaths(t *testing.T) {
 	); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := PrepareControls(ControlOptions{
-		Home: home, Program: fakeZK, Vendor: "gemini",
+	if _, err := PrepareControls(preparer, ControlOptions{
+		Home: home, Program: fakeZK, Vendor: "alpha",
 		RunID: "run-err", Model: "m", Prompt: "p", Paths: paths,
 		FormSpec: validSpec,
 	}); err == nil || !strings.Contains(err.Error(), "writing gate.json") {
 		t.Errorf("PrepareControls symlink gate.json = %v", err)
-	}
-
-	// checkVendorFiles rejects reserved runner-owned paths and bad paths.
-	for _, bad := range []string{
-		"zk", "gate.json", "result.json", "try.sb", "try.sh",
-		filepath.Join("workspace", "AGENTS.md"),
-		"checkout/a", "material/a", "tmp/a", "../escape", "/abs",
-	} {
-		if err := checkVendorFiles([]ai.File{{Path: bad}}); err == nil {
-			t.Errorf("checkVendorFiles(%q) unexpectedly succeeded", bad)
-		}
 	}
 
 	// writeRunFiles edge cases: missing dir, invalid paths, blocked parent dir,

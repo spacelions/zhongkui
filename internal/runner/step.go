@@ -1,6 +1,6 @@
-// step.go prepares and starts one generic AI step through internal/ai.Prepare
-// and internal/runner/process, without naming any AI vendor or vendor-specific
-// file layout.
+// step.go prepares and starts one generic AI step through the narrow
+// ai.Preparer port and internal/runner/process, without naming any AI vendor
+// or vendor-specific file layout.
 
 package runner
 
@@ -48,13 +48,18 @@ type ControlOptions struct {
 	AgentsMD []byte
 }
 
-// PrepareControls validates the form and assignment through internal/ai,
-// prepares the confined sandbox runner, pins zk, builds the gate policy,
-// writes the policy and pre-run files into RunDir, and returns the validated
-// opaque PreparedStep.
-func PrepareControls(opts ControlOptions) (PreparedStep, error) {
+// PrepareControls validates the preparer, form, and assignment through the
+// ai.Preparer port, prepares the confined sandbox runner, pins zk, builds the
+// gate policy, writes the policy and pre-run files into RunDir, and returns
+// the validated opaque PreparedStep.
+func PrepareControls(
+	preparer ai.Preparer, opts ControlOptions,
+) (PreparedStep, error) {
+	if preparer == nil {
+		return PreparedStep{}, fmt.Errorf("%w: no AI preparer configured", ai.ErrVendor)
+	}
 	schema, schemaErr := form.Schema(opts.FormSpec.Form, opts.FormSpec.Version)
-	prog, progErr := ai.Prepare(ai.Assignment{
+	prog, progErr := preparer.Prepare(ai.Assignment{
 		Vendor:       opts.Vendor,
 		Model:        opts.Model,
 		Instructions: opts.Prompt,

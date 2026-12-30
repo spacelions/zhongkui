@@ -1,7 +1,8 @@
-// Package ai is zk's front door to reviewing AI tools. Every shape that
-// crosses the door is defined here in zk's words; each vendor's CLI flags,
-// files, hook wire format, and output envelope stay behind the door in a
-// private room under internal/ai/internal/.
+// Package ai defines zk's reviewing-AI domain dictionary, narrow ports,
+// adapter contract, and vendor registry. Concrete vendor adapters live in
+// sibling subpackages, import this package, and translate their CLI, hook wire
+// format, and output envelope into zk's types; this package never imports any
+// adapter or names any concrete AI vendor.
 package ai
 
 import (
@@ -9,13 +10,16 @@ import (
 	"errors"
 )
 
-// ErrVendor is wrapped when zk has no tool for the requested AI vendor.
+// ErrVendor is wrapped when zk has no adapter for the requested AI vendor.
 var ErrVendor = errors.New("unknown AI vendor")
 
-// MaxHookBytes bounds one incoming tool request read by zk's gate.
-const MaxHookBytes = 1 << 20
+// Shared size limits for AI hook requests and final output files.
+const (
+	MaxHookBytes   = 1 << 20
+	MaxOutputBytes = 2 << 20
+)
 
-// Assignment describes one non-interactive AI step for the door to prepare.
+// Assignment describes one non-interactive AI step for an adapter to prepare.
 type Assignment struct {
 	Vendor        string
 	Model         string
@@ -101,7 +105,7 @@ type ToolUse struct {
 // DecisionKind is the outcome of zk's gate decision.
 type DecisionKind string
 
-// Decision kinds returned to a vendor room for encoding in its reply format.
+// Decision kinds returned to an adapter for encoding in its reply format.
 const (
 	DecisionAllow   DecisionKind = "allow"
 	DecisionRewrite DecisionKind = "rewrite"
