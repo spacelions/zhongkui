@@ -1,0 +1,44 @@
+# SPA-314 AC1: a malformed repository name planted directly in local storage
+# makes the running background service stop (failing again on restart with
+# service.log safely naming the bad entry) and makes zk dashboard exit 2 with
+# empty stdout and an error safely naming the bad entry until removed.
+
+env HOME=$WORK/home
+env TZ=UTC
+env LINEAR_API_KEY=lin_api_fake_env
+env FAKE_GH_HOSTS=127.0.0.1
+env FAKE_GH_TOKEN=token-for-tests
+linear on 'issues(' none.json
+github respond 200 '{"data":{"repository":{"open":{"pageInfo":{},"nodes":[]},"recent":{"pageInfo":{},"nodes":[]}}}}'
+exec git init -q zhongkui
+exec git -C zhongkui remote add origin git@github.com:spacelions/zhongkui.git
+
+linear answers projects.json
+exitcode 0 zk dashboard add zhongkui --project zhongkui
+exitcode 0 zk dashboard
+stdout '^zk follows spacelions/zhongkui with the Linear project zhongkui$'
+! stderr .
+
+sql plant.sql
+waitlog 2 'level=ERROR msg="zk''s database failed" error="zk''s database .*/zk\.db: followed repository \\"bad name\\": invalid repository: must contain at least two segments"'
+
+exitcode 2 zk dashboard
+! stdout .
+stderr '^zk: zk''s database .*/zk\.db: followed repository "bad name": invalid repository: must contain at least two segments$'
+
+exitcode 0 zk dashboard stop
+sql clean.sql
+exitcode 0 zk dashboard
+stdout '^zk follows spacelions/zhongkui with the Linear project zhongkui$'
+! stderr .
+
+-- keychain/zk:linear --
+lin_api_fake_kept
+-- projects.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[{"id":"p1","name":"zhongkui"}]}}}
+-- none.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}
+-- plant.sql --
+insert into following values ('bad name', 'p2', 'broken');
+-- clean.sql --
+delete from following where repository = 'bad name';

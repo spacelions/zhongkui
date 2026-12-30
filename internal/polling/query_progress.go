@@ -14,14 +14,14 @@ import (
 // ProgressQuery reads how far the background service's polls have come.
 // Only zk dashboard gets one.
 type ProgressQuery struct {
-	followed following.FollowedQuery
+	followed following.Reader
 	store    store.Store
 }
 
 // NewProgressQuery returns a ProgressQuery that reads the records kept in s,
 // for what followed tells that zk follows.
 func NewProgressQuery(
-	followed following.FollowedQuery, s store.Store,
+	followed following.Reader, s store.Store,
 ) ProgressQuery {
 	return ProgressQuery{followed: followed, store: s}
 }

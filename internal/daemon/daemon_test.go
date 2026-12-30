@@ -21,7 +21,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/spacelions/zhongkui/internal/following"
+	"github.com/spacelions/zhongkui/internal/following/storage"
 	"github.com/spacelions/zhongkui/internal/forge"
 	"github.com/spacelions/zhongkui/internal/polling"
 	"github.com/spacelions/zhongkui/internal/store"
@@ -216,7 +216,7 @@ func kept(t *testing.T, s store.Store, home, list string, r record) {
 // keeps, as the Linear part's IssuesQuery reads them.
 func titles(t *testing.T, s store.Store) []string {
 	t.Helper()
-	followed, err := following.NewFollowedQuery(s).Now(t.Context())
+	followed, err := storage.New(s).Now(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -251,7 +251,7 @@ func served(
 	hub := httptest.NewServer(onGitHub)
 	t.Cleanup(hub.Close)
 	s := store.New(home)
-	followed := following.NewFollowedQuery(s)
+	followed := storage.New(s)
 	trackerPoll := tracker.NewPollCommand(lin.URL, unitKey, s)
 	return New(Options{
 		Tracker: polling.NewTracker(trackerPoll, followed, s),
@@ -310,7 +310,12 @@ func TestDatabaseFails(t *testing.T) {
 	for name, c := range map[string]struct {
 		before, meanwhile string
 		answer            string
+		want              string
 	}{
+		"a malformed followed repository": {
+			before: `insert into following values ('bad name', 'p', 'one')`,
+			want:   "bad name",
+		},
 		"a broken issue": {
 			before: `insert into issues values ('b', 'SPA-2', 'p', '', 'no JSON')`,
 		},
@@ -348,7 +353,9 @@ func TestDatabaseFails(t *testing.T) {
 			r := start(t, f)
 			err := r.fails(t)
 			if err == nil || !strings.Contains(err.Error(), "zk.db") ||
-				!strings.Contains(r.log.String(), "zk's database failed") {
+				!strings.Contains(r.log.String(), "zk's database failed") ||
+				c.want != "" && (!strings.Contains(err.Error(), c.want) ||
+					!strings.Contains(r.log.String(), c.want)) {
 				t.Error(err, r.log.String())
 			}
 		})
@@ -441,7 +448,7 @@ func simulated(t *testing.T, w web) (Flow, string) {
 	home := t.TempDir()
 	apply(t, home, followRow)
 	s := store.New(home)
-	followed := following.NewFollowedQuery(s)
+	followed := storage.New(s)
 	return New(Options{
 		Tracker: polling.NewTracker(
 			tracker.NewPollCommand("http://"+linHost, unitKey, s), followed, s,

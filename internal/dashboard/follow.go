@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/spacelions/zhongkui/internal/following"
 	"github.com/spacelions/zhongkui/internal/forge"
 	"github.com/spacelions/zhongkui/internal/git"
 	"github.com/spacelions/zhongkui/internal/tracker"
@@ -59,7 +60,13 @@ func (f Flow) Add(
 	if err != nil {
 		return Added{}, err
 	}
-	return added, f.follow.Follow(ctx, repository, added.Following)
+	projects := make([]following.Project, 0, len(added.Following))
+	for _, entry := range added.Following {
+		projects = append(projects, following.Project{
+			ID: entry.Project, Name: entry.Name,
+		})
+	}
+	return added, f.follow.Follow(ctx, repository, projects)
 }
 
 // Remove ends following the repository of folder, and returns the repository.

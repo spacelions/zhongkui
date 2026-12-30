@@ -57,8 +57,8 @@ type Flow struct {
 	issues       tracker.IssuesQuery
 	pullRequests forge.PullRequestsQuery
 	progress     polling.ProgressQuery
-	followed     following.FollowedQuery
-	follow       following.FollowCommand
+	followed     following.Reader
+	follow       following.Writer
 	store        store.Store
 	// home is the value of HOME.
 	home    string
@@ -83,8 +83,8 @@ type Options struct {
 	// Progress reads how far the background service's polls have come.
 	Progress polling.ProgressQuery
 	// Followed reads what zk follows, and Follow changes it.
-	Followed following.FollowedQuery
-	Follow   following.FollowCommand
+	Followed following.Reader
+	Follow   following.Writer
 	// Store is zk's database, which Show, Add and Remove open and close.
 	Store store.Store
 }
@@ -99,7 +99,12 @@ func New(o Options) Flow {
 }
 
 // Followed is a repository that zk follows, with one project of the tracker.
-type Followed = following.Followed
+type Followed struct {
+	Repository string
+	// Project is the tracker's ID of the project, and Name its name.
+	Project string
+	Name    string
+}
 
 // PullRequest is a pull request as the forge answered it.
 type PullRequest = forge.PullRequest
@@ -242,8 +247,16 @@ func (f Flow) shown(ctx context.Context, s store.Store) (View, error) {
 			cmp.Compare(a.Number, b.Number),
 		)
 	})
+	var viewFollowing []Followed
+	for _, entry := range followed {
+		viewFollowing = append(viewFollowing, Followed{
+			Repository: entry.Repository.String(),
+			Project:    entry.Project,
+			Name:       entry.Name,
+		})
+	}
 	return View{
-		State: state, Following: followed, Issues: issues,
+		State: state, Following: viewFollowing, Issues: issues,
 		PullRequests: pullRequests,
 		ReviewLines: projectReviewLines(
 			time.Now().UTC().Round(0), state.Reviews, pullRequests, issues,

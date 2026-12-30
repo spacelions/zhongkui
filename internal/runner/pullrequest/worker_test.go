@@ -17,7 +17,7 @@ import (
 	"time"
 
 	assemblepullrequest "github.com/spacelions/zhongkui/internal/assemble/pullrequest"
-	"github.com/spacelions/zhongkui/internal/following"
+	"github.com/spacelions/zhongkui/internal/following/storage"
 	"github.com/spacelions/zhongkui/internal/forge"
 	"github.com/spacelions/zhongkui/internal/polling"
 	"github.com/spacelions/zhongkui/internal/store"
@@ -802,7 +802,7 @@ func reads(s store.Store) Reads {
 	return Reads{
 		PullRequests: forge.NewPullRequestsQuery(s),
 		Issues:       tracker.NewIssuesQuery(s),
-		Standings:    polling.NewStandingsQuery(following.NewFollowedQuery(s), s),
-		Followed:     following.NewFollowedQuery(s),
+		Standings:    polling.NewStandingsQuery(storage.New(s), s),
+		Followed:     storage.New(s),
 	}
 }

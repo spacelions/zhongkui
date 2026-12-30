@@ -14,14 +14,14 @@ import (
 // StandingsQuery reads how what zk knows from each outside service stands.
 // Only the review runner gets one, through the background service.
 type StandingsQuery struct {
-	followed following.FollowedQuery
+	followed following.Reader
 	store    store.Store
 }
 
 // NewStandingsQuery returns a StandingsQuery that reads the records kept in
 // s, for what followed tells that zk follows.
 func NewStandingsQuery(
-	followed following.FollowedQuery, s store.Store,
+	followed following.Reader, s store.Store,
 ) StandingsQuery {
 	return StandingsQuery{followed: followed, store: s}
 }

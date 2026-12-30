@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -94,6 +95,39 @@ func dumpStore(ts *testscript.TestScript) string {
 		}
 	}
 	return text.String()
+}
+
+// waitLog is the waitlog command: waitlog MIN_COUNT REGEXP waits, up to a
+// minute, until home/Library/Logs/zk/service.log contains at least MIN_COUNT
+// matches of REGEXP, polling every 10ms without sleep.
+func waitLog(ts *testscript.TestScript, neg bool, args []string) {
+	if neg || len(args) != 2 {
+		ts.Fatalf("usage: waitlog min_count regexp")
+	}
+	want, err := strconv.Atoi(args[0])
+	ts.Check(err)
+	if want < 1 {
+		ts.Fatalf("waitlog min_count must be at least 1, got %d", want)
+	}
+	expr, err := regexp.Compile("(?m)" + args[1])
+	ts.Check(err)
+	path := filepath.Join(ts.Getenv("WORK"),
+		"home", "Library", "Logs", "zk", "service.log")
+	deadline := time.Now().Add(time.Minute)
+	for {
+		data, err := os.ReadFile(path)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			ts.Check(err)
+		}
+		if len(expr.FindAll(data, -1)) >= want {
+			return
+		}
+		if time.Now().After(deadline) {
+			ts.Fatalf("service.log did not match %q %d times:\n%s",
+				args[1], want, string(data))
+		}
+		<-time.After(10 * time.Millisecond)
+	}
 }
 
 // rows returns each row that query gives, its values joined with |.

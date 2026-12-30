@@ -18,7 +18,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/spacelions/zhongkui/internal/following"
+	followingstorage "github.com/spacelions/zhongkui/internal/following/storage"
 	"github.com/spacelions/zhongkui/internal/forge"
 	"github.com/spacelions/zhongkui/internal/polling/internal/schedule"
 	"github.com/spacelions/zhongkui/internal/polling/internal/storage"
@@ -265,7 +265,7 @@ func keptLinear(t *testing.T, lin tracker.PollCommand, asking schedule.Asking) {
 // projects that s keeps, as the Linear part's IssuesQuery reads them.
 func openIssues(t *testing.T, s store.Store) []string {
 	t.Helper()
-	followed, err := following.NewFollowedQuery(s).Now(t.Context())
+	followed, err := followingstorage.New(s).Now(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -632,7 +632,7 @@ func TestPollKeptBeforeRecord(t *testing.T) {
 		`,"comments":{"nodes":[{"id":"c","createdAt":"2099-01-01T00:00:00Z"}]}`,
 	}))
 	lin, _ := served(t, s, api, api)
-	command := NewTracker(lin, following.NewFollowedQuery(s), s)
+	command := NewTracker(lin, followingstorage.New(s), s)
 	ctx := t.Context()
 	for i, refused := range []bool{true, false} {
 		if !refused {
@@ -677,7 +677,7 @@ func TestGitHubPollKeptBeforeRecord(t *testing.T) {
 	}}
 	api.Put("o/r", pr)
 	api.asked = nil
-	command := NewForge(gh, following.NewFollowedQuery(s), s)
+	command := NewForge(gh, followingstorage.New(s), s)
 	for i, refused := range []bool{true, false} {
 		if !refused {
 			apply(t, home, `drop trigger refuse_state`)
@@ -797,7 +797,7 @@ func TestProgressQuery(t *testing.T) {
 	home := t.TempDir()
 	apply(t, home, followRow)
 	s := opened(t, home)
-	q := NewProgressQuery(following.NewFollowedQuery(s), s)
+	q := NewProgressQuery(followingstorage.New(s), s)
 	if got, err := q.Now(ctx); err != nil || got.Polled || got.Outages != nil {
 		t.Error("before any service:", got, err)
 	}
@@ -858,7 +858,7 @@ func TestStandingsQuery(t *testing.T) {
 			Failure: "slow down", Until: until,
 		})
 	}
-	q := NewStandingsQuery(following.NewFollowedQuery(s), s)
+	q := NewStandingsQuery(followingstorage.New(s), s)
 	got, readErr := q.Now(ctx)
 	want := Standings{
 		Tracker: Standing{Service: "Linear", Current: true},

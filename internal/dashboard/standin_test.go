@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/spacelions/zhongkui/internal/following"
+	"github.com/spacelions/zhongkui/internal/following/storage"
 	"github.com/spacelions/zhongkui/internal/store"
 )
 
@@ -71,7 +72,7 @@ func standIn() error {
 func look(
 	ctx context.Context, s store.Store, names []string, started time.Time,
 ) error {
-	followed, err := following.NewFollowedQuery(s).Now(ctx)
+	followed, err := storage.New(s).Now(ctx)
 	for _, name := range names {
 		if err == nil {
 			err = keepRecord(ctx, os.Getenv("HOME"), name, record{
@@ -103,7 +104,11 @@ type recordFollowed struct {
 func recorded(followed following.Following) []recordFollowed {
 	var all []recordFollowed
 	for _, f := range followed {
-		all = append(all, recordFollowed(f))
+		all = append(all, recordFollowed{
+			Repository: f.Repository.String(),
+			Project:    f.Project,
+			Name:       f.Name,
+		})
 	}
 	return all
 }

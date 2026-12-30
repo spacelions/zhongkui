@@ -15,7 +15,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/spacelions/zhongkui/internal/following"
+	"github.com/spacelions/zhongkui/internal/following/storage"
 	"github.com/spacelions/zhongkui/internal/forge"
 	"github.com/spacelions/zhongkui/internal/polling"
 	"github.com/spacelions/zhongkui/internal/store"
@@ -129,9 +129,9 @@ func flow(t *testing.T, home string) (Flow, string) {
 		Home:     home, Version: testVersion, Program: program,
 		Issues:       tracker.NewIssuesQuery(s),
 		PullRequests: forge.NewPullRequestsQuery(s),
-		Progress:     polling.NewProgressQuery(following.NewFollowedQuery(s), s),
-		Followed:     following.NewFollowedQuery(s),
-		Follow:       following.NewFollowCommand(s),
+		Progress:     polling.NewProgressQuery(storage.New(s), s),
+		Followed:     storage.New(s),
+		Follow:       storage.New(s),
 		Store:        s,
 	})
 	t.Cleanup(func() {
@@ -260,7 +260,7 @@ func TestShowEarlierPolls(t *testing.T) {
 	// The stand-in writes no poll of its own.
 	write(t, home, looksFile, "")
 	s := opened(t, home)
-	followed, err := following.NewFollowedQuery(s).Now(t.Context())
+	followed, err := storage.New(s).Now(t.Context())
 	for _, name := range []string{"linear", "github"} {
 		if err == nil {
 			err = keepRecord(t.Context(), home, name, record{
@@ -402,11 +402,18 @@ func TestAddAsksForProjectsOnly(t *testing.T) {
 	f.projects = tracker.NewProjectsQuery(server.URL, unitKey)
 	added, err := f.Add(t.Context(), newRepo(t), []string{"one"})
 	want := []Followed{{Repository: "o/r", Project: "p", Name: "one"}}
-	followed, readErr := following.NewFollowedQuery(opened(t, home)).
-		Now(t.Context())
+	followed, readErr := storage.New(opened(t, home)).Now(t.Context())
+	var gotFollowing []Followed
+	for _, entry := range followed {
+		gotFollowing = append(gotFollowing, Followed{
+			Repository: entry.Repository.String(),
+			Project:    entry.Project,
+			Name:       entry.Name,
+		})
+	}
 	if err != nil || readErr != nil ||
 		!slices.Equal(added.Following, want) ||
-		!slices.Equal(followed, want) {
+		!slices.Equal(gotFollowing, want) {
 		t.Error(added, followed, err, readErr)
 	}
 	if requests := api.Take(); len(requests) != 1 {

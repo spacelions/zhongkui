@@ -30,7 +30,7 @@ type Worker struct {
 	pullRequests forge.PullRequestsQuery
 	issues       tracker.IssuesQuery
 	standings    polling.StandingsQuery
-	followed     following.FollowedQuery
+	followed     following.Reader
 	log          *slog.Logger
 	wake         <-chan struct{}
 	diffs        *diffCache
@@ -44,7 +44,7 @@ type Reads struct {
 	PullRequests forge.PullRequestsQuery
 	Issues       tracker.IssuesQuery
 	Standings    polling.StandingsQuery
-	Followed     following.FollowedQuery
+	Followed     following.Reader
 }
 
 // NewWorker returns a pull request decision worker reading and writing s,

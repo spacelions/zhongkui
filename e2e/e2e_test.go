@@ -289,6 +289,7 @@ func TestScripts(t *testing.T) {
 			"linear":   apiCommand("linear"),
 			"sql":      runSQL,
 			"store":    printStore,
+			"waitlog":  waitLog,
 		},
 	})
 }
