@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/spacelions/zhongkui/internal/forge/internal/mainbranch"
-	"github.com/spacelions/zhongkui/internal/forge/internal/response"
+	"github.com/spacelions/zhongkui/internal/forge/github/internal/mainbranch"
+	"github.com/spacelions/zhongkui/internal/forge/github/internal/response"
 )
 
 // attempt is one run (with a name) or status (with a context) on the head.

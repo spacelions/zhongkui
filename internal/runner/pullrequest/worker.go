@@ -29,10 +29,21 @@ type Followed interface {
 	Now(ctx context.Context) (follow.List, error)
 }
 
+// Reader reads stored pull requests and main branch metadata.
+type Reader interface {
+	Open(
+		ctx context.Context, repositories []string,
+	) ([]forge.PullRequest, error)
+	One(
+		ctx context.Context, repository string, number int,
+	) (forge.PullRequest, bool, error)
+	MainBranches(ctx context.Context) (forge.MainBranches, error)
+}
+
 // Worker evaluates open pull requests and saves their review decisions.
 type Worker struct {
 	store        store.Store
-	pullRequests forge.PullRequestsQuery
+	pullRequests Reader
 	issues       tracker.IssuesQuery
 	standings    polling.StandingsQuery
 	followed     Followed
@@ -46,7 +57,7 @@ type Reads struct {
 	// PullRequests reads the kept pull requests, Issues the kept issues,
 	// Standings how what zk knows from each outside service stands, and
 	// Followed what zk follows.
-	PullRequests forge.PullRequestsQuery
+	PullRequests Reader
 	Issues       tracker.IssuesQuery
 	Standings    polling.StandingsQuery
 	Followed     Followed

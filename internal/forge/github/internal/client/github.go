@@ -56,7 +56,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/spacelions/zhongkui/internal/forge/internal/repository"
+	"github.com/spacelions/zhongkui/internal/forge/github/internal/repository"
 	"github.com/spacelions/zhongkui/internal/httpapi"
 )
 

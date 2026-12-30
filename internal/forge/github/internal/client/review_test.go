@@ -3,12 +3,14 @@ package client
 import (
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/spacelions/zhongkui/internal/httpapi"
+	"github.com/spacelions/zhongkui/internal/testutil"
 )
 
 const sampleCommit = "0123456789abcdef0123456789abcdef01234567"
@@ -203,4 +205,40 @@ func TestCreateReviewErrorsAndRetry(t *testing.T) {
 	}
 	checkSent(t, api, "old-token", "new-token")
 	checkLog(t, log, ghLog+ghLog)
+}
+
+// TestCreateReviewServiceToken checks that NewForService posts with gh's token
+// rather than GITHUB_TOKEN.
+func TestCreateReviewServiceToken(t *testing.T) {
+	t.Setenv("GITHUB_TOKEN", "token-from-env")
+	t.Setenv("WORK", t.TempDir())
+	t.Setenv("FAKE_GH_TOKEN", "token-from-gh")
+	t.Setenv("FAKE_GH_HOSTS", "127.0.0.1")
+	testutil.FakeProgram(t, "gh", testutil.FakeGh)
+	api := testutil.NewFakeAPI(http.StatusOK,
+		`{"id": 80, "html_url": "https://github.com/o/r/pull/7#r80"}`)
+	server := httptest.NewServer(api)
+	t.Cleanup(server.Close)
+	created, err := NewForService(server.URL).CreateReview(
+		t.Context(), "o/r", 7, sampleCommit, "the review",
+	)
+	want := GitHubCreatedReview{
+		ID: 80, URL: "https://github.com/o/r/pull/7#r80",
+	}
+	if err != nil || created != want {
+		t.Fatal(created, err)
+	}
+	requests := api.Take()
+	if len(requests) != 1 {
+		t.Fatalf("GitHub got %d requests", len(requests))
+	}
+	got := requests[0].String()
+	for _, want := range []string{
+		"POST /repos/o/r/pulls/7/reviews", "Bearer token-from-gh",
+		`"commit_id": "` + sampleCommit + `"`, `"body": "the review"`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("GitHub got:\n%s\nwant %q in it", got, want)
+		}
+	}
 }

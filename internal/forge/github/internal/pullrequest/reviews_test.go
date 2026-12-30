@@ -3,7 +3,7 @@ package pullrequest
 import (
 	"testing"
 
-	"github.com/spacelions/zhongkui/internal/forge/internal/response"
+	"github.com/spacelions/zhongkui/internal/forge/github/internal/response"
 )
 
 // TestOurs checks that a review is ours only when zk's account wrote it and

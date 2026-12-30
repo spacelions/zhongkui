@@ -60,10 +60,9 @@ var (
 	hostSeq atomic.Uint64
 )
 
-// TestMain puts the fake security, gh and launchctl first on PATH, sets up a
-// shared work folder and token, logs the fake gh in to every host, and
-// installs a single thread-safe host router on http.DefaultTransport so tests
-// can run in parallel.
+// TestMain puts the fake security, gh and launchctl first on PATH and installs
+// a single thread-safe host router on http.DefaultTransport so tests can run
+// in parallel.
 func TestMain(m *testing.M) {
 	os.Exit(testutil.WithFakes(func() int {
 		work, err := os.MkdirTemp("", "zk-daemon-work-")
@@ -76,19 +75,7 @@ func TestMain(m *testing.M) {
 				_, _ = fmt.Fprintln(os.Stderr, "cleaning up daemon tests:", err)
 			}
 		}()
-		err = os.Setenv("WORK", work)
-		if err == nil {
-			err = os.Setenv("GITHUB_TOKEN", "token-for-tests")
-		}
-		// The service's GitHub client never reads GITHUB_TOKEN: it asks gh,
-		// which is logged in to every host of these tests.
-		if err == nil {
-			err = os.Setenv("FAKE_GH_HOSTS", "*")
-		}
-		if err == nil {
-			err = os.Setenv("FAKE_GH_TOKEN", "token-for-tests")
-		}
-		if err != nil {
+		if err = os.Setenv("WORK", work); err != nil {
 			_, _ = fmt.Fprintln(os.Stderr, "setting up daemon tests:", err)
 			return 1
 		}
@@ -137,13 +124,41 @@ func defaultFollowed(t *testing.T) *fakeFollowed {
 	}
 }
 
-// The answers of a Linear and a GitHub that have nothing.
-const (
-	noIssues = `{"data":{"list":{"pageInfo":{},"nodes":[]}}}`
-	noMarks  = `{"data":{"repository":{` +
-		`"open":{"pageInfo":{},"nodes":[]},` +
-		`"recent":{"pageInfo":{},"nodes":[]}}}}`
-)
+type fakeForgePoller struct {
+	fn func(ctx context.Context, poll forge.Poll) (*forge.Failure, error)
+}
+
+func (f fakeForgePoller) Poll(
+	ctx context.Context, poll forge.Poll,
+) (*forge.Failure, error) {
+	if f.fn == nil {
+		return nil, nil
+	}
+	return f.fn(ctx, poll)
+}
+
+type fakePullRequests struct{}
+
+func (fakePullRequests) Open(
+	context.Context, []string,
+) ([]forge.PullRequest, error) {
+	return nil, nil
+}
+
+func (fakePullRequests) One(
+	context.Context, string, int,
+) (forge.PullRequest, bool, error) {
+	return forge.PullRequest{}, false, nil
+}
+
+func (fakePullRequests) MainBranches(
+	context.Context,
+) (forge.MainBranches, error) {
+	return nil, nil
+}
+
+// noIssues is an answer of a Linear that has nothing.
+const noIssues = `{"data":{"list":{"pageInfo":{},"nodes":[]}}}`
 
 // issue is an answer with one issue, whose ID is id.
 func issue(id string) string {
@@ -275,26 +290,25 @@ func onHome(home string) Flow {
 	return New(Options{Home: home, Store: store.New(home)})
 }
 
-// served returns a flow on home whose Linear and GitHub are these handlers.
+// served returns a flow on home whose Linear is onLinear and whose forge is
+// onForge.
 func served(
 	t *testing.T, home string, followed *fakeFollowed,
-	onLinear, onGitHub http.Handler,
+	onLinear http.Handler, onForge polling.ForgePoller,
 ) Flow {
 	t.Helper()
 	lin := httptest.NewServer(onLinear)
 	t.Cleanup(lin.Close)
-	hub := httptest.NewServer(onGitHub)
-	t.Cleanup(hub.Close)
 	s := store.New(home)
 	trackerPoll := tracker.NewPollCommand(lin.URL, unitKey, s)
 	return New(Options{
 		Tracker: polling.NewTracker(trackerPoll, followed, s),
 		Forge: polling.NewForge(
-			forge.NewPollCommand(hub.URL, s), followed, s,
+			onForge, "GitHub", followed, s,
 		),
 		Issues:       tracker.NewIssuesQuery(s),
-		PullRequests: forge.NewPullRequestsQuery(s),
-		Standings:    polling.NewStandingsQuery(followed, s),
+		PullRequests: fakePullRequests{},
+		Standings:    polling.NewStandingsQuery("GitHub", followed, s),
 		Followed:     followed,
 		Store:        s, Version: "v1", Home: home,
 	})
@@ -345,6 +359,7 @@ func TestDatabaseFails(t *testing.T) {
 		before, meanwhile string
 		answer            string
 		followedErr       error
+		forgeErr          error
 	}{
 		"a broken followed list": {
 			followedErr: errors.New(`zk.db: followed repository "bad name"`),
@@ -353,7 +368,7 @@ func TestDatabaseFails(t *testing.T) {
 			before: `insert into issues values ('b', 'SPA-2', 'p', '', 'no JSON')`,
 		},
 		"a broken pull request": {
-			before: `insert into pull_requests values ('o/r', 1, '', 'no JSON')`,
+			forgeErr: errors.New("zk.db: corrupt pull request JSON"),
 		},
 		"a broken state": {
 			before: `insert into state values ('linear', 'not JSON')`,
@@ -387,7 +402,11 @@ func TestDatabaseFails(t *testing.T) {
 					}
 					_, _ = io.WriteString(w, c.answer)
 				},
-			), testutil.NewFakeAPI(200, noMarks))
+			), fakeForgePoller{
+				fn: func(context.Context, forge.Poll) (*forge.Failure, error) {
+					return nil, c.forgeErr
+				},
+			})
 			r := start(t, f)
 			err := r.fails(t)
 			if err == nil || !strings.Contains(err.Error(), "zk.db") ||
@@ -447,7 +466,13 @@ func TestRunStopped(t *testing.T) {
 		}
 		<-r.Context().Done()
 	})
-	f := served(t, home, defaultFollowed(t), hang, hang)
+	hangForge := fakeForgePoller{
+		fn: func(ctx context.Context, _ forge.Poll) (*forge.Failure, error) {
+			<-ctx.Done()
+			return nil, ctx.Err()
+		},
+	}
+	f := served(t, home, defaultFollowed(t), hang, hangForge)
 	r := start(t, f)
 	<-asked
 	if err := r.ends(); err != nil || r.log.Len() != 0 {
@@ -462,25 +487,21 @@ func TestRunStopped(t *testing.T) {
 	}
 }
 
-// web holds the handlers for a test whose clock is simulated, without a
-// network, which would hold that clock still.
+// web holds the Linear handler and forge poller for a test whose clock is
+// simulated, without a network, which would hold that clock still.
 type web struct {
-	linear, github http.Handler
+	linear http.Handler
+	forge  polling.ForgePoller
 }
 
 // simulated returns a flow on a new home that follows one project, whose
-// requests go to w through unique hosts on the shared router.
+// Linear requests go to w.linear through a unique host on the shared router.
 func simulated(t *testing.T, w web) (Flow, string, *fakeFollowed) {
 	t.Helper()
 	id := strconv.FormatUint(hostSeq.Add(1), 10)
 	linHost := "linear-" + id + ".test"
-	hubHost := "hub-" + id + ".test"
 	router.handlers.Store(linHost, w.linear)
-	router.handlers.Store(hubHost, w.github)
-	t.Cleanup(func() {
-		router.handlers.Delete(linHost)
-		router.handlers.Delete(hubHost)
-	})
+	t.Cleanup(func() { router.handlers.Delete(linHost) })
 	home := t.TempDir()
 	apply(t, home)
 	s := store.New(home)
@@ -490,11 +511,11 @@ func simulated(t *testing.T, w web) (Flow, string, *fakeFollowed) {
 			tracker.NewPollCommand("http://"+linHost, unitKey, s), followed, s,
 		),
 		Forge: polling.NewForge(
-			forge.NewPollCommand("http://"+hubHost, s), followed, s,
+			w.forge, "GitHub", followed, s,
 		),
 		Issues:       tracker.NewIssuesQuery(s),
-		PullRequests: forge.NewPullRequestsQuery(s),
-		Standings:    polling.NewStandingsQuery(followed, s),
+		PullRequests: fakePullRequests{},
+		Standings:    polling.NewStandingsQuery("GitHub", followed, s),
 		Followed:     followed,
 		Store:        s,
 		Version:      "v1", Home: home,
@@ -521,6 +542,17 @@ type times struct {
 	at       []time.Time
 	then     http.Handler
 	onRecord func(count int)
+}
+
+func (n *times) record() {
+	n.mu.Lock()
+	n.at = append(n.at, time.Now())
+	count := len(n.at)
+	onRecord := n.onRecord
+	n.mu.Unlock()
+	if onRecord != nil {
+		onRecord(count)
+	}
 }
 
 func (n *times) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -573,13 +605,30 @@ func (n *times) apart(count int, interval time.Duration) bool {
 	return len(n.at) == count
 }
 
+func pollRecorder(n *times, fn func(context.Context, forge.Poll) (
+	*forge.Failure, error,
+),
+) polling.ForgePoller {
+	return fakeForgePoller{
+		fn: func(ctx context.Context, poll forge.Poll) (*forge.Failure, error) {
+			var failure *forge.Failure
+			var err error
+			if fn != nil {
+				failure, err = fn(ctx, poll)
+			}
+			n.record()
+			return failure, err
+		},
+	}
+}
+
 // TestHowOften checks that in an hour Linear is asked every 2 minutes and
 // GitHub every minute.
 func TestHowOften(t *testing.T) {
 	t.Parallel()
 	lin := &times{then: testutil.NewFakeAPI(200, noIssues)}
-	hub := &times{then: testutil.NewFakeAPI(200, noMarks)}
-	f, _, _ := simulated(t, web{lin, hub})
+	hub := &times{}
+	f, _, _ := simulated(t, web{lin, pollRecorder(hub, nil)})
 	synctest.Test(t, func(t *testing.T) {
 		if err := runFor(t, f, time.Hour-time.Second/2); err != nil {
 			t.Error(err)
@@ -598,6 +647,12 @@ func TestOneHangs(t *testing.T) {
 	hang := http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		<-r.Context().Done()
 	})
+	hangForge := fakeForgePoller{
+		fn: func(ctx context.Context, _ forge.Poll) (*forge.Failure, error) {
+			<-ctx.Done()
+			return nil, ctx.Err()
+		},
+	}
 	for name, c := range map[string]struct {
 		hangs    string
 		count    int
@@ -608,11 +663,13 @@ func TestOneHangs(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			answers := &times{then: testutil.NewFakeAPI(200, noMarks)}
-			w := web{linear: hang, github: answers}
+			answers := &times{}
+			var w web
 			if c.hangs == "github" {
 				answers.then = testutil.NewFakeAPI(200, noIssues)
-				w = web{linear: answers, github: hang}
+				w = web{linear: answers, forge: hangForge}
+			} else {
+				w = web{linear: hang, forge: pollRecorder(answers, nil)}
 			}
 			f, _, _ := simulated(t, w)
 			synctest.Test(t, func(t *testing.T) {
@@ -640,7 +697,7 @@ func TestToldToWait(t *testing.T) {
 			api.ServeHTTP(w, r)
 		},
 	)}
-	f, home, followed := simulated(t, web{lin, testutil.NewFakeAPI(200, noMarks)})
+	f, home, followed := simulated(t, web{lin, fakeForgePoller{}})
 	synctest.Test(t, func(t *testing.T) {
 		from := time.Now()
 		r := start(t, f)
@@ -676,21 +733,32 @@ func TestToldToWait(t *testing.T) {
 func TestLongerWaits(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {
-		status int
-		waits  []time.Duration
+		backOff bool
+		reason  string
+		waits   []time.Duration
 	}{
-		"asked too often": {429, []time.Duration{2, 4, 8, 16, 30, 1, 1}},
-		"broken":          {502, []time.Duration{2, 4, 8, 16, 30, 1, 1}},
-		"refused":         {403, []time.Duration{1, 1, 1, 1, 1, 1, 1}},
+		"asked too often": {true, "429", []time.Duration{2, 4, 8, 16, 30, 1, 1}},
+		"broken":          {true, "502", []time.Duration{2, 4, 8, 16, 30, 1, 1}},
+		"refused":         {false, "403", []time.Duration{1, 1, 1, 1, 1, 1, 1}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			api := testutil.NewFakeAPI(200, noMarks)
-			for range 5 {
-				api.RespondOnce(c.status, `{"message":"no"}`)
-			}
-			hub := &times{then: api}
-			f, _, _ := simulated(t, web{testutil.NewFakeAPI(200, noIssues), hub})
+			var remaining atomic.Int32
+			remaining.Store(5)
+			hub := &times{}
+			f, _, _ := simulated(t, web{
+				testutil.NewFakeAPI(200, noIssues),
+				pollRecorder(hub, func(
+					context.Context, forge.Poll,
+				) (*forge.Failure, error) {
+					if remaining.Add(-1) >= 0 {
+						return &forge.Failure{
+							Reason: c.reason, BackOff: c.backOff,
+						}, nil
+					}
+					return nil, nil
+				}),
+			})
 			synctest.Test(t, func(t *testing.T) {
 				ctx, cancel := context.WithTimeout(t.Context(), 2*time.Hour)
 				defer cancel()
@@ -758,7 +826,7 @@ func TestStoppedAtHistory(t *testing.T) {
 		}
 	})
 	followed := defaultFollowed(t)
-	f := served(t, home, followed, lin, testutil.NewFakeAPI(200, noMarks))
+	f := served(t, home, followed, lin, fakeForgePoller{})
 	r := start(t, f)
 	<-asked
 	err := r.ends()

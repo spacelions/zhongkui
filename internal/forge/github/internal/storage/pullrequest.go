@@ -10,9 +10,9 @@ import (
 
 	"github.com/uptrace/bun"
 
-	"github.com/spacelions/zhongkui/internal/forge/internal/mainbranch"
-	"github.com/spacelions/zhongkui/internal/forge/internal/pullrequest"
-	"github.com/spacelions/zhongkui/internal/forge/internal/response"
+	"github.com/spacelions/zhongkui/internal/forge/github/internal/mainbranch"
+	"github.com/spacelions/zhongkui/internal/forge/github/internal/pullrequest"
+	"github.com/spacelions/zhongkui/internal/forge/github/internal/response"
 	"github.com/spacelions/zhongkui/internal/store"
 	"github.com/spacelions/zhongkui/internal/store/tables"
 )

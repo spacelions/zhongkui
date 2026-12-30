@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/spacelions/zhongkui/internal/forge/internal/pullrequest"
-	"github.com/spacelions/zhongkui/internal/forge/internal/response"
+	"github.com/spacelions/zhongkui/internal/forge/github/internal/pullrequest"
+	"github.com/spacelions/zhongkui/internal/forge/github/internal/response"
 )
 
 // Change is one change of a pull request, as a comparison of what GitHub

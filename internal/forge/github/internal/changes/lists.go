@@ -4,8 +4,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/spacelions/zhongkui/internal/forge/internal/pullrequest"
-	"github.com/spacelions/zhongkui/internal/forge/internal/response"
+	"github.com/spacelions/zhongkui/internal/forge/github/internal/pullrequest"
+	"github.com/spacelions/zhongkui/internal/forge/github/internal/response"
 )
 
 // The changes of a pull request's lists: its checks, reviews and comments.

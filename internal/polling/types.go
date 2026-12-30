@@ -1,9 +1,10 @@
 // Package polling is zk's one place for polling outside services. It owns
 // the record of each poll, when to poll again, how long to wait after a poll
 // that got no response, and from when the changes of each followed thing
-// count. It polls the tracker and the forge through their front doors'
-// PollCommands, and knows nothing of their issues or pull requests. It reads
-// what zk follows through its narrow Followed interface, and keeps its
+// count. It polls the tracker through its front door's PollCommand and the
+// forge through a ForgePoller, and knows nothing of their issues or pull
+// requests. It reads what zk follows through its narrow Followed interface,
+// and keeps its
 // own copy of it in each poll's record.
 //
 // Behind it, internal/polling/internal/ holds two rooms: schedule decides
@@ -20,11 +21,17 @@ import (
 	"time"
 
 	"github.com/spacelions/zhongkui/internal/follow"
+	"github.com/spacelions/zhongkui/internal/forge"
 )
 
 // Followed reads what zk follows now.
 type Followed interface {
 	Now(ctx context.Context) (follow.List, error)
+}
+
+// ForgePoller polls the forge once and keeps what it saw.
+type ForgePoller interface {
+	Poll(ctx context.Context, poll forge.Poll) (*forge.Failure, error)
 }
 
 // Progress is how far the background service's polls have come.

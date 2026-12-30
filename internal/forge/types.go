@@ -1,27 +1,20 @@
-// Package forge is zk's one front door to where code is discussed: pull
-// requests, reviews, checks, and the main branch's rules and settings. It is
-// an anti-corruption layer. Behind it, internal/forge/internal/ speaks only
-// the service's own words: client calls the service and decodes its
-// responses; response holds its own structs; pullrequest holds zk's readings
-// of a pull request; mainbranch holds zk's summary of a repository's main
-// branch; changes says what changed since the last poll; repository knows
-// owner/name; and storage keeps rows. In front of it, zk sees only this
-// file's types, in zk's words, and the service's own words only as text for
-// showing. Each command_ and query_ file is one piece that translates; cmd/zk
-// hands each piece only to the part that needs it.
+// Package forge defines zk's vendor-neutral types, pull-request key builder,
+// and shared errors for where code is discussed: pull requests, reviews,
+// checks, and the main branch's rules and settings. Concrete adapters live in
+// subpackages and are wired in cmd/zk. Callers declare the narrow interfaces
+// they need.
 package forge
 
 import (
+	"errors"
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/spacelions/zhongkui/internal/forge/internal/client"
 )
 
-// Service is what people call the service behind this door, for text that
-// reports what it handed over.
-const Service = client.Service
+// ErrRepository is wrapped by an adapter's error when a repository name is
+// missing or invalid.
+var ErrRepository = errors.New("invalid repository")
 
 // Watch says since when a followed repository's changes count: Followed is
 // when zk began to write them down, From when they count at this poll.
@@ -58,7 +51,7 @@ type Failure struct {
 // PullRequest is a pull request as the service last returned it, in zk's
 // words.
 type PullRequest struct {
-	// Repository is owner/name, as the service spells it.
+	// Repository is the repository name, as the service spells it.
 	Repository string
 	Number     int
 	Title      string
@@ -85,15 +78,19 @@ type PullRequest struct {
 	// Commits holds the latest commit, with its checks.
 	Commits []Commit
 	// RequiredChecks says how each check that its repository's main branch
-	// requires stands on its latest commit; every read of PullRequestsQuery
-	// fills it.
+	// requires stands on its latest commit; every read fills it.
 	RequiredChecks []RequiredCheckOutcome
 }
 
-// Key returns the name that zk knows the pull request by, owner/name#number in
-// lower case: the service does not tell capitals apart in these names.
+// PullRequestKey returns the lower-case name that zk knows a pull request by:
+// repository#number, since services do not distinguish letter case there.
+func PullRequestKey(repository string, number int) string {
+	return strings.ToLower(repository) + "#" + strconv.Itoa(number)
+}
+
+// Key returns the name that zk knows the pull request by.
 func (p PullRequest) Key() string {
-	return strings.ToLower(p.Repository) + "#" + strconv.Itoa(p.Number)
+	return PullRequestKey(p.Repository, p.Number)
 }
 
 // PullRequestState is whether a pull request is open, merged, closed or
@@ -215,7 +212,7 @@ type RequiredCheckOutcome struct {
 }
 
 // MainBranches is what zk knows of each followed repository's main branch,
-// by lower-case owner/name.
+// by lower-case repository name.
 type MainBranches map[string]MainBranch
 
 // Of returns what m knows of repository's main branch, whatever its case,
@@ -265,10 +262,4 @@ type CheckResult struct {
 	Passed  bool
 	Title   string
 	Summary string
-}
-
-// Posted is a review that zk posted: its ID and link.
-type Posted struct {
-	ID  int64
-	URL string
 }

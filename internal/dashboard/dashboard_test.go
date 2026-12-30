@@ -126,6 +126,29 @@ func unitKey(context.Context) (string, error) {
 	return "lin_api_fake_unit", nil
 }
 
+// fakePullRequests serves pre-seeded open pull requests without importing
+// the GitHub adapter.
+type fakePullRequests struct {
+	open []forge.PullRequest
+}
+
+func (f fakePullRequests) Open(
+	_ context.Context, _ []string,
+) ([]forge.PullRequest, error) {
+	return slices.Clone(f.open), nil
+}
+
+// fakeRemotes maps git@github.com:o/r.git to o/r without importing the GitHub
+// adapter.
+type fakeRemotes struct{}
+
+func (fakeRemotes) RepositoryOf(address string) (string, error) {
+	if address == "git@github.com:o/r.git" {
+		return "o/r", nil
+	}
+	return "", errors.New("unexpected remote address")
+}
+
 // flow returns a flow on home, with a WORK of the test's own for the fakes, and
 // stops the service when the test ends.
 func flow(t *testing.T, home string) (Flow, string) {
@@ -143,8 +166,9 @@ func flow(t *testing.T, home string) (Flow, string) {
 		Projects: tracker.NewProjectsQuery("http://127.0.0.1:9", unitKey),
 		Home:     home, Version: testVersion, Program: program,
 		Issues:       tracker.NewIssuesQuery(s),
-		PullRequests: forge.NewPullRequestsQuery(s),
-		Progress:     polling.NewProgressQuery(wl, s),
+		PullRequests: fakePullRequests{},
+		Remotes:      fakeRemotes{},
+		Progress:     polling.NewProgressQuery("GitHub", wl, s),
 		Followed:     wl,
 		Store:        s,
 	})
@@ -443,25 +467,12 @@ func TestShowProjectsReviewLines(t *testing.T) {
 	home := t.TempDir()
 	seedFollowed(t, home, defaultFollow)
 	s := opened(t, home)
-	// GitHub has o/r's open #1 at head h1, which a poll keeps.
-	hub, url := testutil.ServeFakeGitHub(t)
-	hub.Put("o/r", testutil.GitHubPullRequest{
-		Number: 1, Title: "feat[SPA-0]: ok", Head: "h1",
-	})
 	now := time.Now().UTC().Round(0)
-	failure, err := forge.NewPollCommand(url, s).Run(t.Context(),
-		forge.Poll{Repositories: []string{"o/r"}, Asked: now})
-	if err == nil && failure != nil {
-		err = errors.New(failure.Reason)
-	}
-	if err == nil {
-		err = keepRecord(t.Context(), home, "github",
-			record{Asked: now, Responded: now})
-	}
-	if err != nil {
+	if err := keepRecord(t.Context(), home, "github",
+		record{Asked: now, Responded: now}); err != nil {
 		t.Fatal(err)
 	}
-	err = s.KeepReviews(t.Context(), map[string]store.ReviewDecision{
+	err := s.KeepReviews(t.Context(), map[string]store.ReviewDecision{
 		"o/r#1": {
 			HeadSHA: "h1", HasInput: true, Path: "full", Vendor: "gemini",
 			PrimaryRound: 1,
@@ -474,6 +485,10 @@ func TestShowProjectsReviewLines(t *testing.T) {
 		t.Fatal(err)
 	}
 	f, _ := flow(t, home)
+	f.pullRequests = fakePullRequests{open: []forge.PullRequest{{
+		Repository: "o/r", Number: 1, Title: "feat[SPA-0]: ok",
+		Head: "h1", State: forge.PullRequestOpen,
+	}}}
 	view, err := f.Show(t.Context())
 	if err != nil || len(view.ReviewLines["o/r#1"]) != 1 ||
 		view.ReviewLines["o/r#1"][0].Reason != "waiting to start" {

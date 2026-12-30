@@ -7,9 +7,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/spacelions/zhongkui/internal/forge/internal/mainbranch"
-	"github.com/spacelions/zhongkui/internal/forge/internal/pullrequest"
-	"github.com/spacelions/zhongkui/internal/forge/internal/response"
+	"github.com/spacelions/zhongkui/internal/forge/github/internal/mainbranch"
+	"github.com/spacelions/zhongkui/internal/forge/github/internal/pullrequest"
+	"github.com/spacelions/zhongkui/internal/forge/github/internal/response"
 )
 
 // Poll is what a poll of GitHub is made with: what to ask about, and what was

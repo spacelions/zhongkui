@@ -62,11 +62,24 @@ type Watchlist interface {
 	Unfollow(ctx context.Context, repository sharedkernel.Repository) error
 }
 
+// PullRequestLister reads open pull requests from the forge.
+type PullRequestLister interface {
+	Open(
+		ctx context.Context, repositories []string,
+	) ([]forge.PullRequest, error)
+}
+
+// RemoteParser extracts a repository name from a git remote address.
+type RemoteParser interface {
+	RepositoryOf(address string) (string, error)
+}
+
 // Flow runs zk dashboard. Use New; the zero value can do nothing.
 type Flow struct {
 	projects     tracker.ProjectsQuery
 	issues       tracker.IssuesQuery
-	pullRequests forge.PullRequestsQuery
+	pullRequests PullRequestLister
+	remotes      RemoteParser
 	progress     polling.ProgressQuery
 	followed     Watchlist
 	store        store.Store
@@ -86,10 +99,12 @@ type Options struct {
 	// Program the path of the zk to run it, which must not be empty.
 	Version string
 	Program string
-	// Issues reads the issues that the tracker keeps, and PullRequests the
-	// pull requests that the forge keeps.
+	// Issues reads the issues that the tracker keeps, PullRequests reads the
+	// open pull requests that the forge keeps, and Remotes parses git remote
+	// addresses for the forge.
 	Issues       tracker.IssuesQuery
-	PullRequests forge.PullRequestsQuery
+	PullRequests PullRequestLister
+	Remotes      RemoteParser
 	// Progress reads how far the background service's polls have come.
 	Progress polling.ProgressQuery
 	// Followed reads and changes what zk follows.
@@ -102,7 +117,7 @@ type Options struct {
 func New(o Options) Flow {
 	return Flow{
 		projects: o.Projects, issues: o.Issues, pullRequests: o.PullRequests,
-		progress: o.Progress, followed: o.Followed,
+		remotes: o.Remotes, progress: o.Progress, followed: o.Followed,
 		store: o.Store, home: o.Home, version: o.Version, program: o.Program,
 	}
 }

@@ -1,12 +1,10 @@
 package polling
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -66,6 +64,19 @@ var (
 		Names: []string{"o/r"}, From: map[string]time.Time{},
 	}
 )
+
+type fakeForgePoller struct {
+	fn func(ctx context.Context, poll forge.Poll) (*forge.Failure, error)
+}
+
+func (f fakeForgePoller) Poll(
+	ctx context.Context, poll forge.Poll,
+) (*forge.Failure, error) {
+	if f.fn == nil {
+		return nil, nil
+	}
+	return f.fn(ctx, poll)
+}
 
 // issues is an answer of Linear's with these issues of project p, each as its
 // ID, its identifier and what else Linear says of it.
@@ -150,87 +161,30 @@ func column(t *testing.T, home, query string) []string {
 	return all
 }
 
-// keyed gives the fake gh a login to every host for the service's GitHub
-// client, which never reads GITHUB_TOKEN.
-func keyed(t *testing.T) {
-	t.Helper()
-	t.Setenv("WORK", t.TempDir())
-	t.Setenv("FAKE_GH_HOSTS", "*")
-	t.Setenv("FAKE_GH_TOKEN", "token-for-tests")
-}
-
 // unitKey is the Linear key of these tests.
 func unitKey(context.Context) (string, error) {
 	return "lin_api_fake_unit", nil
 }
 
-// served returns the Linear part's and the GitHub part's polls backed by
-// these handlers.
-func served(
-	t *testing.T, s store.Store, onLinear, onGitHub http.Handler,
-) (tracker.PollCommand, forge.PollCommand) {
+// servedLinear returns the Linear part's poll backed by onLinear.
+func servedLinear(
+	t *testing.T, s store.Store, onLinear http.Handler,
+) tracker.PollCommand {
 	t.Helper()
-	keyed(t)
 	lin := httptest.NewServer(onLinear)
 	t.Cleanup(lin.Close)
-	hub := httptest.NewServer(onGitHub)
-	t.Cleanup(hub.Close)
-	return tracker.NewPollCommand(lin.URL, unitKey, s),
-		forge.NewPollCommand(hub.URL, s)
-}
-
-// polledOnce polls GitHub as api answers once, as the first poll, on a
-// database of its own, and returns the marks of what it saw.
-func polledOnce(t *testing.T, api http.Handler) map[string]string {
-	t.Helper()
-	home := t.TempDir()
-	apply(t, home)
-	s := opened(t, home)
-	_, gh := served(t, s, api, api)
-	failed, err := askForge(gh)(t.Context(), gitHubAsking)
-	if err != nil || failed != nil {
-		t.Fatal(err, failed)
-	}
-	return keptSeen(t, home)
-}
-
-// keptSeen returns the marks of what was seen that the GitHub part keeps in
-// home.
-func keptSeen(t *testing.T, home string) map[string]string {
-	t.Helper()
-	var seen map[string]string
-	for _, text := range column(t, home,
-		`select value from github_polls where name = 'seen'`) {
-		if err := json.Unmarshal([]byte(text), &seen); err != nil {
-			t.Fatal(err)
-		}
-	}
-	return seen
-}
-
-// seenRow is the statement that keeps these marks of what was seen, as the
-// GitHub part does.
-func seenRow(t *testing.T, seen map[string]string) string {
-	t.Helper()
-	text, err := json.Marshal(seen)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return `insert into github_polls values ('seen', '` + string(text) + `')`
+	return tracker.NewPollCommand(lin.URL, unitKey, s)
 }
 
 // TestAskLinear checks that a poll of Linear asks for the changes since the
 // time it is given, about the followed projects, and keeps what it brings,
-// and that without a response it has its reason and nothing to keep. That
-// the time is an hour before the last response is tested with the schedule.
-// What the Linear part's PollCommand brings, and why each issue that it brings
-// is no longer open, is tested with it.
+// and that without a response it has its reason and nothing to keep.
 func TestAskLinear(t *testing.T) {
 	home := t.TempDir()
 	apply(t, home)
 	s := opened(t, home)
 	api := testutil.NewFakeAPI(500, "{}")
-	lin, _ := served(t, s, api, api)
+	lin := servedLinear(t, s, api)
 	// A first poll keeps SPA-1, SPA-2 and SPA-3 of p, all open.
 	api.RespondOnce(200, issues(
 		[3]string{"a", "SPA-1"}, [3]string{"b", "SPA-2"},
@@ -299,231 +253,95 @@ func openIssues(t *testing.T, s store.Store) []string {
 	return identifiers
 }
 
-// pull is a pull request of GitHub's in the state given, whose ID ends in its
-// number.
-func pull(number, state string) string {
-	return `{"id":"P` + number + `","number":` + number + `,"state":"` + state +
-		`","repository":{"nameWithOwner":"o/r"}}`
-}
-
-// hub is a GitHub with these open marks, which answers a question by ID with
-// these pull requests, and notes the IDs that it was asked for.
-type hub struct {
-	marks, pullRequests []string
-	asked               [][]string
-}
-
-func (h *hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	var sent struct {
-		Variables struct {
-			IDs []string `json:"ids"`
-		} `json:"variables"`
+// TestAskForgeForwardsPoll checks that askForge passes repositories, watched
+// times, changed-since, and asked time unchanged to ForgePoller.
+func TestAskForgeForwardsPoll(t *testing.T) {
+	var got forge.Poll
+	poller := fakeForgePoller{
+		fn: func(_ context.Context, poll forge.Poll) (*forge.Failure, error) {
+			got = poll
+			return nil, nil
+		},
 	}
-	if err := json.NewDecoder(r.Body).Decode(&sent); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
+	followedAt := time.Date(2026, 12, 26, 9, 0, 0, 0, time.UTC)
+	fromAt := time.Date(2026, 12, 26, 10, 0, 0, 0, time.UTC)
+	since := time.Date(2026, 12, 26, 8, 0, 0, 0, time.UTC)
+	asked := time.Date(2026, 12, 26, 11, 0, 0, 0, time.UTC)
+	asking := schedule.Asking{
+		Names:        []string{"o/r"},
+		From:         map[string]time.Time{"o/r": fromAt},
+		Followed:     map[string]time.Time{"o/r": followedAt},
+		ChangedSince: since,
+		Asked:        asked,
 	}
-	answer := `{"data":{"repository":{"open":{"pageInfo":{},"nodes":[` +
-		strings.Join(h.marks, ",") +
-		`]},"recent":{"pageInfo":{},"nodes":[]}}}}`
-	if ids := sent.Variables.IDs; ids != nil {
-		h.asked = append(h.asked, ids)
-		answer = `{"data":{"nodes":[` + strings.Join(h.pullRequests, ",") + `]}}`
+	failed, err := askForge(poller)(t.Context(), asking)
+	want := forge.Poll{
+		Repositories: []string{"o/r"},
+		Watched: map[string]forge.Watch{
+			"o/r": {Followed: followedAt, From: fromAt},
+		},
+		ChangedSince: since,
+		Asked:        asked,
 	}
-	_, _ = io.WriteString(w, answer)
-}
-
-// withholding is a fake GitHub that notes the IDs that each question for
-// pull requests in full asks for, and gives none of those in withheld, as
-// GitHub does with one that it listed and then no longer has.
-type withholding struct {
-	*testutil.FakeGitHub
-	withheld []string
-	asked    [][]string
-}
-
-func (w *withholding) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
-	var sent struct {
-		Query     string `json:"query"`
-		Variables struct {
-			IDs []string `json:"ids"`
-		} `json:"variables"`
-	}
-	body, err := io.ReadAll(r.Body)
-	if err == nil {
-		err = json.Unmarshal(body, &sent)
-	}
-	if err != nil {
-		http.Error(rw, err.Error(), http.StatusBadRequest)
-		return
-	}
-	if ids := sent.Variables.IDs; ids != nil {
-		w.asked = append(w.asked, ids)
-		sent.Variables.IDs = slices.DeleteFunc(slices.Clone(ids),
-			func(id string) bool { return slices.Contains(w.withheld, id) })
-		body, _ = json.Marshal(sent)
-	}
-	r.Body = io.NopCloser(bytes.NewReader(body))
-	w.FakeGitHub.ServeHTTP(rw, r)
-}
-
-// TestAskGitHub checks that once a repository has been polled, only the pull
-// requests whose mark changed, and the stored open ones without a mark, are
-// asked for in full, that one of the latter that GitHub does not return
-// counts as gone, and that a changed one that it does not return is asked for
-// again.
-func TestAskGitHub(t *testing.T) {
-	home := t.TempDir()
-	apply(t, home)
-	s := opened(t, home)
-	keyed(t)
-	api := &withholding{FakeGitHub: testutil.NewFakeGitHub()}
-	server := httptest.NewServer(api)
-	t.Cleanup(server.Close)
-	gh := forge.NewPollCommand(server.URL, s)
-	// A first poll keeps o/r's open #1, #2, #5 and #6.
-	for _, number := range []int{1, 2, 5, 6} {
-		api.Put("o/r", testutil.GitHubPullRequest{
-			Number: number, Title: "feat[SPA-0]: one",
-		})
-	}
-	keptGitHub(t, gh, gitHubAsking)
-	api.asked = nil
-	// Then #2 changed, #3 came, which GitHub lists and does not return, #5
-	// was merged, and GitHub no longer has #6.
-	api.Put("o/r",
-		testutil.GitHubPullRequest{Number: 2, Title: "feat[SPA-0]: two"},
-		testutil.GitHubPullRequest{Number: 3, Title: "feat[SPA-0]: three"},
-		testutil.GitHubPullRequest{
-			Number: 5, Title: "feat[SPA-0]: one", State: "MERGED",
-		})
-	api.Remove("o/r", 6)
-	api.withheld = []string{api.ID("o/r", 3)}
-	// Its repository has been polled before, so what was seen counts.
-	asking := gitHubAsking
-	asking.From = map[string]time.Time{"o/r": {}}
-	asking.Followed = map[string]time.Time{"o/r": {}}
-	keptGitHub(t, gh, asking)
-	ids := func(numbers ...int) []string {
-		all := make([]string, 0, len(numbers))
-		for _, n := range numbers {
-			all = append(all, api.ID("o/r", n))
-		}
-		return all
-	}
-	want := [][]string{ids(2, 3, 5, 6)}
-	if !slices.EqualFunc(api.asked, want, slices.Equal) {
-		t.Error("asked in full for", api.asked)
-	}
-	states := keptStates(t, s, 1, 2, 3, 5, 6)
-	var none forge.PullRequestState
-	if want := []forge.PullRequestState{
-		forge.PullRequestOpen, forge.PullRequestOpen, none,
-		forge.PullRequestMerged, forge.PullRequestGone,
-	}; !slices.Equal(states, want) {
-		t.Errorf("%q", states)
-	}
-	// GitHub now returns #3, which nothing changed since.
-	api.withheld, api.asked = nil, nil
-	keptGitHub(t, gh, asking)
-	if want := [][]string{ids(3)}; !slices.EqualFunc(
-		api.asked, want, slices.Equal,
-	) {
-		t.Error("asked in full again for", api.asked)
+	if err != nil || failed != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("got = %+v, failed = %+v, err = %v", got, failed, err)
 	}
 }
 
-// keptGitHub polls GitHub through gh as asking says, which keeps what it
-// brought.
-func keptGitHub(t *testing.T, gh forge.PollCommand, asking schedule.Asking) {
-	t.Helper()
-	failed, err := askForge(gh)(t.Context(), asking)
-	if err != nil || failed != nil {
-		t.Fatal(err, failed)
+// TestAskForgeFailureAndError checks that askForge forwards a forge failure's
+// four fields and passes through a database error without wrapping it as a
+// service failure.
+func TestAskForgeFailureAndError(t *testing.T) {
+	until := time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)
+	wantFailure := &forge.Failure{
+		Reason: "500", Until: until, BackOff: true, Redirected: false,
+	}
+	poller := fakeForgePoller{
+		fn: func(context.Context, forge.Poll) (*forge.Failure, error) {
+			return wantFailure, nil
+		},
+	}
+	failed, err := askForge(poller)(t.Context(), gitHubAsking)
+	if err != nil || failed == nil ||
+		failed.Reason != "500" || !failed.Until.Equal(until) ||
+		!failed.BackOff || failed.Redirected {
+		t.Fatalf("failed = %+v, err = %v", failed, err)
+	}
+
+	boom := errors.New("db failed")
+	errPoller := fakeForgePoller{
+		fn: func(context.Context, forge.Poll) (*forge.Failure, error) {
+			return nil, boom
+		},
+	}
+	failed, err = askForge(errPoller)(t.Context(), gitHubAsking)
+	if !errors.Is(err, boom) || failed != nil {
+		t.Fatalf("err = %v, failed = %+v", err, failed)
 	}
 }
 
-// keptStates returns the state of each of these pull requests of o/r that s
-// keeps, open or not, as the GitHub part's PullRequestsQuery reads them, or
-// none for one that it does not keep.
-func keptStates(
-	t *testing.T, s store.Store, numbers ...int,
-) []forge.PullRequestState {
-	t.Helper()
-	states := make([]forge.PullRequestState, 0, len(numbers))
-	for _, number := range numbers {
-		kept, _, err := forge.NewPullRequestsQuery(s).One(t.Context(), "o/r",
-			number)
-		if err != nil {
-			t.Fatal(err)
-		}
-		states = append(states, kept.State)
-	}
-	return states
-}
-
-// TestAskGitHubFails checks that without an answer to either question, a poll
-// has its reason and nothing to keep.
-func TestAskGitHubFails(t *testing.T) {
-	home := t.TempDir()
-	apply(t, home)
-	api := testutil.NewFakeAPI(500, "{}")
-	s := opened(t, home)
-	_, gh := served(t, s, api, api)
-	open := `{"data":{"repository":{"open":{"pageInfo":{},"nodes":[` +
-		`{"id":"P1"}]},"recent":{"pageInfo":{},"nodes":[]}}}}`
-	for _, first := range []string{"", open} {
-		if first != "" {
-			api.RespondOnce(200, first)
-		}
-		failed, err := askForge(gh)(t.Context(), gitHubAsking)
-		if err != nil || failed == nil ||
-			!strings.Contains(failed.Reason, "500") {
-			t.Error(failed, err)
-		}
-	}
-	if rows := column(t, home, `select name from github_polls`); len(rows) != 0 {
-		t.Error("kept without an answer:", rows)
-	}
-}
-
-// TestAskDatabaseErrorsAndMain checks deterministic database read error paths
-// in askTracker and askForge, and that askForge encodes repository main
-// metadata when GitHub supplies it.
-func TestAskDatabaseErrorsAndMain(t *testing.T) {
+// TestAskDatabaseErrors checks deterministic database read error paths in
+// askTracker and askForge.
+func TestAskDatabaseErrors(t *testing.T) {
 	home := t.TempDir()
 	apply(t, home,
-		`insert into issues values ('b', 'SPA-2', 'p', '', 'no JSON')`,
-		`insert into pull_requests values ('o/r', 1, '', 'no JSON')`)
+		`insert into issues values ('b', 'SPA-2', 'p', '', 'no JSON')`)
 	api := testutil.NewFakeAPI(200, noIssues)
 	s := opened(t, home)
-	lin, gh := served(t, s, api, api)
-	if _, err := askTracker(lin)(t.Context(), linearAsking); err ==
-		nil {
+	lin := servedLinear(t, s, api)
+	if _, err := askTracker(lin)(t.Context(), linearAsking); err == nil {
 		t.Error("expected askTracker database error on corrupt issue")
 	}
-	if _, err := askForge(gh)(t.Context(), gitHubAsking); err ==
-		nil {
-		t.Error("expected askForge database error on corrupt pull request")
+	boom := errors.New("corrupt pull request")
+	gh := fakeForgePoller{
+		fn: func(context.Context, forge.Poll) (*forge.Failure, error) {
+			return nil, boom
+		},
 	}
-
-	home2 := t.TempDir()
-	apply(t, home2)
-	sha := strings.Repeat("a", 40)
-	mainAPI := testutil.NewFakeAPI(200, `{"data":{"repository":{`+
-		`"main":{"target":{"oid":"`+sha+`","settings":null},`+
-		`"rules":{"totalCount":0,"pageInfo":{"hasNextPage":false},"nodes":[]}},`+
-		`"open":{"pageInfo":{},"nodes":[]},`+
-		`"recent":{"pageInfo":{},"nodes":[]}}}}`)
-	s2 := opened(t, home2)
-	_, gh2 := served(t, s2, api, mainAPI)
-	ans, err := askForge(gh2)(t.Context(), gitHubAsking)
-	var branches forge.MainBranches
-	if err == nil && ans == nil {
-		branches, err = forge.NewPullRequestsQuery(s2).MainBranches(t.Context())
-	}
-	if err != nil || ans != nil || branches.Of("o/r").SHA != sha {
-		t.Fatalf("askForge main branches = %+v, err = %v", branches, err)
+	if _, err := askForge(gh)(t.Context(), gitHubAsking); !errors.Is(
+		err, boom,
+	) {
+		t.Error("expected askForge error on corrupt pull request")
 	}
 }
 
@@ -535,74 +353,27 @@ func TestAskKeepFails(t *testing.T) {
 		return `create trigger refuse_` + table + ` before insert on ` + table +
 			` begin select raise(abort, 'no'); end`
 	}
-	apply(t, home, refuse("issues"), refuse("github_polls"))
+	apply(t, home, refuse("issues"))
 	s := opened(t, home)
-	lin, gh := served(t, s,
-		testutil.NewFakeAPI(200, issues([3]string{"a", "SPA-1"})),
-		testutil.NewFakeAPI(200, `{"data":{"repository":{`+
-			`"open":{"pageInfo":{},"nodes":[]},`+
-			`"recent":{"pageInfo":{},"nodes":[]}}}}`))
+	lin := servedLinear(t, s,
+		testutil.NewFakeAPI(200, issues([3]string{"a", "SPA-1"})))
 	fromLinear, linearErr := askTracker(lin)(t.Context(), linearAsking)
-	fromGitHub, gitHubErr := askForge(gh)(t.Context(), gitHubAsking)
-	if linearErr == nil || fromLinear != nil || gitHubErr == nil ||
-		fromGitHub != nil {
-		t.Error(fromLinear, linearErr, fromGitHub, gitHubErr)
+	if linearErr == nil || fromLinear != nil {
+		t.Error(fromLinear, linearErr)
 	}
 }
 
-// TestFirstPollAfterUpdate checks that the first poll of this zk, after one
-// that kept marks and no times, asks for every pull request again, keeps their
-// IDs, and notes no change.
-func TestFirstPollAfterUpdate(t *testing.T) {
-	home := t.TempDir()
-	apply(t, home, `insert into pull_requests values ('o/r', 1, '', '`+
-		pull("1", "OPEN")+`')`)
-	whole := strings.Replace(pull("1", "OPEN"), `{`,
-		`{"createdAt":"2099-01-01T00:00:00Z","comments":{"nodes":[`+
-			`{"id":"c","createdAt":"2099-01-01T00:00:00Z"}]},`, 1)
-	api := &hub{marks: []string{`{"id":"P1"}`}, pullRequests: []string{whole}}
-	s := opened(t, home)
-	_, gh := served(t, s, api, api)
-	marks := polledOnce(t, api)
-	apply(t, home, seenRow(t, map[string]string{"P1": marks["P1"]}))
-	api.asked = nil
-	asking := gitHubAsking
-	asking.ChangedSince = time.Now().Add(-time.Hour)
-	failed, err := askForge(gh)(t.Context(), asking)
-	if err != nil || failed != nil {
-		t.Fatal(err, failed)
-	}
-	if !slices.EqualFunc(api.asked, [][]string{{"P1"}}, slices.Equal) {
-		t.Error("asked in full for", api.asked)
-	}
-	ids := column(t, home, `select json_extract(pull_request,
-		'$.comments.nodes[0].id') from pull_requests`)
-	changes := column(t, home, `select kind from changes`)
-	if !slices.Equal(ids, []string{"c"}) || len(changes) != 0 {
-		t.Error(ids, changes)
-	}
-}
-
-// TestBrokenStoredRows checks that a stored row that cannot be read, of an
-// issue or a pull request that came, open or not, is a failure of the database.
+// TestBrokenStoredRows checks that a stored issue that cannot be read is a
+// failure of the database.
 func TestBrokenStoredRows(t *testing.T) {
 	home := t.TempDir()
 	apply(t, home,
-		`insert into issues values ('a', 'SPA-1', 'p', 'finished', 'no JSON')`,
-		`insert into pull_requests values ('o/r', 1, 'merged', 'no JSON')`)
+		`insert into issues values ('a', 'SPA-1', 'p', 'finished', 'no JSON')`)
 	linAPI := testutil.NewFakeAPI(200, titled)
-	api := &hub{
-		marks: []string{`{"id":"P1"}`}, pullRequests: []string{pull("1", "OPEN")},
-	}
 	s := opened(t, home)
-	lin, gh := served(t, s, linAPI, api)
-	if _, err := askTracker(lin)(t.Context(), linearAsking); err ==
-		nil {
+	lin := servedLinear(t, s, linAPI)
+	if _, err := askTracker(lin)(t.Context(), linearAsking); err == nil {
 		t.Error("read a broken issue")
-	}
-	if _, err := askForge(gh)(t.Context(), gitHubAsking); err ==
-		nil {
-		t.Error("read a broken pull request")
 	}
 }
 
@@ -649,7 +420,7 @@ func TestPollKeptBeforeRecord(t *testing.T) {
 		"a", "SPA-1",
 		`,"comments":{"nodes":[{"id":"c","createdAt":"2099-01-01T00:00:00Z"}]}`,
 	}))
-	lin, _ := served(t, s, api, api)
+	lin := servedLinear(t, s, api)
 	command := NewTracker(lin, defaultFollowed(t), s)
 	ctx := t.Context()
 	for i, refused := range []bool{true, false} {
@@ -670,46 +441,31 @@ func TestPollKeptBeforeRecord(t *testing.T) {
 	}
 }
 
-// TestGitHubPollKeptBeforeRecord checks the same of the GitHub part: a poll
-// whose record cannot be kept has kept the pull requests and the marks of
-// what was seen, so the next poll asks for no pull request in full again,
-// and notes no change twice.
-func TestGitHubPollKeptBeforeRecord(t *testing.T) {
+// TestForgePollKeptBeforeRecord checks that when saving the poll record fails,
+// polling keeps the old Responded timestamp and retries on the next run.
+func TestForgePollKeptBeforeRecord(t *testing.T) {
 	home := t.TempDir()
-	apply(t, home)
-	s := opened(t, home)
-	keyed(t)
-	api := &withholding{FakeGitHub: testutil.NewFakeGitHub()}
-	server := httptest.NewServer(api)
-	t.Cleanup(server.Close)
-	gh := forge.NewPollCommand(server.URL, s)
-	pr := testutil.GitHubPullRequest{
-		Number: 1, Title: "feat[SPA-0]: one", Head: "h1", Created: responded,
-	}
-	api.Put("o/r", pr)
-	keptGitHub(t, gh, gitHubAsking)
 	apply(t, home, lastRecord(t, storage.Forge, "o/r"), refuseState)
-	pr.Checks = []testutil.GitHubCheck{{
-		Name: "ci", Conclusion: "SUCCESS",
-		CompletedAt: time.Date(2099, 1, 1, 0, 0, 0, 0, time.UTC),
-	}}
-	api.Put("o/r", pr)
-	api.asked = nil
-	command := NewForge(gh, defaultFollowed(t), s)
+	s := opened(t, home)
+	var polls []forge.Poll
+	gh := fakeForgePoller{
+		fn: func(_ context.Context, poll forge.Poll) (*forge.Failure, error) {
+			polls = append(polls, poll)
+			return nil, nil
+		},
+	}
+	command := NewForge(gh, "GitHub", defaultFollowed(t), s)
 	for i, refused := range []bool{true, false} {
 		if !refused {
 			apply(t, home, `drop trigger refuse_state`)
 		}
 		err := ranOnce(t, command, refused)
 		kept, readErr := storage.Read(t.Context(), s)
-		changes := column(t, home, `select kind from changes`)
-		asked := len(api.asked)
-		api.asked = nil
 		if (err != nil) != refused || readErr != nil ||
 			kept.Forge.Responded.Equal(responded) == !refused ||
-			asked != map[bool]int{true: 1, false: 0}[refused] ||
-			!slices.Equal(changes, []string{"check"}) {
-			t.Error(i, err, readErr, kept.Forge, changes, asked)
+			len(polls) != i+1 ||
+			!polls[i].ChangedSince.Equal(responded.Add(-time.Hour)) {
+			t.Error(i, err, readErr, kept.Forge, polls)
 		}
 	}
 }
@@ -732,44 +488,6 @@ func ranOnce(t *testing.T, command PollCommand, refused bool) error {
 	return <-done
 }
 
-// TestAskGitHubFollowed checks that GitHub is told since when zk has been
-// writing down each repository's changes, apart from the time from which
-// they count: a check run on a kept pull request counts from the former, and
-// a pull request opened between the two does not count.
-func TestAskGitHubFollowed(t *testing.T) {
-	home := t.TempDir()
-	apply(t, home)
-	s := opened(t, home)
-	keyed(t)
-	api := testutil.NewFakeGitHub()
-	server := httptest.NewServer(api)
-	t.Cleanup(server.Close)
-	gh := forge.NewPollCommand(server.URL, s)
-	ran := time.Date(2026, 12, 26, 10, 0, 0, 0, time.UTC)
-	created := ran.Add(-2 * time.Hour)
-	api.Put("o/r", testutil.GitHubPullRequest{
-		Number: 1, Title: "feat[SPA-0]: one", Head: "h1", Created: created,
-	})
-	keptGitHub(t, gh, gitHubAsking)
-	api.Put("o/r", testutil.GitHubPullRequest{
-		Number: 1, Title: "feat[SPA-0]: one", Head: "h1", Created: created,
-		Checks: []testutil.GitHubCheck{
-			{Name: "ci", Conclusion: "SUCCESS", CompletedAt: ran},
-		},
-	}, testutil.GitHubPullRequest{
-		Number: 2, Title: "feat[SPA-0]: two", Head: "h2", Created: ran,
-	})
-	asking := gitHubAsking
-	asking.From = map[string]time.Time{"o/r": ran.Add(time.Hour)}
-	asking.Followed = map[string]time.Time{"o/r": ran.Add(-time.Hour)}
-	keptGitHub(t, gh, asking)
-	if changes := column(t, home, `select kind from changes`); !slices.Equal(
-		changes, []string{"check"},
-	) {
-		t.Error(changes)
-	}
-}
-
 // TestAskFailure checks that each door's failure reaches the schedule whole,
 // all four facts on both sides: why, when the service said to ask again,
 // whether to back off, and a redirect.
@@ -779,15 +497,30 @@ func TestAskFailure(t *testing.T) {
 	limited.Header("Retry-After", "90")
 	moved := testutil.NewFakeAPI(200, "{}")
 	moved.Redirect(301, "https://example.com/graphql", "{}")
+	until := time.Now().Add(90 * time.Second)
 	for name, c := range map[string]struct {
 		api        *testutil.FakeAPI
+		failure    *forge.Failure
 		reason     string
 		redirected bool
 	}{
-		"limited":    {limited, "429", false},
-		"redirected": {moved, "redirect", true},
+		"limited": {
+			limited,
+			&forge.Failure{Reason: "429", Until: until, BackOff: true},
+			"429", false,
+		},
+		"redirected": {
+			moved,
+			&forge.Failure{Reason: "redirect", Redirected: true},
+			"redirect", true,
+		},
 	} {
-		lin, gh := served(t, s, c.api, c.api)
+		lin := servedLinear(t, s, c.api)
+		gh := fakeForgePoller{
+			fn: func(context.Context, forge.Poll) (*forge.Failure, error) {
+				return c.failure, nil
+			},
+		}
 		for side, ask := range map[string]schedule.Ask{
 			"Linear": askTracker(lin), "GitHub": askForge(gh),
 		} {
@@ -815,7 +548,7 @@ func TestProgressQuery(t *testing.T) {
 	home := t.TempDir()
 	apply(t, home)
 	s := opened(t, home)
-	q := NewProgressQuery(defaultFollowed(t), s)
+	q := NewProgressQuery("GitHub", defaultFollowed(t), s)
 	if got, err := q.Now(ctx); err != nil || got.Polled || got.Outages != nil {
 		t.Error("before any service:", got, err)
 	}
@@ -847,7 +580,7 @@ func TestProgressQuery(t *testing.T) {
 		t.Error("read without a table state")
 	}
 	followErr := errors.New("followed read failed")
-	bad := NewProgressQuery(fakeFollowed{err: followErr}, s)
+	bad := NewProgressQuery("GitHub", fakeFollowed{err: followErr}, s)
 	if _, err := bad.Now(ctx); !errors.Is(err, followErr) {
 		t.Error("read with failing followed:", err)
 	}
@@ -876,7 +609,7 @@ func TestStandingsQuery(t *testing.T) {
 			Failure: "slow down", Until: until,
 		})
 	}
-	q := NewStandingsQuery(defaultFollowed(t), s)
+	q := NewStandingsQuery("GitHub", defaultFollowed(t), s)
 	got, readErr := q.Now(ctx)
 	want := Standings{
 		Tracker: Standing{Service: "Linear", Current: true},

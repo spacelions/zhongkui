@@ -10,9 +10,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/spacelions/zhongkui/internal/forge/internal/pullrequest"
-	"github.com/spacelions/zhongkui/internal/forge/internal/repository"
-	"github.com/spacelions/zhongkui/internal/forge/internal/response"
+	"github.com/spacelions/zhongkui/internal/forge/github/internal/pullrequest"
+	"github.com/spacelions/zhongkui/internal/forge/github/internal/repository"
+	"github.com/spacelions/zhongkui/internal/forge/github/internal/response"
 	"github.com/spacelions/zhongkui/internal/httpapi"
 )
 

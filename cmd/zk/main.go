@@ -42,7 +42,7 @@ import (
 	"github.com/spacelions/zhongkui/internal/dashboard"
 	"github.com/spacelions/zhongkui/internal/follow"
 	followsqlite "github.com/spacelions/zhongkui/internal/follow/sqlite"
-	"github.com/spacelions/zhongkui/internal/forge"
+	"github.com/spacelions/zhongkui/internal/forge/github"
 	"github.com/spacelions/zhongkui/internal/git"
 	"github.com/spacelions/zhongkui/internal/keychain"
 	"github.com/spacelions/zhongkui/internal/nix"
@@ -83,7 +83,7 @@ func main() {
 		Stdin:   os.Stdin,
 		Verify:  verify.New(git.Repo{Dir: "."}, nix.Shell{}),
 		Verdict: verdict.New(git.Repo{Dir: "."},
-			forge.NewCheckResultCommand(githubURL),
+			github.NewCheckResultWriter(githubURL),
 			os.Getenv("GITHUB_REPOSITORY")),
 		Auth: auth.New(keychain.Keychain{}, tracker.NewUserQuery(linearURL),
 			linearKey),
@@ -96,8 +96,9 @@ func main() {
 			Version:      info.Main.Version,
 			Program:      program,
 			Issues:       tracker.NewIssuesQuery(database),
-			PullRequests: forge.NewPullRequestsQuery(database),
-			Progress:     polling.NewProgressQuery(followed, database),
+			PullRequests: github.NewPullRequestReader(database),
+			Remotes:      github.RemoteParser{},
+			Progress:     polling.NewProgressQuery(github.Service, followed, database),
 			Followed:     followed,
 			Store:        database,
 		}),
@@ -106,12 +107,13 @@ func main() {
 			Tracker: polling.NewTracker(tracker.NewPollCommand(linearURL,
 				keychain.Keychain{}.KeptLinearKey, database), followed, database),
 			Forge: polling.NewForge(
-				forge.NewPollCommand(githubURL, database), followed, database,
+				github.NewPoller(githubURL, database), github.Service,
+				followed, database,
 			),
-			Standings:    polling.NewStandingsQuery(followed, database),
+			Standings:    polling.NewStandingsQuery(github.Service, followed, database),
 			Followed:     followed,
 			Issues:       tracker.NewIssuesQuery(database),
-			PullRequests: forge.NewPullRequestsQuery(database),
+			PullRequests: github.NewPullRequestReader(database),
 			Store:        database,
 			Version:      info.Main.Version,
 			Home:         home,

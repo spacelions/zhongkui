@@ -36,17 +36,24 @@ import (
 // changes count from where the head commit forked from it.
 const base = "origin/main"
 
+// CheckResultWriter writes a finished check result to the forge.
+type CheckResultWriter interface {
+	WriteCheckResult(
+		ctx context.Context, repository string, result forge.CheckResult,
+	) error
+}
+
 // Flow runs zk verdict in one repository.
 type Flow struct {
 	repo       git.Repo
-	checkRun   forge.CheckResultCommand
+	checkRun   CheckResultWriter
 	repository string
 }
 
 // New returns the flow that judges commits in repo and writes the results
-// through checkRun on repository, owner/name on GitHub.
+// through checkRun on repository.
 func New(
-	repo git.Repo, checkRun forge.CheckResultCommand, repository string,
+	repo git.Repo, checkRun CheckResultWriter, repository string,
 ) Flow {
 	return Flow{repo: repo, checkRun: checkRun, repository: repository}
 }
@@ -79,7 +86,7 @@ func (f Flow) Run(ctx context.Context, head string) error {
 	}
 	touched := check.Protected(settings.Protected, changed)
 	text := report.ProtectedCheckRun(touched)
-	err = f.checkRun.Run(ctx, f.repository, forge.CheckResult{
+	err = f.checkRun.WriteCheckResult(ctx, f.repository, forge.CheckResult{
 		Name:    report.ProtectedCheckName,
 		HeadSHA: sha,
 		Passed:  len(touched) == 0,

@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/spacelions/zhongkui/internal/forge/internal/mainbranch"
-	"github.com/spacelions/zhongkui/internal/forge/internal/pullrequest"
-	"github.com/spacelions/zhongkui/internal/forge/internal/response"
+	"github.com/spacelions/zhongkui/internal/forge/github/internal/mainbranch"
+	"github.com/spacelions/zhongkui/internal/forge/github/internal/pullrequest"
+	"github.com/spacelions/zhongkui/internal/forge/github/internal/response"
 	"github.com/spacelions/zhongkui/internal/testutil"
 )
 

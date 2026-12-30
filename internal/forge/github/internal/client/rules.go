@@ -9,7 +9,7 @@ import (
 	"encoding/json"
 	"slices"
 
-	"github.com/spacelions/zhongkui/internal/forge/internal/mainbranch"
+	"github.com/spacelions/zhongkui/internal/forge/github/internal/mainbranch"
 )
 
 // mainRef is the GraphQL wire form of the main branch:

@@ -5,10 +5,8 @@
 package pullrequest
 
 import (
-	"strconv"
-	"strings"
-
-	"github.com/spacelions/zhongkui/internal/forge/internal/response"
+	"github.com/spacelions/zhongkui/internal/forge"
+	"github.com/spacelions/zhongkui/internal/forge/github/internal/response"
 )
 
 // Gone is the state that zk gives a pull request that GitHub no longer
@@ -24,8 +22,7 @@ var closedAs = map[string]string{
 // Key returns the name that zk knows p by, owner/name#number in lower case:
 // GitHub does not tell capitals apart in these names.
 func Key(p response.GitHubPullRequest) string {
-	return strings.ToLower(p.Repository.NameWithOwner) + "#" +
-		strconv.Itoa(p.Number)
+	return forge.PullRequestKey(p.Repository.NameWithOwner, p.Number)
 }
 
 // Closed says why p is not an open one any more, or "".

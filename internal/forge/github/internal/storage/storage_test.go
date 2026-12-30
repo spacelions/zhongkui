@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/spacelions/zhongkui/internal/forge/internal/changes"
-	"github.com/spacelions/zhongkui/internal/forge/internal/client"
-	"github.com/spacelions/zhongkui/internal/forge/internal/mainbranch"
-	"github.com/spacelions/zhongkui/internal/forge/internal/response"
+	"github.com/spacelions/zhongkui/internal/forge/github/internal/changes"
+	"github.com/spacelions/zhongkui/internal/forge/github/internal/client"
+	"github.com/spacelions/zhongkui/internal/forge/github/internal/mainbranch"
+	"github.com/spacelions/zhongkui/internal/forge/github/internal/response"
 	"github.com/spacelions/zhongkui/internal/store"
 	"github.com/spacelions/zhongkui/internal/store/tables"
 )

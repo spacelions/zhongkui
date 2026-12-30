@@ -1,4 +1,4 @@
-package forge
+package github
 
 import (
 	"database/sql"
@@ -13,58 +13,77 @@ import (
 	"testing"
 	"time"
 
-	"github.com/spacelions/zhongkui/internal/forge/internal/client"
-	"github.com/spacelions/zhongkui/internal/forge/internal/mainbranch"
-	"github.com/spacelions/zhongkui/internal/forge/internal/response"
-	"github.com/spacelions/zhongkui/internal/forge/internal/storage"
+	"github.com/spacelions/zhongkui/internal/forge"
+	"github.com/spacelions/zhongkui/internal/forge/github/internal/client"
+	"github.com/spacelions/zhongkui/internal/forge/github/internal/mainbranch"
+	"github.com/spacelions/zhongkui/internal/forge/github/internal/response"
+	"github.com/spacelions/zhongkui/internal/forge/github/internal/storage"
 	"github.com/spacelions/zhongkui/internal/store"
 	"github.com/spacelions/zhongkui/internal/testutil"
 )
 
-// TestReviewChecksFirst checks that a review for a repository that is not
-// owner/name is refused before any token is fetched.
-func TestReviewChecksFirst(t *testing.T) {
-	posted, err := NewReviewCommand("http://127.0.0.1:9").Run(
-		t.Context(), "not a repository", 1, "abc", "body",
-	)
-	if !errors.Is(err, ErrRepository) || posted != (Posted{}) {
-		t.Error(posted, err)
+// TestCheckResultWriter checks passed and failed check runs, exact repository
+// error wrapping and wording (matching both client.ErrRepository and
+// forge.ErrRepository), and that the zero value returns an error.
+func TestCheckResultWriter(t *testing.T) {
+	t.Setenv("GITHUB_TOKEN", "token-for-tests")
+	api := testutil.NewFakeAPI(http.StatusCreated, `{"id": 1}`)
+	server := httptest.NewServer(api)
+	t.Cleanup(server.Close)
+	writer := NewCheckResultWriter(server.URL)
+
+	for _, tc := range []struct {
+		passed     bool
+		conclusion string
+	}{
+		{true, "success"},
+		{false, "failure"},
+	} {
+		err := writer.WriteCheckResult(t.Context(), "o/r", forge.CheckResult{
+			Name: "Protected files", HeadSHA: strings.Repeat("a", 40),
+			Passed: tc.passed, Title: "Title", Summary: "Summary",
+		})
+		if err != nil {
+			t.Fatalf("WriteCheckResult(passed=%v): %v", tc.passed, err)
+		}
+		reqs := api.Take()
+		if len(reqs) != 1 ||
+			!strings.Contains(reqs[0].String(),
+				`"conclusion": "`+tc.conclusion+`"`) {
+			t.Errorf("passed=%v requests = %v", tc.passed, reqs)
+		}
+	}
+
+	err := writer.WriteCheckResult(t.Context(), "a/b/c", forge.CheckResult{
+		Name: "Protected files", HeadSHA: strings.Repeat("a", 40),
+	})
+	want := `creating the check run: "a/b/c" is not a repository like owner/name`
+	if err == nil || err.Error() != want ||
+		!errors.Is(err, forge.ErrRepository) ||
+		!errors.Is(err, client.ErrRepository) {
+		t.Errorf("bad repo err = %v, want %q", err, want)
+	}
+	if reqs := api.Take(); len(reqs) != 0 {
+		t.Errorf("bad repo sent %d requests", len(reqs))
+	}
+
+	var zero CheckResultWriter
+	if err := zero.WriteCheckResult(t.Context(), "o/r", forge.CheckResult{}); err == nil {
+		t.Error("zero CheckResultWriter succeeded")
 	}
 }
 
-// TestReviewCommand checks that a review is posted with gh's token, not the
-// one of the environment, carries its commit and body, and returns the
-// review that GitHub created.
-func TestReviewCommand(t *testing.T) {
-	t.Setenv("GITHUB_TOKEN", "token-from-env")
-	t.Setenv("WORK", t.TempDir())
-	t.Setenv("FAKE_GH_TOKEN", "token-from-gh")
-	t.Setenv("FAKE_GH_HOSTS", "127.0.0.1")
-	testutil.FakeProgram(t, "gh", testutil.FakeGh)
-	api := testutil.NewFakeAPI(http.StatusOK,
-		`{"id": 80, "html_url": "https://github.com/o/r/pull/7#r80"}`)
-	server := httptest.NewServer(api)
-	t.Cleanup(server.Close)
-	commit := strings.Repeat("a", 40)
-	posted, err := NewReviewCommand(server.URL).Run(
-		t.Context(), "o/r", 7, commit, "the review",
-	)
-	if err != nil ||
-		posted != (Posted{ID: 80, URL: "https://github.com/o/r/pull/7#r80"}) {
-		t.Fatal(posted, err)
+// TestRemoteParser checks that RemoteParser parses github.com remotes and
+// hides credentials in errors.
+func TestRemoteParser(t *testing.T) {
+	var parser RemoteParser
+	got, err := parser.RepositoryOf("git@github.com:o/r.git")
+	if err != nil || got != "o/r" {
+		t.Fatalf("RepositoryOf = %q, %v", got, err)
 	}
-	requests := api.Take()
-	if len(requests) != 1 {
-		t.Fatalf("GitHub got %d requests", len(requests))
-	}
-	got := requests[0].String()
-	for _, want := range []string{
-		"POST /repos/o/r/pulls/7/reviews", "Bearer token-from-gh",
-		`"commit_id": "` + commit + `"`, `"body": "the review"`,
-	} {
-		if !strings.Contains(got, want) {
-			t.Errorf("GitHub got:\n%s\nwant %q in it", got, want)
-		}
+	got, err = parser.RepositoryOf("https://user:secret@gitlab.com/o/r.git")
+	if err == nil || got != "" || strings.Contains(err.Error(), "secret") {
+		t.Errorf("RepositoryOf(non-github) = %q, %v", got, err)
 	}
 }
 
@@ -156,12 +175,12 @@ func run(t *testing.T, home string, statements ...string) {
 	}
 }
 
-// TestPullRequestsQuery checks that a kept pull request and main's metadata
+// TestPullRequestReader checks that a kept pull request and main's metadata
 // are read back in zk's words with nothing lost, one pull request whatever
 // the case of its repository, and none that is not kept.
-func TestPullRequestsQuery(t *testing.T) {
+func TestPullRequestReader(t *testing.T) {
 	ctx := t.Context()
-	query := NewPullRequestsQuery(keptBy(t, t.TempDir(),
+	query := NewPullRequestReader(keptBy(t, t.TempDir(),
 		map[string]mainbranch.Summary{
 			"o/r": {
 				SHA: "main", SettingsStatus: "present", SettingsText: "text",
@@ -187,7 +206,7 @@ func TestPullRequestsQuery(t *testing.T) {
 		t.Errorf("main branches: %+v", branches)
 	}
 	missing, found, err := query.One(ctx, "o/r", 9)
-	if err != nil || found || !reflect.DeepEqual(missing, PullRequest{}) {
+	if err != nil || found || !reflect.DeepEqual(missing, forge.PullRequest{}) {
 		t.Error("a pull request that is not kept:", missing, found, err)
 	}
 }
@@ -201,13 +220,13 @@ func TestClosedPullRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 	merged.ID, merged.Number, merged.State = "PR_merged", 8, "MERGED"
-	query := NewPullRequestsQuery(keeping(t, t.TempDir(), client.Result{
+	query := NewPullRequestReader(keeping(t, t.TempDir(), client.Result{
 		PullRequests: []response.GitHubPullRequest{merged},
 	}))
 	open, err := query.Open(ctx, []string{"o/r"})
 	one, found, oneErr := query.One(ctx, "o/r", 8)
 	if err = errors.Join(err, oneErr); err != nil || len(open) != 0 ||
-		!found || one.State != PullRequestMerged {
+		!found || one.State != forge.PullRequestMerged {
 		t.Error(open, one.State, found, err)
 	}
 }
@@ -217,14 +236,16 @@ func TestClosedPullRequest(t *testing.T) {
 // every read.
 func TestMainBranchOfAnyCase(t *testing.T) {
 	ctx := t.Context()
-	query := NewPullRequestsQuery(keptBy(t, t.TempDir(),
+	query := NewPullRequestReader(keptBy(t, t.TempDir(),
 		map[string]mainbranch.Summary{
 			"O/R": {
 				SHA: "main", RulesStatus: "known",
 				RequiredChecks: []mainbranch.RequiredCheck{{Name: "Tests", AppID: 15}},
 			},
 		}))
-	want := []RequiredCheckOutcome{{Name: "Tests", Outcome: CheckPassed}}
+	want := []forge.RequiredCheckOutcome{
+		{Name: "Tests", Outcome: forge.CheckPassed},
+	}
 	open, err := query.Open(ctx, []string{"o/r"})
 	one, _, oneErr := query.One(ctx, "o/r", 7)
 	branches, branchesErr := query.MainBranches(ctx)
@@ -245,7 +266,7 @@ func TestBrokenMainBranches(t *testing.T) {
 	s := keptBy(t, home, nil)
 	run(t, home,
 		`update github_polls set value = 'x' where name = 'main_branches'`)
-	query := NewPullRequestsQuery(s)
+	query := NewPullRequestReader(s)
 	_, openErr := query.Open(ctx, []string{"o/r"})
 	_, _, oneErr := query.One(ctx, "o/r", 7)
 	_, branchesErr := query.MainBranches(ctx)
@@ -261,32 +282,32 @@ func TestBrokenMainBranches(t *testing.T) {
 }
 
 // wantMainBranch is the stored main branch of o/r in zk's words.
-var wantMainBranch = MainBranch{
-	SHA: "main", Settings: SettingsPresent, SettingsText: "text",
-	Rules: RulesKnown,
+var wantMainBranch = forge.MainBranch{
+	SHA: "main", Settings: forge.SettingsPresent, SettingsText: "text",
+	Rules: forge.RulesKnown,
 }
 
 // wantPullRequest is the stored pull request in zk's words.
-func wantPullRequest() PullRequest {
+func wantPullRequest() forge.PullRequest {
 	day := func(d int) time.Time {
 		return time.Date(2026, 1, d, 0, 0, 0, 0, time.UTC)
 	}
 	four, five := 4, 5
-	return PullRequest{
+	return forge.PullRequest{
 		Repository: "o/r", Number: 7, Title: "Title", URL: "https://p/7",
-		Body: "Body", State: PullRequestOpen, Draft: true, Author: "ann",
+		Body: "Body", State: forge.PullRequestOpen, Draft: true, Author: "ann",
 		Head:      "head",
 		Additions: 1, Deletions: 2, ChangedFiles: 3, CreatedAt: day(1),
-		UpdatedAt: day(2), Origin: OriginFork,
-		CutShort: []List{ListComments},
-		Comments: []Comment{{
+		UpdatedAt: day(2), Origin: forge.OriginFork,
+		CutShort: []forge.List{forge.ListComments},
+		Comments: []forge.Comment{{
 			Author: "bob", Body: "Comment", Path: "a.go", Line: &four,
 			URL: "https://c", CreatedAt: day(3),
 		}},
-		Reviews: []Review{{
+		Reviews: []forge.Review{{
 			ID: "R1", Author: "cy", StateText: "COMMENTED", Body: "Review",
 			URL: "https://r", SubmittedAt: day(4), Commit: "reviewed",
-			Ours: true, Comments: []Comment{{
+			Ours: true, Comments: []forge.Comment{{
 				Author: "cy", Body: "Inline", Path: "b.go", Line: &five,
 				URL: "https://i", CreatedAt: day(5),
 			}},
@@ -294,13 +315,13 @@ func wantPullRequest() PullRequest {
 			// A draft that zk's account wrote is not one it submitted.
 			ID: "R2", Author: "zk", StateText: "PENDING", Body: "Draft",
 		}},
-		RequiredChecks: []RequiredCheckOutcome{
-			{Name: "Tests", Outcome: CheckPassed},
+		RequiredChecks: []forge.RequiredCheckOutcome{
+			{Name: "Tests", Outcome: forge.CheckPassed},
 		},
-		Commits: []Commit{{
+		Commits: []forge.Commit{{
 			SHA: "head", URL: "https://h", Headline: "Headline",
 			CommittedAt: day(6), AuthorLogin: "ann", AuthorName: "Ann",
-			Checks: []Check{{
+			Checks: []forge.Check{{
 				Name: "Tests",
 				Text: "CheckRun (app=actions id=15): " +
 					"status=COMPLETED conclusion=SUCCESS",
@@ -362,7 +383,7 @@ func filled(t *testing.T, path string, vs ...reflect.Value) {
 // TestStates checks that a pull request's state crosses the door only as one
 // of the four that zk knows, in zk's own spelling.
 func TestStates(t *testing.T) {
-	for state, want := range map[string]PullRequestState{
+	for state, want := range map[string]forge.PullRequestState{
 		"OPEN": "open", "MERGED": "merged", "CLOSED": "closed", "GONE": "gone",
 		"open": "", "SOMETHING_NEW": "", "": "",
 	} {
@@ -384,7 +405,10 @@ func TestCutShort(t *testing.T) {
 			"contexts": {"totalCount": 1}
 		}}}]}
 	}`), &p)
-	want := []List{ListChecks, ListReviews, ListReviewComments, ListComments}
+	want := []forge.List{
+		forge.ListChecks, forge.ListReviews,
+		forge.ListReviewComments, forge.ListComments,
+	}
 	if got := translated(p).CutShort; err != nil || !slices.Equal(got, want) {
 		t.Error(got, err)
 	}
@@ -420,8 +444,8 @@ func TestPollFailure(t *testing.T) {
 			server := httptest.NewServer(api)
 			t.Cleanup(server.Close)
 			before := time.Now()
-			failure, err := NewPollCommand(server.URL, s).Run(t.Context(),
-				Poll{Repositories: []string{"o/r"}, Asked: before})
+			failure, err := NewPoller(server.URL, s).Poll(t.Context(),
+				forge.Poll{Repositories: []string{"o/r"}, Asked: before})
 			if err != nil || failure == nil ||
 				!strings.Contains(failure.Reason, c.reason) ||
 				failure.BackOff != c.backOff ||

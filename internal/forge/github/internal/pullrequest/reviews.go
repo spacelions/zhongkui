@@ -4,7 +4,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/spacelions/zhongkui/internal/forge/internal/response"
+	"github.com/spacelions/zhongkui/internal/forge/github/internal/response"
 )
 
 // SubmittedStates are the states of a review that has been submitted; zk

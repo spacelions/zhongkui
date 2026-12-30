@@ -3,7 +3,6 @@ package polling
 import (
 	"context"
 
-	"github.com/spacelions/zhongkui/internal/forge"
 	"github.com/spacelions/zhongkui/internal/polling/internal/schedule"
 	"github.com/spacelions/zhongkui/internal/polling/internal/storage"
 	"github.com/spacelions/zhongkui/internal/store"
@@ -13,16 +12,20 @@ import (
 // ProgressQuery reads how far the background service's polls have come.
 // Only zk dashboard gets one.
 type ProgressQuery struct {
-	followed Followed
-	store    store.Store
+	forgeService string
+	followed     Followed
+	store        store.Store
 }
 
-// NewProgressQuery returns a ProgressQuery that reads the records kept in s,
-// for what followed tells that zk follows.
+// NewProgressQuery returns a ProgressQuery that reports outages of the forge
+// named forgeService and reads the records kept in s, for what followed tells
+// that zk follows.
 func NewProgressQuery(
-	followed Followed, s store.Store,
+	forgeService string, followed Followed, s store.Store,
 ) ProgressQuery {
-	return ProgressQuery{followed: followed, store: s}
+	return ProgressQuery{
+		forgeService: forgeService, followed: followed, store: s,
+	}
 }
 
 // Now returns whether the background service that started last has polled
@@ -37,7 +40,7 @@ func (q ProgressQuery) Now(ctx context.Context) (Progress, error) {
 		service string
 		forge   bool
 		poll    storage.Poll
-	}{{tracker.Service, false, k.Tracker}, {forge.Service, true, k.Forge}} {
+	}{{tracker.Service, false, k.Tracker}, {q.forgeService, true, k.Forge}} {
 		if side.poll.Failure != "" {
 			progress.Outages = append(progress.Outages, Outage{
 				Service: side.service, Forge: side.forge,

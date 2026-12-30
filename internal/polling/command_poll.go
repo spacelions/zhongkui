@@ -37,14 +37,14 @@ func NewTracker(
 	return PollCommand{side: side, followed: followed, store: s}
 }
 
-// NewForge returns a PollCommand that polls the forge through command, which
-// keeps what it brought, for what followed tells that zk follows, and keeps
-// the record of each poll in s.
+// NewForge returns a PollCommand that polls the forge named forgeService
+// through command, which keeps what it brought, for what followed tells that
+// zk follows, and keeps the record of each poll in s.
 func NewForge(
-	command forge.PollCommand, followed Followed,
-	s store.Store,
+	command ForgePoller, forgeService string,
+	followed Followed, s store.Store,
 ) PollCommand {
-	side := schedule.ForgeSide(askForge(command), forge.Service)
+	side := schedule.ForgeSide(askForge(command), forgeService)
 	return PollCommand{side: side, followed: followed, store: s}
 }
 
@@ -118,7 +118,7 @@ func askTracker(command tracker.PollCommand) schedule.Ask {
 // askForge asks the forge through command about the repositories of asking,
 // each with since when zk has been writing its changes down, and tells why it
 // gave no response in the schedule's words.
-func askForge(command forge.PollCommand) schedule.Ask {
+func askForge(command ForgePoller) schedule.Ask {
 	return func(
 		ctx context.Context, a schedule.Asking,
 	) (*schedule.Failure, error) {
@@ -126,7 +126,7 @@ func askForge(command forge.PollCommand) schedule.Ask {
 		for key, from := range a.From {
 			watched[key] = forge.Watch{Followed: a.Followed[key], From: from}
 		}
-		failed, err := command.Run(ctx, forge.Poll{
+		failed, err := command.Poll(ctx, forge.Poll{
 			Repositories: a.Names, Watched: watched,
 			ChangedSince: a.ChangedSince, Asked: a.Asked,
 		})

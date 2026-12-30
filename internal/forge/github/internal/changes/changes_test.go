@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/spacelions/zhongkui/internal/forge/internal/response"
+	"github.com/spacelions/zhongkui/internal/forge/github/internal/response"
 )
 
 // The time from which the changes of these tests count, and times about it.

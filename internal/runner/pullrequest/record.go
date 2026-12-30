@@ -112,7 +112,7 @@ func (w *Worker) evaluateSnapshot(snap sweepRead, now time.Time) []Candidate {
 	})
 	runsByPull := map[string][]store.Run{}
 	for _, r := range snap.Runs {
-		k := pullRequestKey(r.Repository, r.Number)
+		k := forge.PullRequestKey(r.Repository, r.Number)
 		runsByPull[k] = append(runsByPull[k], r)
 	}
 	cands := make([]Candidate, 0, len(pullRequests))
