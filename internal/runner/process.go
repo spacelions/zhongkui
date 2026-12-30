@@ -44,17 +44,11 @@ func readObservationWith(
 	reports ai.ReportQuery, in ObserveInput,
 	isAlive func(ProcessIdentity) (bool, error),
 ) (Observation, error) {
-	var obs Observation
-	reportResult, err := readOutputArtifact(
-		reports, in.Vendor, in.OutputDir, &obs,
-	)
-	if err != nil {
-		return Observation{}, err
-	}
 	alive, err := isAlive(in.Identity)
 	if err != nil {
 		return Observation{}, err
 	}
+	var obs Observation
 	obs.Alive = alive
 	ended, ok, eErr := process.ReadEnded(in.OutputDir, in.RunID)
 	obs.ExitCode, obs.EndedAt, obs.EndedPresent = ended.ExitCode, ended.EndedAt, ok
@@ -62,6 +56,12 @@ func readObservationWith(
 		obs.EndedValid = true
 	} else if eErr != nil {
 		obs.EndedError = eErr.Error()
+	}
+	reportResult, err := readOutputArtifact(
+		reports, in.Vendor, in.OutputDir, &obs,
+	)
+	if err != nil {
+		return Observation{}, err
 	}
 	readRunFiles(in.Vendor, in.RunID, in.RunDir, &obs)
 	checkResultConflict(&obs, reportResult)

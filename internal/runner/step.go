@@ -54,6 +54,23 @@ type ControlOptions struct {
 func PrepareControls(
 	programs ai.ProgramQuery, opts ControlOptions,
 ) (PreparedStep, error) {
+	schema, schemaErr := form.Schema(opts.FormSpec.Form, opts.FormSpec.Version)
+	prog, progErr := programs.Program(ai.Assignment{
+		Vendor:       opts.Vendor,
+		Model:        opts.Model,
+		Instructions: opts.Prompt,
+		RunDir:       opts.Paths.RunDir,
+		WorkDir:      opts.Paths.WorkspaceDir,
+		Home:         opts.Home,
+		TmpDir:       opts.Paths.VendorTmpDir,
+		Gate:         gateCommand(opts.Paths.ZKPath, opts.Paths.GatePath),
+		Form:         schema,
+	})
+	if err := errors.Join(
+		schemaErr, progErr, checkVendorFiles(prog.Files),
+	); err != nil {
+		return PreparedStep{}, err
+	}
 	sb, err := sandbox.Prepare(sandbox.Options{
 		RunID: opts.RunID, RunDir: opts.Paths.RunDir,
 		CheckoutDir: opts.Paths.CheckoutDir, GitDir: opts.GitDir,
@@ -63,10 +80,6 @@ func PrepareControls(
 		return PreparedStep{}, err
 	}
 	if err := copyExecutable(opts.Program, opts.Paths.RunDir); err != nil {
-		return PreparedStep{}, err
-	}
-	schema, err := form.Schema(opts.FormSpec.Form, opts.FormSpec.Version)
-	if err != nil {
 		return PreparedStep{}, err
 	}
 	policy := GatePolicy{
@@ -79,22 +92,9 @@ func PrepareControls(
 		ResultFile:  opts.Paths.ResultPath,
 		Form:        opts.FormSpec,
 	}
-	if err := validateGatePolicy(policy); err != nil {
-		return PreparedStep{}, err
-	}
+	policyErr := validateGatePolicy(policy)
 	gateBytes, gateErr := json.MarshalIndent(policy, "", "  ")
-	prog, progErr := programs.Program(ai.Assignment{
-		Vendor:       opts.Vendor,
-		Model:        opts.Model,
-		Instructions: opts.Prompt,
-		RunDir:       opts.Paths.RunDir,
-		WorkDir:      opts.Paths.WorkspaceDir,
-		Home:         opts.Home,
-		TmpDir:       opts.Paths.VendorTmpDir,
-		Gate:         gateCommand(opts.Paths.ZKPath, opts.Paths.GatePath),
-		Form:         schema,
-	})
-	if err := errors.Join(gateErr, progErr, checkVendorFiles(prog.Files)); err != nil {
+	if err := errors.Join(policyErr, gateErr); err != nil {
 		return PreparedStep{}, err
 	}
 	files := make([]ai.File, 0, len(prog.Files)+2)

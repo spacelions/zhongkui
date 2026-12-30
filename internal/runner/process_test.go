@@ -256,6 +256,66 @@ printf '"structured_output":{"form":"zk review","version":1}}\n'
 	}
 }
 
+func TestReadObservationFinishesDuringLivenessCheck(t *testing.T) {
+	outDir := t.TempDir()
+	runDir := t.TempDir()
+	// out.json is created empty at launch before the AI finishes.
+	if err := os.WriteFile(
+		filepath.Join(outDir, process.OutFile), nil, 0o600,
+	); err != nil {
+		t.Fatal(err)
+	}
+	spec := form.Spec{
+		Form: form.Review, Version: form.Version, Reviewer: "Gemini", Round: 1,
+	}
+	pol := GatePolicy{
+		RunID: "run-race", Vendor: "gemini", CheckoutDir: runDir,
+		MaterialDir: runDir, TryScript: filepath.Join(runDir, "try.sh"),
+		ResultFile: filepath.Join(runDir, "result.json"), Form: spec,
+	}
+	polBytes, err := json.Marshal(pol)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(
+		filepath.Join(runDir, "gate.json"), polBytes, 0o600,
+	); err != nil {
+		t.Fatal(err)
+	}
+	endedAt := time.Now().UTC().Round(0)
+	obs, err := readObservationWith(ai.NewReportQuery(), ObserveInput{
+		Vendor: "gemini", RunID: "run-race", OutputDir: outDir, RunDir: runDir,
+	}, func(ProcessIdentity) (bool, error) {
+		// Simulate the AI finishing right as liveness is checked.
+		rawOut := `{"conversation_id":"s-race","status":"SUCCESS","structured_output":` +
+			string(validReviewFormJSON()) + `}`
+		if wErr := os.WriteFile(
+			filepath.Join(outDir, process.OutFile), []byte(rawOut), 0o600,
+		); wErr != nil {
+			return false, wErr
+		}
+		rawEnd, mErr := json.Marshal(process.EndedRecord{
+			RunID: "run-race", ExitCode: 0, EndedAt: endedAt,
+		})
+		if mErr != nil {
+			return false, mErr
+		}
+		if wErr := os.WriteFile(
+			filepath.Join(outDir, process.EndedFile), rawEnd, 0o600,
+		); wErr != nil {
+			return false, wErr
+		}
+		return false, nil
+	})
+	if err != nil {
+		t.Fatalf("readObservationWith: %v", err)
+	}
+	dec := Settle(endedAt.Add(time.Second), endedAt.Add(RunTimeout), obs, false, "")
+	if dec.Outcome != EndPosting || dec.Form == nil {
+		t.Fatalf("Settle after race = %+v (obs=%+v), want EndPosting", dec, obs)
+	}
+}
+
 func TestReadObservationEdgeCasesAndMissingGatePolicy(t *testing.T) {
 	reports := ai.NewReportQuery()
 

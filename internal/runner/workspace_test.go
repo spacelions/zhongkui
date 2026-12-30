@@ -89,6 +89,7 @@ func TestWorkspaceSetupControlsAndCleanup(t *testing.T) {
 	if step.program.Path != fakeAgy || step.program.Dir != paths.WorkspaceDir ||
 		!slices.Contains(step.program.Args, "model-1") ||
 		!slices.Contains(step.program.Args, "Review it") ||
+		!slices.Contains(step.program.Env, "HOME="+home) ||
 		!slices.Contains(step.program.Env, "TMPDIR="+paths.VendorTmpDir) ||
 		slices.Contains(step.program.Env, "TMPDIR="+paths.ScratchDir) {
 		t.Fatalf("unexpected prepared program: %+v", step.program)
@@ -248,6 +249,39 @@ func TestWorkspaceErrorPaths(t *testing.T) {
 	validSpec := form.Spec{
 		Form: form.Review, Version: form.Version, Reviewer: "Gemini", Round: 1,
 	}
+	// Unknown vendor fails with ai.ErrVendor even with only Vendor set, and
+	// before touching RunDir.
+	if _, err := PrepareControls(programs, ControlOptions{
+		Vendor: "claude",
+	}); !errors.Is(err, ai.ErrVendor) {
+		t.Errorf("PrepareControls(only vendor) = %v, want ErrVendor", err)
+	}
+	if _, err := PrepareControls(programs, ControlOptions{
+		Vendor: "claude", Paths: paths, FormSpec: validSpec,
+	}); !errors.Is(err, ai.ErrVendor) {
+		t.Errorf("PrepareControls(claude) = %v, want ErrVendor", err)
+	}
+	for _, untouched := range []string{"try.sb", "try.sh", "zk", "gate.json"} {
+		if _, err := os.Lstat(filepath.Join(paths.RunDir, untouched)); !os.IsNotExist(err) {
+			t.Errorf("unknown vendor left %s behind: %v", untouched, err)
+		}
+	}
+	// Invalid assignment (empty model) fails Program before touching RunDir.
+	if _, err := PrepareControls(programs, ControlOptions{
+		Home: home, Program: fakeZK, Vendor: "gemini",
+		RunID: "run-err", Model: "", Prompt: "p", Paths: paths,
+		FormSpec: validSpec,
+	}); err == nil || errors.Is(err, ai.ErrVendor) {
+		t.Errorf("PrepareControls(empty model) = %v", err)
+	}
+	// Invalid form spec fails form.Schema.
+	if _, err := PrepareControls(programs, ControlOptions{
+		Home: home, Program: fakeZK, Vendor: "gemini",
+		RunID: "run-err", Model: "m", Prompt: "p", Paths: paths,
+		FormSpec: form.Spec{Form: "unknown", Version: 99},
+	}); err == nil {
+		t.Error("PrepareControls invalid schema succeeded")
+	}
 	// Missing checkout dir fails sandbox.Prepare.
 	if _, err := PrepareControls(programs, ControlOptions{
 		Home: home, Program: fakeZK, Vendor: "gemini",
@@ -267,29 +301,15 @@ func TestWorkspaceErrorPaths(t *testing.T) {
 	}); err == nil {
 		t.Error("PrepareControls relative zk succeeded")
 	}
-	// Invalid form spec fails form.Schema.
+	// Invalid gate policy (relative MaterialDir) fails validateGatePolicy.
+	badMatPaths := paths
+	badMatPaths.MaterialDir = "rel/material"
 	if _, err := PrepareControls(programs, ControlOptions{
 		Home: home, Program: fakeZK, Vendor: "gemini",
-		RunID: "run-err", Model: "m", Prompt: "p", Paths: paths,
-		FormSpec: form.Spec{Form: "unknown", Version: 99},
-	}); err == nil {
-		t.Error("PrepareControls invalid schema succeeded")
-	}
-	// Invalid gate policy (bad Home) fails before ProgramQuery.
-	if _, err := PrepareControls(programs, ControlOptions{
-		Home: "rel/home", Program: fakeZK, Vendor: "gemini",
-		RunID: "run-err", Model: "m", Prompt: "p", Paths: paths,
+		RunID: "run-err", Model: "m", Prompt: "p", Paths: badMatPaths,
 		FormSpec: validSpec,
 	}); err == nil {
 		t.Error("PrepareControls invalid gate policy succeeded")
-	}
-	// Unknown vendor propagates ai.ErrVendor.
-	if _, err := PrepareControls(programs, ControlOptions{
-		Home: home, Program: fakeZK, Vendor: "claude",
-		RunID: "run-err", Model: "m", Prompt: "p", Paths: paths,
-		FormSpec: validSpec,
-	}); !errors.Is(err, ai.ErrVendor) {
-		t.Errorf("PrepareControls(claude) = %v, want ErrVendor", err)
 	}
 	// Symlink at gate.json fails writeRunFiles.
 	if err := os.Remove(paths.GatePath); err != nil && !os.IsNotExist(err) {

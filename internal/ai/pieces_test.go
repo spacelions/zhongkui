@@ -155,4 +155,15 @@ func TestReportQuery(t *testing.T) {
 	if err := json.Unmarshal(rep.Result, &parsed); err != nil || !parsed["ok"] {
 		t.Fatalf("Report.Result = %q, err=%v", rep.Result, err)
 	}
+
+	failRaw := `{"conversation_id":"sess-8","status":"ERROR","error":"rate limited"}`
+	if err := os.WriteFile(filepath.Join(dir, "fail.json"), []byte(failRaw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	failRep, err := rq.Report("gemini", dir, "fail.json")
+	if err != nil || failRep.Done ||
+		failRep.Failure != "AI program error: rate limited" ||
+		failRep.Session != "sess-8" {
+		t.Fatalf("Report(error) = %+v, %v", failRep, err)
+	}
 }
