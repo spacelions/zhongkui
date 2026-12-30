@@ -1,8 +1,7 @@
 // Run observation and settlement orchestration: inspects a running AI step's
-// process liveness and exit record through internal/runner/process, and its
-// vendor output envelope, gate policy and handed-in result file through
-// internal/ai and the registered Vendors, settles outcomes through
-// ClassifyEnd, and stops verified sessions before settling a run while
+// process liveness, exit record, AI report, gate policy and handed-in result
+// file through internal/ai and internal/runner/process, settles outcomes
+// through ClassifyEnd, and stops verified sessions before settling a run while
 // preserving late outputs.
 
 package runner
@@ -26,11 +25,11 @@ const maxRunResultBytes = form.MaxBytes + 1
 // Observation holds vendor-agnostic liveness, exit and file facts for one run.
 type Observation struct {
 	EndedInput
-	ConversationID string
+	Session string
 }
 
-// ReadObservation inspects process liveness, exit record, vendor output
-// envelope, saved gate form spec, and handed-in result file for one run.
+// ReadObservation inspects process liveness, exit record, AI report, saved
+// gate form spec, and handed-in result file for one run.
 func ReadObservation(
 	vendors Vendors, vendor, runID, outputDir, runDir string,
 	id ProcessIdentity,
@@ -61,32 +60,38 @@ func readObservationWith(
 	} else if eErr != nil {
 		obs.EndedError = eErr.Error()
 	}
-	structured := readOutputArtifact(v, in.OutputDir, &obs)
+	reportResult, err := readOutputArtifact(v, in.OutputDir, &obs)
+	if err != nil {
+		return Observation{}, err
+	}
 	readRunFiles(in.Vendor, in.RunID, in.RunDir, &obs)
-	checkStructuredConflict(&obs, structured)
-	if !obs.ResultPresent && len(structured) > 0 {
-		obs.ResultPresent, obs.ResultBytes = true, structured
+	checkResultConflict(&obs, reportResult)
+	if !obs.ResultPresent && len(reportResult) > 0 {
+		obs.ResultPresent, obs.ResultBytes = true, reportResult
 	}
 	return obs, nil
 }
 
 func readOutputArtifact(
 	v ai.Vendor, outputDir string, obs *Observation,
-) []byte {
-	out, oErr := v.ReadOutput(outputDir)
-	if errors.Is(oErr, fs.ErrNotExist) {
-		return nil
+) ([]byte, error) {
+	rep, rErr := v.Report(outputDir, process.OutFile)
+	if errors.Is(rErr, ai.ErrVendor) {
+		return nil, rErr
+	}
+	if errors.Is(rErr, fs.ErrNotExist) {
+		return nil, nil
 	}
 	obs.OutputPresent = true
-	if oErr != nil {
-		obs.OutputError = oErr.Error()
-		return nil
+	if rErr == nil {
+		obs.OutputValid = true
+		obs.Session = rep.Session
+		obs.AIDone = rep.Done
+		obs.AIFailure = rep.Failure
+		return rep.Result, nil
 	}
-	obs.OutputValid = true
-	obs.ConversationID = out.ConversationID
-	obs.VendorSucceeded = out.Succeeded()
-	obs.VendorStatus, obs.VendorError = out.Status, out.Error
-	return out.StructuredOutput
+	obs.OutputError = rErr.Error()
+	return nil, nil
 }
 
 func readRunFiles(vendor, runID, runDir string, obs *Observation) {
@@ -123,8 +128,8 @@ func readRunFiles(vendor, runID, runDir string, obs *Observation) {
 	}
 }
 
-func checkStructuredConflict(obs *Observation, structured []byte) {
-	if !obs.ResultPresent || len(structured) == 0 || obs.FormError != "" {
+func checkResultConflict(obs *Observation, reportResult []byte) {
+	if !obs.ResultPresent || len(reportResult) == 0 || obs.FormError != "" {
 		return
 	}
 	resFile, err := form.Validate(obs.FormSpec, obs.ResultBytes)
@@ -132,9 +137,9 @@ func checkStructuredConflict(obs *Observation, structured []byte) {
 		return
 	}
 	var otherVerdict string
-	if resOut, err := form.Validate(obs.FormSpec, structured); err == nil {
+	if resOut, err := form.Validate(obs.FormSpec, reportResult); err == nil {
 		otherVerdict = resOut.Verdict
-	} else if v, ok := form.ExtractVerdict(structured); ok {
+	} else if v, ok := form.ExtractVerdict(reportResult); ok {
 		otherVerdict = v
 	}
 	if otherVerdict != "" && otherVerdict != resFile.Verdict {

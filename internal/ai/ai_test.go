@@ -7,21 +7,6 @@ import (
 	"testing"
 )
 
-func TestOutputSucceeded(t *testing.T) {
-	if !(Output{Status: "SUCCESS"}).Succeeded() {
-		t.Error("clean SUCCESS output reported false")
-	}
-	for name, out := range map[string]Output{
-		"empty":        {},
-		"error status": {Status: "ERROR"},
-		"with error":   {Status: "SUCCESS", Error: "quota"},
-	} {
-		if out.Succeeded() {
-			t.Errorf("%s unexpectedly reported Succeeded", name)
-		}
-	}
-}
-
 func TestPathAndQuoteHelpers(t *testing.T) {
 	for _, good := range []string{"/a", "/usr/bin/agy", "/dir with 'q'/x"} {
 		if !ValidAbsPath(good) {

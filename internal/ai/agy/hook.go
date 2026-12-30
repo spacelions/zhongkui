@@ -3,14 +3,15 @@
 //
 // Before agy lets the reviewer read a file, run a shell command, check a
 // background task, or write a file, agy runs a small shell script (the hook)
-// and sends the requested action to it as JSON. That script calls zk's gate,
-// which decides whether the action is allowed, refused, or must be routed
-// through the run's confined command runner.
+// and sends the requested action to it as JSON. That script calls the gate
+// command handed in by the runner, which decides whether the action is
+// allowed, refused, or must be routed through the run's confined command
+// runner.
 //
 // This file translates agy hook requests and zk decisions without deciding
-// permission itself, renders the shell script that refuses the action if zk is
-// missing, crashes, or prints nothing, and renders the hook config files agy
-// loads.
+// permission itself, renders the shell script that refuses the action if the
+// gate program is missing, crashes, or prints nothing, and renders the hook
+// config files agy loads.
 package agy
 
 import (
@@ -73,14 +74,11 @@ type settingsConfig struct {
 	Hooks map[string]hookDefinition `json:"hooks"`
 }
 
-// RenderHooksConfig builds the indented hooks.json and settings.json files
+// renderHooksConfig builds the indented hooks.json and settings.json files
 // that wire agy's PreToolUse hook to hookPath.
-func (Client) RenderHooksConfig(
+func renderHooksConfig(
 	hookPath string,
 ) (hooksJSON, settingsJSON []byte, err error) {
-	if !ai.ValidAbsPath(hookPath) {
-		return nil, nil, errors.New("hook path must be a valid absolute path")
-	}
 	hooks := map[string]hookDefinition{
 		"zk-gate": {
 			PreToolUse: []hookMatcherGroup{{
@@ -107,14 +105,22 @@ func encodeIndentedJSON(v any) ([]byte, error) {
 	return buf.Bytes(), err
 }
 
-// RenderHook renders hook.sh.tmpl with POSIX-quoted pinned paths.
-func (Client) RenderHook(cfg ai.HookConfig) ([]byte, error) {
-	if !ai.ValidAbsPath(cfg.ZKPath) || !ai.ValidAbsPath(cfg.PolicyPath) {
-		return nil, errors.New("zk and policy paths must be valid absolute paths")
+// renderHook renders hook.sh.tmpl with each word of gate POSIX-quoted,
+// refusing control characters and invalid executable paths.
+func renderHook(gate []string) ([]byte, error) {
+	if len(gate) == 0 || !ai.ValidAbsPath(gate[0]) {
+		return nil, errors.New("gate command must start with an absolute path")
+	}
+	quoted := make([]string, len(gate))
+	for i, word := range gate {
+		if word == "" || strings.ContainsAny(word, "\x00\r\n") {
+			return nil, errors.New("gate command contains an invalid argument")
+		}
+		quoted[i] = ai.QuotePOSIX(word)
 	}
 	var out bytes.Buffer
-	err := parsedHookTemplate.Execute(&out, struct{ ZKPath, PolicyPath string }{
-		ai.QuotePOSIX(cfg.ZKPath), ai.QuotePOSIX(cfg.PolicyPath),
+	err := parsedHookTemplate.Execute(&out, struct{ Program, Command string }{
+		quoted[0], strings.Join(quoted, " "),
 	})
 	return out.Bytes(), err
 }

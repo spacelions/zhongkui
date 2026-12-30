@@ -1,15 +1,16 @@
 // vendors.go holds the registry of AI review tools available to runner. It
-// dispatches executable lookup, control-file preparation, and the command to
-// launch through the unified internal/ai root without importing or naming any
-// concrete AI vendor, and hands session launch, liveness checks, and process
-// stopping to internal/runner/process.
+// dispatches step preparation through the unified internal/ai root without
+// importing or naming any concrete AI vendor, and hands session launch,
+// liveness checks, and process stopping to internal/runner/process.
 
 package runner
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 
 	"github.com/spacelions/zhongkui/internal/ai"
@@ -31,23 +32,21 @@ type PendingSession = process.PendingSession
 
 // PreparedStep is a validated, vendor-opaque AI step ready for Launch.
 type PreparedStep struct {
-	vendor ai.Vendor
-	inv    ai.Invocation
+	program ai.Program
 }
 
-// ControlOptions configures sandbox, gate, hook and vendor invocation setup.
+// ControlOptions configures sandbox, gate, and AI program setup for one step.
 type ControlOptions struct {
-	Home          string
-	Program       string
-	Vendor        string
-	VendorProgram string
-	RunID         string
-	Model         string
-	Prompt        string
-	GitDir        string
-	Paths         Paths
-	FormSpec      form.Spec
-	AgentsMD      []byte
+	Home     string
+	Program  string
+	Vendor   string
+	RunID    string
+	Model    string
+	Prompt   string
+	GitDir   string
+	Paths    Paths
+	FormSpec form.Spec
+	AgentsMD []byte
 }
 
 // Vendors maps configured AI vendor names to their outside-world clients.
@@ -76,27 +75,18 @@ func NewVendors(vs ...ai.Vendor) Vendors {
 // empty or unknown. The zero value of Vendors reports every lookup as unknown.
 func (v Vendors) Lookup(name string) (ai.Vendor, error) {
 	if strings.TrimSpace(name) == "" {
-		return nil, errors.New("ai vendor name is empty")
+		return nil, fmt.Errorf("%w: vendor name is empty", ai.ErrVendor)
 	}
 	vendor, ok := v.byName[name]
 	if !ok {
-		return nil, fmt.Errorf("unknown ai vendor %q", name)
+		return nil, fmt.Errorf("%w: %q", ai.ErrVendor, name)
 	}
 	return vendor, nil
 }
 
-// Find resolves the installed executable path for the named AI vendor.
-func (v Vendors) Find(name string) (string, error) {
-	vendor, err := v.Lookup(name)
-	if err != nil {
-		return "", err
-	}
-	return vendor.FindProgram()
-}
-
-// PrepareControls prepares the confined sandbox runner, pins zk, validates and
-// writes the result schema, gate policy, hook script and vendor config files,
-// and returns the validated opaque PreparedStep.
+// PrepareControls prepares the confined sandbox runner, pins zk, builds the
+// gate policy, asks the AI vendor what to run, writes the policy and vendor
+// pre-run files into RunDir, and returns the validated opaque PreparedStep.
 func (v Vendors) PrepareControls(opts ControlOptions) (PreparedStep, error) {
 	vendor, err := v.Lookup(opts.Vendor)
 	if err != nil {
@@ -130,41 +120,45 @@ func (v Vendors) PrepareControls(opts ControlOptions) (PreparedStep, error) {
 	if err := validateGatePolicy(policy); err != nil {
 		return PreparedStep{}, err
 	}
-	if err := writeControlFiles(
-		vendor, opts.Paths, policy, schema, opts.AgentsMD,
-	); err != nil {
-		return PreparedStep{}, err
-	}
-	inv := ai.Invocation{
-		Program:      opts.VendorProgram,
+	gateBytes, gateErr := json.MarshalIndent(policy, "", "  ")
+	prog, progErr := vendor.Program(ai.Assignment{
+		Vendor:       opts.Vendor,
 		Model:        opts.Model,
-		Workspace:    opts.Paths.WorkspaceDir,
-		SettingsFile: opts.Paths.SettingsPath,
-		SchemaFile:   opts.Paths.FormPath,
-		Prompt:       opts.Prompt,
+		Instructions: opts.Prompt,
+		RunDir:       opts.Paths.RunDir,
+		WorkDir:      opts.Paths.WorkspaceDir,
 		Home:         opts.Home,
 		TmpDir:       opts.Paths.VendorTmpDir,
-	}
-	if err := vendor.ValidateInvocation(inv); err != nil {
+		Gate:         gateCommand(opts.Paths.ZKPath, opts.Paths.GatePath),
+		Form:         schema,
+	})
+	if err := errors.Join(gateErr, progErr); err != nil {
 		return PreparedStep{}, err
 	}
-	return PreparedStep{vendor: vendor, inv: inv}, nil
+	files := make([]ai.File, 0, len(prog.Files)+2)
+	files = append(files, ai.File{Path: "gate.json", Data: gateBytes})
+	if len(opts.AgentsMD) > 0 {
+		files = append(files, ai.File{
+			Path: filepath.Join("workspace", "AGENTS.md"), Data: opts.AgentsMD,
+		})
+	}
+	files = append(files, prog.Files...)
+	if err := writeRunFiles(opts.Paths.RunDir, files); err != nil {
+		return PreparedStep{}, err
+	}
+	return PreparedStep{program: prog}, nil
 }
 
 // Launch starts the waiting independent AI session for step.
 func Launch(
 	ctx context.Context, step PreparedStep, runID, outputDir string,
 ) (*PendingSession, error) {
-	if step.vendor == nil {
-		return nil, errors.New("prepared step has no ai vendor")
-	}
-	cmd, err := step.vendor.Command(step.inv)
-	if err != nil {
-		return nil, err
+	if strings.TrimSpace(step.program.Path) == "" {
+		return nil, errors.New("prepared step has no ai program")
 	}
 	return process.StartSession(ctx, process.SessionSpec{
-		RunID: runID, Program: cmd.Program, Args: cmd.Args,
-		Dir: cmd.Dir, OutputDir: outputDir, Env: cmd.Env,
+		RunID: runID, Program: step.program.Path, Args: step.program.Args,
+		Dir: step.program.Dir, OutputDir: outputDir, Env: step.program.Env,
 	})
 }
 

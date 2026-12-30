@@ -1,12 +1,13 @@
 // This file implements the ai.Vendor client for Antigravity's CLI (agy):
-// locates the installed agy binary, validates invocation paths, builds the
-// command to launch with its non-interactive flags and minimal environment,
-// and decodes its final JSON output envelope.
+// locates the installed agy binary, validates an assignment, builds its
+// non-interactive flags, minimal environment, and pre-run files, and decodes
+// its final JSON output envelope into zk's Report.
 
 package agy
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os/exec"
@@ -20,6 +21,21 @@ import (
 // VendorName is the configured vendor identifier for Antigravity's agy CLI.
 const VendorName = "gemini"
 
+const (
+	hookFileName     = "hook.sh"
+	settingsFileName = "settings.json"
+	formFileName     = "form.json"
+	statusSuccess    = "SUCCESS"
+)
+
+type rawOutput struct {
+	ConversationID   string          `json:"conversation_id"`
+	Status           string          `json:"status"`
+	Error            string          `json:"error"`
+	Response         string          `json:"response"`
+	StructuredOutput json.RawMessage `json:"structured_output"`
+}
+
 // Client implements ai.Vendor for Antigravity's agy CLI.
 type Client struct{}
 
@@ -31,8 +47,51 @@ func New() Client { return Client{} }
 // Name returns the configured vendor identifier ("gemini").
 func (Client) Name() string { return VendorName }
 
-// FindProgram locates the agy executable on PATH and returns its absolute path.
-func (Client) FindProgram() (string, error) {
+// Program validates a, locates agy on PATH, and returns the executable, flags,
+// directory, isolated environment, and private files needed to run it.
+func (Client) Program(a ai.Assignment) (ai.Program, error) {
+	relWork, err := validateAssignment(a)
+	if err != nil {
+		return ai.Program{}, err
+	}
+	hookScript, err := renderHook(a.Gate)
+	if err != nil {
+		return ai.Program{}, err
+	}
+	prog, err := findProgram()
+	if err != nil {
+		return ai.Program{}, err
+	}
+	hookPath := filepath.Join(a.RunDir, hookFileName)
+	settingsPath := filepath.Join(a.RunDir, settingsFileName)
+	formPath := filepath.Join(a.RunDir, formFileName)
+	hooksJSON, settingsJSON, err := renderHooksConfig(hookPath)
+	files := []ai.File{
+		{Path: hookFileName, Data: hookScript, Executable: true},
+		{Path: settingsFileName, Data: settingsJSON},
+		{Path: formFileName, Data: slices.Clone(a.Form)},
+		{Path: filepath.Join(relWork, ".agents", "hooks.json"), Data: hooksJSON},
+	}
+	return ai.Program{
+		Path:  prog,
+		Args:  buildArgs(a.Model, settingsPath, formPath, a.Instructions),
+		Dir:   a.WorkDir,
+		Env:   buildEnv(prog, a.Home, a.TmpDir, a.ExtraPathDirs),
+		Files: files,
+	}, err
+}
+
+// Report reads fileName inside outputDir via os.OpenRoot and translates agy's
+// output envelope into zk's Report.
+func (Client) Report(outputDir, fileName string) (ai.Report, error) {
+	data, err := ai.ReadPrivateFile(outputDir, fileName, ai.MaxOutputBytes+1)
+	if err != nil {
+		return ai.Report{}, err
+	}
+	return decodeReport(data)
+}
+
+func findProgram() (string, error) {
 	path, err := exec.LookPath("agy")
 	if err == nil {
 		path, err = filepath.Abs(path)
@@ -43,89 +102,69 @@ func (Client) FindProgram() (string, error) {
 	return path, nil
 }
 
-// ValidateInvocation checks inv and verifies that inv.Program is executable.
-func (Client) ValidateInvocation(inv ai.Invocation) error {
-	return ValidateInvocation(inv)
-}
-
-// ValidateInvocation checks inv and verifies that inv.Program is executable.
-func ValidateInvocation(inv ai.Invocation) error {
-	paths := []string{
-		inv.Program, inv.Workspace, inv.SettingsFile, inv.SchemaFile, inv.Home,
+func validateAssignment(a ai.Assignment) (string, error) {
+	paths := []string{a.RunDir, a.WorkDir, a.Home}
+	if a.TmpDir != "" {
+		paths = append(paths, a.TmpDir)
 	}
-	if inv.TmpDir != "" {
-		paths = append(paths, inv.TmpDir)
-	}
-	for _, p := range slices.Concat(paths, inv.ExtraPathDirs) {
+	for _, p := range slices.Concat(paths, a.ExtraPathDirs) {
 		if !ai.ValidAbsPath(p) {
-			return fmt.Errorf("agy path %q must be an absolute path", p)
+			return "", fmt.Errorf("agy path %q must be an absolute path", p)
 		}
 	}
-	if strings.TrimSpace(inv.Model) == "" ||
-		strings.TrimSpace(inv.Prompt) == "" {
-		return errors.New("agy model and prompt are required")
+	if strings.TrimSpace(a.Model) == "" ||
+		strings.TrimSpace(a.Instructions) == "" {
+		return "", errors.New("agy model and instructions are required")
 	}
-	if _, err := exec.LookPath(inv.Program); err != nil {
-		return fmt.Errorf("agy program %q is not executable: %w",
-			inv.Program, err)
+	if len(bytes.TrimSpace(a.Form)) == 0 {
+		return "", errors.New("agy result form is required")
 	}
-	return nil
+	relWork, err := filepath.Rel(filepath.Clean(a.RunDir), filepath.Clean(a.WorkDir))
+	if err != nil || relWork == ".." ||
+		strings.HasPrefix(relWork, ".."+string(filepath.Separator)) {
+		return "", errors.New("agy work directory must sit inside run directory")
+	}
+	return relWork, nil
 }
 
-// Args returns the non-interactive agy command-line arguments for inv.
-func Args(inv ai.Invocation) []string {
+func buildArgs(model, settingsFile, schemaFile, prompt string) []string {
 	return []string{
-		"--no-server", "--model", inv.Model, "--settings", inv.SettingsFile,
-		"--output-format", "json", "--json-schema", inv.SchemaFile,
-		"--disable-slash-commands", "--print", inv.Prompt,
+		"--no-server", "--model", model, "--settings", settingsFile,
+		"--output-format", "json", "--json-schema", schemaFile,
+		"--disable-slash-commands", "--print", prompt,
 	}
 }
 
-// Env builds an explicit minimal environment without reading host variables.
-func Env(inv ai.Invocation) []string {
+func buildEnv(program, home, tmpDir string, extraPathDirs []string) []string {
 	env := []string{
-		"HOME=" + inv.Home,
-		"PATH=" + ai.BuildPath(filepath.Dir(inv.Program), inv.ExtraPathDirs),
+		"HOME=" + home,
+		"PATH=" + ai.BuildPath(filepath.Dir(program), extraPathDirs),
 	}
-	if inv.TmpDir != "" {
-		env = append(env, "TMPDIR="+inv.TmpDir)
+	if tmpDir != "" {
+		env = append(env, "TMPDIR="+tmpDir)
 	}
 	return env
 }
 
-// Command validates inv and returns the program, flags, working
-// directory, and isolated environment needed to launch agy.
-func (Client) Command(inv ai.Invocation) (ai.Command, error) {
-	if err := ValidateInvocation(inv); err != nil {
-		return ai.Command{}, err
-	}
-	return ai.Command{
-		Program: inv.Program,
-		Args:    Args(inv),
-		Dir:     inv.Workspace,
-		Env:     Env(inv),
-	}, nil
-}
-
-// DecodeOutput parses a single JSON object emitted by agy --output-format json.
-func DecodeOutput(data []byte) (ai.Output, error) {
-	out, err := ai.DecodeOneObject[ai.Output](data, ai.MaxOutputBytes, false)
+func decodeReport(data []byte) (ai.Report, error) {
+	raw, err := ai.DecodeOneObject[rawOutput](data, ai.MaxOutputBytes, false)
 	if err != nil {
-		return ai.Output{}, fmt.Errorf("agy output: %w", err)
+		return ai.Report{}, fmt.Errorf("agy output: %w", err)
 	}
-	s := bytes.TrimSpace(out.StructuredOutput)
-	if len(s) == 0 || bytes.Equal(s, []byte("null")) {
-		s = nil
+	result := bytes.TrimSpace(raw.StructuredOutput)
+	if len(result) == 0 || bytes.Equal(result, []byte("null")) {
+		result = nil
 	}
-	out.StructuredOutput = s
-	return out, nil
-}
-
-// ReadOutput reads OutFile from outputDir via os.OpenRoot and decodes it.
-func (Client) ReadOutput(outputDir string) (ai.Output, error) {
-	data, err := ai.ReadPrivateFile(outputDir, ai.OutFile, ai.MaxOutputBytes+1)
-	if err != nil {
-		return ai.Output{}, err
+	rep := ai.Report{Result: result, Session: raw.ConversationID}
+	switch {
+	case raw.Error != "":
+		rep.Failure = "AI program error: " + raw.Error
+	case raw.Status == statusSuccess:
+		rep.Done = true
+	case raw.Status != "":
+		rep.Failure = fmt.Sprintf("AI program finished with status %q", raw.Status)
+	default:
+		rep.Failure = "AI program did not report success"
 	}
-	return DecodeOutput(data)
+	return rep, nil
 }

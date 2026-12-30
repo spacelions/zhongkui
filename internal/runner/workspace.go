@@ -1,12 +1,11 @@
 // Generic run workspace and file layout helpers for AI steps: creates private
 // owner-only cache and log directories, copies pinned zk, writes material and
-// control files via os.OpenRoot, validates run-owned paths, and cleans up run
+// run files via os.OpenRoot, validates run-owned paths, and cleans up run
 // cache directories without following symlinks.
 
 package runner
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -30,9 +29,6 @@ type Paths struct {
 	OutputDir    string
 	ZKPath       string
 	GatePath     string
-	HookPath     string
-	SettingsPath string
-	FormPath     string
 	ResultPath   string
 }
 
@@ -76,9 +72,6 @@ func MakePaths(home, runID string) Paths {
 		OutputDir:    filepath.Join(LogsRoot(home), runID),
 		ZKPath:       filepath.Join(runDir, "zk"),
 		GatePath:     filepath.Join(runDir, "gate.json"),
-		HookPath:     filepath.Join(runDir, "hook.sh"),
-		SettingsPath: filepath.Join(runDir, "settings.json"),
-		FormPath:     filepath.Join(runDir, "form.json"),
 		ResultPath:   filepath.Join(runDir, "result.json"),
 	}
 }
@@ -97,8 +90,7 @@ func SetupWorkspace(home, runID string) (Paths, error) {
 		return Paths{}, fmt.Errorf("opening home directory: %w", err)
 	}
 	relDirs := []string{
-		filepath.Join("Library", "Caches", "zk", "runs", runID, "workspace",
-			".agents"),
+		filepath.Join("Library", "Caches", "zk", "runs", runID, "workspace"),
 		filepath.Join("Library", "Caches", "zk", "runs", runID, "material"),
 		filepath.Join("Library", "Caches", "zk", "runs", runID, "tmp"),
 		filepath.Join("Library", "Caches", "zk", "runs", runID, "vendor-tmp"),
@@ -220,15 +212,6 @@ func writeStreamToRoot(
 	return errors.Join(cpErr, out.Chmod(perm), out.Close(), dstRoot.Close())
 }
 
-func writeRootFile(dir, name string, data []byte, perm fs.FileMode) error {
-	root, err := os.OpenRoot(dir)
-	if err != nil {
-		return err
-	}
-	err = writeOpenedRootFile(root, name, data, perm)
-	return errors.Join(err, root.Close())
-}
-
 func writeOpenedRootFile(
 	root *os.Root, name string, data []byte, perm fs.FileMode,
 ) error {
@@ -243,42 +226,49 @@ func writeOpenedRootFile(
 	return errors.Join(wErr, f.Chmod(perm), f.Close())
 }
 
-func writeControlFiles(
-	vendor ai.Vendor, paths Paths, policy GatePolicy, schema, agentsMD []byte,
-) error {
-	gateBytes, gateErr := json.MarshalIndent(policy, "", "  ")
-	hookScript, hookErr := vendor.RenderHook(ai.HookConfig{
-		ZKPath: paths.ZKPath, PolicyPath: paths.GatePath,
-	})
-	hooksJSON, settingsJSON, cfgErr := vendor.RenderHooksConfig(paths.HookPath)
-	if err := errors.Join(gateErr, hookErr, cfgErr); err != nil {
+// writeRunFiles writes every entry in files inside runDir through one os.Root,
+// refusing empty, absolute, or escaping paths and mapping Executable to
+// owner-only permissions (0700 or 0600).
+func writeRunFiles(runDir string, files []ai.File) error {
+	root, err := os.OpenRoot(runDir)
+	if err != nil {
 		return err
 	}
-	writes := []struct {
-		dir, name string
-		data      []byte
-		perm      fs.FileMode
-	}{
-		{paths.RunDir, "form.json", schema, 0o600},
-		{paths.RunDir, "gate.json", gateBytes, 0o600},
-		{paths.RunDir, "hook.sh", hookScript, 0o700},
-		{paths.RunDir, "settings.json", settingsJSON, 0o600},
-		{
-			filepath.Join(paths.WorkspaceDir, ".agents"),
-			"hooks.json", hooksJSON, 0o600,
-		},
-	}
-	if len(agentsMD) > 0 {
-		writes = append(writes, struct {
-			dir, name string
-			data      []byte
-			perm      fs.FileMode
-		}{paths.WorkspaceDir, "AGENTS.md", agentsMD, 0o600})
-	}
-	for _, w := range writes {
-		if err := writeRootFile(w.dir, w.name, w.data, w.perm); err != nil {
-			return fmt.Errorf("writing %s: %w", w.name, err)
+	for _, f := range files {
+		if err = writeOneRunFile(root, f); err != nil {
+			err = fmt.Errorf("writing %s: %w", f.Path, err)
+			break
 		}
 	}
-	return nil
+	return errors.Join(err, root.Close())
+}
+
+func writeOneRunFile(root *os.Root, f ai.File) error {
+	clean, ok := cleanRunRelPath(f.Path)
+	if !ok {
+		return errors.New("path must stay inside run directory")
+	}
+	if dir := filepath.Dir(clean); dir != "." {
+		if err := root.MkdirAll(dir, 0o700); err != nil {
+			return err
+		}
+	}
+	perm := fs.FileMode(0o600)
+	if f.Executable {
+		perm = 0o700
+	}
+	return writeOpenedRootFile(root, clean, f.Data, perm)
+}
+
+func cleanRunRelPath(path string) (string, bool) {
+	if strings.TrimSpace(path) == "" || filepath.IsAbs(path) ||
+		strings.ContainsAny(path, "\x00\r\n") {
+		return "", false
+	}
+	clean := filepath.Clean(path)
+	if clean == "." || clean == ".." ||
+		strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
+		return "", false
+	}
+	return clean, true
 }

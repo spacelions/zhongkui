@@ -23,16 +23,16 @@ func validReviewFormJSON() []byte {
 
 func validEndedInput(t0 time.Time) EndedInput {
 	return EndedInput{
-		Now:             t0.Add(10 * time.Minute),
-		DeadlineAt:      t0.Add(RunTimeout),
-		Alive:           false,
-		EndedPresent:    true,
-		EndedValid:      true,
-		ExitCode:        0,
-		EndedAt:         t0.Add(9 * time.Minute),
-		OutputPresent:   true,
-		OutputValid:     true,
-		VendorSucceeded: true,
+		Now:           t0.Add(10 * time.Minute),
+		DeadlineAt:    t0.Add(RunTimeout),
+		Alive:         false,
+		EndedPresent:  true,
+		EndedValid:    true,
+		ExitCode:      0,
+		EndedAt:       t0.Add(9 * time.Minute),
+		OutputPresent: true,
+		OutputValid:   true,
+		AIDone:        true,
 		FormSpec: form.Spec{
 			Form:     form.Review,
 			Version:  form.Version,
@@ -151,16 +151,16 @@ func TestClassifyEndFailureModes(t *testing.T) {
 			"exited with code 71", false,
 		},
 		{
-			"missing vendor output with exit zero and valid form",
+			"missing ai output with exit zero and valid form",
 			func(in *EndedInput) {
 				in.OutputPresent = false
 				in.OutputValid = false
-				in.VendorSucceeded = false
+				in.AIDone = false
 			},
 			"AI program produced no output", false,
 		},
 		{
-			"invalid vendor output",
+			"invalid ai output",
 			func(in *EndedInput) {
 				in.OutputValid = false
 				in.OutputError = "corrupt output json"
@@ -168,23 +168,26 @@ func TestClassifyEndFailureModes(t *testing.T) {
 			"corrupt output json", false,
 		},
 		{
-			"vendor error message",
-			func(in *EndedInput) { in.VendorError = "quota exhausted" },
+			"ai failure message",
+			func(in *EndedInput) {
+				in.AIDone = false
+				in.AIFailure = "AI program error: quota exhausted"
+			},
 			"AI program error: quota exhausted", false,
 		},
 		{
-			"non-success vendor status",
+			"ai failure fails closed even when done is true",
 			func(in *EndedInput) {
-				in.VendorSucceeded = false
-				in.VendorStatus = "FAILED"
+				in.AIDone = true
+				in.AIFailure = "AI program error: late fault"
 			},
-			`status "FAILED"`, false,
+			"AI program error: late fault", false,
 		},
 		{
-			"non-success empty vendor status",
+			"ai not done with empty failure",
 			func(in *EndedInput) {
-				in.VendorSucceeded = false
-				in.VendorStatus = ""
+				in.AIDone = false
+				in.AIFailure = ""
 			},
 			"AI program did not report success", false,
 		},

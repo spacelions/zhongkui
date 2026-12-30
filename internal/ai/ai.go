@@ -1,7 +1,7 @@
 // Package ai defines the shared interface and types for outside AI review
 // tools, and provides shared path, file, and JSON helpers for vendor
-// subpackages. A vendor describes the command to run and never starts it. The
-// root package never imports concrete vendor subpackages.
+// subpackages. A vendor describes what to run, translates hook requests and
+// decisions, and reads its own report without starting any process.
 package ai
 
 import (
@@ -14,9 +14,11 @@ import (
 	"strings"
 )
 
-// Shared output file name and size limits for AI reviews and hooks.
+// ErrVendor is wrapped when zk has no tool for the requested AI vendor.
+var ErrVendor = errors.New("unknown AI vendor")
+
+// Shared size limits for AI hook requests and final output files.
 const (
-	OutFile        = "out.json"
 	MaxHookBytes   = 1 << 20
 	MaxOutputBytes = 2 << 20
 
@@ -24,46 +26,52 @@ const (
 )
 
 // Vendor talks to one outside AI review tool, handling its CLI flags, hook
-// wire format, and final JSON output.
+// wire format, and final report.
 type Vendor interface {
 	Name() string
-	FindProgram() (string, error)
-	RenderHook(cfg HookConfig) ([]byte, error)
-	RenderHooksConfig(hookPath string) (hooksJSON, settingsJSON []byte, err error)
+	Program(a Assignment) (Program, error)
 	Reply(home string, raw []byte, decide func(ToolUse) Decision) ([]byte, error)
-	ValidateInvocation(inv Invocation) error
-	Command(inv Invocation) (Command, error)
-	ReadOutput(outputDir string) (Output, error)
+	Report(outputDir, fileName string) (Report, error)
 }
 
-// Invocation describes one non-interactive AI review run.
-type Invocation struct {
-	Program, Model, Workspace, SettingsFile, SchemaFile string
-	Prompt, Home, TmpDir                                string
-	ExtraPathDirs                                       []string
+// Assignment describes one non-interactive AI step for a vendor to prepare.
+type Assignment struct {
+	Vendor        string
+	Model         string
+	Instructions  string
+	RunDir        string
+	WorkDir       string
+	Home          string
+	TmpDir        string
+	ExtraPathDirs []string
+	Gate          []string
+	Form          []byte
 }
 
-// Command describes the executable, arguments, working directory, and
-// explicit environment to launch for one AI invocation.
-type Command struct {
-	Program string
-	Args    []string
-	Dir     string
-	Env     []string
+// File is one private file that must be written inside RunDir before the AI
+// program starts.
+type File struct {
+	Path       string
+	Data       []byte
+	Executable bool
 }
 
-// Output is the final JSON envelope emitted by a non-interactive AI review.
-type Output struct {
-	ConversationID   string          `json:"conversation_id"`
-	Status           string          `json:"status"`
-	Error            string          `json:"error"`
-	Response         string          `json:"response"`
-	StructuredOutput json.RawMessage `json:"structured_output"`
+// Program describes the executable, arguments, working directory, explicit
+// environment, and pre-run files needed to start one AI step.
+type Program struct {
+	Path  string
+	Args  []string
+	Dir   string
+	Env   []string
+	Files []File
 }
 
-// Succeeded reports whether the AI output envelope reported a clean success.
-func (o Output) Succeeded() bool {
-	return o.Status == "SUCCESS" && o.Error == ""
+// Report holds what an AI tool reported in its output file, in zk's words.
+type Report struct {
+	Done    bool
+	Failure string
+	Result  json.RawMessage
+	Session string
 }
 
 // ToolKind classifies a decoded tool request across AI vendors.
@@ -124,11 +132,6 @@ type Decision struct {
 	Kind    DecisionKind
 	Reason  string
 	Command string
-}
-
-// HookConfig supplies the pinned absolute paths embedded into a hook script.
-type HookConfig struct {
-	ZKPath, PolicyPath string
 }
 
 // ValidAbsPath reports whether path is a non-root absolute path without

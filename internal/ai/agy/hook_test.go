@@ -465,26 +465,24 @@ func TestReplyDelegatesToCallbackAndEncodes(t *testing.T) {
 }
 
 func TestRenderHookAndWrapperBehavior(t *testing.T) {
-	client := New()
-	if _, err := client.RenderHook(
-		ai.HookConfig{ZKPath: "rel", PolicyPath: "/p"},
-	); err == nil {
-		t.Error("expected error for relative zk path")
-	}
-	if _, err := client.RenderHook(
-		ai.HookConfig{ZKPath: "/zk", PolicyPath: "rel"},
-	); err == nil {
-		t.Error("expected error for relative policy path")
+	for _, bad := range [][]string{
+		nil,
+		{"rel", "gate", "/p"},
+		{"/zk", ""},
+		{"/zk", "bad\narg"},
+		{"/zk", "bad\x00arg"},
+	} {
+		if _, err := renderHook(bad); err == nil {
+			t.Errorf("renderHook(%q) unexpectedly succeeded", bad)
+		}
 	}
 
 	const wantRefusal = `{"decision":"deny",` +
 		`"reason":"zk gate failed to evaluate this tool request"}`
 
-	runHook := func(t *testing.T, helperPath, policyPath, stdin string) string {
+	runHook := func(t *testing.T, gate []string, stdin string) string {
 		t.Helper()
-		script, err := client.RenderHook(ai.HookConfig{
-			ZKPath: helperPath, PolicyPath: policyPath,
-		})
+		script, err := renderHook(gate)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -504,7 +502,7 @@ func TestRenderHookAndWrapperBehavior(t *testing.T) {
 
 	t.Run("stdin reaches helper for allow rewrite deny", func(t *testing.T) {
 		t.Parallel()
-		// Exercise spaces and single quote in both paths.
+		// Exercise spaces and single quote in both paths, with caller-supplied args.
 		dir := filepath.Join(t.TempDir(), "dir with 'quote'")
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			t.Fatal(err)
@@ -512,7 +510,7 @@ func TestRenderHookAndWrapperBehavior(t *testing.T) {
 		helper := filepath.Join(dir, "zk")
 		policy := filepath.Join(dir, "gate.json")
 		src := "#!/bin/sh\n" +
-			"[ \"$1\" = dashboard ] && [ \"$2\" = gate ] && " +
+			"[ \"$1\" = check ] && [ \"$2\" = gate ] && " +
 			"[ \"$3\" = '" + strings.ReplaceAll(policy, "'", `'\''`) +
 			"' ] || exit 9\n" +
 			"body=$(cat)\n" +
@@ -525,17 +523,18 @@ func TestRenderHookAndWrapperBehavior(t *testing.T) {
 		if err := testutil.WriteProgram(helper, []byte(src), 0o700); err != nil {
 			t.Fatal(err)
 		}
-		if got := runHook(t, helper, policy, `{"mode":"allow"}`); got !=
+		gate := []string{helper, "check", "gate", policy}
+		if got := runHook(t, gate, `{"mode":"allow"}`); got !=
 			`{"decision":"allow"}` {
 			t.Errorf("allow got %q", got)
 		}
 		wantRewrite := `{"decision":"allow",` +
 			`"overwrite":{"CommandLine":"ok","BypassSandbox":true}}`
-		if got := runHook(t, helper, policy, `{"mode":"rewrite"}`); got !=
+		if got := runHook(t, gate, `{"mode":"rewrite"}`); got !=
 			wantRewrite {
 			t.Errorf("rewrite got %q", got)
 		}
-		if got := runHook(t, helper, policy, `{"mode":"deny"}`); got !=
+		if got := runHook(t, gate, `{"mode":"deny"}`); got !=
 			`{"decision":"deny","reason":"no"}` {
 			t.Errorf("deny got %q", got)
 		}
@@ -545,8 +544,8 @@ func TestRenderHookAndWrapperBehavior(t *testing.T) {
 		t.Parallel()
 		dir := t.TempDir()
 		got := runHook(
-			t, filepath.Join(dir, "missing-zk"),
-			filepath.Join(dir, "gate.json"), `{}`,
+			t, []string{filepath.Join(dir, "missing-zk"), "gate", filepath.Join(dir, "gate.json")},
+			`{}`,
 		)
 		if got != wantRefusal {
 			t.Errorf("got %q, want %q", got, wantRefusal)
@@ -562,7 +561,7 @@ func TestRenderHookAndWrapperBehavior(t *testing.T) {
 		if err := testutil.WriteProgram(helper, []byte(src), 0o700); err != nil {
 			t.Fatal(err)
 		}
-		got := runHook(t, helper, filepath.Join(dir, "gate.json"), `{}`)
+		got := runHook(t, []string{helper, "gate", filepath.Join(dir, "gate.json")}, `{}`)
 		if got != wantRefusal {
 			t.Errorf("got %q, want %q", got, wantRefusal)
 		}
@@ -576,7 +575,7 @@ func TestRenderHookAndWrapperBehavior(t *testing.T) {
 		if err := testutil.WriteProgram(helper, src, 0o700); err != nil {
 			t.Fatal(err)
 		}
-		got := runHook(t, helper, filepath.Join(dir, "gate.json"), `{}`)
+		got := runHook(t, []string{helper, "gate", filepath.Join(dir, "gate.json")}, `{}`)
 		if got != wantRefusal {
 			t.Errorf("got %q, want %q", got, wantRefusal)
 		}
@@ -590,7 +589,7 @@ func TestRenderHookAndWrapperBehavior(t *testing.T) {
 		if err := testutil.WriteProgram(helper, []byte(src), 0o700); err != nil {
 			t.Fatal(err)
 		}
-		got := runHook(t, helper, filepath.Join(dir, "gate.json"), `{}`)
+		got := runHook(t, []string{helper, "gate", filepath.Join(dir, "gate.json")}, `{}`)
 		if got != wantRefusal {
 			t.Errorf("got %q, want %q", got, wantRefusal)
 		}
@@ -598,16 +597,6 @@ func TestRenderHookAndWrapperBehavior(t *testing.T) {
 }
 
 func TestRenderHooksConfig(t *testing.T) {
-	client := New()
-	for _, bad := range []string{
-		"", "/", "rel/hook.sh", "/run/hook\x00.sh",
-		"/run/hook\n.sh", "/run/hook\r.sh",
-	} {
-		if _, _, err := client.RenderHooksConfig(bad); err == nil {
-			t.Errorf("RenderHooksConfig(%q) unexpectedly succeeded", bad)
-		}
-	}
-
 	dir := filepath.Join(t.TempDir(), "Application Support", "run '1' & 2")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
@@ -619,7 +608,7 @@ func TestRenderHooksConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	hooksJSON, settingsJSON, err := client.RenderHooksConfig(hookPath)
+	hooksJSON, settingsJSON, err := renderHooksConfig(hookPath)
 	if err != nil {
 		t.Fatalf("RenderHooksConfig: %v", err)
 	}
