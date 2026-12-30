@@ -647,7 +647,7 @@ const refuseState = `create trigger refuse_state before insert on state ` +
 // TestPollKeptBeforeRecord checks that when a poll record cannot be kept, the
 // previous record stays untouched so the next poll asks again from the older
 // time. Recording Linear changes once is proved by dashboard_change_linear.txtar
-// and TestPollCommandHistory.
+// and TestPollHistory.
 func TestPollKeptBeforeRecord(t *testing.T) {
 	home := t.TempDir()
 	apply(t, home,

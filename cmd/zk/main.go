@@ -85,10 +85,10 @@ func main() {
 		Verdict: verdict.New(git.Repo{Dir: "."},
 			forge.NewCheckResultCommand(githubURL),
 			os.Getenv("GITHUB_REPOSITORY")),
-		Auth: auth.New(keychain.Keychain{}, linear.NewUserQuery(linearURL),
+		Auth: auth.New(keychain.Keychain{}, linear.NewUsers(linearURL),
 			linearKey),
 		Dashboard: dashboard.New(dashboard.Options{
-			Projects: linear.NewProjectsQuery(linearURL,
+			Projects: linear.NewProjects(linearURL,
 				func(ctx context.Context) (string, error) {
 					return keychain.Keychain{}.LinearKey(ctx, linearKey)
 				}),
@@ -96,7 +96,7 @@ func main() {
 			Home:           home,
 			Version:        info.Main.Version,
 			Program:        program,
-			Issues:         linear.NewIssuesQuery(database),
+			Issues:         linear.NewIssues(database),
 			PullRequests:   forge.NewPullRequestsQuery(database),
 			Progress: polling.NewProgressQuery(
 				linear.Service, followed, database,
@@ -106,7 +106,7 @@ func main() {
 		}),
 		Daemon: daemon.New(daemon.Options{
 			// The service has no LINEAR_API_KEY: launchd passes on nothing.
-			Tracker: polling.NewTracker(linear.NewPollCommand(linearURL,
+			Tracker: polling.NewTracker(linear.NewPoll(linearURL,
 				keychain.Keychain{}.KeptLinearKey, database), linear.Service,
 				followed, database),
 			Forge: polling.NewForge(
@@ -116,7 +116,7 @@ func main() {
 				linear.Service, followed, database,
 			),
 			Followed:     followed,
-			Issues:       linear.NewIssuesQuery(database),
+			Issues:       linear.NewIssues(database),
 			PullRequests: forge.NewPullRequestsQuery(database),
 			Store:        database,
 			Version:      info.Main.Version,

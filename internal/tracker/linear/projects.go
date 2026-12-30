@@ -9,23 +9,23 @@ import (
 	"github.com/spacelions/zhongkui/internal/tracker/linear/internal/client"
 )
 
-// ProjectsQuery asks the service which projects there are, and which of them
+// Projects asks the service which projects there are, and which of them
 // the issues are in that link a repository's pull requests; zk dashboard add
 // gets one.
-type ProjectsQuery struct {
+type Projects struct {
 	client client.Client
 	key    Key
 }
 
-// NewProjectsQuery returns a ProjectsQuery for the API at baseURL, which
+// NewProjects returns a Projects for the API at baseURL, which
 // cmd/zk reads from the environment, that gets its key with key each time it
 // asks.
-func NewProjectsQuery(baseURL string, key Key) ProjectsQuery {
-	return ProjectsQuery{client: client.New(baseURL), key: key}
+func NewProjects(baseURL string, key Key) Projects {
+	return Projects{client: client.New(baseURL), key: key}
 }
 
 // All returns all projects.
-func (q ProjectsQuery) All(ctx context.Context) ([]tracker.Project, error) {
+func (q Projects) All(ctx context.Context) ([]tracker.Project, error) {
 	key, err := q.key(ctx)
 	if err != nil {
 		return nil, err
@@ -40,7 +40,7 @@ func (q ProjectsQuery) All(ctx context.Context) ([]tracker.Project, error) {
 
 // Linking returns the issues that link a pull request of repository, which
 // must have two segments (owner/name): each one's project, by the issue's ID.
-func (q ProjectsQuery) Linking(
+func (q Projects) Linking(
 	ctx context.Context, repository sharedkernel.Repository,
 ) (map[string]tracker.Project, error) {
 	if len(repository.Segments()) != 2 {

@@ -6,8 +6,8 @@
 // poll; and storage keeps rows through internal/store. It only reads Linear,
 // refuses redirects, and is wired only in cmd/zk.
 //
-// No piece reads the keychain or the environment. UserQuery is handed the key
-// it checks; PollCommand and ProjectsQuery call their Key callback each time
+// No piece reads the keychain or the environment. Users is handed the key
+// it checks; Poll and Projects call their Key callback each time
 // they ask. The key goes into the Authorization header and nowhere else.
 package linear
 

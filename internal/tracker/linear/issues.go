@@ -10,20 +10,20 @@ import (
 	"github.com/spacelions/zhongkui/internal/tracker/linear/internal/storage"
 )
 
-// IssuesQuery reads the issues that this door kept, in zk's words; the review
+// Issues reads the issues that this door kept, in zk's words; the review
 // runner and the dashboard get one.
-type IssuesQuery struct {
+type Issues struct {
 	store store.Store
 }
 
-// NewIssuesQuery returns an IssuesQuery that reads what s keeps.
-func NewIssuesQuery(s store.Store) IssuesQuery {
-	return IssuesQuery{store: s}
+// NewIssues returns an Issues that reads what s keeps.
+func NewIssues(s store.Store) Issues {
+	return Issues{store: s}
 }
 
 // Open returns the kept open issues of projects. With no project it reads
 // nothing.
-func (q IssuesQuery) Open(
+func (q Issues) Open(
 	ctx context.Context, projects []string,
 ) ([]tracker.Issue, error) {
 	return q.read(ctx, projects, storage.Open)
@@ -31,7 +31,7 @@ func (q IssuesQuery) Open(
 
 // All returns the kept issues of projects, open or not, by ID. With no
 // project it reads nothing.
-func (q IssuesQuery) All(
+func (q Issues) All(
 	ctx context.Context, projects []string,
 ) ([]tracker.Issue, error) {
 	return q.read(ctx, projects, storage.All)
@@ -39,7 +39,7 @@ func (q IssuesQuery) All(
 
 // read returns the issues of projects that kept reads, in zk's words, and
 // none without asking when there is no project.
-func (q IssuesQuery) read(
+func (q Issues) read(
 	ctx context.Context, projects []string,
 	kept func(
 		context.Context, store.Store, []string,

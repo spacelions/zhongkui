@@ -740,7 +740,7 @@ func TestLongerWaits(t *testing.T) {
 // TestStoppedAtHistory checks that a service stopped while a tracker poll
 // waits exits cleanly without recording a poll, and that subsequent services
 // record their own polls once the tracker responds. Recording Linear changes
-// once is proved by dashboard_change_linear.txtar and TestPollCommandHistory.
+// once is proved by dashboard_change_linear.txtar and TestPollHistory.
 func TestStoppedAtHistory(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
