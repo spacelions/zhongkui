@@ -51,14 +51,22 @@ var ErrNothingAdded = errors.New(
 	"no projects added: type zk dashboard add in a repository's folder",
 )
 
+// Watchlist reads and changes what zk follows.
+type Watchlist interface {
+	Now(ctx context.Context) (following.Following, error)
+	Follow(
+		ctx context.Context, repository string, projects []following.Project,
+	) error
+	Unfollow(ctx context.Context, repository string) error
+}
+
 // Flow runs zk dashboard. Use New; the zero value can do nothing.
 type Flow struct {
 	projects     tracker.ProjectsQuery
 	issues       tracker.IssuesQuery
 	pullRequests forge.PullRequestsQuery
 	progress     polling.ProgressQuery
-	followed     following.Reader
-	follow       following.Writer
+	followed     Watchlist
 	store        store.Store
 	// home is the value of HOME.
 	home    string
@@ -82,9 +90,8 @@ type Options struct {
 	PullRequests forge.PullRequestsQuery
 	// Progress reads how far the background service's polls have come.
 	Progress polling.ProgressQuery
-	// Followed reads what zk follows, and Follow changes it.
-	Followed following.Reader
-	Follow   following.Writer
+	// Followed reads and changes what zk follows.
+	Followed Watchlist
 	// Store is zk's database, which Show, Add and Remove open and close.
 	Store store.Store
 }
@@ -93,7 +100,7 @@ type Options struct {
 func New(o Options) Flow {
 	return Flow{
 		projects: o.Projects, issues: o.Issues, pullRequests: o.PullRequests,
-		progress: o.Progress, followed: o.Followed, follow: o.Follow,
+		progress: o.Progress, followed: o.Followed,
 		store: o.Store, home: o.Home, version: o.Version, program: o.Program,
 	}
 }

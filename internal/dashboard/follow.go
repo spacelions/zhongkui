@@ -66,7 +66,7 @@ func (f Flow) Add(
 			ID: entry.Project, Name: entry.Name,
 		})
 	}
-	return added, f.follow.Follow(ctx, repository, projects)
+	return added, f.followed.Follow(ctx, repository, projects)
 }
 
 // Remove ends following the repository of folder, and returns the repository.
@@ -83,7 +83,7 @@ func (f Flow) Remove(
 		return "", err
 	}
 	defer func() { err = errors.Join(err, s.Close()) }()
-	return repository, f.follow.Unfollow(ctx, repository)
+	return repository, f.followed.Unfollow(ctx, repository)
 }
 
 // repositoryOf returns the repository on the forge, as owner/name, of the

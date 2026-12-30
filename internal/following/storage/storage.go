@@ -1,5 +1,5 @@
 // Package storage keeps what zk follows in zk's table following through
-// internal/store and bun, implementing following.Reader and following.Writer.
+// internal/store and bun, exposing Adapter with Now, Follow, and Unfollow.
 package storage
 
 import (
@@ -10,11 +10,6 @@ import (
 	"github.com/spacelions/zhongkui/internal/following"
 	"github.com/spacelions/zhongkui/internal/store"
 	"github.com/spacelions/zhongkui/internal/store/tables"
-)
-
-var (
-	_ following.Reader = Adapter{}
-	_ following.Writer = Adapter{}
 )
 
 // Adapter persists what zk follows in s.

@@ -98,7 +98,6 @@ func main() {
 			PullRequests: forge.NewPullRequestsQuery(database),
 			Progress:     polling.NewProgressQuery(followed, database),
 			Followed:     followed,
-			Follow:       followed,
 			Store:        database,
 		}),
 		Daemon: daemon.New(daemon.Options{

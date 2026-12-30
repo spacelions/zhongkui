@@ -131,7 +131,6 @@ func flow(t *testing.T, home string) (Flow, string) {
 		PullRequests: forge.NewPullRequestsQuery(s),
 		Progress:     polling.NewProgressQuery(storage.New(s), s),
 		Followed:     storage.New(s),
-		Follow:       storage.New(s),
 		Store:        s,
 	})
 	t.Cleanup(func() {

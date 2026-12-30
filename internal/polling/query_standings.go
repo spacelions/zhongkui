@@ -3,7 +3,6 @@ package polling
 import (
 	"context"
 
-	"github.com/spacelions/zhongkui/internal/following"
 	"github.com/spacelions/zhongkui/internal/forge"
 	"github.com/spacelions/zhongkui/internal/polling/internal/schedule"
 	"github.com/spacelions/zhongkui/internal/polling/internal/storage"
@@ -14,14 +13,14 @@ import (
 // StandingsQuery reads how what zk knows from each outside service stands.
 // Only the review runner gets one, through the background service.
 type StandingsQuery struct {
-	followed following.Reader
+	followed Followed
 	store    store.Store
 }
 
 // NewStandingsQuery returns a StandingsQuery that reads the records kept in
 // s, for what followed tells that zk follows.
 func NewStandingsQuery(
-	followed following.Reader, s store.Store,
+	followed Followed, s store.Store,
 ) StandingsQuery {
 	return StandingsQuery{followed: followed, store: s}
 }

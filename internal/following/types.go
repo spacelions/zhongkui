@@ -2,10 +2,9 @@
 // on the forge that zk dashboard add made zk follow, with its projects of the
 // tracker.
 //
-// This package is storage-free and defines the validated domain values and the
-// narrow Reader and Writer interfaces (in following.go). Its persistence
-// adapter lives in internal/following/storage, which cmd/zk wires once and
-// passes narrowly to each caller.
+// This package is storage-free and defines validated domain values and
+// repository parsing. Each caller declares the narrow interface it uses, and
+// cmd/zk wires internal/following/storage directly.
 package following
 
 import (
