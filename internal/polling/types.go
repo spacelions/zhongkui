@@ -3,7 +3,7 @@
 // that got no response, and from when the changes of each followed thing
 // count. It polls the tracker and the forge through their front doors'
 // PollCommands, and knows nothing of their issues or pull requests. It reads
-// what zk follows through the following door's FollowedQuery, and keeps its
+// what zk follows through its narrow Followed interface, and keeps its
 // own copy of it in each poll's record.
 //
 // Behind it, internal/polling/internal/ holds two rooms: schedule decides
@@ -15,7 +15,17 @@
 // hands each piece only to the part that needs it.
 package polling
 
-import "time"
+import (
+	"context"
+	"time"
+
+	"github.com/spacelions/zhongkui/internal/follow"
+)
+
+// Followed reads what zk follows now.
+type Followed interface {
+	Now(ctx context.Context) (follow.List, error)
+}
 
 // Progress is how far the background service's polls have come.
 type Progress struct {

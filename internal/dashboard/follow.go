@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/spacelions/zhongkui/internal/follow"
 	"github.com/spacelions/zhongkui/internal/forge"
 	"github.com/spacelions/zhongkui/internal/git"
 	"github.com/spacelions/zhongkui/internal/tracker"
@@ -50,6 +51,10 @@ func (f Flow) Add(
 	if err != nil {
 		return Added{}, err
 	}
+	repo, err := follow.ParseRepository(repository)
+	if err != nil {
+		return Added{}, err
+	}
 	s := f.store
 	if err := s.Open(ctx); err != nil {
 		return Added{}, err
@@ -59,7 +64,13 @@ func (f Flow) Add(
 	if err != nil {
 		return Added{}, err
 	}
-	return added, f.follow.Follow(ctx, repository, added.Following)
+	projects := make([]follow.Project, 0, len(added.Following))
+	for _, item := range added.Following {
+		projects = append(projects, follow.Project{
+			ID: item.Project, Name: item.Name,
+		})
+	}
+	return added, f.followed.Follow(ctx, repo, projects)
 }
 
 // Remove ends following the repository of folder, and returns the repository.
@@ -71,12 +82,16 @@ func (f Flow) Remove(
 	if err != nil {
 		return "", err
 	}
+	repo, err := follow.ParseRepository(repository)
+	if err != nil {
+		return "", err
+	}
 	s := f.store
 	if err := s.Open(ctx); err != nil {
 		return "", err
 	}
 	defer func() { err = errors.Join(err, s.Close()) }()
-	return repository, f.follow.Unfollow(ctx, repository)
+	return repository, f.followed.Unfollow(ctx, repo)
 }
 
 // repositoryOf returns the repository on the forge, as owner/name, of the

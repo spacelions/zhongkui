@@ -16,7 +16,7 @@ import (
 	"time"
 
 	assemblepullrequest "github.com/spacelions/zhongkui/internal/assemble/pullrequest"
-	"github.com/spacelions/zhongkui/internal/following"
+	"github.com/spacelions/zhongkui/internal/follow"
 	"github.com/spacelions/zhongkui/internal/forge"
 	"github.com/spacelions/zhongkui/internal/polling"
 	"github.com/spacelions/zhongkui/internal/store"
@@ -24,13 +24,18 @@ import (
 	"github.com/spacelions/zhongkui/internal/workflow"
 )
 
+// Followed reads what zk follows now.
+type Followed interface {
+	Now(ctx context.Context) (follow.List, error)
+}
+
 // Worker evaluates open pull requests and saves their review decisions.
 type Worker struct {
 	store        store.Store
 	pullRequests forge.PullRequestsQuery
 	issues       tracker.IssuesQuery
 	standings    polling.StandingsQuery
-	followed     following.FollowedQuery
+	followed     Followed
 	log          *slog.Logger
 	wake         <-chan struct{}
 	diffs        *diffCache
@@ -44,7 +49,7 @@ type Reads struct {
 	PullRequests forge.PullRequestsQuery
 	Issues       tracker.IssuesQuery
 	Standings    polling.StandingsQuery
-	Followed     following.FollowedQuery
+	Followed     Followed
 }
 
 // NewWorker returns a pull request decision worker reading and writing s,

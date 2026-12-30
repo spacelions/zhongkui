@@ -21,7 +21,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/spacelions/zhongkui/internal/following"
+	"github.com/spacelions/zhongkui/internal/follow"
 	"github.com/spacelions/zhongkui/internal/forge"
 	"github.com/spacelions/zhongkui/internal/polling"
 	"github.com/spacelions/zhongkui/internal/store"
@@ -100,8 +100,42 @@ func TestMain(m *testing.M) {
 	}))
 }
 
-// followRow is a stored row that follows project p.
-const followRow = `insert into following values ('o/r', 'p', 'one')`
+type fakeFollowed struct {
+	mu      sync.Mutex
+	entries follow.List
+	err     error
+}
+
+func (f *fakeFollowed) Now(context.Context) (follow.List, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return nil, f.err
+	}
+	return slices.Clone(f.entries), nil
+}
+
+func (f *fakeFollowed) add(entry follow.Entry) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.entries = append(f.entries, entry)
+}
+
+func mustEntry(t *testing.T, repository, project, name string) follow.Entry {
+	t.Helper()
+	entry, err := follow.NewEntry(repository, project, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return entry
+}
+
+func defaultFollowed(t *testing.T) *fakeFollowed {
+	t.Helper()
+	return &fakeFollowed{
+		entries: follow.List{mustEntry(t, "o/r", "p", "one")},
+	}
+}
 
 // The answers of a Linear and a GitHub that have nothing.
 const (
@@ -214,9 +248,9 @@ func kept(t *testing.T, s store.Store, home, list string, r record) {
 
 // titles returns the title of each issue of the followed projects that s
 // keeps, as the Linear part's IssuesQuery reads them.
-func titles(t *testing.T, s store.Store) []string {
+func titles(t *testing.T, s store.Store, f *fakeFollowed) []string {
 	t.Helper()
-	followed, err := following.NewFollowedQuery(s).Now(t.Context())
+	followed, err := f.Now(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -243,7 +277,8 @@ func onHome(home string) Flow {
 
 // served returns a flow on home whose Linear and GitHub are these handlers.
 func served(
-	t *testing.T, home string, onLinear, onGitHub http.Handler,
+	t *testing.T, home string, followed *fakeFollowed,
+	onLinear, onGitHub http.Handler,
 ) Flow {
 	t.Helper()
 	lin := httptest.NewServer(onLinear)
@@ -251,7 +286,6 @@ func served(
 	hub := httptest.NewServer(onGitHub)
 	t.Cleanup(hub.Close)
 	s := store.New(home)
-	followed := following.NewFollowedQuery(s)
 	trackerPoll := tracker.NewPollCommand(lin.URL, unitKey, s)
 	return New(Options{
 		Tracker: polling.NewTracker(trackerPoll, followed, s),
@@ -310,7 +344,11 @@ func TestDatabaseFails(t *testing.T) {
 	for name, c := range map[string]struct {
 		before, meanwhile string
 		answer            string
+		followedErr       error
 	}{
+		"a broken followed list": {
+			followedErr: errors.New(`zk.db: followed repository "bad name"`),
+		},
 		"a broken issue": {
 			before: `insert into issues values ('b', 'SPA-2', 'p', '', 'no JSON')`,
 		},
@@ -333,11 +371,16 @@ func TestDatabaseFails(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			home := t.TempDir()
-			apply(t, home, followRow)
 			if c.before != "" {
 				apply(t, home, c.before)
+			} else {
+				apply(t, home)
 			}
-			f := served(t, home, http.HandlerFunc(
+			followed := defaultFollowed(t)
+			if c.followedErr != nil {
+				followed = &fakeFollowed{err: c.followedErr}
+			}
+			f := served(t, home, followed, http.HandlerFunc(
 				func(w http.ResponseWriter, _ *http.Request) {
 					if c.meanwhile != "" {
 						apply(t, home, c.meanwhile)
@@ -392,7 +435,7 @@ func TestRunCannotStart(t *testing.T) {
 func TestRunStopped(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
-	apply(t, home, followRow)
+	apply(t, home)
 	asked := make(chan struct{}, 1)
 	hang := http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		if _, err := io.ReadAll(r.Body); err != nil {
@@ -404,7 +447,7 @@ func TestRunStopped(t *testing.T) {
 		}
 		<-r.Context().Done()
 	})
-	f := served(t, home, hang, hang)
+	f := served(t, home, defaultFollowed(t), hang, hang)
 	r := start(t, f)
 	<-asked
 	if err := r.ends(); err != nil || r.log.Len() != 0 {
@@ -427,7 +470,7 @@ type web struct {
 
 // simulated returns a flow on a new home that follows one project, whose
 // requests go to w through unique hosts on the shared router.
-func simulated(t *testing.T, w web) (Flow, string) {
+func simulated(t *testing.T, w web) (Flow, string, *fakeFollowed) {
 	t.Helper()
 	id := strconv.FormatUint(hostSeq.Add(1), 10)
 	linHost := "linear-" + id + ".test"
@@ -439,9 +482,9 @@ func simulated(t *testing.T, w web) (Flow, string) {
 		router.handlers.Delete(hubHost)
 	})
 	home := t.TempDir()
-	apply(t, home, followRow)
+	apply(t, home)
 	s := store.New(home)
-	followed := following.NewFollowedQuery(s)
+	followed := defaultFollowed(t)
 	return New(Options{
 		Tracker: polling.NewTracker(
 			tracker.NewPollCommand("http://"+linHost, unitKey, s), followed, s,
@@ -455,7 +498,7 @@ func simulated(t *testing.T, w web) (Flow, string) {
 		Followed:     followed,
 		Store:        s,
 		Version:      "v1", Home: home,
-	}), home
+	}), home, followed
 }
 
 // runFor runs f for this long on the test's simulated clock, and returns what
@@ -536,7 +579,7 @@ func TestHowOften(t *testing.T) {
 	t.Parallel()
 	lin := &times{then: testutil.NewFakeAPI(200, noIssues)}
 	hub := &times{then: testutil.NewFakeAPI(200, noMarks)}
-	f, _ := simulated(t, web{lin, hub})
+	f, _, _ := simulated(t, web{lin, hub})
 	synctest.Test(t, func(t *testing.T) {
 		if err := runFor(t, f, time.Hour-time.Second/2); err != nil {
 			t.Error(err)
@@ -571,7 +614,7 @@ func TestOneHangs(t *testing.T) {
 				answers.then = testutil.NewFakeAPI(200, noIssues)
 				w = web{linear: answers, github: hang}
 			}
-			f, _ := simulated(t, w)
+			f, _, _ := simulated(t, w)
 			synctest.Test(t, func(t *testing.T) {
 				if err := runFor(t, f, time.Hour-time.Second/2); err != nil {
 					t.Error(err)
@@ -597,12 +640,12 @@ func TestToldToWait(t *testing.T) {
 			api.ServeHTTP(w, r)
 		},
 	)}
-	f, home := simulated(t, web{lin, testutil.NewFakeAPI(200, noMarks)})
+	f, home, followed := simulated(t, web{lin, testutil.NewFakeAPI(200, noMarks)})
 	synctest.Test(t, func(t *testing.T) {
 		from := time.Now()
 		r := start(t, f)
 		until(10 * time.Minute)
-		apply(t, home, `insert into following values ('o/s', 'q', 'two')`)
+		followed.add(mustEntry(t, "o/s", "q", "two"))
 		until(10 * time.Second)
 		poll := recordOf(t, home, "linear")
 		if len(poll.Following) != 2 || !poll.Asked.IsZero() ||
@@ -647,7 +690,7 @@ func TestLongerWaits(t *testing.T) {
 				api.RespondOnce(c.status, `{"message":"no"}`)
 			}
 			hub := &times{then: api}
-			f, _ := simulated(t, web{testutil.NewFakeAPI(200, noIssues), hub})
+			f, _, _ := simulated(t, web{testutil.NewFakeAPI(200, noIssues), hub})
 			synctest.Test(t, func(t *testing.T) {
 				ctx, cancel := context.WithTimeout(t.Context(), 2*time.Hour)
 				defer cancel()
@@ -688,7 +731,7 @@ func TestStoppedAtHistory(t *testing.T) {
 			`"history":{"nodes":[]}}]}}}`
 	)
 	home := t.TempDir()
-	apply(t, home, followRow)
+	apply(t, home)
 	s := opened(t, home)
 	// Linear has a, titled old, which a first poll kept; the changes of p
 	// count since the start of 2026.
@@ -714,12 +757,13 @@ func TestStoppedAtHistory(t *testing.T) {
 			_, _ = io.WriteString(w, silent)
 		}
 	})
-	f := served(t, home, lin, testutil.NewFakeAPI(200, noMarks))
+	followed := defaultFollowed(t)
+	f := served(t, home, followed, lin, testutil.NewFakeAPI(200, noMarks))
 	r := start(t, f)
 	<-asked
 	err := r.ends()
 	if got := column(t, home, `select kind from changes`); err != nil ||
-		len(got) != 0 || !slices.Equal(titles(t, s), []string{"old"}) {
+		len(got) != 0 || !slices.Equal(titles(t, s, followed), []string{"old"}) {
 		t.Fatal("written:", got, err)
 	}
 	hang.Store(false)

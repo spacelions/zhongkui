@@ -17,7 +17,7 @@ import (
 	"time"
 
 	assemblepullrequest "github.com/spacelions/zhongkui/internal/assemble/pullrequest"
-	"github.com/spacelions/zhongkui/internal/following"
+	"github.com/spacelions/zhongkui/internal/follow"
 	"github.com/spacelions/zhongkui/internal/forge"
 	"github.com/spacelions/zhongkui/internal/polling"
 	"github.com/spacelions/zhongkui/internal/store"
@@ -134,8 +134,22 @@ type recordFollowed struct {
 // keeps it.
 var followedOR = []recordFollowed{{Repository: "o/r", Project: "p1", Name: "one"}}
 
-// followOR is the row that makes zk follow o/r with project p1.
-const followOR = `insert or replace into following values ('o/r', 'p1', 'one')`
+type fakeFollowed struct {
+	list follow.List
+	err  error
+}
+
+func (f fakeFollowed) Now(context.Context) (follow.List, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
+	return slices.Clone(f.list), nil
+}
+
+func defaultFollowed(t *testing.T) fakeFollowed {
+	t.Helper()
+	return fakeFollowed{list: follow.List{mustEntry(t, "o/r", "p1", "one")}}
+}
 
 // keepRecord keeps r as the record in the row name of the database in home,
 // past the store, as polling does.
@@ -171,7 +185,6 @@ func seedRepo(
 	fake.Put("o/r", pullRequests...)
 	hub := gitHub{fake, url}
 	now := time.Now().UTC().Round(0)
-	execSQL(t, home, followOR)
 	err := errors.Join(
 		s.Started(ctx, store.Service{PID: 1, Version: "v1", Started: now}),
 		keepRecord(ctx, home, "linear", record{
@@ -214,7 +227,7 @@ func TestWorkerOldestFirstAndStableWaitSince(t *testing.T) {
 	var logBuf bytes.Buffer
 	wake := make(chan struct{}, 1)
 	w := NewWorker(
-		s, reads(s),
+		s, reads(t, s),
 		home,
 		slog.New(slog.NewTextHandler(&logBuf, nil)), wake,
 	)
@@ -259,7 +272,7 @@ func TestWorkerOldestFirstAndStableWaitSince(t *testing.T) {
 	// restart) preserves WaitSince verbatim instead of overwriting it with an
 	// interim "need diff" record.
 	restarted := NewWorker(
-		s, reads(s),
+		s, reads(t, s),
 		home,
 		slog.New(slog.NewTextHandler(&logBuf, nil)), wake,
 	)
@@ -319,7 +332,7 @@ func TestWorkerPreemptAndRereadDuringFetch(t *testing.T) {
 	wake := make(chan struct{}, 1)
 	var logBuf bytes.Buffer
 	w := NewWorker(
-		s, reads(s),
+		s, reads(t, s),
 		home,
 		slog.New(slog.NewTextHandler(&logBuf, nil)), wake,
 	)
@@ -401,7 +414,7 @@ func TestWorkerEarlyBreakOnWakeAfterFetch(t *testing.T) {
 	wake := make(chan struct{}, 1)
 	var logBuf bytes.Buffer
 	w := NewWorker(
-		s, reads(s),
+		s, reads(t, s),
 		home,
 		slog.New(slog.NewTextHandler(&logBuf, nil)), wake,
 	)
@@ -444,7 +457,7 @@ func TestWorkerBackoffRetryWithSynctest(t *testing.T) {
 	wake := make(chan struct{}, 1)
 	var logBuf bytes.Buffer
 	w := NewWorker(
-		s, reads(s),
+		s, reads(t, s),
 		home,
 		slog.New(slog.NewTextHandler(&logBuf, nil)), wake,
 	)
@@ -507,7 +520,7 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 	var logBuf bytes.Buffer
 	wake := make(chan struct{}, 1)
 	w := NewWorker(
-		s, reads(s),
+		s, reads(t, s),
 		home,
 		slog.New(slog.NewTextHandler(&logBuf, nil)), wake,
 	)
@@ -546,7 +559,7 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 	)
 	hubC := seedRepo(t, sC, homeC, mainC, hangingPull)
 	wC := NewWorker(
-		sC, reads(sC),
+		sC, reads(t, sC),
 		homeC,
 		slog.New(slog.NewTextHandler(&logBuf, nil)), wake,
 	)
@@ -636,7 +649,7 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 		t.Fatal(err)
 	}
 	wU := NewWorker(
-		sU, reads(sU),
+		sU, reads(t, sU),
 		homeU,
 		slog.New(slog.NewTextHandler(&logBuf, nil)), wake,
 	)
@@ -686,9 +699,9 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 	// sweep.
 	home2 := t.TempDir()
 	s2 := openTestStore(t, home2)
-	execSQL(t, home2, followOR, `drop table runs`)
+	execSQL(t, home2, `drop table runs`)
 	w2 := NewWorker(
-		s2, reads(s2),
+		s2, reads(t, s2),
 		home2,
 		slog.New(slog.NewTextHandler(&logBuf, nil)), wake,
 	)
@@ -697,9 +710,9 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 	}
 
 	// What zk follows that cannot be read fails the sweep too.
-	execSQL(t, home2, `drop table following`)
-	if _, err := w2.sweep(t.Context()); err == nil ||
-		!strings.Contains(err.Error(), "no such table: following") {
+	followErr := errors.New("followed read failed")
+	w2.followed = fakeFollowed{err: followErr}
+	if _, err := w2.sweep(t.Context()); !errors.Is(err, followErr) {
 		t.Error("expected an error reading what zk follows:", err)
 	}
 
@@ -708,7 +721,7 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 	s3 := openTestStore(t, home3)
 	execSQL(t, home3, `drop table pull_requests`)
 	w3 := NewWorker(
-		s3, reads(s3),
+		s3, reads(t, s3),
 		home3,
 		slog.New(slog.NewTextHandler(&logBuf, nil)), wake,
 	)
@@ -798,11 +811,13 @@ func testDecisionWaitSince(t *testing.T, now time.Time) {
 
 // reads are the reads of a worker on s, as the background service hands
 // them.
-func reads(s store.Store) Reads {
+func reads(t *testing.T, s store.Store) Reads {
+	t.Helper()
+	followed := defaultFollowed(t)
 	return Reads{
 		PullRequests: forge.NewPullRequestsQuery(s),
 		Issues:       tracker.NewIssuesQuery(s),
-		Standings:    polling.NewStandingsQuery(following.NewFollowedQuery(s), s),
-		Followed:     following.NewFollowedQuery(s),
+		Standings:    polling.NewStandingsQuery(followed, s),
+		Followed:     followed,
 	}
 }

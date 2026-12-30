@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -115,4 +116,47 @@ func rows(ts *testscript.TestScript, db *sql.DB, query string) []string {
 	}
 	ts.Check(result.Err())
 	return all
+}
+
+// logPath is where zk's background service logs for a script whose HOME is
+// $WORK/home.
+func logPath(ts *testscript.TestScript) string {
+	return filepath.Join(ts.Getenv("WORK"),
+		"home", "Library", "Logs", "zk", "service.log")
+}
+
+// waitLog is the waitlog command: waitlog MIN_COUNT REGEXP waits, up to a
+// minute, until the service log below $WORK/home matches REGEXP at least
+// MIN_COUNT times, and writes the log to stdout.
+func waitLog(ts *testscript.TestScript, neg bool, args []string) {
+	if neg || len(args) != 2 {
+		ts.Fatalf("usage: waitlog min-count regexp")
+	}
+	want, err := strconv.Atoi(args[0])
+	ts.Check(err)
+	if want < 1 {
+		ts.Fatalf("waitlog min-count must be positive, got %d", want)
+	}
+	pattern, err := regexp.Compile("(?m)" + args[1])
+	ts.Check(err)
+	path := logPath(ts)
+	deadline := time.Now().Add(time.Minute)
+	var text string
+	for {
+		data, readErr := os.ReadFile(path)
+		if readErr != nil && !errors.Is(readErr, fs.ErrNotExist) {
+			ts.Check(readErr)
+		}
+		text = string(data)
+		if len(pattern.FindAllStringIndex(text, -1)) >= want {
+			break
+		}
+		if time.Now().After(deadline) {
+			ts.Fatalf("service.log did not match %q %d times:\n%s",
+				args[1], want, text)
+		}
+		<-time.After(10 * time.Millisecond)
+	}
+	_, err = io.WriteString(ts.Stdout(), text)
+	ts.Check(err)
 }

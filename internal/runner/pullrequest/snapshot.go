@@ -15,7 +15,7 @@ import (
 	"github.com/spacelions/zhongkui/internal/assemble"
 	assemblepullrequest "github.com/spacelions/zhongkui/internal/assemble/pullrequest"
 	"github.com/spacelions/zhongkui/internal/check/form"
-	"github.com/spacelions/zhongkui/internal/following"
+	"github.com/spacelions/zhongkui/internal/follow"
 	"github.com/spacelions/zhongkui/internal/forge"
 	"github.com/spacelions/zhongkui/internal/polling"
 	"github.com/spacelions/zhongkui/internal/store"
@@ -25,7 +25,7 @@ import (
 // pullRequestSnapshot is one pull request as a sweep read it, with what zk
 // follows and the issues that it names.
 type pullRequestSnapshot struct {
-	Following   following.Following
+	Following   follow.List
 	Standings   polling.Standings
 	PullRequest forge.PullRequest
 	Found       bool

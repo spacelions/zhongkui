@@ -5,7 +5,6 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/spacelions/zhongkui/internal/following"
 	"github.com/spacelions/zhongkui/internal/forge"
 	"github.com/spacelions/zhongkui/internal/polling/internal/schedule"
 	"github.com/spacelions/zhongkui/internal/polling/internal/storage"
@@ -23,7 +22,7 @@ const (
 // record of each poll. Only the background service gets one of each.
 type PollCommand struct {
 	side     schedule.Side
-	followed following.FollowedQuery
+	followed Followed
 	store    store.Store
 }
 
@@ -31,7 +30,7 @@ type PollCommand struct {
 // which keeps what it brought, for what followed tells that zk follows, and
 // keeps the record of each poll in s.
 func NewTracker(
-	command tracker.PollCommand, followed following.FollowedQuery,
+	command tracker.PollCommand, followed Followed,
 	s store.Store,
 ) PollCommand {
 	side := schedule.TrackerSide(askTracker(command), tracker.Service)
@@ -42,7 +41,7 @@ func NewTracker(
 // keeps what it brought, for what followed tells that zk follows, and keeps
 // the record of each poll in s.
 func NewForge(
-	command forge.PollCommand, followed following.FollowedQuery,
+	command forge.PollCommand, followed Followed,
 	s store.Store,
 ) PollCommand {
 	side := schedule.ForgeSide(askForge(command), forge.Service)
@@ -73,7 +72,7 @@ func (c PollCommand) Run(
 // background service and of each poll, as today's order has it: what is
 // followed is read before what it is compared with.
 func read(
-	ctx context.Context, followed following.FollowedQuery, s store.Store,
+	ctx context.Context, followed Followed, s store.Store,
 ) (storage.Kept, error) {
 	now, err := followed.Now(ctx)
 	if err != nil {
@@ -81,7 +80,11 @@ func read(
 	}
 	k, err := storage.Read(ctx, s)
 	for _, f := range now {
-		k.Following = append(k.Following, storage.Followed(f))
+		k.Following = append(k.Following, storage.Followed{
+			Repository: f.Repository.String(),
+			Project:    f.Project,
+			Name:       f.Name,
+		})
 	}
 	k.Projects, k.Repositories = now.Projects(), now.Repositories()
 	return k, err
