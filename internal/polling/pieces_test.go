@@ -644,31 +644,19 @@ func lastRecord(t *testing.T, row, key string) string {
 const refuseState = `create trigger refuse_state before insert on state ` +
 	`begin select raise(abort, 'no'); end`
 
-// TestPollKeptBeforeRecord checks that the Linear part keeps what a poll
-// brought before the poll itself is kept, and that a poll that cannot be kept
-// loses nothing: the next poll asks again from the older time, and notes no
-// change twice.
+// TestPollKeptBeforeRecord checks that when a poll record cannot be kept, the
+// previous record stays untouched so the next poll asks again from the older
+// time. Recording Linear changes once is proved by dashboard_change_linear.txtar
+// and TestPollCommandHistory.
 func TestPollKeptBeforeRecord(t *testing.T) {
 	home := t.TempDir()
 	apply(t, home,
-		`insert into issues values ('a', 'SPA-1', 'p', '', `+
-			`'{"id":"a","identifier":"SPA-1","project":{"id":"p"}}')`,
 		lastRecord(t, storage.Tracker, "p"), refuseState)
 	s := opened(t, home)
 	var polls []tracker.Poll
-	commented := false
 	lin, _ := served(t, s,
-		func(ctx context.Context, poll tracker.Poll) (*tracker.Failure, error) {
+		func(_ context.Context, poll tracker.Poll) (*tracker.Failure, error) {
 			polls = append(polls, poll)
-			if !commented {
-				commented = true
-				err := execSQL(ctx, home,
-					`insert into changes (service, item, kind, old_value,`+
-						` new_value, who, through_program, happened,`+
-						` noticed, link) values ('linear', 'a', 'comment',`+
-						` '', '', '', 0, '', '', '')`)
-				return nil, err
-			}
 			return nil, nil
 		}, testutil.NewFakeAPI(200, "{}"))
 	command := NewTracker(lin, "Linear", defaultFollowed(t), s)
@@ -679,13 +667,11 @@ func TestPollKeptBeforeRecord(t *testing.T) {
 		}
 		err := ranOnce(t, command, refused)
 		kept, readErr := storage.Read(ctx, s)
-		changes := column(t, home, `select kind from changes`)
 		wantSince := time.Date(2026, 1, 2, 2, 4, 5, 0, time.UTC)
 		if (err != nil) != refused || readErr != nil ||
 			kept.Tracker.Responded.Equal(responded) == !refused ||
-			len(polls) == 0 || !polls[0].ChangedSince.Equal(wantSince) ||
-			!slices.Equal(changes, []string{"comment"}) {
-			t.Error(i, err, readErr, kept.Tracker, changes, polls)
+			len(polls) != i+1 || !polls[i].ChangedSince.Equal(wantSince) {
+			t.Error(i, err, readErr, kept.Tracker, polls)
 		}
 	}
 }

@@ -118,54 +118,27 @@ func (f *fakeProjects) Linking(
 	return f.linking, nil
 }
 
-// sqlOpenIssues reads open issues from SQLite issues rows for dashboard tests
-// without importing the concrete tracker adapter.
-type sqlOpenIssues struct{ home string }
+// fakeOpenIssues satisfies OpenIssues in memory without touching Linear's
+// tables or JSON format.
+type fakeOpenIssues struct {
+	items       []tracker.Issue
+	failProject string
+	err         error
+}
 
-func (q sqlOpenIssues) Open(
-	ctx context.Context, projects []string,
+func (f fakeOpenIssues) Open(
+	_ context.Context, projects []string,
 ) ([]tracker.Issue, error) {
-	if len(projects) == 0 {
-		return nil, nil
+	if f.err != nil && slices.Contains(projects, f.failProject) {
+		return nil, f.err
 	}
-	db, err := sql.Open("sqlite", filepath.Join(q.home, "Library",
-		"Application Support", "zk", "zk.db")+"?_pragma=busy_timeout(5000)")
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = db.Close() }()
-	placeholders := strings.Repeat("?,", len(projects)-1) + "?"
-	args := make([]any, len(projects))
-	for i, p := range projects {
-		args[i] = p
-	}
-	rows, err := db.QueryContext(ctx,
-		"select issue from issues where closed = '' and project in ("+
-			placeholders+") order by id", args...)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
 	var out []tracker.Issue
-	for rows.Next() {
-		var raw string
-		if err := rows.Scan(&raw); err != nil {
-			return nil, err
+	for _, item := range f.items {
+		if slices.Contains(projects, item.Project.ID) {
+			out = append(out, item)
 		}
-		var row struct {
-			Identifier  string          `json:"identifier"`
-			Description string          `json:"description"`
-			Project     tracker.Project `json:"project"`
-		}
-		if err := json.Unmarshal([]byte(raw), &row); err != nil {
-			return nil, fmt.Errorf("a stored JSON text: %w", err)
-		}
-		out = append(out, tracker.Issue{
-			Identifier: row.Identifier, Description: row.Description,
-			Project: row.Project,
-		})
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 // flow returns a flow on home, with a WORK of the test's own for the fakes, and
@@ -185,11 +158,11 @@ func flow(t *testing.T, home string) (Flow, string) {
 		Projects:       &fakeProjects{},
 		TrackerService: "Linear",
 		Home:           home, Version: testVersion, Program: program,
-		Issues:       sqlOpenIssues{home: home},
+		Issues:       fakeOpenIssues{},
 		PullRequests: forge.NewPullRequestsQuery(s),
-		Progress: polling.NewProgressQuery("Linear", wl, s),
-		Followed: wl,
-		Store:    s,
+		Progress:     polling.NewProgressQuery("Linear", wl, s),
+		Followed:     wl,
+		Store:        s,
 	})
 	t.Cleanup(func() {
 		if err := f.Stop(context.Background()); err != nil {
@@ -237,10 +210,10 @@ func write(t *testing.T, home, name, text string) {
 func TestShowStartsOnce(t *testing.T) {
 	home := t.TempDir()
 	seedFollowed(t, home, defaultFollow)
-	run(t, home,
-		`insert into issues values ('a', 'SPA-1', 'p', '', `+
-			`'{"id":"a","identifier":"SPA-1","project":{"id":"p"}}')`)
 	f, work := flow(t, home)
+	f.issues = fakeOpenIssues{items: []tracker.Issue{{
+		Identifier: "SPA-1", Project: tracker.Project{ID: "p"},
+	}}}
 	for range 2 {
 		view, err := f.Show(t.Context())
 		if err != nil || len(view.Issues) != 1 ||
@@ -422,8 +395,11 @@ func TestShowBrokenStore(t *testing.T) {
 	} {
 		home := t.TempDir()
 		seedFollowed(t, home, defaultFollow)
-		run(t, home, broken(project))
 		f, _ := flow(t, home)
+		f.issues = fakeOpenIssues{
+			failProject: project,
+			err:         errors.New("a stored JSON text: invalid"),
+		}
 		_, err := f.Show(t.Context())
 		if (err == nil) == (project == "p") ||
 			err != nil && !strings.Contains(err.Error(), "JSON") {

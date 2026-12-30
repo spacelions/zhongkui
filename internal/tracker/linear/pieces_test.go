@@ -579,3 +579,52 @@ func TestPollFailure(t *testing.T) {
 		t.Error("without a key:", failure, err)
 	}
 }
+
+// TestPollCommandWriteRefused checks that a refused write to the issues table
+// returns a database error, no Failure, and leaves the kept row unchanged.
+func TestPollCommandWriteRefused(t *testing.T) {
+	s, home := opened(t, [5]string{"a", "SPA-1", "p", "", `{"id":"a"}`})
+	db := database(t, home)
+	if _, err := db.ExecContext(t.Context(),
+		`create trigger refuse_issues before insert on issues `+
+			`begin select raise(abort, 'no'); end`); err != nil {
+		t.Fatal(err)
+	}
+	failure, err := served(t, testutil.NewFakeAPI(200, titled), s).
+		Run(t.Context(), following)
+	if err == nil || failure != nil {
+		t.Fatalf("Run = (%v, %v), want (nil, error)", failure, err)
+	}
+	got := column(t, home, `select issue from issues where id = 'a'`)
+	if !slices.Equal(got, []string{`{"id":"a"}`}) {
+		t.Errorf("kept row changed: %v", got)
+	}
+}
+
+// TestIssuesQueryAllIncludesClosed checks that All returns closed issues while
+// Open excludes them.
+func TestIssuesQueryAllIncludesClosed(t *testing.T) {
+	s, _ := opened(t,
+		[5]string{
+			"a", "SPA-1", "p", "",
+			`{"id":"a","identifier":"SPA-1","project":{"id":"p"}}`,
+		},
+		[5]string{
+			"b", "SPA-2", "p", "finished",
+			`{"id":"b","identifier":"SPA-2","state":{"type":"completed"},` +
+				`"project":{"id":"p"}}`,
+		})
+	query := NewIssuesQuery(s)
+	open, openErr := query.Open(t.Context(), []string{"p"})
+	all, allErr := query.All(t.Context(), []string{"p"})
+	if openErr != nil || allErr != nil {
+		t.Fatalf("openErr=%v allErr=%v", openErr, allErr)
+	}
+	if len(open) != 1 || open[0].Identifier != "SPA-1" {
+		t.Errorf("Open = %+v, want only SPA-1", open)
+	}
+	if len(all) != 2 || all[0].Identifier != "SPA-1" ||
+		all[1].Identifier != "SPA-2" {
+		t.Errorf("All = %+v, want SPA-1 and SPA-2", all)
+	}
+}
