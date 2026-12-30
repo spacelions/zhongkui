@@ -814,9 +814,9 @@ linters:
               desc: the generic runner root knows no forge, tracker, polling, following, assemble or domain runner subpackage (only internal/runner/process)
         runner-subpackages-no-ai:
           list-mode: lax
-          # Subpackage tests may import the internal/ai front door;
-          # runner-stays-below-flows blocks concrete vendor rooms everywhere
-          # under internal/runner.
+          # Subpackage tests may import the internal/ai root;
+          # runner-stays-below-flows blocks concrete adapter subpackages
+          # everywhere under internal/runner.
           files:
             - "${base-path}/internal/runner/**"
             - "!${base-path}/internal/runner/*.go"
@@ -947,9 +947,9 @@ linters:
         #   and never imports flows, cli, keychain or launchd. The runner root
         #   stays generic, independent of the forge, the tracker, polling,
         #   following, assemble and domain runner subpackages; it uses only the
-        #   internal/ai front door (never its private vendor rooms), and
+        #   internal/ai root (never its concrete adapter subpackages), and
         #   domain runner subpackages reach AI only through internal/runner
-        #   (subpackage tests may import the internal/ai front door).
+        #   (subpackage tests may import internal/ai).
         #   internal/runner/process, used only by the generic runner
         #   root, may start independent OS sessions (os/exec, gosec G204); it
         #   imports nothing else of zk and no net/http.
@@ -994,12 +994,15 @@ linters:
         #   It holds what zk knows of that system: how to ask it, and what its
         #   answers mean, such as what changed between two of them. It decides
         #   nothing of zk's own work: what to do next, or whether a check
-        #   passes. These never import each other or judging. internal/forge,
-        #   internal/tracker and internal/ai are anti-corruption layers: behind
-        #   each front door, its internal/ speaks only that service's words;
-        #   the front door's command_ and query_ files translate them into
-        #   zk's, with every shape that crosses the door defined once in
-        #   types.go.
+        #   passes. These never import each other or judging. internal/forge
+        #   and internal/tracker are anti-corruption layers: behind each front
+        #   door, its internal/ speaks only that service's words; the front
+        #   door's command_ and query_ files translate them into zk's, with
+        #   every shape that crosses the door defined once in types.go.
+        #   internal/ai is an inverted anti-corruption layer: its root defines
+        #   zk's types, narrow interfaces, adapter contract, and registry,
+        #   while concrete adapters such as internal/ai/agy import internal/ai
+        #   and are wired in cmd/zk.
         # - Shared by the API clients: internal/httpapi, the request code that
         #   internal/forge and internal/tracker share, below the outside
         #   world.
