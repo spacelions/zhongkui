@@ -28,11 +28,9 @@ const (
 type Vendor interface {
 	Name() string
 	FindProgram() (string, error)
-	ConversationOutputRoot(home string) string
 	RenderHook(cfg HookConfig) ([]byte, error)
 	RenderHooksConfig(hookPath string) (hooksJSON, settingsJSON []byte, err error)
-	DecodeHookRequest(raw []byte) (HookRequest, error)
-	BuildHookResponse(req HookRequest, spec ResponseSpec) ([]byte, error)
+	Reply(home string, raw []byte, decide func(ToolUse) Decision) ([]byte, error)
 	ValidateInvocation(inv Invocation) error
 	Command(inv Invocation) (Command, error)
 	ReadOutput(outputDir string) (Output, error)
@@ -68,42 +66,64 @@ func (o Output) Succeeded() bool {
 	return o.Status == "SUCCESS" && o.Error == ""
 }
 
-// HookTool classifies a decoded PreToolUse tool request across AI vendors.
-type HookTool string
+// ToolKind classifies a decoded tool request across AI vendors.
+type ToolKind string
 
 // Normalized tool kinds handled by zk's per-step gate.
 const (
-	HookToolOther   HookTool = ""
-	HookToolRead    HookTool = "read"
-	HookToolCommand HookTool = "command"
-	HookToolTask    HookTool = "task"
-	HookToolWrite   HookTool = "write"
+	ToolRead       ToolKind = "read"
+	ToolWrite      ToolKind = "write"
+	ToolCommand    ToolKind = "command"
+	ToolTask       ToolKind = "task"
+	ToolOther      ToolKind = "other"
+	ToolUnreadable ToolKind = "unreadable"
 )
 
-// HookRequest holds the decoded PreToolUse hook fields used by zk's gate.
-type HookRequest struct {
-	ConversationID, ArtifactDirectoryPath string
-	Tool                                  HookTool
-	ToolName, Path, Content               string
-	CommandLine, TaskAction, TaskID       string
-	Append, HasArtifactMetadata           bool
-	BypassSandbox, IsDaemon               bool
+// TaskAction classifies an action on a background task across AI vendors.
+type TaskAction string
+
+// Normalized background task actions in zk's words.
+const (
+	TaskList    TaskAction = "list_all"
+	TaskInspect TaskAction = "inspect"
+	TaskStop    TaskAction = "stop"
+	TaskAnswer  TaskAction = "answer"
+	TaskOther   TaskAction = "other"
+)
+
+// ToolUse holds one decoded tool request translated into zk's words.
+type ToolUse struct {
+	Kind       ToolKind
+	Name       string
+	Path       string
+	Content    string
+	Append     bool
+	Extras     bool
+	Command    string
+	Unconfined bool
+	Detached   bool
+	Task       TaskAction
+	TaskID     string
+	OwnTask    bool
+	OwnOutput  []string
+	Problem    string
 }
 
-// ResponseKind is the outcome of a PreToolUse hook reply.
-type ResponseKind string
+// DecisionKind is the outcome of zk's gate decision.
+type DecisionKind string
 
-// Response kinds emitted in PreToolUse hook replies.
+// Decision kinds returned to a vendor for encoding in its reply format.
 const (
-	ResponseAllow   ResponseKind = "allow"
-	ResponseRewrite ResponseKind = "rewrite"
-	ResponseDeny    ResponseKind = "deny"
+	DecisionAllow   DecisionKind = "allow"
+	DecisionRewrite DecisionKind = "rewrite"
+	DecisionDeny    DecisionKind = "deny"
 )
 
-// ResponseSpec describes the hook response to emit for a decoded request.
-type ResponseSpec struct {
-	Kind              ResponseKind
-	Reason, TryScript string
+// Decision holds zk's gate verdict for one ToolUse.
+type Decision struct {
+	Kind    DecisionKind
+	Reason  string
+	Command string
 }
 
 // HookConfig supplies the pinned absolute paths embedded into a hook script.

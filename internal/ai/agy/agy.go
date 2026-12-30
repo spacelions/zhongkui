@@ -43,15 +43,6 @@ func (Client) FindProgram() (string, error) {
 	return path, nil
 }
 
-// ConversationOutputRoot returns the directory under home where agy CLI stores
-// per-session conversation output and artifact files.
-func (Client) ConversationOutputRoot(home string) string {
-	if home == "" {
-		return ""
-	}
-	return filepath.Join(home, ".gemini", "antigravity-cli", "brain")
-}
-
 // ValidateInvocation checks inv and verifies that inv.Program is executable.
 func (Client) ValidateInvocation(inv ai.Invocation) error {
 	return ValidateInvocation(inv)

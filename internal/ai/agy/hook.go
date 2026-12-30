@@ -7,10 +7,10 @@
 // which decides whether the action is allowed, refused, or must be routed
 // through the run's confined command runner.
 //
-// This file builds the JSON reply agy expects, wraps every allowed shell
-// command so it runs through the confined runner instead of directly on the
-// machine, renders the shell script that refuses the action if zk is missing,
-// crashes, or prints nothing, and renders the hook config files agy loads.
+// This file translates agy hook requests and zk decisions without deciding
+// permission itself, renders the shell script that refuses the action if zk is
+// missing, crashes, or prints nothing, and renders the hook config files agy
+// loads.
 package agy
 
 import (
@@ -119,21 +119,18 @@ func (Client) RenderHook(cfg ai.HookConfig) ([]byte, error) {
 	return out.Bytes(), err
 }
 
-func rewriteCommand(tryPath, commandLine string) (string, error) {
-	if !ai.ValidAbsPath(tryPath) || strings.TrimSpace(commandLine) == "" ||
-		strings.ContainsRune(commandLine, 0) {
-		return "", errors.New("invalid runner path or command line")
-	}
-	return ai.QuotePOSIX(tryPath) + " -- " + ai.QuotePOSIX(commandLine), nil
-}
-
-// BuildHookResponse encodes a PreToolUse hook JSON response for req and spec.
-// Rewritten commands emit BypassSandbox: true alongside CommandLine so agy
-// executes the confined runner without double-sandboxing it.
-func (Client) BuildHookResponse(
-	req ai.HookRequest, spec ai.ResponseSpec,
+// Reply decodes one agy PreToolUse request into zk's ToolUse, passes it to
+// decide, and encodes the resulting Decision in agy's wire format without
+// deciding permission itself. Rewritten commands emit BypassSandbox: true
+// alongside CommandLine so agy executes the confined command without
+// double-sandboxing it.
+func (Client) Reply(
+	home string, raw []byte, decide func(ai.ToolUse) ai.Decision,
 ) ([]byte, error) {
-	resp, err := buildHookResponse(req, spec)
+	if decide == nil {
+		return nil, errors.New("decision callback is required")
+	}
+	resp, err := encodeDecision(decide(decodeToolUse(home, raw)))
 	if err != nil {
 		return nil, err
 	}
@@ -144,46 +141,25 @@ func (Client) BuildHookResponse(
 	return bytes.TrimSuffix(buf.Bytes(), []byte("\n")), err
 }
 
-func buildHookResponse(
-	req ai.HookRequest, spec ai.ResponseSpec,
-) (hookResponse, error) {
-	switch spec.Kind {
-	case ai.ResponseDeny:
-		if strings.TrimSpace(spec.Reason) == "" {
-			return hookResponse{}, errors.New("deny response requires a reason")
+func encodeDecision(dec ai.Decision) (hookResponse, error) {
+	switch dec.Kind {
+	case ai.DecisionDeny:
+		if strings.TrimSpace(dec.Reason) == "" {
+			return hookResponse{}, errors.New("deny decision requires a reason")
 		}
-		return hookResponse{Decision: decisionDeny, Reason: spec.Reason}, nil
-	case ai.ResponseAllow:
-		if !canAllowTool(req) {
-			return hookResponse{}, fmt.Errorf("%q cannot be allowed", req.ToolName)
-		}
+		return hookResponse{Decision: decisionDeny, Reason: dec.Reason}, nil
+	case ai.DecisionAllow:
 		return hookResponse{Decision: decisionAllow}, nil
-	case ai.ResponseRewrite:
-		if req.Tool != ai.HookToolCommand || req.ToolName != ToolRunCommand {
-			return hookResponse{}, fmt.Errorf("%q cannot be rewritten", req.ToolName)
-		}
-		rewritten, err := rewriteCommand(spec.TryScript, req.CommandLine)
-		if err != nil {
-			return hookResponse{}, err
+	case ai.DecisionRewrite:
+		if strings.TrimSpace(dec.Command) == "" ||
+			strings.ContainsRune(dec.Command, 0) {
+			return hookResponse{}, errors.New("rewrite decision requires a command")
 		}
 		return hookResponse{
 			Decision:  decisionAllow,
-			Overwrite: &commandOverwrite{rewritten, true},
+			Overwrite: &commandOverwrite{dec.Command, true},
 		}, nil
 	default:
-		return hookResponse{}, fmt.Errorf("unknown response kind %q", spec.Kind)
-	}
-}
-
-func canAllowTool(req ai.HookRequest) bool {
-	switch req.Tool {
-	case ai.HookToolRead:
-		return req.ToolName == ToolReadFile
-	case ai.HookToolTask:
-		return req.ToolName == ToolManageTask
-	case ai.HookToolWrite:
-		return req.ToolName == ToolWriteFile
-	default:
-		return false
+		return hookResponse{}, fmt.Errorf("unknown decision kind %q", dec.Kind)
 	}
 }

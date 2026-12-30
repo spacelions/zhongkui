@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -13,45 +14,31 @@ import (
 	"github.com/spacelions/zhongkui/internal/testutil"
 )
 
-func TestRewriteCommand(t *testing.T) {
-	rewritten, err := rewriteCommand("/run/try.sh", "go test './...'")
-	want := `'/run/try.sh' -- 'go test '\''./...'\'''`
-	if err != nil || rewritten != want {
-		t.Fatalf("rewriteCommand = %q, %v; want %q", rewritten, err, want)
+func TestDecodeToolUseValid(t *testing.T) {
+	home := t.TempDir()
+	brain := filepath.Join(home, ".gemini", "antigravity-cli", "brain")
+	sessDir := filepath.Join(brain, "c1")
+	if err := os.MkdirAll(sessDir, 0o700); err != nil {
+		t.Fatal(err)
 	}
-	for _, bad := range [][2]string{
-		{"try.sh", "ls"},
-		{"/run/try.sh\n", "ls"},
-		{"/run/try.sh", "  "},
-		{"/run/try.sh", "ls\x00"},
-	} {
-		if _, err := rewriteCommand(bad[0], bad[1]); err == nil {
-			t.Errorf("rewriteCommand(%q, %q) unexpectedly passed",
-				bad[0], bad[1])
-		}
-	}
-}
 
-func TestDecodeRequestValid(t *testing.T) {
-	client := New()
 	cases := map[string]struct {
 		raw   string
-		check func(*testing.T, ai.HookRequest)
+		check func(*testing.T, ai.ToolUse)
 	}{
 		"read_file": {
 			raw: `{"conversationId":"c1","workspacePaths":["/w"],` +
-				`"transcriptPath":"/t","artifactDirectoryPath":"/a",` +
+				`"transcriptPath":"/t","artifactDirectoryPath":"` + sessDir + `",` +
 				`"modelName":"m","lastUserInput":"u",` +
 				`"hookEventName":"PreToolUse","cwd":"/w","stepIdx":2,` +
 				`"toolCall":{"id":"id1","name":"read_file",` +
 				`"args":{"Path":"/w/a.go","StartLine":1,` +
 				`"EndLine":5,"ByteOffset":0}}}`,
-			check: func(t *testing.T, r ai.HookRequest) {
+			check: func(t *testing.T, u ai.ToolUse) {
 				t.Helper()
-				if r.Tool != ai.HookToolRead || r.ToolName != ToolReadFile ||
-					r.Path != "/w/a.go" || r.ConversationID != "c1" ||
-					r.ArtifactDirectoryPath != "/a" {
-					t.Errorf("unexpected read request: %+v", r)
+				if u.Kind != ai.ToolRead || u.Name != ToolReadFile ||
+					u.Path != "/w/a.go" || !slices.Equal(u.OwnOutput, []string{sessDir}) {
+					t.Errorf("unexpected read ToolUse: %+v", u)
 				}
 			},
 		},
@@ -61,25 +48,68 @@ func TestDecodeRequestValid(t *testing.T) {
 				`"WaitMsBeforeAsync":5000,"toolSummary":"tests",` +
 				`"BypassSandbox":true,"IsDaemon":true,` +
 				`"NotificationTimeoutSeconds":30}}}`,
-			check: func(t *testing.T, r ai.HookRequest) {
+			check: func(t *testing.T, u ai.ToolUse) {
 				t.Helper()
-				if r.Tool != ai.HookToolCommand ||
-					r.ToolName != ToolRunCommand ||
-					r.CommandLine != "go test ./..." ||
-					!r.BypassSandbox || !r.IsDaemon {
-					t.Errorf("unexpected command request: %+v", r)
+				if u.Kind != ai.ToolCommand || u.Name != ToolRunCommand ||
+					u.Command != "go test ./..." || !u.Unconfined || !u.Detached {
+					t.Errorf("unexpected command ToolUse: %+v", u)
 				}
 			},
 		},
-		"manage_task": {
-			raw: `{"hookEventName":"PreToolUse","toolCall":{"name":` +
-				`"manage_task","args":{"Action":"status",` +
-				`"TaskId":"conv-1/task-1","Input":""}}}`,
-			check: func(t *testing.T, r ai.HookRequest) {
+		"manage_task list": {
+			raw: `{"conversationId":"c1","hookEventName":"PreToolUse",` +
+				`"toolCall":{"name":"manage_task","args":{"Action":"list"}}}`,
+			check: func(t *testing.T, u ai.ToolUse) {
 				t.Helper()
-				if r.Tool != ai.HookToolTask || r.ToolName != ToolManageTask ||
-					r.TaskAction != "status" || r.TaskID != "conv-1/task-1" {
-					t.Errorf("unexpected task request: %+v", r)
+				if u.Kind != ai.ToolTask || u.Name != ToolManageTask ||
+					u.Task != ai.TaskList || !u.OwnTask {
+					t.Errorf("unexpected task list ToolUse: %+v", u)
+				}
+			},
+		},
+		"manage_task status": {
+			raw: `{"conversationId":"conv-1","hookEventName":"PreToolUse",` +
+				`"toolCall":{"name":"manage_task","args":{"Action":"status",` +
+				`"TaskId":"conv-1/task-1","Input":""}}}`,
+			check: func(t *testing.T, u ai.ToolUse) {
+				t.Helper()
+				if u.Kind != ai.ToolTask || u.Name != ToolManageTask ||
+					u.Task != ai.TaskInspect || u.TaskID != "conv-1/task-1" ||
+					!u.OwnTask {
+					t.Errorf("unexpected task inspect ToolUse: %+v", u)
+				}
+			},
+		},
+		"manage_task kill": {
+			raw: `{"conversationId":"conv-1","hookEventName":"PreToolUse",` +
+				`"toolCall":{"name":"manage_task","args":{"Action":"kill",` +
+				`"TaskId":"task-1"}}}`,
+			check: func(t *testing.T, u ai.ToolUse) {
+				t.Helper()
+				if u.Kind != ai.ToolTask || u.Task != ai.TaskStop || !u.OwnTask {
+					t.Errorf("unexpected task stop ToolUse: %+v", u)
+				}
+			},
+		},
+		"manage_task send_input": {
+			raw: `{"conversationId":"conv-1","hookEventName":"PreToolUse",` +
+				`"toolCall":{"name":"manage_task","args":{"Action":"send_input",` +
+				`"TaskId":"task-1","Input":"y"}}}`,
+			check: func(t *testing.T, u ai.ToolUse) {
+				t.Helper()
+				if u.Kind != ai.ToolTask || u.Task != ai.TaskAnswer || !u.OwnTask {
+					t.Errorf("unexpected task answer ToolUse: %+v", u)
+				}
+			},
+		},
+		"manage_task unknown action": {
+			raw: `{"conversationId":"conv-1","hookEventName":"PreToolUse",` +
+				`"toolCall":{"name":"manage_task","args":{"Action":"resume",` +
+				`"TaskId":"task-1"}}}`,
+			check: func(t *testing.T, u ai.ToolUse) {
+				t.Helper()
+				if u.Kind != ai.ToolTask || u.Task != ai.TaskOther || !u.OwnTask {
+					t.Errorf("unexpected task other ToolUse: %+v", u)
 				}
 			},
 		},
@@ -88,31 +118,25 @@ func TestDecodeRequestValid(t *testing.T) {
 				`"write_file","args":{"Path":"/run/result.json",` +
 				`"Content":"{}","Overwrite":true,"Append":false,` +
 				`"ArtifactMetadata":{"UserFacing":true}}}}`,
-			check: func(t *testing.T, r ai.HookRequest) {
+			check: func(t *testing.T, u ai.ToolUse) {
 				t.Helper()
-				if r.Tool != ai.HookToolWrite || r.ToolName != ToolWriteFile ||
-					r.Path != "/run/result.json" || r.Content != "{}" ||
-					!r.HasArtifactMetadata {
-					t.Errorf("unexpected write request: %+v", r)
+				if u.Kind != ai.ToolWrite || u.Name != ToolWriteFile ||
+					u.Path != "/run/result.json" || u.Content != "{}" || !u.Extras {
+					t.Errorf("unexpected write ToolUse: %+v", u)
 				}
 			},
 		},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			req, err := client.DecodeHookRequest([]byte(tc.raw))
-			if err != nil {
-				t.Fatalf("DecodeHookRequest failed: %v", err)
-			}
-			tc.check(t, req)
+			tc.check(t, decodeToolUse(home, []byte(tc.raw)))
 		})
 	}
 }
 
-func TestDecodeRequestInvalid(t *testing.T) {
-	client := New()
+func TestDecodeToolUseUnreadableAndOther(t *testing.T) {
 	pre := `{"hookEventName":"PreToolUse","toolCall":`
-	cases := map[string]struct {
+	unreadableCases := map[string]struct {
 		raw      string
 		wantTool string
 	}{
@@ -230,24 +254,23 @@ func TestDecodeRequestInvalid(t *testing.T) {
 			raw:      pre + `{"name":"write_file","args":{"Path":"/a","Content":null}}}`,
 			wantTool: "write_file",
 		},
-		"unknown tool": {
-			raw:      pre + `{"name":"edit_file","args":{"Path":"/a"}}}`,
-			wantTool: "edit_file",
-		},
 	}
-	for name, tc := range cases {
+	for name, tc := range unreadableCases {
 		t.Run(name, func(t *testing.T) {
-			req, err := client.DecodeHookRequest([]byte(tc.raw))
-			if err == nil {
-				t.Fatalf("case %s unexpectedly passed", name)
+			u := decodeToolUse("", []byte(tc.raw))
+			if u.Kind != ai.ToolUnreadable || strings.TrimSpace(u.Problem) == "" {
+				t.Fatalf("got %+v, want ToolUnreadable with problem", u)
 			}
-			if req.Tool != ai.HookToolOther {
-				t.Errorf("Tool = %q, want HookToolOther", req.Tool)
-			}
-			if tc.wantTool != "" && req.ToolName != tc.wantTool {
-				t.Errorf("ToolName = %q, want %q", req.ToolName, tc.wantTool)
+			if tc.wantTool != "" && u.Name != tc.wantTool {
+				t.Errorf("Name = %q, want %q", u.Name, tc.wantTool)
 			}
 		})
+	}
+
+	// Unknown tool translates to ToolOther without deciding permission.
+	other := decodeToolUse("", []byte(pre+`{"name":"edit_file","args":{"Path":"/a"}}}`))
+	if other.Kind != ai.ToolOther || other.Name != "edit_file" || other.Problem != "" {
+		t.Fatalf("unknown tool = %+v, want ToolOther edit_file", other)
 	}
 
 	for name, raw := range map[string]string{
@@ -262,25 +285,135 @@ func TestDecodeRequestInvalid(t *testing.T) {
 	}
 }
 
-func TestBuildResponse(t *testing.T) {
-	client := New()
-	cmdReq := ai.HookRequest{
-		Tool:        ai.HookToolCommand,
-		ToolName:    ToolRunCommand,
-		CommandLine: "go test ./... && go vet ./... > /dev/null",
+func TestSessionOwnOutputAndOwnTask(t *testing.T) {
+	home := t.TempDir()
+	brain := filepath.Join(home, ".gemini", "antigravity-cli", "brain")
+	sessDir := filepath.Join(brain, "conv-1")
+	if err := os.MkdirAll(sessDir, 0o700); err != nil {
+		t.Fatal(err)
 	}
-	rewriteSpec := ai.ResponseSpec{
-		Kind: ai.ResponseRewrite, TryScript: "/run/try.sh",
+	realSessDir, err := filepath.EvalSymlinks(sessDir)
+	if err != nil {
+		t.Fatal(err)
 	}
 
-	validCmd, err := client.BuildHookResponse(cmdReq, rewriteSpec)
-	if err != nil {
-		t.Fatalf("BuildHookResponse rewrite failed: %v", err)
+	// Both raw and real reported paths resolve to rawDir.
+	if got := ownOutputDirs(home, "conv-1", sessDir); !slices.Equal(
+		got, []string{sessDir},
+	) {
+		t.Errorf("raw path ownOutputDirs = %v, want [%s]", got, sessDir)
 	}
-	// SetEscapeHTML(false) keeps && and > literal in the wire JSON.
+	if got := ownOutputDirs(home, "conv-1", realSessDir); !slices.Equal(
+		got, []string{sessDir},
+	) {
+		t.Errorf("real path ownOutputDirs = %v, want [%s]", got, sessDir)
+	}
+
+	// Symlink session folder is refused even when pointing inside brain.
+	symSess := filepath.Join(brain, "conv-sym")
+	if err := os.Symlink(sessDir, symSess); err != nil {
+		t.Fatal(err)
+	}
+	if got := ownOutputDirs(home, "conv-sym", symSess); len(got) != 0 {
+		t.Errorf("symlink session ownOutputDirs = %v, want empty", got)
+	}
+
+	// Regular file at session path, missing session, wrong reported path,
+	// missing home, bad segment, missing brain, and non-dir brain all refuse.
+	fileSess := filepath.Join(brain, "conv-file")
+	if err := os.WriteFile(fileSess, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fileBrainHome := t.TempDir()
+	fileBrainParent := filepath.Join(fileBrainHome, ".gemini", "antigravity-cli")
+	if err := os.MkdirAll(fileBrainParent, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	fileBrain := filepath.Join(fileBrainParent, "brain")
+	if err := os.WriteFile(fileBrain, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	for name, got := range map[string][]string{
+		"empty home":    ownOutputDirs("", "conv-1", sessDir),
+		"bad segment":   ownOutputDirs(home, "../x", sessDir),
+		"empty dir":     ownOutputDirs(home, "conv-1", ""),
+		"missing brain": ownOutputDirs(t.TempDir(), "conv-1", sessDir),
+		"wrong dir":     ownOutputDirs(home, "conv-1", home),
+		"missing sess":  ownOutputDirs(home, "conv-2", filepath.Join(brain, "conv-2")),
+		"file sess":     ownOutputDirs(home, "conv-file", fileSess),
+		"file brain":    ownOutputDirs(fileBrainHome, "conv-1", filepath.Join(fileBrain, "conv-1")),
+	} {
+		if len(got) != 0 {
+			t.Errorf("%s: ownOutputDirs = %v, want empty", name, got)
+		}
+	}
+
+	// Task ownership rules: list requires session; scoped ID must match
+	// session; plain ID must be a valid segment.
+	realSess := "2920f524-360d-48a3-a75b-2c177428cd4c"
+	realTask := realSess + "/task-1669"
+	for name, ok := range map[string]bool{
+		"list":      ownTask("conv-1", ai.TaskList, ""),
+		"plain id":  ownTask("conv-1", ai.TaskInspect, "task-1"),
+		"scoped id": ownTask(realSess, ai.TaskInspect, realTask),
+	} {
+		if !ok {
+			t.Errorf("ownTask(%s) = false, want true", name)
+		}
+	}
+	if ownTask("", ai.TaskList, "") {
+		t.Error("ownTask without session succeeded")
+	}
+	for _, bad := range []string{
+		"", "/a", "a/", "a//b", "a/b/c", ".", "..", "./a", "a/..",
+		"a b", "a/b c", "a\nb", "a\x00b", realTask,
+	} {
+		if ownTask("conv-1", ai.TaskInspect, bad) {
+			t.Errorf("ownTask(conv-1, %q) = true, want false", bad)
+		}
+	}
+}
+
+func TestReplyDelegatesToCallbackAndEncodes(t *testing.T) {
+	client := New()
+	pre := `{"hookEventName":"PreToolUse","toolCall":`
+
+	// Callback sees ToolOther for unknown tool and ToolUnreadable for broken
+	// payload without the room deciding permission itself.
+	var seen []ai.ToolUse
+	record := func(u ai.ToolUse) ai.Decision {
+		seen = append(seen, u)
+		return ai.Decision{Kind: ai.DecisionDeny, Reason: "checked"}
+	}
+	for _, raw := range []string{
+		pre + `{"name":"edit_file","args":{"Path":"/a"}}}`,
+		`{broken`,
+	} {
+		got, err := client.Reply("", []byte(raw), record)
+		if err != nil || string(got) != `{"decision":"deny","reason":"checked"}` {
+			t.Fatalf("Reply(%q) = %q, %v", raw, got, err)
+		}
+	}
+	if len(seen) != 2 ||
+		seen[0].Kind != ai.ToolOther || seen[0].Name != "edit_file" ||
+		seen[1].Kind != ai.ToolUnreadable || seen[1].Problem == "" {
+		t.Fatalf("unexpected callback uses: %+v", seen)
+	}
+
+	// Rewrite encodes literal && and > with BypassSandbox: true.
+	wantCmd := `'/run/try.sh' -- 'go test ./... && go vet ./... > /dev/null'`
+	validCmd, err := client.Reply("", []byte(pre+`{"name":"run_command",`+
+		`"args":{"CommandLine":"go test ./... && go vet ./... > /dev/null"}}}`),
+		func(ai.ToolUse) ai.Decision {
+			return ai.Decision{Kind: ai.DecisionRewrite, Command: wantCmd}
+		})
+	if err != nil {
+		t.Fatalf("Reply rewrite failed: %v", err)
+	}
 	if strings.Contains(string(validCmd), `\u0026`) ||
 		strings.Contains(string(validCmd), `\u003e`) {
-		t.Errorf("BuildHookResponse escaped HTML characters: %s", validCmd)
+		t.Errorf("Reply escaped HTML characters: %s", validCmd)
 	}
 	var parsed struct {
 		Decision  string `json:"decision"`
@@ -292,7 +425,6 @@ func TestBuildResponse(t *testing.T) {
 	if err := json.Unmarshal(validCmd, &parsed); err != nil {
 		t.Fatal(err)
 	}
-	wantCmd := `'/run/try.sh' -- 'go test ./... && go vet ./... > /dev/null'`
 	if parsed.Decision != "allow" ||
 		parsed.Overwrite.CommandLine != wantCmd ||
 		parsed.Overwrite.BypassSandbox == nil ||
@@ -301,72 +433,32 @@ func TestBuildResponse(t *testing.T) {
 			validCmd, wantCmd)
 	}
 
-	for _, tool := range []struct {
-		kind ai.HookTool
-		name string
-	}{
-		{ai.HookToolRead, ToolReadFile},
-		{ai.HookToolTask, ToolManageTask},
-		{ai.HookToolWrite, ToolWriteFile},
-	} {
-		got, err := client.BuildHookResponse(
-			ai.HookRequest{Tool: tool.kind, ToolName: tool.name},
-			ai.ResponseSpec{Kind: ai.ResponseAllow},
-		)
-		if err != nil || string(got) != `{"decision":"allow"}` {
-			t.Errorf("allow %s = %q, %v", tool.name, got, err)
-		}
+	// Allow encodes cleanly.
+	allowed, err := client.Reply("", []byte(pre+`{"name":"read_file",`+
+		`"args":{"Path":"/w/a.go"}}}`),
+		func(ai.ToolUse) ai.Decision {
+			return ai.Decision{Kind: ai.DecisionAllow}
+		})
+	if err != nil || string(allowed) != `{"decision":"allow"}` {
+		t.Fatalf("allow = %q, %v", allowed, err)
 	}
 
-	denied, err := client.BuildHookResponse(
-		ai.HookRequest{},
-		ai.ResponseSpec{Kind: ai.ResponseDeny, Reason: "forbidden"},
-	)
-	if err != nil ||
-		string(denied) != `{"decision":"deny","reason":"forbidden"}` {
-		t.Fatalf("deny = %q, %v", denied, err)
+	// Nil callback and invalid decisions fail cleanly.
+	if _, err := client.Reply("", []byte(`{}`), nil); err == nil {
+		t.Error("Reply with nil callback unexpectedly succeeded")
 	}
-
-	badCases := map[string]struct {
-		req  ai.HookRequest
-		spec ai.ResponseSpec
-	}{
-		"deny empty reason": {
-			spec: ai.ResponseSpec{Kind: ai.ResponseDeny, Reason: "   "},
-		},
-		"allow command": {
-			req:  cmdReq,
-			spec: ai.ResponseSpec{Kind: ai.ResponseAllow},
-		},
-		"allow unknown tool": {
-			req:  ai.HookRequest{ToolName: "edit_file"},
-			spec: ai.ResponseSpec{Kind: ai.ResponseAllow},
-		},
-		"allow mismatched tool name": {
-			req:  ai.HookRequest{Tool: ai.HookToolRead, ToolName: ToolRunCommand},
-			spec: ai.ResponseSpec{Kind: ai.ResponseAllow},
-		},
-		"rewrite non-command": {
-			req:  ai.HookRequest{Tool: ai.HookToolRead, ToolName: ToolReadFile},
-			spec: rewriteSpec,
-		},
-		"rewrite mismatched name": {
-			req:  ai.HookRequest{Tool: ai.HookToolCommand, ToolName: ToolReadFile},
-			spec: rewriteSpec,
-		},
-		"rewrite relative script": {
-			req:  cmdReq,
-			spec: ai.ResponseSpec{Kind: ai.ResponseRewrite, TryScript: "rel"},
-		},
-		"unknown kind": {
-			req:  ai.HookRequest{Tool: ai.HookToolRead, ToolName: ToolReadFile},
-			spec: ai.ResponseSpec{Kind: ai.ResponseKind("ask")},
-		},
+	badDecisions := map[string]ai.Decision{
+		"deny empty reason": {Kind: ai.DecisionDeny, Reason: "   "},
+		"rewrite empty cmd": {Kind: ai.DecisionRewrite, Command: "  "},
+		"rewrite nul cmd":   {Kind: ai.DecisionRewrite, Command: "ls\x00"},
+		"unknown kind":      {Kind: ai.DecisionKind("ask")},
 	}
-	for name, tc := range badCases {
+	for name, dec := range badDecisions {
 		t.Run(name, func(t *testing.T) {
-			if got, err := client.BuildHookResponse(tc.req, tc.spec); err == nil {
-				t.Errorf("BuildHookResponse(%s) unexpectedly returned %s", name, got)
+			if got, err := client.Reply("", []byte(`{}`), func(ai.ToolUse) ai.Decision {
+				return dec
+			}); err == nil {
+				t.Errorf("Reply(%s) unexpectedly returned %s", name, got)
 			}
 		})
 	}

@@ -8,10 +8,7 @@ import (
 func fullScope() PermissionScope {
 	return PermissionScope{
 		TryScript:      "/run/try.sh",
-		AllowCheckout:  true,
-		AllowMaterial:  true,
 		AllowOwnOutput: true,
-		AllowHandIn:    true,
 	}
 }
 
@@ -56,16 +53,16 @@ func TestPermissionAllowed(t *testing.T) {
 			},
 			wantKind: PermissionAllow,
 		},
-		"task status": {
+		"task inspect": {
 			req: ToolRequest{
-				Kind: ToolTask, TaskAction: TaskStatus,
+				Kind: ToolTask, TaskAction: TaskInspect,
 				TaskID: "t1", TaskOwned: true,
 			},
 			wantKind: PermissionAllow,
 		},
-		"task kill": {
+		"task stop": {
 			req: ToolRequest{
-				Kind: ToolTask, TaskAction: TaskKill,
+				Kind: ToolTask, TaskAction: TaskStop,
 				TaskID: "t1", TaskOwned: true,
 			},
 			wantKind: PermissionAllow,
@@ -89,6 +86,28 @@ func TestPermissionAllowed(t *testing.T) {
 	}
 }
 
+func TestPermissionCommandNeverPlainlyAllowed(t *testing.T) {
+	scopes := []PermissionScope{
+		fullScope(),
+		{},
+		{TryScript: "rel/try.sh"},
+	}
+	reqs := []ToolRequest{
+		{Kind: ToolCommand, CommandLine: "go test ./..."},
+		{Kind: ToolCommand, CommandLine: "ls", Unconfined: true},
+		{Kind: ToolCommand, CommandLine: "ls", Detached: true},
+		{Kind: ToolCommand, CommandLine: ""},
+	}
+	for _, scope := range scopes {
+		for _, req := range reqs {
+			got := Permission(scope, req)
+			if got.Kind == PermissionAllow {
+				t.Fatalf("Permission(%+v, %+v) returned plain allow", scope, req)
+			}
+		}
+	}
+}
+
 func TestPermissionDenied(t *testing.T) {
 	scope := fullScope()
 	noScope := PermissionScope{}
@@ -97,16 +116,6 @@ func TestPermissionDenied(t *testing.T) {
 		req     ToolRequest
 		wantSub string
 	}{
-		"conversation mismatch": {
-			scope:   scope,
-			req:     ToolRequest{Kind: ToolRead, ConversationMismatch: true},
-			wantSub: "different conversation",
-		},
-		"permission prompt": {
-			scope:   scope,
-			req:     ToolRequest{Kind: ToolCommand, PromptRequested: true},
-			wantSub: "permission prompts",
-		},
 		"read outside root default reason": {
 			scope:   scope,
 			req:     ToolRequest{Kind: ToolRead, ReadRoot: RootNone},
@@ -120,11 +129,11 @@ func TestPermissionDenied(t *testing.T) {
 			},
 			wantSub: "symlink escape",
 		},
-		"read disabled root": {
+		"read disabled own output": {
 			scope: noScope,
 			req: ToolRequest{
-				Kind: ToolRead, ReadRoot: RootCheckout,
-				ReadPath: "a.go", ReadRegular: true,
+				Kind: ToolRead, ReadRoot: RootOwnOutput,
+				ReadPath: "long.txt", ReadRegular: true,
 			},
 			wantSub: "outside the permitted roots",
 		},
@@ -151,19 +160,19 @@ func TestPermissionDenied(t *testing.T) {
 			},
 			wantSub: "not a regular file",
 		},
-		"command bypass sandbox": {
+		"command unconfined": {
 			scope: scope,
 			req: ToolRequest{
-				Kind: ToolCommand, CommandLine: "ls", BypassSandbox: true,
+				Kind: ToolCommand, CommandLine: "ls", Unconfined: true,
 			},
 			wantSub: "bypass confinement",
 		},
-		"command daemon": {
+		"command detached": {
 			scope: scope,
 			req: ToolRequest{
-				Kind: ToolCommand, CommandLine: "ls", IsDaemon: true,
+				Kind: ToolCommand, CommandLine: "ls", Detached: true,
 			},
-			wantSub: "daemon",
+			wantSub: "detached",
 		},
 		"command empty": {
 			scope:   scope,
@@ -203,27 +212,35 @@ func TestPermissionDenied(t *testing.T) {
 			req:     ToolRequest{Kind: ToolTask, TaskAction: TaskList},
 			wantSub: "outside this run",
 		},
-		"task status missing ID": {
+		"task inspect missing ID": {
 			scope: scope,
 			req: ToolRequest{
-				Kind: ToolTask, TaskAction: TaskStatus, TaskOwned: true,
+				Kind: ToolTask, TaskAction: TaskInspect, TaskOwned: true,
 			},
 			wantSub: "requires a task ID",
 		},
-		"task kill unowned": {
+		"task stop unowned": {
 			scope: scope,
 			req: ToolRequest{
-				Kind: ToolTask, TaskAction: TaskKill, TaskID: "other",
+				Kind: ToolTask, TaskAction: TaskStop, TaskID: "other",
 			},
 			wantSub: "does not belong",
 		},
-		"task send_input": {
+		"task answer": {
 			scope: scope,
 			req: ToolRequest{
-				Kind: ToolTask, TaskAction: TaskInput,
+				Kind: ToolTask, TaskAction: TaskAnswer,
 				TaskID: "t1", TaskOwned: true,
 			},
 			wantSub: "sending input",
+		},
+		"task other action": {
+			scope: scope,
+			req: ToolRequest{
+				Kind: ToolTask, TaskAction: TaskOther,
+				TaskID: "t1", TaskOwned: true,
+			},
+			wantSub: "not allowed",
 		},
 		"task unknown action": {
 			scope: scope,
@@ -233,11 +250,6 @@ func TestPermissionDenied(t *testing.T) {
 			},
 			wantSub: "not allowed",
 		},
-		"hand-in disabled": {
-			scope:   noScope,
-			req:     ToolRequest{Kind: ToolHandIn, HandInTargetMatch: true},
-			wantSub: "not configured",
-		},
 		"hand-in append": {
 			scope: scope,
 			req: ToolRequest{
@@ -245,13 +257,13 @@ func TestPermissionDenied(t *testing.T) {
 			},
 			wantSub: "not append",
 		},
-		"hand-in artifact meta": {
+		"hand-in extras": {
 			scope: scope,
 			req: ToolRequest{
 				Kind: ToolHandIn, HandInTargetMatch: true,
-				HandInArtifactMeta: true,
+				HandInExtras: true,
 			},
-			wantSub: "artifact metadata",
+			wantSub: "extra metadata",
 		},
 		"hand-in custom denied reason": {
 			scope: scope,
@@ -264,6 +276,19 @@ func TestPermissionDenied(t *testing.T) {
 			scope:   scope,
 			req:     ToolRequest{Kind: ToolHandIn},
 			wantSub: "pinned result file",
+		},
+		"unreadable with reason": {
+			scope: scope,
+			req: ToolRequest{
+				Kind:             ToolUnreadable,
+				UnreadableReason: "duplicate key \"Path\"",
+			},
+			wantSub: `duplicate key "Path"`,
+		},
+		"unreadable default reason": {
+			scope:   scope,
+			req:     ToolRequest{Kind: ToolUnreadable},
+			wantSub: "could not be read",
 		},
 		"other named tool": {
 			scope:   scope,

@@ -122,7 +122,7 @@ func (v Vendors) PrepareControls(opts ControlOptions) (PreparedStep, error) {
 		Vendor:      opts.Vendor,
 		CheckoutDir: sb.CheckoutDir,
 		MaterialDir: opts.Paths.MaterialDir,
-		ConvOutRoot: vendor.ConversationOutputRoot(opts.Home),
+		Home:        opts.Home,
 		TryScript:   sb.TryPath,
 		ResultFile:  opts.Paths.ResultPath,
 		Form:        opts.FormSpec,

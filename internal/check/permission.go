@@ -7,7 +7,10 @@
 
 package check
 
-import "strings"
+import (
+	"cmp"
+	"strings"
+)
 
 // ToolKind is the normalized category of a reviewer tool request.
 type ToolKind string
@@ -23,6 +26,8 @@ const (
 	ToolHandIn ToolKind = "hand_in"
 	// ToolOther is any other tool request.
 	ToolOther ToolKind = "other"
+	// ToolUnreadable is a tool request that could not be decoded safely.
+	ToolUnreadable ToolKind = "unreadable"
 )
 
 // RootKind names which permitted read root contains a resolved file.
@@ -35,7 +40,7 @@ const (
 	RootCheckout RootKind = "checkout"
 	// RootMaterial is the run's supplied review material.
 	RootMaterial RootKind = "material"
-	// RootOwnOutput is this conversation's own long tool output.
+	// RootOwnOutput is this session's own long tool output.
 	RootOwnOutput RootKind = "own_output"
 )
 
@@ -44,13 +49,15 @@ type TaskAction string
 
 const (
 	// TaskList lists tasks owned by this run.
-	TaskList TaskAction = "list"
-	// TaskStatus inspects one task owned by this run.
-	TaskStatus TaskAction = "status"
-	// TaskKill stops one task owned by this run.
-	TaskKill TaskAction = "kill"
-	// TaskInput sends input to a running task, which is forbidden.
-	TaskInput TaskAction = "send_input"
+	TaskList TaskAction = "list_all"
+	// TaskInspect inspects one task owned by this run.
+	TaskInspect TaskAction = "inspect"
+	// TaskStop stops one task owned by this run.
+	TaskStop TaskAction = "stop"
+	// TaskAnswer sends input to a running task, which is forbidden.
+	TaskAnswer TaskAction = "answer"
+	// TaskOther is any other task action, which is forbidden.
+	TaskOther TaskAction = "other"
 )
 
 // PermissionKind is the outcome of a permission check.
@@ -69,32 +76,25 @@ const (
 type PermissionScope struct {
 	// TryScript is the absolute path to this run's confined runner.
 	TryScript string
-	// AllowCheckout permits regular-file reads under the checkout root.
-	AllowCheckout bool
-	// AllowMaterial permits regular-file reads under the material root.
-	AllowMaterial bool
 	// AllowOwnOutput permits regular-file reads under own long output.
 	AllowOwnOutput bool
-	// AllowHandIn permits writing the complete result to the pinned path.
-	AllowHandIn bool
 }
 
 // ToolRequest holds the normalized facts of one reviewer tool call, with any
 // file paths already resolved through permitted roots by the caller.
 type ToolRequest struct {
-	Kind                 ToolKind
-	ToolName             string
-	ConversationMismatch bool
-	PromptRequested      bool
+	Kind             ToolKind
+	ToolName         string
+	UnreadableReason string
 
 	ReadRoot         RootKind
 	ReadPath         string
 	ReadRegular      bool
 	ReadDeniedReason string
 
-	CommandLine   string
-	BypassSandbox bool
-	IsDaemon      bool
+	CommandLine string
+	Unconfined  bool
+	Detached    bool
 
 	TaskAction TaskAction
 	TaskID     string
@@ -102,7 +102,7 @@ type ToolRequest struct {
 
 	HandInTargetMatch  bool
 	HandInAppend       bool
-	HandInArtifactMeta bool
+	HandInExtras       bool
 	HandInDeniedReason string
 }
 
@@ -116,12 +116,6 @@ type PermissionDecision struct {
 // Permission checks req against scope and returns whether the step is allowed,
 // must be rewritten through the confined runner, or is denied.
 func Permission(scope PermissionScope, req ToolRequest) PermissionDecision {
-	if req.ConversationMismatch {
-		return deny("request belongs to a different conversation")
-	}
-	if req.PromptRequested {
-		return deny("permission prompts are not allowed")
-	}
 	switch req.Kind {
 	case ToolRead:
 		return checkRead(scope, req)
@@ -130,7 +124,12 @@ func Permission(scope PermissionScope, req ToolRequest) PermissionDecision {
 	case ToolTask:
 		return checkTask(req)
 	case ToolHandIn:
-		return checkHandIn(scope, req)
+		return checkHandIn(req)
+	case ToolUnreadable:
+		return deny(cmp.Or(
+			strings.TrimSpace(req.UnreadableReason),
+			"tool request could not be read",
+		))
 	default:
 		return denyTool(req.ToolName)
 	}
@@ -154,10 +153,8 @@ func checkRead(scope PermissionScope, req ToolRequest) PermissionDecision {
 
 func rootAllowed(scope PermissionScope, root RootKind) bool {
 	switch root {
-	case RootCheckout:
-		return scope.AllowCheckout
-	case RootMaterial:
-		return scope.AllowMaterial
+	case RootCheckout, RootMaterial:
+		return true
 	case RootOwnOutput:
 		return scope.AllowOwnOutput
 	default:
@@ -167,10 +164,10 @@ func rootAllowed(scope PermissionScope, root RootKind) bool {
 
 func checkCommand(scope PermissionScope, req ToolRequest) PermissionDecision {
 	switch {
-	case req.BypassSandbox:
+	case req.Unconfined:
 		return deny("commands may not bypass confinement")
-	case req.IsDaemon:
-		return deny("background daemon commands are not allowed")
+	case req.Detached:
+		return deny("detached background commands are not allowed")
 	case strings.TrimSpace(req.CommandLine) == "":
 		return deny("command is empty")
 	case strings.ContainsRune(req.CommandLine, 0):
@@ -195,7 +192,7 @@ func checkTask(req ToolRequest) PermissionDecision {
 			return deny("task list is outside this run")
 		}
 		return PermissionDecision{Kind: PermissionAllow}
-	case TaskStatus, TaskKill:
+	case TaskInspect, TaskStop:
 		if strings.TrimSpace(req.TaskID) == "" {
 			return deny("task action requires a task ID")
 		}
@@ -203,21 +200,19 @@ func checkTask(req ToolRequest) PermissionDecision {
 			return deny("task does not belong to this run")
 		}
 		return PermissionDecision{Kind: PermissionAllow}
-	case TaskInput:
+	case TaskAnswer:
 		return deny("sending input to a running task is not allowed")
 	default:
 		return deny("task action is not allowed")
 	}
 }
 
-func checkHandIn(scope PermissionScope, req ToolRequest) PermissionDecision {
+func checkHandIn(req ToolRequest) PermissionDecision {
 	switch {
-	case !scope.AllowHandIn:
-		return deny("hand-in target is not configured")
 	case req.HandInAppend:
 		return deny("hand-in must write the complete result, not append")
-	case req.HandInArtifactMeta:
-		return deny("hand-in may not set artifact metadata")
+	case req.HandInExtras:
+		return deny("hand-in may not attach extra metadata")
 	case req.HandInDeniedReason != "":
 		return deny(req.HandInDeniedReason)
 	case !req.HandInTargetMatch:
