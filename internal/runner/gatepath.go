@@ -149,13 +149,6 @@ func stripPrefix(base, target string) (string, bool) {
 	return strings.CutPrefix(target, clean+string(filepath.Separator))
 }
 
-func validSegment(s string) bool {
-	return s != "" && !strings.ContainsFunc(s, func(r rune) bool {
-		return (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') &&
-			(r < '0' || r > '9') && r != '-' && r != '_'
-	})
-}
-
 func readRootFileOptional(
 	dir, name string, limit int64,
 ) (data []byte, ok bool, err error) {

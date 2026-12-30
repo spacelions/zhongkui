@@ -117,7 +117,6 @@ import (
 	"github.com/rogpeppe/go-internal/testscript"
 
 	"github.com/spacelions/zhongkui/internal/ai"
-	"github.com/spacelions/zhongkui/internal/ai/agy"
 	"github.com/spacelions/zhongkui/internal/check/form"
 	"github.com/spacelions/zhongkui/internal/runner"
 	"github.com/spacelions/zhongkui/internal/testutil"
@@ -524,8 +523,8 @@ func gateHook(ts *testscript.TestScript, neg bool, args []string) {
 		}
 		outPath := ts.MkAbs(args[1])
 		runDir := filepath.Dir(outPath)
-		prog, err := agy.New().Program(ai.Assignment{
-			Vendor:       agy.VendorName,
+		prog, err := ai.NewProgramQuery().Program(ai.Assignment{
+			Vendor:       "gemini",
 			Model:        "model",
 			Instructions: "review",
 			RunDir:       runDir,

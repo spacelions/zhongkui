@@ -8,8 +8,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-
-	"github.com/spacelions/zhongkui/internal/ai"
 )
 
 func makeFakeAgy(t *testing.T, script string) string {
@@ -22,7 +20,7 @@ func makeFakeAgy(t *testing.T, script string) string {
 	return path
 }
 
-func validAssignment(t *testing.T, progDir string) ai.Assignment {
+func validAssignment(t *testing.T, progDir string) Assignment {
 	t.Helper()
 	base := t.TempDir()
 	runDir := filepath.Join(base, "run")
@@ -34,8 +32,7 @@ func validAssignment(t *testing.T, progDir string) ai.Assignment {
 			t.Fatal(err)
 		}
 	}
-	return ai.Assignment{
-		Vendor:        VendorName,
+	return Assignment{
 		Model:         "gemini-4-neon-xhigh",
 		Instructions:  "Review pull request #140",
 		RunDir:        runDir,
@@ -49,40 +46,36 @@ func validAssignment(t *testing.T, progDir string) ai.Assignment {
 }
 
 func TestProgramValidationAndLookup(t *testing.T) {
-	client := New()
-	if client.Name() != VendorName {
-		t.Fatalf("Name = %q, want %q", client.Name(), VendorName)
-	}
 	prog := makeFakeAgy(t, "#!/bin/sh\nexit 0\n")
 	progDir := filepath.Dir(prog)
 	t.Setenv("PATH", progDir)
 
-	if _, err := client.Program(validAssignment(t, progDir)); err != nil {
+	if _, err := Program(validAssignment(t, progDir)); err != nil {
 		t.Fatalf("valid assignment rejected: %v", err)
 	}
 
-	cases := map[string]func(*ai.Assignment){
-		"relative runDir":    func(a *ai.Assignment) { a.RunDir = "run" },
-		"relative workDir":   func(a *ai.Assignment) { a.WorkDir = "ws" },
-		"relative home":      func(a *ai.Assignment) { a.Home = "home" },
-		"relative tmpDir":    func(a *ai.Assignment) { a.TmpDir = "tmp" },
-		"newline home":       func(a *ai.Assignment) { a.Home = "/tmp/h\n" },
-		"relative extra dir": func(a *ai.Assignment) { a.ExtraPathDirs = []string{"rel/bin"} },
-		"workDir outside":    func(a *ai.Assignment) { a.WorkDir = filepath.Dir(a.RunDir) },
-		"workDir sibling":    func(a *ai.Assignment) { a.WorkDir = filepath.Join(filepath.Dir(a.RunDir), "other") },
-		"empty model":        func(a *ai.Assignment) { a.Model = "   " },
-		"empty instructions": func(a *ai.Assignment) { a.Instructions = "\n\t" },
-		"empty form":         func(a *ai.Assignment) { a.Form = []byte("  ") },
-		"empty gate":         func(a *ai.Assignment) { a.Gate = nil },
-		"relative gate bin":  func(a *ai.Assignment) { a.Gate = []string{"zk", "gate"} },
-		"empty gate arg":     func(a *ai.Assignment) { a.Gate = []string{"/zk", ""} },
-		"newline gate arg":   func(a *ai.Assignment) { a.Gate = []string{"/zk", "a\nb"} },
+	cases := map[string]func(*Assignment){
+		"relative runDir":    func(a *Assignment) { a.RunDir = "run" },
+		"relative workDir":   func(a *Assignment) { a.WorkDir = "ws" },
+		"relative home":      func(a *Assignment) { a.Home = "home" },
+		"relative tmpDir":    func(a *Assignment) { a.TmpDir = "tmp" },
+		"newline home":       func(a *Assignment) { a.Home = "/tmp/h\n" },
+		"relative extra dir": func(a *Assignment) { a.ExtraPathDirs = []string{"rel/bin"} },
+		"workDir outside":    func(a *Assignment) { a.WorkDir = filepath.Dir(a.RunDir) },
+		"workDir sibling":    func(a *Assignment) { a.WorkDir = filepath.Join(filepath.Dir(a.RunDir), "other") },
+		"empty model":        func(a *Assignment) { a.Model = "   " },
+		"empty instructions": func(a *Assignment) { a.Instructions = "\n\t" },
+		"empty form":         func(a *Assignment) { a.Form = []byte("  ") },
+		"empty gate":         func(a *Assignment) { a.Gate = nil },
+		"relative gate bin":  func(a *Assignment) { a.Gate = []string{"zk", "gate"} },
+		"empty gate arg":     func(a *Assignment) { a.Gate = []string{"/zk", ""} },
+		"newline gate arg":   func(a *Assignment) { a.Gate = []string{"/zk", "a\nb"} },
 	}
 	for name, mutate := range cases {
 		t.Run(name, func(t *testing.T) {
 			a := validAssignment(t, progDir)
 			mutate(&a)
-			if _, err := client.Program(a); err == nil {
+			if _, err := Program(a); err == nil {
 				t.Errorf("%s: expected error", name)
 			}
 		})
@@ -90,14 +83,14 @@ func TestProgramValidationAndLookup(t *testing.T) {
 
 	// Missing binary on PATH returns error.
 	t.Setenv("PATH", t.TempDir())
-	if _, err := client.Program(validAssignment(t, progDir)); err == nil {
+	if _, err := Program(validAssignment(t, progDir)); err == nil {
 		t.Error("Program succeeded with empty PATH dir")
 	}
 
 	// Relative PATH entry is rejected (exec.ErrDot).
 	t.Chdir(progDir)
 	t.Setenv("PATH", ".")
-	if _, err := client.Program(validAssignment(t, progDir)); err == nil {
+	if _, err := Program(validAssignment(t, progDir)); err == nil {
 		t.Error("Program succeeded with relative PATH")
 	}
 }
@@ -119,7 +112,7 @@ func TestProgramIsolatesEnvArgsAndFiles(t *testing.T) {
 	t.Setenv("PATH", progDir)
 
 	a := validAssignment(t, progDir)
-	got, err := New().Program(a)
+	got, err := Program(a)
 	if err != nil {
 		t.Fatalf("Program: %v", err)
 	}
@@ -140,7 +133,7 @@ func TestProgramIsolatesEnvArgsAndFiles(t *testing.T) {
 
 	wantEnv := []string{
 		"HOME=" + a.Home,
-		"PATH=" + ai.BuildPath(progDir, a.ExtraPathDirs),
+		"PATH=" + buildPath(progDir, a.ExtraPathDirs),
 		"TMPDIR=" + a.TmpDir,
 	}
 	if !slices.Equal(got.Env, wantEnv) {
@@ -157,15 +150,16 @@ func TestProgramIsolatesEnvArgsAndFiles(t *testing.T) {
 		}
 	}
 
-	byPath := make(map[string]ai.File, len(got.Files))
+	byPath := make(map[string]File, len(got.Files))
 	for _, f := range got.Files {
 		byPath[f.Path] = f
 	}
+	hooksRel := filepath.Join("workspace", ".agents", "hooks.json")
 	wantFiles := map[string]bool{
 		"hook.sh":       true,
 		"settings.json": false,
 		"form.json":     false,
-		filepath.Join("workspace", ".agents", "hooks.json"): false,
+		hooksRel:        false,
 	}
 	if len(byPath) != len(wantFiles) {
 		t.Fatalf("got %d files (%v), want %d", len(byPath), got.Files, len(wantFiles))
@@ -180,9 +174,25 @@ func TestProgramIsolatesEnvArgsAndFiles(t *testing.T) {
 	if !bytes.Equal(byPath["form.json"].Data, a.Form) {
 		t.Errorf("form.json = %q, want %q", byPath["form.json"].Data, a.Form)
 	}
+
+	// Verify settings.json and hooks.json both point to the written hook.sh.
+	wantHookCmd := quotePOSIX(filepath.Join(a.RunDir, "hook.sh"))
 	var settings settingsConfig
 	if err := json.Unmarshal(byPath["settings.json"].Data, &settings); err != nil {
 		t.Fatalf("settings.json invalid: %v", err)
+	}
+	var hooks map[string]hookDefinition
+	if err := json.Unmarshal(byPath[hooksRel].Data, &hooks); err != nil {
+		t.Fatalf("hooks.json invalid: %v", err)
+	}
+	for name, cfg := range map[string]map[string]hookDefinition{
+		"settings.json": settings.Hooks,
+		"hooks.json":    hooks,
+	} {
+		cmd := cfg["zk-gate"].PreToolUse[0].Hooks[0].Command
+		if cmd != wantHookCmd {
+			t.Errorf("%s hook command = %q, want %q", name, cmd, wantHookCmd)
+		}
 	}
 	if !strings.Contains(string(byPath["hook.sh"].Data), "'/run/zk' 'check-gate' '/run/gate.json'") {
 		t.Errorf("hook.sh missing handed-in gate command:\n%s", byPath["hook.sh"].Data)
@@ -190,8 +200,6 @@ func TestProgramIsolatesEnvArgsAndFiles(t *testing.T) {
 }
 
 func TestReportDecodingAndErrors(t *testing.T) {
-	client := New()
-
 	// Error field takes precedence over status; null structured_output -> nil.
 	rep, err := decodeReport([]byte(
 		`{"conversation_id":"c1","status":"SUCCESS","error":"quota",` +
@@ -216,7 +224,7 @@ func TestReportDecodingAndErrors(t *testing.T) {
 
 	for name, data := range map[string][]byte{
 		"empty":     []byte("   "),
-		"oversized": make([]byte, ai.MaxOutputBytes+1),
+		"oversized": make([]byte, MaxOutputBytes+1),
 		"array":     []byte("[]"),
 		"null":      []byte("null"),
 		"bad json":  []byte("{broken"),
@@ -227,15 +235,16 @@ func TestReportDecodingAndErrors(t *testing.T) {
 		}
 	}
 
-	// A finished run's output file is read and translated cleanly.
+	// A finished run's output file is read and translated cleanly, even when
+	// unknown fields such as a non-string response appear.
 	outputDir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(outputDir, "out.json"), []byte(
-		`{"conversation_id":"conv-123","status":"SUCCESS","response":"ok",`+
+		`{"conversation_id":"conv-123","status":"SUCCESS","response":{"k":1},`+
 			`"structured_output":{"form":"zk review","version":1}}`+"\n",
 	), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	rep, err = client.Report(outputDir, "out.json")
+	rep, err = Report(outputDir, "out.json")
 	if err != nil || !rep.Done || rep.Failure != "" ||
 		rep.Session != "conv-123" ||
 		string(rep.Result) != `{"form":"zk review","version":1}` {
@@ -243,10 +252,42 @@ func TestReportDecodingAndErrors(t *testing.T) {
 	}
 
 	missingDir := filepath.Join(t.TempDir(), "missing")
-	if _, err := client.Report(missingDir, "out.json"); err == nil {
+	if _, err := Report(missingDir, "out.json"); err == nil {
 		t.Error("Report on missing dir succeeded")
 	}
-	if _, err := client.Report(t.TempDir(), "out.json"); err == nil {
+	if _, err := Report(t.TempDir(), "out.json"); err == nil {
 		t.Error("Report on missing file succeeded")
+	}
+}
+
+func TestHelpers(t *testing.T) {
+	for _, good := range []string{"/a", "/usr/bin/agy", "/dir with 'q'/x"} {
+		if !validAbsPath(good) {
+			t.Errorf("validAbsPath(%q) = false, want true", good)
+		}
+	}
+	for _, bad := range []string{
+		"", "/", "rel/path", "/a\x00b", "/a\nb", "/a\rb",
+	} {
+		if validAbsPath(bad) {
+			t.Errorf("validAbsPath(%q) = true, want false", bad)
+		}
+	}
+	if got := quotePOSIX("echo 'hi' $(id)"); got != `'echo '\''hi'\'' $(id)'` {
+		t.Errorf("quotePOSIX = %q", got)
+	}
+	got := buildPath("/opt/bin", []string{"", "/opt/bin", "/usr/bin", "/extra"})
+	want := "/opt/bin:/usr/bin:/extra:/bin:/usr/sbin:/sbin"
+	if got != want {
+		t.Errorf("buildPath = %q, want %q", got, want)
+	}
+
+	type sample struct {
+		Name string `json:"name"`
+	}
+	if _, err := decodeOneObject[sample](
+		[]byte(`{"name":"ok","x":1}`), 64, true,
+	); err == nil {
+		t.Error("strict decodeOneObject accepted unknown field")
 	}
 }

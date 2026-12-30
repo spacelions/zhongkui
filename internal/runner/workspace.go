@@ -272,3 +272,10 @@ func cleanRunRelPath(path string) (string, bool) {
 	}
 	return clean, true
 }
+
+func validSegment(s string) bool {
+	return s != "" && !strings.ContainsFunc(s, func(r rune) bool {
+		return (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') &&
+			(r < '0' || r > '9') && r != '-' && r != '_'
+	})
+}

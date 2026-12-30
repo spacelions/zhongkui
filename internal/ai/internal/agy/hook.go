@@ -1,5 +1,4 @@
-// Package agy talks to Antigravity's CLI (agy), which runs an AI reviewer on
-// a pull request.
+// Package agy is Antigravity's CLI (agy) room behind internal/ai.
 //
 // Before agy lets the reviewer read a file, run a shell command, check a
 // background task, or write a file, agy runs a small shell script (the hook)
@@ -8,7 +7,7 @@
 // allowed, refused, or must be routed through the run's confined command
 // runner.
 //
-// This file translates agy hook requests and zk decisions without deciding
+// This file translates agy hook requests and decisions without deciding
 // permission itself, renders the shell script that refuses the action if the
 // gate program is missing, crashes, or prints nothing, and renders the hook
 // config files agy loads.
@@ -22,8 +21,6 @@ import (
 	"fmt"
 	"strings"
 	"text/template"
-
-	"github.com/spacelions/zhongkui/internal/ai"
 )
 
 //go:embed hook.sh.tmpl
@@ -43,6 +40,66 @@ const (
 	decisionAllow       = "allow"
 	decisionDeny        = "deny"
 )
+
+// ToolKind classifies one decoded agy tool request.
+type ToolKind string
+
+// Decoded tool kinds translated by this room.
+const (
+	ToolRead       ToolKind = "read"
+	ToolWrite      ToolKind = "write"
+	ToolCommand    ToolKind = "command"
+	ToolTask       ToolKind = "task"
+	ToolOther      ToolKind = "other"
+	ToolUnreadable ToolKind = "unreadable"
+)
+
+// TaskAction classifies an action on a background task.
+type TaskAction string
+
+// Translated background task actions.
+const (
+	TaskList    TaskAction = "list_all"
+	TaskInspect TaskAction = "inspect"
+	TaskStop    TaskAction = "stop"
+	TaskAnswer  TaskAction = "answer"
+	TaskOther   TaskAction = "other"
+)
+
+// ToolUse holds one decoded agy PreToolUse request.
+type ToolUse struct {
+	Kind       ToolKind
+	Name       string
+	Path       string
+	Content    string
+	Append     bool
+	Extras     bool
+	Command    string
+	Unconfined bool
+	Detached   bool
+	Task       TaskAction
+	TaskID     string
+	OwnTask    bool
+	OwnOutput  []string
+	Problem    string
+}
+
+// DecisionKind is the gate decision passed back to this room for encoding.
+type DecisionKind string
+
+// Decision kinds encoded in agy's PreToolUse reply format.
+const (
+	DecisionAllow   DecisionKind = "allow"
+	DecisionRewrite DecisionKind = "rewrite"
+	DecisionDeny    DecisionKind = "deny"
+)
+
+// Decision holds the gate verdict to encode into agy's reply JSON.
+type Decision struct {
+	Kind    DecisionKind
+	Reason  string
+	Command string
+}
 
 type commandOverwrite struct {
 	CommandLine   string
@@ -85,7 +142,7 @@ func renderHooksConfig(
 				Matcher: "*",
 				Hooks: []hookCommand{{
 					Type:    "command",
-					Command: ai.QuotePOSIX(hookPath),
+					Command: quotePOSIX(hookPath),
 					Timeout: 15,
 				}},
 			}},
@@ -108,7 +165,7 @@ func encodeIndentedJSON(v any) ([]byte, error) {
 // renderHook renders hook.sh.tmpl with each word of gate POSIX-quoted,
 // refusing control characters and invalid executable paths.
 func renderHook(gate []string) ([]byte, error) {
-	if len(gate) == 0 || !ai.ValidAbsPath(gate[0]) {
+	if len(gate) == 0 || !validAbsPath(gate[0]) {
 		return nil, errors.New("gate command must start with an absolute path")
 	}
 	quoted := make([]string, len(gate))
@@ -116,7 +173,7 @@ func renderHook(gate []string) ([]byte, error) {
 		if word == "" || strings.ContainsAny(word, "\x00\r\n") {
 			return nil, errors.New("gate command contains an invalid argument")
 		}
-		quoted[i] = ai.QuotePOSIX(word)
+		quoted[i] = quotePOSIX(word)
 	}
 	var out bytes.Buffer
 	err := parsedHookTemplate.Execute(&out, struct{ Program, Command string }{
@@ -125,13 +182,12 @@ func renderHook(gate []string) ([]byte, error) {
 	return out.Bytes(), err
 }
 
-// Reply decodes one agy PreToolUse request into zk's ToolUse, passes it to
-// decide, and encodes the resulting Decision in agy's wire format without
-// deciding permission itself. Rewritten commands emit BypassSandbox: true
-// alongside CommandLine so agy executes the confined command without
-// double-sandboxing it.
-func (Client) Reply(
-	home string, raw []byte, decide func(ai.ToolUse) ai.Decision,
+// Reply decodes one agy PreToolUse request into ToolUse, passes it to decide,
+// and encodes the resulting Decision in agy's wire format without deciding
+// permission itself. Rewritten commands emit BypassSandbox: true alongside
+// CommandLine so agy executes the confined command without double-sandboxing.
+func Reply(
+	home string, raw []byte, decide func(ToolUse) Decision,
 ) ([]byte, error) {
 	if decide == nil {
 		return nil, errors.New("decision callback is required")
@@ -147,18 +203,17 @@ func (Client) Reply(
 	return bytes.TrimSuffix(buf.Bytes(), []byte("\n")), err
 }
 
-func encodeDecision(dec ai.Decision) (hookResponse, error) {
+func encodeDecision(dec Decision) (hookResponse, error) {
 	switch dec.Kind {
-	case ai.DecisionDeny:
+	case DecisionDeny:
 		if strings.TrimSpace(dec.Reason) == "" {
 			return hookResponse{}, errors.New("deny decision requires a reason")
 		}
 		return hookResponse{Decision: decisionDeny, Reason: dec.Reason}, nil
-	case ai.DecisionAllow:
+	case DecisionAllow:
 		return hookResponse{Decision: decisionAllow}, nil
-	case ai.DecisionRewrite:
-		if strings.TrimSpace(dec.Command) == "" ||
-			strings.ContainsRune(dec.Command, 0) {
+	case DecisionRewrite:
+		if strings.TrimSpace(dec.Command) == "" {
 			return hookResponse{}, errors.New("rewrite decision requires a command")
 		}
 		return hookResponse{

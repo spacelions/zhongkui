@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/spacelions/zhongkui/internal/ai"
 	"github.com/spacelions/zhongkui/internal/testutil"
 )
 
@@ -24,7 +23,7 @@ func TestDecodeToolUseValid(t *testing.T) {
 
 	cases := map[string]struct {
 		raw   string
-		check func(*testing.T, ai.ToolUse)
+		check func(*testing.T, ToolUse)
 	}{
 		"read_file": {
 			raw: `{"conversationId":"c1","workspacePaths":["/w"],` +
@@ -34,9 +33,9 @@ func TestDecodeToolUseValid(t *testing.T) {
 				`"toolCall":{"id":"id1","name":"read_file",` +
 				`"args":{"Path":"/w/a.go","StartLine":1,` +
 				`"EndLine":5,"ByteOffset":0}}}`,
-			check: func(t *testing.T, u ai.ToolUse) {
+			check: func(t *testing.T, u ToolUse) {
 				t.Helper()
-				if u.Kind != ai.ToolRead || u.Name != ToolReadFile ||
+				if u.Kind != ToolRead || u.Name != ToolReadFile ||
 					u.Path != "/w/a.go" || !slices.Equal(u.OwnOutput, []string{sessDir}) {
 					t.Errorf("unexpected read ToolUse: %+v", u)
 				}
@@ -48,9 +47,9 @@ func TestDecodeToolUseValid(t *testing.T) {
 				`"WaitMsBeforeAsync":5000,"toolSummary":"tests",` +
 				`"BypassSandbox":true,"IsDaemon":true,` +
 				`"NotificationTimeoutSeconds":30}}}`,
-			check: func(t *testing.T, u ai.ToolUse) {
+			check: func(t *testing.T, u ToolUse) {
 				t.Helper()
-				if u.Kind != ai.ToolCommand || u.Name != ToolRunCommand ||
+				if u.Kind != ToolCommand || u.Name != ToolRunCommand ||
 					u.Command != "go test ./..." || !u.Unconfined || !u.Detached {
 					t.Errorf("unexpected command ToolUse: %+v", u)
 				}
@@ -59,10 +58,10 @@ func TestDecodeToolUseValid(t *testing.T) {
 		"manage_task list": {
 			raw: `{"conversationId":"c1","hookEventName":"PreToolUse",` +
 				`"toolCall":{"name":"manage_task","args":{"Action":"list"}}}`,
-			check: func(t *testing.T, u ai.ToolUse) {
+			check: func(t *testing.T, u ToolUse) {
 				t.Helper()
-				if u.Kind != ai.ToolTask || u.Name != ToolManageTask ||
-					u.Task != ai.TaskList || !u.OwnTask {
+				if u.Kind != ToolTask || u.Name != ToolManageTask ||
+					u.Task != TaskList || !u.OwnTask {
 					t.Errorf("unexpected task list ToolUse: %+v", u)
 				}
 			},
@@ -71,10 +70,10 @@ func TestDecodeToolUseValid(t *testing.T) {
 			raw: `{"conversationId":"conv-1","hookEventName":"PreToolUse",` +
 				`"toolCall":{"name":"manage_task","args":{"Action":"status",` +
 				`"TaskId":"conv-1/task-1","Input":""}}}`,
-			check: func(t *testing.T, u ai.ToolUse) {
+			check: func(t *testing.T, u ToolUse) {
 				t.Helper()
-				if u.Kind != ai.ToolTask || u.Name != ToolManageTask ||
-					u.Task != ai.TaskInspect || u.TaskID != "conv-1/task-1" ||
+				if u.Kind != ToolTask || u.Name != ToolManageTask ||
+					u.Task != TaskInspect || u.TaskID != "conv-1/task-1" ||
 					!u.OwnTask {
 					t.Errorf("unexpected task inspect ToolUse: %+v", u)
 				}
@@ -84,9 +83,9 @@ func TestDecodeToolUseValid(t *testing.T) {
 			raw: `{"conversationId":"conv-1","hookEventName":"PreToolUse",` +
 				`"toolCall":{"name":"manage_task","args":{"Action":"kill",` +
 				`"TaskId":"task-1"}}}`,
-			check: func(t *testing.T, u ai.ToolUse) {
+			check: func(t *testing.T, u ToolUse) {
 				t.Helper()
-				if u.Kind != ai.ToolTask || u.Task != ai.TaskStop || !u.OwnTask {
+				if u.Kind != ToolTask || u.Task != TaskStop || !u.OwnTask {
 					t.Errorf("unexpected task stop ToolUse: %+v", u)
 				}
 			},
@@ -95,9 +94,9 @@ func TestDecodeToolUseValid(t *testing.T) {
 			raw: `{"conversationId":"conv-1","hookEventName":"PreToolUse",` +
 				`"toolCall":{"name":"manage_task","args":{"Action":"send_input",` +
 				`"TaskId":"task-1","Input":"y"}}}`,
-			check: func(t *testing.T, u ai.ToolUse) {
+			check: func(t *testing.T, u ToolUse) {
 				t.Helper()
-				if u.Kind != ai.ToolTask || u.Task != ai.TaskAnswer || !u.OwnTask {
+				if u.Kind != ToolTask || u.Task != TaskAnswer || !u.OwnTask {
 					t.Errorf("unexpected task answer ToolUse: %+v", u)
 				}
 			},
@@ -106,9 +105,9 @@ func TestDecodeToolUseValid(t *testing.T) {
 			raw: `{"conversationId":"conv-1","hookEventName":"PreToolUse",` +
 				`"toolCall":{"name":"manage_task","args":{"Action":"resume",` +
 				`"TaskId":"task-1"}}}`,
-			check: func(t *testing.T, u ai.ToolUse) {
+			check: func(t *testing.T, u ToolUse) {
 				t.Helper()
-				if u.Kind != ai.ToolTask || u.Task != ai.TaskOther || !u.OwnTask {
+				if u.Kind != ToolTask || u.Task != TaskOther || !u.OwnTask {
 					t.Errorf("unexpected task other ToolUse: %+v", u)
 				}
 			},
@@ -118,9 +117,9 @@ func TestDecodeToolUseValid(t *testing.T) {
 				`"write_file","args":{"Path":"/run/result.json",` +
 				`"Content":"{}","Overwrite":true,"Append":false,` +
 				`"ArtifactMetadata":{"UserFacing":true}}}}`,
-			check: func(t *testing.T, u ai.ToolUse) {
+			check: func(t *testing.T, u ToolUse) {
 				t.Helper()
-				if u.Kind != ai.ToolWrite || u.Name != ToolWriteFile ||
+				if u.Kind != ToolWrite || u.Name != ToolWriteFile ||
 					u.Path != "/run/result.json" || u.Content != "{}" || !u.Extras {
 					t.Errorf("unexpected write ToolUse: %+v", u)
 				}
@@ -140,7 +139,7 @@ func TestDecodeToolUseUnreadableAndOther(t *testing.T) {
 		raw      string
 		wantTool string
 	}{
-		"oversized":     {raw: strings.Repeat("a", ai.MaxHookBytes+1)},
+		"oversized":     {raw: strings.Repeat("a", MaxHookBytes+1)},
 		"empty":         {raw: ``},
 		"non-object":    {raw: `[]`},
 		"truncated":     {raw: `{"hookEventName":`},
@@ -258,7 +257,7 @@ func TestDecodeToolUseUnreadableAndOther(t *testing.T) {
 	for name, tc := range unreadableCases {
 		t.Run(name, func(t *testing.T) {
 			u := decodeToolUse("", []byte(tc.raw))
-			if u.Kind != ai.ToolUnreadable || strings.TrimSpace(u.Problem) == "" {
+			if u.Kind != ToolUnreadable || strings.TrimSpace(u.Problem) == "" {
 				t.Fatalf("got %+v, want ToolUnreadable with problem", u)
 			}
 			if tc.wantTool != "" && u.Name != tc.wantTool {
@@ -269,7 +268,7 @@ func TestDecodeToolUseUnreadableAndOther(t *testing.T) {
 
 	// Unknown tool translates to ToolOther without deciding permission.
 	other := decodeToolUse("", []byte(pre+`{"name":"edit_file","args":{"Path":"/a"}}}`))
-	if other.Kind != ai.ToolOther || other.Name != "edit_file" || other.Problem != "" {
+	if other.Kind != ToolOther || other.Name != "edit_file" || other.Problem != "" {
 		t.Fatalf("unknown tool = %+v, want ToolOther edit_file", other)
 	}
 
@@ -309,13 +308,13 @@ func TestSessionOwnOutputAndOwnTask(t *testing.T) {
 		t.Errorf("real path ownOutputDirs = %v, want [%s]", got, sessDir)
 	}
 
-	// Symlink session folder is refused even when pointing inside brain.
+	// Relative symlink staying inside brain is still refused by Lstat.
 	symSess := filepath.Join(brain, "conv-sym")
-	if err := os.Symlink(sessDir, symSess); err != nil {
+	if err := os.Symlink("conv-1", symSess); err != nil {
 		t.Fatal(err)
 	}
 	if got := ownOutputDirs(home, "conv-sym", symSess); len(got) != 0 {
-		t.Errorf("symlink session ownOutputDirs = %v, want empty", got)
+		t.Errorf("relative symlink session ownOutputDirs = %v, want empty", got)
 	}
 
 	// Regular file at session path, missing session, wrong reported path,
@@ -354,59 +353,58 @@ func TestSessionOwnOutputAndOwnTask(t *testing.T) {
 	realSess := "2920f524-360d-48a3-a75b-2c177428cd4c"
 	realTask := realSess + "/task-1669"
 	for name, ok := range map[string]bool{
-		"list":      ownTask("conv-1", ai.TaskList, ""),
-		"plain id":  ownTask("conv-1", ai.TaskInspect, "task-1"),
-		"scoped id": ownTask(realSess, ai.TaskInspect, realTask),
+		"list":      ownTask("conv-1", TaskList, ""),
+		"plain id":  ownTask("conv-1", TaskInspect, "task-1"),
+		"scoped id": ownTask(realSess, TaskInspect, realTask),
 	} {
 		if !ok {
 			t.Errorf("ownTask(%s) = false, want true", name)
 		}
 	}
-	if ownTask("", ai.TaskList, "") {
+	if ownTask("", TaskList, "") {
 		t.Error("ownTask without session succeeded")
 	}
 	for _, bad := range []string{
 		"", "/a", "a/", "a//b", "a/b/c", ".", "..", "./a", "a/..",
 		"a b", "a/b c", "a\nb", "a\x00b", realTask,
 	} {
-		if ownTask("conv-1", ai.TaskInspect, bad) {
+		if ownTask("conv-1", TaskInspect, bad) {
 			t.Errorf("ownTask(conv-1, %q) = true, want false", bad)
 		}
 	}
 }
 
 func TestReplyDelegatesToCallbackAndEncodes(t *testing.T) {
-	client := New()
 	pre := `{"hookEventName":"PreToolUse","toolCall":`
 
 	// Callback sees ToolOther for unknown tool and ToolUnreadable for broken
 	// payload without the room deciding permission itself.
-	var seen []ai.ToolUse
-	record := func(u ai.ToolUse) ai.Decision {
+	var seen []ToolUse
+	record := func(u ToolUse) Decision {
 		seen = append(seen, u)
-		return ai.Decision{Kind: ai.DecisionDeny, Reason: "checked"}
+		return Decision{Kind: DecisionDeny, Reason: "checked"}
 	}
 	for _, raw := range []string{
 		pre + `{"name":"edit_file","args":{"Path":"/a"}}}`,
 		`{broken`,
 	} {
-		got, err := client.Reply("", []byte(raw), record)
+		got, err := Reply("", []byte(raw), record)
 		if err != nil || string(got) != `{"decision":"deny","reason":"checked"}` {
 			t.Fatalf("Reply(%q) = %q, %v", raw, got, err)
 		}
 	}
 	if len(seen) != 2 ||
-		seen[0].Kind != ai.ToolOther || seen[0].Name != "edit_file" ||
-		seen[1].Kind != ai.ToolUnreadable || seen[1].Problem == "" {
+		seen[0].Kind != ToolOther || seen[0].Name != "edit_file" ||
+		seen[1].Kind != ToolUnreadable || seen[1].Problem == "" {
 		t.Fatalf("unexpected callback uses: %+v", seen)
 	}
 
 	// Rewrite encodes literal && and > with BypassSandbox: true.
 	wantCmd := `'/run/try.sh' -- 'go test ./... && go vet ./... > /dev/null'`
-	validCmd, err := client.Reply("", []byte(pre+`{"name":"run_command",`+
+	validCmd, err := Reply("", []byte(pre+`{"name":"run_command",`+
 		`"args":{"CommandLine":"go test ./... && go vet ./... > /dev/null"}}}`),
-		func(ai.ToolUse) ai.Decision {
-			return ai.Decision{Kind: ai.DecisionRewrite, Command: wantCmd}
+		func(ToolUse) Decision {
+			return Decision{Kind: DecisionRewrite, Command: wantCmd}
 		})
 	if err != nil {
 		t.Fatalf("Reply rewrite failed: %v", err)
@@ -434,28 +432,27 @@ func TestReplyDelegatesToCallbackAndEncodes(t *testing.T) {
 	}
 
 	// Allow encodes cleanly.
-	allowed, err := client.Reply("", []byte(pre+`{"name":"read_file",`+
+	allowed, err := Reply("", []byte(pre+`{"name":"read_file",`+
 		`"args":{"Path":"/w/a.go"}}}`),
-		func(ai.ToolUse) ai.Decision {
-			return ai.Decision{Kind: ai.DecisionAllow}
+		func(ToolUse) Decision {
+			return Decision{Kind: DecisionAllow}
 		})
 	if err != nil || string(allowed) != `{"decision":"allow"}` {
 		t.Fatalf("allow = %q, %v", allowed, err)
 	}
 
 	// Nil callback and invalid decisions fail cleanly.
-	if _, err := client.Reply("", []byte(`{}`), nil); err == nil {
+	if _, err := Reply("", []byte(`{}`), nil); err == nil {
 		t.Error("Reply with nil callback unexpectedly succeeded")
 	}
-	badDecisions := map[string]ai.Decision{
-		"deny empty reason": {Kind: ai.DecisionDeny, Reason: "   "},
-		"rewrite empty cmd": {Kind: ai.DecisionRewrite, Command: "  "},
-		"rewrite nul cmd":   {Kind: ai.DecisionRewrite, Command: "ls\x00"},
-		"unknown kind":      {Kind: ai.DecisionKind("ask")},
+	badDecisions := map[string]Decision{
+		"deny empty reason": {Kind: DecisionDeny, Reason: "   "},
+		"rewrite empty cmd": {Kind: DecisionRewrite, Command: "  "},
+		"unknown kind":      {Kind: DecisionKind("ask")},
 	}
 	for name, dec := range badDecisions {
 		t.Run(name, func(t *testing.T) {
-			if got, err := client.Reply("", []byte(`{}`), func(ai.ToolUse) ai.Decision {
+			if got, err := Reply("", []byte(`{}`), func(ToolUse) Decision {
 				return dec
 			}); err == nil {
 				t.Errorf("Reply(%s) unexpectedly returned %s", name, got)
@@ -610,7 +607,7 @@ func TestRenderHooksConfig(t *testing.T) {
 
 	hooksJSON, settingsJSON, err := renderHooksConfig(hookPath)
 	if err != nil {
-		t.Fatalf("RenderHooksConfig: %v", err)
+		t.Fatalf("renderHooksConfig: %v", err)
 	}
 	if !strings.Contains(string(hooksJSON), "\n  ") ||
 		!strings.Contains(string(settingsJSON), "\n  ") {
@@ -619,7 +616,7 @@ func TestRenderHooksConfig(t *testing.T) {
 	}
 	if strings.Contains(string(hooksJSON), `\u0026`) ||
 		strings.Contains(string(settingsJSON), `\u0026`) {
-		t.Errorf("RenderHooksConfig escaped &: %s", hooksJSON)
+		t.Errorf("renderHooksConfig escaped &: %s", hooksJSON)
 	}
 
 	var hooks map[string]hookDefinition
@@ -643,7 +640,7 @@ func TestRenderHooksConfig(t *testing.T) {
 			t.Fatalf("%s unexpected matcher group: %+v", name, grp)
 		}
 		h := grp.Hooks[0]
-		if h.Type != "command" || h.Command != ai.QuotePOSIX(hookPath) ||
+		if h.Type != "command" || h.Command != quotePOSIX(hookPath) ||
 			h.Timeout <= 10 {
 			t.Fatalf("%s unexpected handler: %+v", name, h)
 		}

@@ -34,7 +34,7 @@ import (
 	"os/signal"
 	"runtime/debug"
 
-	"github.com/spacelions/zhongkui/internal/ai/agy"
+	"github.com/spacelions/zhongkui/internal/ai"
 	"github.com/spacelions/zhongkui/internal/auth"
 	"github.com/spacelions/zhongkui/internal/cli"
 	"github.com/spacelions/zhongkui/internal/daemon"
@@ -114,7 +114,7 @@ func main() {
 			Version:      info.Main.Version,
 			Home:         home,
 		}),
-		Vendors: runner.NewVendors(agy.New()),
+		Gate: runner.NewGate(ai.NewReplyQuery()),
 	})
 	stop()
 	if errors.Is(err, cli.ErrChecksFailed) {

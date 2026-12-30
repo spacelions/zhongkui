@@ -6,6 +6,37 @@
 
 package testutil
 
+import (
+	"encoding/json"
+	"testing"
+)
+
+// AgyHookRequest builds one Antigravity PreToolUse JSON request for tests
+// that exercise zk's gate through the real AI front door.
+func AgyHookRequest(
+	t *testing.T, convID, artDir, toolName string, args map[string]any,
+) string {
+	t.Helper()
+	payload := map[string]any{
+		"hookEventName": "PreToolUse",
+		"toolCall": map[string]any{
+			"name": toolName,
+			"args": args,
+		},
+	}
+	if convID != "" {
+		payload["conversationId"] = convID
+	}
+	if artDir != "" {
+		payload["artifactDirectoryPath"] = artDir
+	}
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
+
 // FakeAgy stands in for Antigravity's agy CLI, so that no test ever launches
 // the real reviewer or uses the maintainer's vendor session. It exits 99 when
 // WORK is unset, logs every invocation's arguments in $WORK/agy.log, and when

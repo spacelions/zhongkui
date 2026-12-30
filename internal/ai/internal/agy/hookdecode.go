@@ -1,5 +1,5 @@
 // hookdecode.go reads the JSON request that agy sends to the hook before a
-// reviewer tool runs and translates it into zk's ToolUse without deciding
+// reviewer tool runs and translates it into ToolUse without deciding
 // permission. It enforces a 1 MiB size limit, rejects unknown keys, and
 // checks that the tool's own arguments object uses exact key names with no
 // repeated keys so zk and agy cannot read different values for a path,
@@ -15,8 +15,6 @@ import (
 	"io"
 	"slices"
 	"strings"
-
-	"github.com/spacelions/zhongkui/internal/ai"
 )
 
 type hookEnvelope struct {
@@ -51,10 +49,10 @@ var (
 )
 
 // decodeToolUse strictly decodes an agy PreToolUse hook JSON payload into
-// zk's ToolUse. Unknown tools translate to ToolOther and malformed requests to
+// ToolUse. Unknown tools translate to ToolOther and malformed requests to
 // ToolUnreadable so zk's permission check alone decides.
-func decodeToolUse(home string, raw []byte) ai.ToolUse {
-	if len(raw) > ai.MaxHookBytes {
+func decodeToolUse(home string, raw []byte) ToolUse {
+	if len(raw) > MaxHookBytes {
 		return unreadable("", "tool request exceeds 1 MiB limit")
 	}
 	var env hookEnvelope
@@ -68,7 +66,7 @@ func decodeToolUse(home string, raw []byte) ai.ToolUse {
 	return decodeToolArgs(home, env)
 }
 
-func decodeToolArgs(home string, env hookEnvelope) ai.ToolUse {
+func decodeToolArgs(home string, env hookEnvelope) ToolUse {
 	tc := env.ToolCall
 	if strings.TrimSpace(tc.Name) == "" {
 		return unreadable("", "toolCall: name must not be empty")
@@ -87,11 +85,11 @@ func decodeToolArgs(home string, env hookEnvelope) ai.ToolUse {
 	case ToolWriteFile:
 		return decodeWriteArgs(tc)
 	default:
-		return ai.ToolUse{Kind: ai.ToolOther, Name: tc.Name}
+		return ToolUse{Kind: ToolOther, Name: tc.Name}
 	}
 }
 
-func decodeReadArgs(home string, env hookEnvelope) ai.ToolUse {
+func decodeReadArgs(home string, env hookEnvelope) ToolUse {
 	var a struct {
 		Path                           string
 		StartLine, EndLine, ByteOffset int
@@ -102,15 +100,15 @@ func decodeReadArgs(home string, env hookEnvelope) ai.ToolUse {
 	if strings.TrimSpace(a.Path) == "" {
 		return unreadable(ToolReadFile, "read_file args: Path must not be empty")
 	}
-	return ai.ToolUse{
-		Kind:      ai.ToolRead,
+	return ToolUse{
+		Kind:      ToolRead,
 		Name:      ToolReadFile,
 		Path:      a.Path,
 		OwnOutput: ownOutputDirs(home, env.ConversationID, env.ArtifactDirectoryPath),
 	}
 }
 
-func decodeCommandArgs(tc *hookToolCall) ai.ToolUse {
+func decodeCommandArgs(tc *hookToolCall) ToolUse {
 	var a struct {
 		CommandLine                                   string
 		ToolSummary                                   string `json:"toolSummary"`
@@ -125,8 +123,8 @@ func decodeCommandArgs(tc *hookToolCall) ai.ToolUse {
 			ToolRunCommand, "run_command args: CommandLine must not be empty",
 		)
 	}
-	return ai.ToolUse{
-		Kind:       ai.ToolCommand,
+	return ToolUse{
+		Kind:       ToolCommand,
 		Name:       ToolRunCommand,
 		Command:    a.CommandLine,
 		Unconfined: a.BypassSandbox,
@@ -134,7 +132,7 @@ func decodeCommandArgs(tc *hookToolCall) ai.ToolUse {
 	}
 }
 
-func decodeTaskArgs(env hookEnvelope) ai.ToolUse {
+func decodeTaskArgs(env hookEnvelope) ToolUse {
 	var a struct {
 		Action, Input string
 		TaskID        string `json:"TaskId"`
@@ -148,8 +146,8 @@ func decodeTaskArgs(env hookEnvelope) ai.ToolUse {
 		)
 	}
 	action := translateTaskAction(a.Action)
-	return ai.ToolUse{
-		Kind:    ai.ToolTask,
+	return ToolUse{
+		Kind:    ToolTask,
 		Name:    ToolManageTask,
 		Task:    action,
 		TaskID:  a.TaskID,
@@ -157,7 +155,7 @@ func decodeTaskArgs(env hookEnvelope) ai.ToolUse {
 	}
 }
 
-func decodeWriteArgs(tc *hookToolCall) ai.ToolUse {
+func decodeWriteArgs(tc *hookToolCall) ToolUse {
 	var a struct {
 		Path              string
 		Content           *string
@@ -175,8 +173,8 @@ func decodeWriteArgs(tc *hookToolCall) ai.ToolUse {
 			ToolWriteFile, `write_file args: missing required key "Content"`,
 		)
 	}
-	return ai.ToolUse{
-		Kind:    ai.ToolWrite,
+	return ToolUse{
+		Kind:    ToolWrite,
 		Name:    ToolWriteFile,
 		Path:    a.Path,
 		Content: *a.Content,
@@ -185,23 +183,23 @@ func decodeWriteArgs(tc *hookToolCall) ai.ToolUse {
 	}
 }
 
-func translateTaskAction(raw string) ai.TaskAction {
+func translateTaskAction(raw string) TaskAction {
 	switch raw {
 	case "list":
-		return ai.TaskList
+		return TaskList
 	case "status":
-		return ai.TaskInspect
+		return TaskInspect
 	case "kill":
-		return ai.TaskStop
+		return TaskStop
 	case "send_input":
-		return ai.TaskAnswer
+		return TaskAnswer
 	default:
-		return ai.TaskOther
+		return TaskOther
 	}
 }
 
-func unreadable(name, problem string) ai.ToolUse {
-	return ai.ToolUse{Kind: ai.ToolUnreadable, Name: name, Problem: problem}
+func unreadable(name, problem string) ToolUse {
+	return ToolUse{Kind: ToolUnreadable, Name: name, Problem: problem}
 }
 
 func decodeArgs(raw json.RawMessage, allowed []string, dst any) error {

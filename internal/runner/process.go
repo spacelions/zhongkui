@@ -1,8 +1,8 @@
 // Run observation and settlement orchestration: inspects a running AI step's
 // process liveness, exit record, AI report, gate policy and handed-in result
-// file through internal/ai and internal/runner/process, settles outcomes
-// through ClassifyEnd, and stops verified sessions before settling a run while
-// preserving late outputs.
+// file through internal/ai's ReportQuery and internal/runner/process, settles
+// outcomes through ClassifyEnd, and stops verified sessions before settling a
+// run while preserving late outputs.
 
 package runner
 
@@ -31,20 +31,23 @@ type Observation struct {
 // ReadObservation inspects process liveness, exit record, AI report, saved
 // gate form spec, and handed-in result file for one run.
 func ReadObservation(
-	vendors Vendors, vendor, runID, outputDir, runDir string,
+	reports ai.ReportQuery, vendor, runID, outputDir, runDir string,
 	id ProcessIdentity,
 ) (Observation, error) {
-	return readObservationWith(vendors, ObserveInput{
+	return readObservationWith(reports, ObserveInput{
 		Vendor: vendor, RunID: runID, OutputDir: outputDir,
 		RunDir: runDir, Identity: id,
 	}, IsAlive)
 }
 
 func readObservationWith(
-	vendors Vendors, in ObserveInput,
+	reports ai.ReportQuery, in ObserveInput,
 	isAlive func(ProcessIdentity) (bool, error),
 ) (Observation, error) {
-	v, err := vendors.Lookup(in.Vendor)
+	var obs Observation
+	reportResult, err := readOutputArtifact(
+		reports, in.Vendor, in.OutputDir, &obs,
+	)
 	if err != nil {
 		return Observation{}, err
 	}
@@ -52,17 +55,13 @@ func readObservationWith(
 	if err != nil {
 		return Observation{}, err
 	}
-	obs := Observation{Alive: alive}
+	obs.Alive = alive
 	ended, ok, eErr := process.ReadEnded(in.OutputDir, in.RunID)
 	obs.ExitCode, obs.EndedAt, obs.EndedPresent = ended.ExitCode, ended.EndedAt, ok
 	if ok && eErr == nil {
 		obs.EndedValid = true
 	} else if eErr != nil {
 		obs.EndedError = eErr.Error()
-	}
-	reportResult, err := readOutputArtifact(v, in.OutputDir, &obs)
-	if err != nil {
-		return Observation{}, err
 	}
 	readRunFiles(in.Vendor, in.RunID, in.RunDir, &obs)
 	checkResultConflict(&obs, reportResult)
@@ -73,9 +72,9 @@ func readObservationWith(
 }
 
 func readOutputArtifact(
-	v ai.Vendor, outputDir string, obs *Observation,
+	reports ai.ReportQuery, vendor, outputDir string, obs *Observation,
 ) ([]byte, error) {
-	rep, rErr := v.Report(outputDir, process.OutFile)
+	rep, rErr := reports.Report(vendor, outputDir, process.OutFile)
 	if errors.Is(rErr, ai.ErrVendor) {
 		return nil, rErr
 	}
@@ -176,23 +175,23 @@ type ObserveInput struct {
 // verified processes before settling the run, and re-observes on stop so late
 // outputs are preserved.
 func ObserveAndSettle(
-	ctx context.Context, vendors Vendors, in ObserveInput,
+	ctx context.Context, reports ai.ReportQuery, in ObserveInput,
 ) (Observation, EndedDecision, error) {
-	return observeAndSettleWith(ctx, vendors, in, func(
-		vs Vendors, oi ObserveInput,
+	return observeAndSettleWith(ctx, reports, in, func(
+		rq ai.ReportQuery, oi ObserveInput,
 	) (Observation, error) {
 		return ReadObservation(
-			vs, oi.Vendor, oi.RunID, oi.OutputDir, oi.RunDir, oi.Identity,
+			rq, oi.Vendor, oi.RunID, oi.OutputDir, oi.RunDir, oi.Identity,
 		)
 	}, StopRun)
 }
 
 func observeAndSettleWith(
-	ctx context.Context, vendors Vendors, in ObserveInput,
-	readObs func(Vendors, ObserveInput) (Observation, error),
+	ctx context.Context, reports ai.ReportQuery, in ObserveInput,
+	readObs func(ai.ReportQuery, ObserveInput) (Observation, error),
 	stopFn func(context.Context, ProcessIdentity) (StopResult, error),
 ) (Observation, EndedDecision, error) {
-	obs, err := readObs(vendors, in)
+	obs, err := readObs(reports, in)
 	if err != nil {
 		return Observation{}, EndedDecision{}, err
 	}
@@ -207,7 +206,7 @@ func observeAndSettleWith(
 			cmp.Or(stopErr, errors.New("run process survived stop"))
 	}
 	if dec.Outcome == EndStop {
-		obs, err = readObs(vendors, in)
+		obs, err = readObs(reports, in)
 		if err != nil {
 			return Observation{}, EndedDecision{}, err
 		}
