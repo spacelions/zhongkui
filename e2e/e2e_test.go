@@ -171,6 +171,11 @@ func run(m *testing.M) int {
 			return 1
 		}
 	}
+	if err := os.Setenv("PATH",
+		binDir+string(os.PathListSeparator)+os.Getenv("PATH")); err != nil {
+		report("updating PATH:", err)
+		return 1
+	}
 	if coverDir != "" {
 		coverStage = filepath.Join(tmp, "cover")
 		if err := os.Mkdir(coverStage, 0o700); err != nil {
@@ -517,12 +522,34 @@ func gateHook(ts *testscript.TestScript, neg bool, args []string) {
 		if neg || len(args) != 4 {
 			ts.Fatalf("usage: gatehook render out-hook zk-path policy-path")
 		}
-		script, err := agy.New().RenderHook(ai.HookConfig{
-			ZKPath:     ts.MkAbs(args[2]),
-			PolicyPath: ts.MkAbs(args[3]),
+		outPath := ts.MkAbs(args[1])
+		runDir := filepath.Dir(outPath)
+		prog, err := agy.New().Program(ai.Assignment{
+			Vendor:       agy.VendorName,
+			Model:        "model",
+			Instructions: "review",
+			RunDir:       runDir,
+			WorkDir:      runDir,
+			Home:         ts.MkAbs("home"),
+			Gate: []string{
+				ts.MkAbs(args[2]), "dashboard", "gate", ts.MkAbs(args[3]),
+			},
+			Form: []byte("{}"),
 		})
 		ts.Check(err)
-		ts.Check(testutil.WriteProgram(ts.MkAbs(args[1]), script, 0o700))
+		var hook []byte
+		for _, f := range prog.Files {
+			if f.Executable {
+				if hook != nil {
+					ts.Fatalf("Program returned more than one runnable file")
+				}
+				hook = f.Data
+			}
+		}
+		if hook == nil {
+			ts.Fatalf("Program returned no runnable file")
+		}
+		ts.Check(testutil.WriteProgram(outPath, hook, 0o700))
 	case "schema":
 		if len(args) != 3 {
 			ts.Fatalf("usage: [!] gatehook schema form version")

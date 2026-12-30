@@ -40,6 +40,12 @@ type GatePolicy struct {
 	Form        form.Spec `json:"form"`
 }
 
+// gateCommand returns the hidden gate command handed to the AI door so vendor
+// rooms never hardcode zk's subcommand layout.
+func gateCommand(zkPath, policyPath string) []string {
+	return []string{zkPath, "dashboard", "gate", policyPath}
+}
+
 // Gate evaluates one bounded AI tool request from stdin against the fixed run
 // policy at policyPath and writes the vendor's reply to stdout. It uses no
 // database connection and fails closed if policy loading or vendor lookup

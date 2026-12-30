@@ -1,6 +1,6 @@
 // Pure settlement rules for running AI steps: enforces confirmed gate bypass,
 // cancellation and the one-hour limit, distinguishes a timely exit observed
-// late from a timeout, checks vendor output and gate policy readability, and
+// late from a timeout, checks the AI report and gate policy readability, and
 // validates the result form.
 
 package runner
@@ -48,8 +48,8 @@ type EndedInput struct {
 	EndedAt                    time.Time
 	OutputPresent, OutputValid bool
 	OutputError                string
-	VendorSucceeded            bool
-	VendorStatus, VendorError  string
+	AIDone                     bool
+	AIFailure                  string
 	BypassConfirmed            bool
 	BypassReason               string
 	FormSpec                   form.Spec
@@ -69,8 +69,8 @@ type EndedDecision struct {
 
 // ClassifyEnd evaluates a running attempt in strict priority order: confirmed
 // gate bypass first, then confirmed cancellation, then liveness and 1-hour
-// deadline, then exit record and vendor output, then gate policy readability
-// and result form validation, and finally clean entry into posting.
+// deadline, then exit record and AI report, then gate policy readability and
+// result form validation, and finally clean entry into posting.
 func ClassifyEnd(in EndedInput) EndedDecision {
 	if in.BypassConfirmed {
 		reason := cmp.Or(in.BypassReason, "confirmed gate bypass")
@@ -126,7 +126,7 @@ func classifyExited(in EndedInput) EndedDecision {
 		return fail(fmt.Sprintf("AI program exited with code %d", in.ExitCode),
 			false)
 	}
-	if reason, failed := vendorFailure(in); failed {
+	if reason, failed := reportFailure(in); failed {
 		return fail(reason, false)
 	}
 	if in.FormError != "" {
@@ -145,22 +145,17 @@ func classifyExited(in EndedInput) EndedDecision {
 	}
 }
 
-func vendorFailure(in EndedInput) (string, bool) {
+func reportFailure(in EndedInput) (string, bool) {
 	if !in.OutputPresent {
 		return "AI program produced no output", true
 	}
 	if !in.OutputValid {
 		return cmp.Or(in.OutputError, "invalid AI program output"), true
 	}
-	if in.VendorError != "" {
-		return "AI program error: " + in.VendorError, true
+	if in.AIFailure != "" {
+		return in.AIFailure, true
 	}
-	if !in.VendorSucceeded {
-		if in.VendorStatus != "" {
-			return fmt.Sprintf(
-				"AI program finished with status %q", in.VendorStatus,
-			), true
-		}
+	if !in.AIDone {
 		return "AI program did not report success", true
 	}
 	return "", false

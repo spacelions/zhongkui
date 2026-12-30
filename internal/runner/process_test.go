@@ -28,17 +28,9 @@ func TestLaunchObserveSettleAndStopRun(t *testing.T) {
 	formJSON := string(validReviewFormJSON())
 	script := "#!/bin/sh\nprintf '%s' '" + formJSON + "' > '" +
 		filepath.Join(runDir, "result.json") + "'\n" +
-		`printf '{"conversation_id":"conv-9","status":"SUCCESS",` +
-		`"response":"ok"}\n'` + "\n"
+		`printf '{"session":"sess-9","done":true}\n'` + "\n"
 	if err := os.WriteFile(prog, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
-	}
-	settings := filepath.Join(runDir, "settings.json")
-	schema := filepath.Join(runDir, "form.json")
-	for _, p := range []string{settings, schema} {
-		if err := os.WriteFile(p, []byte("{}"), 0o600); err != nil {
-			t.Fatal(err)
-		}
 	}
 	spec := form.Spec{
 		Form: form.Review, Version: form.Version, Reviewer: "Gemini", Round: 1,
@@ -61,11 +53,9 @@ func TestLaunchObserveSettleAndStopRun(t *testing.T) {
 	fv := fakeVendor{name: "alpha", program: prog}
 	vendors := NewVendors(fv)
 	step := PreparedStep{
-		vendor: fv,
-		inv: ai.Invocation{
-			Program: prog, Model: "model-1", Workspace: runDir,
-			SettingsFile: settings, SchemaFile: schema, Prompt: "check",
-			Home: dir,
+		program: ai.Program{
+			Path: prog, Dir: runDir,
+			Env: []string{"HOME=" + dir, "PATH=/usr/bin:/bin"},
 		},
 	}
 	// Launch + Abort path.
@@ -81,7 +71,7 @@ func TestLaunchObserveSettleAndStopRun(t *testing.T) {
 
 	// Launch error propagates cleanly.
 	badStep := step
-	badStep.inv.Program = "relative/prog"
+	badStep.program.Path = "relative/prog"
 	if _, err := Launch(
 		t.Context(), badStep, "run-bad", filepath.Join(dir, "out-bad"),
 	); err == nil {
@@ -105,8 +95,8 @@ func TestLaunchObserveSettleAndStopRun(t *testing.T) {
 		t.Fatalf("ReadObservation: %v", err)
 	}
 	if obs.Alive || !obs.EndedPresent || !obs.EndedValid ||
-		!obs.OutputPresent || !obs.OutputValid ||
-		obs.ConversationID != "conv-9" || !obs.ResultPresent ||
+		!obs.OutputPresent || !obs.OutputValid || !obs.AIDone ||
+		obs.Session != "sess-9" || !obs.ResultPresent ||
 		obs.FormSpec.Reviewer != "Gemini" || obs.FormError != "" {
 		t.Fatalf("unexpected observation: %+v", obs)
 	}
@@ -123,23 +113,11 @@ func TestLaunchObserveSettleAndStopRun(t *testing.T) {
 	}
 }
 
-// commandVendor returns a fixed command or error, so that a test decides what
-// Launch gets to start.
-type commandVendor struct {
-	fakeVendor
-	cmd ai.Command
-	err error
-}
-
-func (v commandVendor) Command(ai.Invocation) (ai.Command, error) {
-	return v.cmd, v.err
-}
-
 // TestLaunchIsolatesEnvAndCapturesStreams checks that Launch starts exactly
-// the vendor's command: nothing runs before Release, the program gets the
-// vendor's arguments, working directory and environment and ZERO host secrets,
-// stdout and stderr are captured separately in private files, the ended record
-// is written, and a vendor that gives no command launches nothing.
+// the prepared program: nothing runs before Release, the program gets the
+// exact arguments, working directory and environment and ZERO host secrets,
+// stdout and stderr are captured separately in private files, and the ended
+// record is written.
 func TestLaunchIsolatesEnvAndCapturesStreams(t *testing.T) {
 	t.Setenv("GITHUB_TOKEN", "ghp_super_secret_token")
 	t.Setenv("GH_TOKEN", "gho_super_secret_token")
@@ -156,27 +134,25 @@ env > "` + captureDir + `/env.txt"
 : > "` + captureDir + `/args.txt"
 for a in "$@"; do printf '%s\n' "$a" >> "` + captureDir + `/args.txt"; done
 printf 'diagnostic on stderr\n' >&2
-printf '{"conversation_id":"conv-123","status":"SUCCESS",'
-printf '"response":"ok","structured_output":{"form":"zk review","version":1}}\n'
+printf '{"session":"sess-123","done":true,'
+printf '"result":{"form":"zk review","version":1}}\n'
 `
 	if err := os.WriteFile(prog, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	vendor := commandVendor{
-		name: "alpha",
-		cmd: ai.Command{
-			Program: prog,
-			Args:    []string{"--model", "model-1", "--print", "it's $HOME; *", ""},
-			Dir:     workDir,
-			Env: []string{
-				"HOME=" + home, "PATH=/opt/extra/bin:/usr/bin:/bin",
-				"TMPDIR=" + captureDir,
-			},
+	vendor := fakeVendor{name: "alpha", program: prog}
+	aiProg := ai.Program{
+		Path: prog,
+		Args: []string{"--model", "model-1", "--print", "it's $HOME; *", ""},
+		Dir:  workDir,
+		Env: []string{
+			"HOME=" + home, "PATH=/opt/extra/bin:/usr/bin:/bin",
+			"TMPDIR=" + captureDir,
 		},
 	}
 	outputDir := filepath.Join(t.TempDir(), "logs", "run-42")
 	pending, err := Launch(
-		t.Context(), PreparedStep{vendor: vendor}, "run-42", outputDir,
+		t.Context(), PreparedStep{program: aiProg}, "run-42", outputDir,
 	)
 	if err != nil {
 		t.Fatalf("Launch: %v", err)
@@ -223,15 +199,15 @@ printf '"response":"ok","structured_output":{"form":"zk review","version":1}}\n'
 		t.Errorf("unexpected ended record: %+v", ended)
 	}
 
-	// The vendor finds its output where the session wrote it, and stderr is in
+	// The vendor reads its report where the session wrote it, and stderr is in
 	// a file of its own.
-	out, err := vendor.ReadOutput(outputDir)
+	rep, err := vendor.Report(outputDir, process.OutFile)
 	if err != nil {
-		t.Fatalf("ReadOutput: %v", err)
+		t.Fatalf("Report: %v", err)
 	}
-	if !out.Succeeded() || out.ConversationID != "conv-123" ||
-		string(out.StructuredOutput) != `{"form":"zk review","version":1}` {
-		t.Errorf("unexpected output: %+v", out)
+	if !rep.Done || rep.Session != "sess-123" ||
+		string(rep.Result) != `{"form":"zk review","version":1}` {
+		t.Errorf("unexpected report: %+v", rep)
 	}
 	stderrData, err := os.ReadFile(filepath.Join(outputDir, process.ErrFile))
 	if err != nil ||
@@ -261,8 +237,8 @@ printf '"response":"ok","structured_output":{"form":"zk review","version":1}}\n'
 		t.Errorf("pwd = %q, want %q", gotDir, wantDir)
 	}
 	gotArgs := strings.Split(captured["args.txt"], "\n")
-	if !slices.Equal(gotArgs, vendor.cmd.Args) {
-		t.Errorf("args:\ngot  %q\nwant %q", gotArgs, vendor.cmd.Args)
+	if !slices.Equal(gotArgs, aiProg.Args) {
+		t.Errorf("args:\ngot  %q\nwant %q", gotArgs, aiProg.Args)
 	}
 	envText := captured["env.txt"]
 	for _, forbidden := range []string{
@@ -275,22 +251,10 @@ printf '"response":"ok","structured_output":{"form":"zk review","version":1}}\n'
 				forbidden, envText)
 		}
 	}
-	for _, required := range vendor.cmd.Env {
+	for _, required := range aiProg.Env {
 		if !slices.Contains(strings.Split(envText, "\n"), required) {
 			t.Errorf("missing %q in child env:\n%s", required, envText)
 		}
-	}
-
-	// A vendor that gives no command launches nothing and leaves no files.
-	vendor.err = errors.New("no command")
-	badDir := filepath.Join(t.TempDir(), "run-bad")
-	if _, err := Launch(
-		t.Context(), PreparedStep{vendor: vendor}, "run-bad", badDir,
-	); !errors.Is(err, vendor.err) {
-		t.Errorf("Launch with failing Command = %v, want %v", err, vendor.err)
-	}
-	if _, err := os.Stat(badDir); !os.IsNotExist(err) {
-		t.Errorf("failed Command still started a session: %v", err)
 	}
 }
 
@@ -302,18 +266,33 @@ func TestReadObservationEdgeCasesAndMissingGatePolicy(t *testing.T) {
 	if _, err := ReadObservation(
 		vendors, "unknown", "run-1", t.TempDir(), t.TempDir(),
 		ProcessIdentity{},
-	); err == nil {
-		t.Fatal("ReadObservation(unknown vendor) succeeded")
+	); !errors.Is(err, ai.ErrVendor) {
+		t.Fatalf("ReadObservation(unknown vendor) = %v, want ErrVendor", err)
 	}
 
-	// StructuredOutput fallback + missing gate.json sets FormError so exited
+	// ErrVendor from Report propagates as a top-level ReadObservation error
+	// rather than being stored in obs.OutputError.
+	errVendorClients := NewVendors(fakeVendor{
+		name: "alpha",
+		reportFn: func(string, string) (ai.Report, error) {
+			return ai.Report{}, ai.ErrVendor
+		},
+	})
+	if _, err := ReadObservation(
+		errVendorClients, "alpha", "run-1", t.TempDir(), t.TempDir(),
+		ProcessIdentity{},
+	); !errors.Is(err, ai.ErrVendor) {
+		t.Fatalf("ReadObservation(Report ErrVendor) = %v, want ErrVendor", err)
+	}
+
+	// Report Result fallback + missing gate.json sets FormError so exited
 	// run fails visibly instead of reaching posting.
 	outDir := t.TempDir()
 	runDir := t.TempDir()
-	rawOut := `{"conversation_id":"c2","status":"SUCCESS","structured_output":` +
+	rawOut := `{"session":"s2","done":true,"result":` +
 		string(validReviewFormJSON()) + `}`
 	if err := os.WriteFile(
-		filepath.Join(outDir, ai.OutFile), []byte(rawOut), 0o600,
+		filepath.Join(outDir, process.OutFile), []byte(rawOut), 0o600,
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -383,7 +362,7 @@ func TestReadObservationEdgeCasesAndMissingGatePolicy(t *testing.T) {
 	}
 
 	// Valid gate.json + unreadable symlink result.json sets FormError instead
-	// of silently falling back to structured_output.
+	// of silently falling back to Report.Result.
 	mismatchPol.Vendor = "alpha"
 	polBytes, err = json.Marshal(mismatchPol)
 	if err != nil {
@@ -410,12 +389,12 @@ func TestReadObservationEdgeCasesAndMissingGatePolicy(t *testing.T) {
 		strings.Contains(dec.Reason, "gate policy") {
 		t.Fatalf("symlink result.json settled as %+v", dec)
 	}
-	// Unreadable symlink result.json with NO structured_output still fails
-	// with the result.json read error rather than "no result form".
+	// Unreadable symlink result.json with NO report result still fails with
+	// the result.json read error rather than "no result form".
 	noStructOut := t.TempDir()
 	if err := os.WriteFile(
-		filepath.Join(noStructOut, ai.OutFile),
-		[]byte(`{"conversation_id":"c4","status":"SUCCESS"}`), 0o600,
+		filepath.Join(noStructOut, process.OutFile),
+		[]byte(`{"session":"s4","done":true}`), 0o600,
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -434,14 +413,13 @@ func TestReadObservationEdgeCasesAndMissingGatePolicy(t *testing.T) {
 		endedAt, endedAt.Add(RunTimeout), symNoStructObs, false, "",
 	); dec.Outcome != EndFailed ||
 		!strings.Contains(dec.Reason, "reading result.json:") {
-		t.Fatalf("symlink result.json without structured settled as %+v", dec)
+		t.Fatalf("symlink result.json without report result settled as %+v", dec)
 	}
 	_ = os.Remove(resPath)
 
-	// Conflicting verdicts between result.json and structured_output (both
-	// full valid forms, or valid result.json + partial structured JSON) fail
-	// visibly; agreeing verdicts succeed cleanly; invalid result.json passes
-	// through without conflict error.
+	// Conflicting verdicts between result.json and report result fail visibly;
+	// agreeing verdicts succeed cleanly; invalid result.json passes through
+	// without conflict error.
 	changesForm := `{"form":"zk review","version":1,` +
 		`"verdict":"changes needed",` +
 		`"must_change":[{"number":1,"title":"Fix bug"}],` +
@@ -472,10 +450,10 @@ func TestReadObservationEdgeCasesAndMissingGatePolicy(t *testing.T) {
 		t.Fatalf("agreeing forms obs = %+v, err=%v", agreeObs, err)
 	}
 	partialOutDir := t.TempDir()
-	partialOut := `{"conversation_id":"c3","status":"SUCCESS",` +
-		`"structured_output":{"verdict":"changes needed"}}`
+	partialOut := `{"session":"s3","done":true,` +
+		`"result":{"verdict":"changes needed"}}`
 	if err := os.WriteFile(
-		filepath.Join(partialOutDir, ai.OutFile), []byte(partialOut), 0o600,
+		filepath.Join(partialOutDir, process.OutFile), []byte(partialOut), 0o600,
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -483,7 +461,7 @@ func TestReadObservationEdgeCasesAndMissingGatePolicy(t *testing.T) {
 		vendors, "alpha", "run-nogate", partialOutDir, runDir, ProcessIdentity{},
 	)
 	if err != nil || !strings.Contains(partialObs.FormError, "disagrees") {
-		t.Fatalf("partial structured conflict obs = %+v, err=%v", partialObs, err)
+		t.Fatalf("partial result conflict obs = %+v, err=%v", partialObs, err)
 	}
 	if err := os.WriteFile(resPath, []byte(`{}`), 0o600); err != nil {
 		t.Fatal(err)
@@ -528,17 +506,23 @@ func TestReadObservationEdgeCasesAndMissingGatePolicy(t *testing.T) {
 	// Corrupt out.json sets OutputError; missing outputDir leaves absent.
 	badOut := t.TempDir()
 	if err := os.WriteFile(
-		filepath.Join(badOut, ai.OutFile), []byte("not-json"), 0o600,
+		filepath.Join(badOut, process.OutFile), []byte("not-json"), 0o600,
 	); err != nil {
 		t.Fatal(err)
 	}
 	var o1 Observation
-	readOutputArtifact(fv, badOut, &o1)
+	if _, err := readOutputArtifact(fv, badOut, &o1); err != nil {
+		t.Fatalf("corrupt out.json unexpected top-level err: %v", err)
+	}
 	if !o1.OutputPresent || o1.OutputValid || o1.OutputError == "" {
 		t.Errorf("corrupt out.json: %+v", o1)
 	}
 	var o2 Observation
-	readOutputArtifact(fv, filepath.Join(t.TempDir(), "absent"), &o2)
+	if _, err := readOutputArtifact(
+		fv, filepath.Join(t.TempDir(), "absent"), &o2,
+	); err != nil {
+		t.Fatalf("absent outDir unexpected top-level err: %v", err)
+	}
 	if o2.OutputPresent {
 		t.Errorf("absent outDir marked present: %+v", o2)
 	}
@@ -638,9 +622,9 @@ func TestObserveAndSettleAllPaths(t *testing.T) {
 				EndedPresent: true, EndedValid: true,
 				ExitCode: 0, EndedAt: expired.DeadlineAt.Add(-time.Second),
 				OutputPresent: true, OutputValid: true,
-				VendorSucceeded: true,
-				ResultPresent:   true, ResultBytes: validReviewFormJSON(),
-				ConversationID: "conv-late",
+				AIDone:        true,
+				ResultPresent: true, ResultBytes: validReviewFormJSON(),
+				Session: "sess-late",
 			}, nil
 		},
 		func(context.Context, ProcessIdentity) (StopResult, error) {
@@ -648,7 +632,7 @@ func TestObserveAndSettleAllPaths(t *testing.T) {
 		},
 	)
 	if err != nil || dec.Outcome != EndPosting ||
-		obs.ConversationID != "conv-late" {
+		obs.Session != "sess-late" {
 		t.Fatalf("EndStop re-observe = obs:%+v dec:%+v err:%v", obs, dec, err)
 	}
 }

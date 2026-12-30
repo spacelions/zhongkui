@@ -17,77 +17,79 @@ import (
 )
 
 type fakeVendor struct {
-	name        string
-	program     string
-	findErr     error
-	renderErr   error
-	validateErr error
-	replyErr    error
-	readOut     func(outputDir string) (ai.Output, error)
+	name     string
+	program  string
+	progErr  error
+	progFn   func(ai.Assignment) (ai.Program, error)
+	replyErr error
+	reportFn func(outputDir, fileName string) (ai.Report, error)
 }
 
 var _ ai.Vendor = fakeVendor{}
 
 func (f fakeVendor) Name() string { return f.name }
 
-func (f fakeVendor) FindProgram() (string, error) {
-	if f.findErr != nil {
-		return "", f.findErr
+func (f fakeVendor) Program(a ai.Assignment) (ai.Program, error) {
+	if f.progFn != nil {
+		return f.progFn(a)
 	}
-	return f.program, nil
-}
-
-func (f fakeVendor) RenderHook(cfg ai.HookConfig) ([]byte, error) {
-	if f.renderErr != nil {
-		return nil, f.renderErr
+	if f.progErr != nil {
+		return ai.Program{}, f.progErr
 	}
-	if !ai.ValidAbsPath(cfg.ZKPath) || !ai.ValidAbsPath(cfg.PolicyPath) {
-		return nil, errors.New("zk and policy paths must be valid absolute paths")
+	if !ai.ValidAbsPath(f.program) || strings.TrimSpace(a.Model) == "" {
+		return ai.Program{}, errors.New("invalid assignment")
 	}
-	return []byte("#!/bin/sh\n"), nil
-}
-
-func (f fakeVendor) RenderHooksConfig(
-	hookPath string,
-) (hooksJSON, settingsJSON []byte, err error) {
-	if f.renderErr != nil {
-		return nil, nil, f.renderErr
+	var hook strings.Builder
+	hook.WriteString("#!/bin/sh\nexec")
+	for _, w := range a.Gate {
+		hook.WriteString(" " + ai.QuotePOSIX(w))
 	}
-	if !ai.ValidAbsPath(hookPath) {
-		return nil, nil, errors.New("hook path must be a valid absolute path")
-	}
-	return []byte(`{}`), []byte(`{}`), nil
-}
-
-func (f fakeVendor) ValidateInvocation(inv ai.Invocation) error {
-	if f.validateErr != nil {
-		return f.validateErr
-	}
-	if !ai.ValidAbsPath(inv.Program) || strings.TrimSpace(inv.Model) == "" {
-		return errors.New("invalid invocation")
-	}
-	return nil
-}
-
-func (f fakeVendor) Command(inv ai.Invocation) (ai.Command, error) {
-	if err := f.ValidateInvocation(inv); err != nil {
-		return ai.Command{}, err
-	}
-	return ai.Command{
-		Program: inv.Program, Dir: inv.Workspace,
-		Env: []string{"HOME=" + inv.Home, "PATH=/usr/bin:/bin"},
+	hook.WriteByte('\n')
+	return ai.Program{
+		Path: f.program,
+		Args: []string{"--model", a.Model, "--prompt", a.Instructions},
+		Dir:  a.WorkDir,
+		Env: []string{
+			"HOME=" + a.Home, "PATH=/usr/bin:/bin", "TMPDIR=" + a.TmpDir,
+		},
+		Files: []ai.File{
+			{Path: "hook.sh", Data: []byte(hook.String()), Executable: true},
+			{Path: "config.json", Data: []byte(`{}`)},
+			{Path: "form.json", Data: a.Form},
+			{Path: filepath.Join("workspace", "vendor", "hooks.json"), Data: []byte(`{}`)},
+		},
 	}, nil
 }
 
-func (f fakeVendor) ReadOutput(outputDir string) (ai.Output, error) {
-	if f.readOut != nil {
-		return f.readOut(outputDir)
+func (f fakeVendor) Report(outputDir, fileName string) (ai.Report, error) {
+	if f.reportFn != nil {
+		return f.reportFn(outputDir, fileName)
 	}
-	data, err := ai.ReadPrivateFile(outputDir, ai.OutFile, ai.MaxOutputBytes+1)
+	data, err := ai.ReadPrivateFile(outputDir, fileName, ai.MaxOutputBytes+1)
 	if err != nil {
-		return ai.Output{}, err
+		return ai.Report{}, err
 	}
-	return ai.DecodeOneObject[ai.Output](data, ai.MaxOutputBytes, false)
+	var raw struct {
+		Session string          `json:"session"`
+		Done    bool            `json:"done"`
+		Failure string          `json:"failure"`
+		Result  json.RawMessage `json:"result"`
+	}
+	raw, err = ai.DecodeOneObject[struct {
+		Session string          `json:"session"`
+		Done    bool            `json:"done"`
+		Failure string          `json:"failure"`
+		Result  json.RawMessage `json:"result"`
+	}](data, ai.MaxOutputBytes, false)
+	if err != nil {
+		return ai.Report{}, err
+	}
+	return ai.Report{
+		Done:    raw.Done,
+		Failure: raw.Failure,
+		Result:  raw.Result,
+		Session: raw.Session,
+	}, nil
 }
 
 func (f fakeVendor) Reply(

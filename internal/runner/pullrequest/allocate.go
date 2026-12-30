@@ -91,7 +91,7 @@ func Allocate(candidates []Candidate) Allocation {
 }
 
 // ReviewerDisplayName formats a configured vendor name for headings and
-// instructions (for example, "gemini" becomes "Gemini").
+// instructions by capitalizing its first letter.
 func ReviewerDisplayName(vendor string) string {
 	trimmed := strings.TrimSpace(vendor)
 	if trimmed == "" {
