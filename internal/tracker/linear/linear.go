@@ -17,8 +17,8 @@ import (
 	"github.com/spacelions/zhongkui/internal/tracker/linear/internal/client"
 )
 
-// Service is what people call Linear in text that reports what it handed over.
-const Service = client.Service
+// Name is what people call Linear in text that reports what it handed over.
+const Name = client.Service
 
 // Key is how a piece gets the Linear API key when a question needs it: cmd/zk
 // hands each piece the one that its user gets the key with.

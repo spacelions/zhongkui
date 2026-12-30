@@ -92,14 +92,14 @@ func main() {
 				func(ctx context.Context) (string, error) {
 					return keychain.Keychain{}.LinearKey(ctx, linearKey)
 				}),
-			TrackerService: linear.Service,
+			TrackerService: linear.Name,
 			Home:           home,
 			Version:        info.Main.Version,
 			Program:        program,
 			Issues:         linear.NewIssues(database),
 			PullRequests:   forge.NewPullRequestsQuery(database),
 			Progress: polling.NewProgressQuery(
-				linear.Service, followed, database,
+				linear.Name, followed, database,
 			),
 			Followed: followed,
 			Store:    database,
@@ -107,13 +107,13 @@ func main() {
 		Daemon: daemon.New(daemon.Options{
 			// The service has no LINEAR_API_KEY: launchd passes on nothing.
 			Tracker: polling.NewTracker(linear.NewPoll(linearURL,
-				keychain.Keychain{}.KeptLinearKey, database), linear.Service,
+				keychain.Keychain{}.KeptLinearKey, database), linear.Name,
 				followed, database),
 			Forge: polling.NewForge(
 				forge.NewPollCommand(githubURL, database), followed, database,
 			),
 			Standings: polling.NewStandingsQuery(
-				linear.Service, followed, database,
+				linear.Name, followed, database,
 			),
 			Followed:     followed,
 			Issues:       linear.NewIssues(database),
