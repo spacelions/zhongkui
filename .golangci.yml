@@ -125,6 +125,9 @@ linters:
         - pattern: '^forge\.(\w+Command|\w+Query|New\w*)(\..+)?$'
           pkg: '^github\.com/spacelions/zhongkui/internal/forge$'
           msg: judging never goes online or reads the database
+        - pattern: '^forge\.\w+$'
+          pkg: '^github\.com/spacelions/zhongkui/internal/forge$'
+          msg: judging takes only the forge's plain values
         - pattern: '^store\..+$'
           pkg: '^github\.com/spacelions/zhongkui/internal/store$'
           msg: a front door only holds the store and hands it to its storage room
@@ -356,6 +359,21 @@ linters:
               desc: outside-world packages never import each other, judging or higher layers
             - pkg: "github.com/spacelions/zhongkui/"
               desc: outside-world packages never import each other, judging or higher layers
+        # Only cmd/zk and the four caller test packages may import the GitHub
+        # adapter (SPA-311).
+        forge-github-only-in-wiring-and-caller-tests:
+          list-mode: lax
+          files:
+            - "$all"
+            - "!${base-path}/cmd/zk/*.go"
+            - "!${base-path}/internal/forge/github/**"
+            - "!${base-path}/internal/polling/*_test.go"
+            - "!${base-path}/internal/dashboard/*_test.go"
+            - "!${base-path}/internal/daemon/*_test.go"
+            - "!${base-path}/internal/runner/pullrequest/*_test.go"
+          deny:
+            - pkg: "github.com/spacelions/zhongkui/internal/forge/github"
+              desc: only cmd/zk and caller tests may import internal/forge/github
         tracker-alone:
           list-mode: lax
           files: ["${base-path}/internal/tracker/**"]
@@ -553,6 +571,7 @@ linters:
             - "$all"
             - "!${base-path}/internal/store/**"
             - "!${base-path}/internal/forge/internal/storage/**"
+            - "!${base-path}/internal/forge/github/internal/storage/**"
             - "!${base-path}/internal/tracker/internal/storage/**"
             - "!${base-path}/internal/polling/internal/storage/**"
             - "!${base-path}/internal/following/internal/storage/**"
@@ -568,10 +587,12 @@ linters:
           list-mode: lax
           files:
             - "${base-path}/internal/forge/internal/**"
+            - "${base-path}/internal/forge/github/internal/**"
             - "${base-path}/internal/tracker/internal/**"
             - "${base-path}/internal/polling/internal/**"
             - "${base-path}/internal/following/internal/**"
             - "!${base-path}/internal/forge/internal/storage/**"
+            - "!${base-path}/internal/forge/github/internal/storage/**"
             - "!${base-path}/internal/tracker/internal/storage/**"
             - "!${base-path}/internal/polling/internal/storage/**"
             - "!${base-path}/internal/following/internal/storage/**"
@@ -634,7 +655,6 @@ linters:
             - "github.com/spacelions/zhongkui/internal/config$"
             - "github.com/spacelions/zhongkui/internal/config/"
             - "github.com/spacelions/zhongkui/internal/forge$"
-            - "github.com/spacelions/zhongkui/internal/forge/"
             - "github.com/spacelions/zhongkui/internal/git$"
             - "github.com/spacelions/zhongkui/internal/git/"
             - "github.com/spacelions/zhongkui/internal/testutil$"
@@ -688,7 +708,7 @@ linters:
             - "github.com/spacelions/zhongkui/internal/config$"
             - "github.com/spacelions/zhongkui/internal/config/"
             - "github.com/spacelions/zhongkui/internal/forge$"
-            - "github.com/spacelions/zhongkui/internal/forge/"
+            - "github.com/spacelions/zhongkui/internal/forge/github$"
             - "github.com/spacelions/zhongkui/internal/tracker$"
             - "github.com/spacelions/zhongkui/internal/tracker/"
             - "github.com/spacelions/zhongkui/internal/git$"
@@ -717,7 +737,7 @@ linters:
             - "github.com/spacelions/zhongkui/internal/store$"
             - "github.com/spacelions/zhongkui/internal/store/"
             - "github.com/spacelions/zhongkui/internal/forge$"
-            - "github.com/spacelions/zhongkui/internal/forge/"
+            - "github.com/spacelions/zhongkui/internal/forge/github$"
             - "github.com/spacelions/zhongkui/internal/tracker$"
             - "github.com/spacelions/zhongkui/internal/tracker/"
             - "github.com/spacelions/zhongkui/internal/testutil$"
@@ -743,7 +763,7 @@ linters:
             - "github.com/spacelions/zhongkui/internal/store$"
             - "github.com/spacelions/zhongkui/internal/store/"
             - "github.com/spacelions/zhongkui/internal/forge$"
-            - "github.com/spacelions/zhongkui/internal/forge/"
+            - "github.com/spacelions/zhongkui/internal/forge/github$"
             - "github.com/spacelions/zhongkui/internal/tracker$"
             - "github.com/spacelions/zhongkui/internal/tracker/"
             - "github.com/spacelions/zhongkui/internal/testutil$"
@@ -823,7 +843,7 @@ linters:
             - "github.com/spacelions/zhongkui/internal/lang$"
             - "github.com/spacelions/zhongkui/internal/lang/"
             - "github.com/spacelions/zhongkui/internal/forge$"
-            - "github.com/spacelions/zhongkui/internal/forge/"
+            - "github.com/spacelions/zhongkui/internal/forge/github$"
             - "github.com/spacelions/zhongkui/internal/tracker$"
             - "github.com/spacelions/zhongkui/internal/tracker/"
             - "github.com/spacelions/zhongkui/internal/git$"
@@ -1236,12 +1256,18 @@ linters:
       - linters: [forbidigo]
         text: 'forbidden because "judging never goes online or reads the database"$'
         path-except: "^internal/(check|report|config|lang|workflow|assemble)/"
+      # Judging may reference only the forge's plain values (SPA-311).
+      - linters: [forbidigo]
+        text: 'forbidden because "judging takes only the forge''s plain values"$'
+        path-except: "^internal/(check|report|config|lang|workflow|assemble)/"
+      - linters: [forbidigo]
+        text: '^use of `(\w+|forge\.(PullRequestState|PullRequest(Open|Merged|Closed)|RequiredCheckOutcome|Check(Missing|Running|Passed|Failed|Finished|Unclear)|Review))` forbidden because "judging takes'
       # A front-door file may only hold the store and hand it to its
       # storage room: no store function or method, in product code
       # (SPA-295). It may name the type, to take it in a constructor.
       - linters: [forbidigo]
         text: 'forbidden because "a front door only holds the store[^"]*"$'
-        path-except: '^internal/(forge|tracker|polling|following)/[^/]+\.go$'
+        path-except: '^internal/(forge|forge/github|tracker|polling|following)/[^/]+\.go$'
       - linters: [forbidigo]
         text: 'forbidden because "a front door only holds the store[^"]*"$'
         path: '_test\.go$'
