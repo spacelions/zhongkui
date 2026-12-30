@@ -382,6 +382,7 @@ linters:
             - "github.com/spacelions/zhongkui/internal/tracker/"
             - "github.com/spacelions/zhongkui/internal/httpapi$"
             - "github.com/spacelions/zhongkui/internal/httpapi/"
+            - "github.com/spacelions/zhongkui/internal/sharedkernel$"
             - "github.com/spacelions/zhongkui/internal/store$"
             - "github.com/spacelions/zhongkui/internal/store/"
             - "github.com/spacelions/zhongkui/internal/testutil$"
@@ -391,6 +392,22 @@ linters:
               desc: outside-world packages never import each other, judging or higher layers
             - pkg: "github.com/spacelions/zhongkui/"
               desc: outside-world packages never import each other, judging or higher layers
+        # Only cmd/zk and the five caller test packages may import the Linear
+        # adapter (SPA-312).
+        tracker-linear-only-in-wiring:
+          list-mode: lax
+          files:
+            - "$all"
+            - "!${base-path}/cmd/zk/**"
+            - "!${base-path}/internal/tracker/linear/**"
+            - "!${base-path}/internal/cli/*_test.go"
+            - "!${base-path}/internal/daemon/*_test.go"
+            - "!${base-path}/internal/dashboard/*_test.go"
+            - "!${base-path}/internal/polling/*_test.go"
+            - "!${base-path}/internal/runner/pullrequest/*_test.go"
+          deny:
+            - pkg: "github.com/spacelions/zhongkui/internal/tracker/linear"
+              desc: only cmd/zk and caller tests may import internal/tracker/linear
         git-alone:
           list-mode: lax
           files: ["${base-path}/internal/git/**"]
@@ -500,6 +517,8 @@ linters:
             - "!${base-path}/internal/git/**"
             - "!${base-path}/internal/forge/**"
             - "!${base-path}/internal/following/**"
+            - "!${base-path}/internal/tracker/**"
+            - "!${base-path}/internal/dashboard/**"
           deny:
             - pkg: "github.com/spacelions/zhongkui/internal/sharedkernel"
               desc: only the modules that use the shared values import them
@@ -573,6 +592,7 @@ linters:
             - "!${base-path}/internal/forge/internal/storage/**"
             - "!${base-path}/internal/forge/github/internal/storage/**"
             - "!${base-path}/internal/tracker/internal/storage/**"
+            - "!${base-path}/internal/tracker/linear/internal/storage/**"
             - "!${base-path}/internal/polling/internal/storage/**"
             - "!${base-path}/internal/following/internal/storage/**"
             - "!${base-path}/internal/following/storage/**"
@@ -589,11 +609,13 @@ linters:
             - "${base-path}/internal/forge/internal/**"
             - "${base-path}/internal/forge/github/internal/**"
             - "${base-path}/internal/tracker/internal/**"
+            - "${base-path}/internal/tracker/linear/internal/**"
             - "${base-path}/internal/polling/internal/**"
             - "${base-path}/internal/following/internal/**"
             - "!${base-path}/internal/forge/internal/storage/**"
             - "!${base-path}/internal/forge/github/internal/storage/**"
             - "!${base-path}/internal/tracker/internal/storage/**"
+            - "!${base-path}/internal/tracker/linear/internal/storage/**"
             - "!${base-path}/internal/polling/internal/storage/**"
             - "!${base-path}/internal/following/internal/storage/**"
           deny:
@@ -676,7 +698,6 @@ linters:
             - "github.com/spacelions/zhongkui/internal/keychain$"
             - "github.com/spacelions/zhongkui/internal/keychain/"
             - "github.com/spacelions/zhongkui/internal/tracker$"
-            - "github.com/spacelions/zhongkui/internal/tracker/"
             - "github.com/spacelions/zhongkui/internal/testutil$"
             - "github.com/spacelions/zhongkui/internal/testutil/"
           deny:
@@ -710,7 +731,8 @@ linters:
             - "github.com/spacelions/zhongkui/internal/forge$"
             - "github.com/spacelions/zhongkui/internal/forge/github$"
             - "github.com/spacelions/zhongkui/internal/tracker$"
-            - "github.com/spacelions/zhongkui/internal/tracker/"
+            - "github.com/spacelions/zhongkui/internal/tracker/linear$"
+            - "github.com/spacelions/zhongkui/internal/sharedkernel$"
             - "github.com/spacelions/zhongkui/internal/git$"
             - "github.com/spacelions/zhongkui/internal/git/"
             - "github.com/spacelions/zhongkui/internal/launchd$"
@@ -739,7 +761,7 @@ linters:
             - "github.com/spacelions/zhongkui/internal/forge$"
             - "github.com/spacelions/zhongkui/internal/forge/github$"
             - "github.com/spacelions/zhongkui/internal/tracker$"
-            - "github.com/spacelions/zhongkui/internal/tracker/"
+            - "github.com/spacelions/zhongkui/internal/tracker/linear$"
             - "github.com/spacelions/zhongkui/internal/testutil$"
             - "github.com/spacelions/zhongkui/internal/testutil/"
           deny:
@@ -765,7 +787,7 @@ linters:
             - "github.com/spacelions/zhongkui/internal/forge$"
             - "github.com/spacelions/zhongkui/internal/forge/github$"
             - "github.com/spacelions/zhongkui/internal/tracker$"
-            - "github.com/spacelions/zhongkui/internal/tracker/"
+            - "github.com/spacelions/zhongkui/internal/tracker/linear$"
             - "github.com/spacelions/zhongkui/internal/testutil$"
             - "github.com/spacelions/zhongkui/internal/testutil/"
           deny:
@@ -845,7 +867,7 @@ linters:
             - "github.com/spacelions/zhongkui/internal/forge$"
             - "github.com/spacelions/zhongkui/internal/forge/github$"
             - "github.com/spacelions/zhongkui/internal/tracker$"
-            - "github.com/spacelions/zhongkui/internal/tracker/"
+            - "github.com/spacelions/zhongkui/internal/tracker/linear$"
             - "github.com/spacelions/zhongkui/internal/git$"
             - "github.com/spacelions/zhongkui/internal/git/"
             - "github.com/spacelions/zhongkui/internal/nix$"
@@ -1267,7 +1289,7 @@ linters:
       # (SPA-295). It may name the type, to take it in a constructor.
       - linters: [forbidigo]
         text: 'forbidden because "a front door only holds the store[^"]*"$'
-        path-except: '^internal/(forge|forge/github|tracker|polling|following)/[^/]+\.go$'
+        path-except: '^internal/(forge|forge/github|tracker|tracker/linear|polling|following)/[^/]+\.go$'
       - linters: [forbidigo]
         text: 'forbidden because "a front door only holds the store[^"]*"$'
         path: '_test\.go$'
