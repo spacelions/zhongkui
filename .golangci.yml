@@ -178,6 +178,7 @@ linters:
             - github.com/spacelions/zhongkui/internal/workflow
             - github.com/spacelions/zhongkui/internal/assemble
             - github.com/spacelions/zhongkui/internal/forge$
+            - github.com/spacelions/zhongkui/internal/sharedkernel$
             - github.com/pelletier/go-toml/v2
         judging-reads-no-files:
           list-mode: lax
@@ -227,6 +228,7 @@ linters:
             - "github.com/spacelions/zhongkui/internal/assemble$"
             - "github.com/spacelions/zhongkui/internal/assemble/"
             - "github.com/spacelions/zhongkui/internal/forge$"
+            - "github.com/spacelions/zhongkui/internal/sharedkernel$"
             - "github.com/spacelions/zhongkui/internal/testutil$"
             - "github.com/spacelions/zhongkui/internal/testutil/"
           deny:
@@ -346,6 +348,7 @@ linters:
             - "github.com/spacelions/zhongkui/internal/httpapi/"
             - "github.com/spacelions/zhongkui/internal/store$"
             - "github.com/spacelions/zhongkui/internal/store/"
+            - "github.com/spacelions/zhongkui/internal/sharedkernel$"
             - "github.com/spacelions/zhongkui/internal/testutil$"
             - "github.com/spacelions/zhongkui/internal/testutil/"
           deny:
@@ -376,6 +379,7 @@ linters:
           allow:
             - "github.com/spacelions/zhongkui/internal/git$"
             - "github.com/spacelions/zhongkui/internal/git/"
+            - "github.com/spacelions/zhongkui/internal/sharedkernel$"
             - "github.com/spacelions/zhongkui/internal/testutil$"
             - "github.com/spacelions/zhongkui/internal/testutil/"
           deny:
@@ -428,6 +432,7 @@ linters:
           allow:
             - "github.com/spacelions/zhongkui/internal/ai$"
             - "github.com/spacelions/zhongkui/internal/ai/"
+            - "github.com/spacelions/zhongkui/internal/sharedkernel$"
             - "github.com/spacelions/zhongkui/internal/testutil$"
             - "github.com/spacelions/zhongkui/internal/testutil/"
           deny:
@@ -448,6 +453,37 @@ linters:
               desc: outside-world packages never import each other, judging or higher layers
             - pkg: "github.com/spacelions/zhongkui/"
               desc: outside-world packages never import each other, judging or higher layers
+
+        # Shared kernel: internal/sharedkernel, pure vendor-neutral value objects
+        # with zero I/O and no imports of other zk packages (SPA-313). Uses an
+        # exact allowlist because $gostd expands to entries longer than non-$
+        # deny entries in depguard strict mode and would override them.
+        sharedkernel-stdlib-only:
+          list-mode: strict
+          files: ["${base-path}/internal/sharedkernel/**"]
+          allow:
+            - "cmp$"
+            - "errors$"
+            - "fmt$"
+            - "path$"
+            - "regexp$"
+            - "strings$"
+            - "slices$"
+            - "testing$"
+            - "github.com/spacelions/zhongkui/internal/sharedkernel$"
+        sharedkernel-only-in-its-callers:
+          list-mode: lax
+          files:
+            - "!${base-path}/internal/sharedkernel/**"
+            - "!${base-path}/internal/check/**"
+            - "!${base-path}/internal/ai/**"
+            - "!${base-path}/internal/runner/*.go"
+            - "!${base-path}/internal/runner/process/**"
+            - "!${base-path}/internal/git/**"
+            - "!${base-path}/internal/forge/**"
+          deny:
+            - pkg: "github.com/spacelions/zhongkui/internal/sharedkernel"
+              desc: only the modules that use the shared values import them
 
         # Shared by the API clients: httpapi.
         httpapi-only-in-clients:
@@ -773,6 +809,7 @@ linters:
             - "github.com/spacelions/zhongkui/internal/sandbox$"
             - "github.com/spacelions/zhongkui/internal/sandbox/"
             - "github.com/spacelions/zhongkui/internal/ai$"
+            - "github.com/spacelions/zhongkui/internal/sharedkernel$"
             - "github.com/spacelions/zhongkui/internal/testutil$"
             - "github.com/spacelions/zhongkui/internal/testutil/"
           deny:
@@ -805,6 +842,7 @@ linters:
             - "github.com/spacelions/zhongkui/internal/git/"
             - "github.com/spacelions/zhongkui/internal/nix$"
             - "github.com/spacelions/zhongkui/internal/nix/"
+            - "github.com/spacelions/zhongkui/internal/sharedkernel$"
             - "github.com/spacelions/zhongkui/internal/testutil$"
             - "github.com/spacelions/zhongkui/internal/testutil/"
           deny:
@@ -832,6 +870,7 @@ linters:
           allow:
             - "github.com/spacelions/zhongkui/internal/runner/process$"
             - "github.com/spacelions/zhongkui/internal/runner/process/"
+            - "github.com/spacelions/zhongkui/internal/sharedkernel$"
             - "github.com/spacelions/zhongkui/internal/testutil$"
             - "github.com/spacelions/zhongkui/internal/testutil/"
           deny:
@@ -1003,6 +1042,11 @@ linters:
         #   zk's types, narrow interfaces, adapter contract, and registry,
         #   while concrete adapters such as internal/ai/agy import internal/ai
         #   and are wired in cmd/zk.
+        # - Shared kernel: internal/sharedkernel, pure vendor-neutral value
+        #   objects shared across bounded contexts, with zero I/O and no imports
+        #   of other zk packages. Its depguard rule uses an exact standard
+        #   library allowlist, and sharedkernel-only-in-its-callers restricts
+        #   access to the modules that use those values.
         # - Shared by the API clients: internal/httpapi, the request code that
         #   internal/forge and internal/tracker share, below the outside
         #   world.
@@ -1034,6 +1078,7 @@ linters:
             - "!${base-path}/internal/git/**"
             - "!${base-path}/internal/nix/**"
             - "!${base-path}/internal/httpapi/**"
+            - "!${base-path}/internal/sharedkernel/**"
             - "!${base-path}/internal/keychain/**"
             - "!${base-path}/internal/launchd/**"
             - "!${base-path}/internal/ai/**"
@@ -1100,6 +1145,7 @@ linters:
             - "github.com/spacelions/zhongkui/internal/nix/"
             - "github.com/spacelions/zhongkui/internal/httpapi$"
             - "github.com/spacelions/zhongkui/internal/httpapi/"
+            - "github.com/spacelions/zhongkui/internal/sharedkernel$"
             - "github.com/spacelions/zhongkui/internal/keychain$"
             - "github.com/spacelions/zhongkui/internal/keychain/"
             - "github.com/spacelions/zhongkui/internal/launchd$"
