@@ -17,7 +17,7 @@ import (
 
 	"github.com/spacelions/zhongkui/internal/assemble"
 	assemblepullrequest "github.com/spacelions/zhongkui/internal/assemble/pullrequest"
-	"github.com/spacelions/zhongkui/internal/following"
+	"github.com/spacelions/zhongkui/internal/follow"
 	"github.com/spacelions/zhongkui/internal/forge"
 	"github.com/spacelions/zhongkui/internal/polling"
 	"github.com/spacelions/zhongkui/internal/store"
@@ -30,7 +30,7 @@ import (
 // pull requests and the main branches from their doors.
 type sweepRead struct {
 	store.Snapshot
-	Following    following.Following
+	Following    follow.List
 	Issues       []tracker.Issue
 	PullRequests []forge.PullRequest
 	Branches     forge.MainBranches

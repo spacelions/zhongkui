@@ -1,0 +1,60 @@
+# SPA-314 AC1: a malformed repository name planted in local storage makes zk
+# dashboard exit 2 with empty stdout naming the entry, and stops the running
+# background service (which fails again on restart until the row is removed).
+
+env HOME=$WORK/home
+env TZ=UTC
+env LINEAR_API_KEY=lin_api_fake_env
+env FAKE_GH_HOSTS=127.0.0.1
+env FAKE_GH_TOKEN=token-for-tests
+linear on 'issues(' one.json
+github on 'open: pullRequests' marks.json
+github on 'nodes(' full.json
+exec git init -q zhongkui
+exec git -C zhongkui remote add origin git@github.com:spacelions/zhongkui.git
+
+mkdir keychain
+cp kept.txt keychain/zk:linear
+linear answers projects.json
+exitcode 0 zk dashboard add zhongkui --project zhongkui
+exitcode 0 zk dashboard
+stdout '^SPA-1 '
+! stderr .
+
+# Plant a malformed repository row while the background service runs. Its 1s
+# polling loop fails through the SQLite follow adapter, logs the error safely
+# naming "bad name", exits with "zk: zk's database ...", and fails again on
+# restart while the row remains.
+sql plant.sql
+waitlog 2 'level=ERROR msg="zk''s database failed".*followed repository \\"bad name\\": invalid repository: must contain at least two segments'
+waitlog 2 '^zk: zk''s database .*/zk\.db: followed repository "bad name": invalid repository: must contain at least two segments$'
+
+# zk dashboard exits 2, prints nothing to stdout, and names the bad entry.
+exitcode 2 zk dashboard
+! stdout .
+stderr '^zk: zk''s database .*/zk\.db: followed repository "bad name": invalid repository: must contain at least two segments$'
+
+# Removing the malformed row restores zk dashboard.
+exitcode 0 zk dashboard stop
+sql clean.sql
+exitcode 0 zk dashboard
+stdout '^zk''s background service runs, version '
+stdout '^SPA-1 '
+! stderr .
+exitcode 0 zk dashboard stop
+
+-- kept.txt --
+lin_api_fake_kept
+-- projects.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[{"id":"p1","name":"zhongkui"}]}}}
+-- one.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[
+{"id":"i1","identifier":"SPA-1","title":"First","project":{"id":"p1","name":"zhongkui"},"state":{"name":"Todo","type":"unstarted"}}]}}}
+-- marks.json --
+{"data":{"repository":{"open":{"pageInfo":{},"nodes":[{"id":"a"}]},"recent":{"pageInfo":{},"nodes":[]}}}}
+-- full.json --
+{"data":{"nodes":[{"id":"a","number":1,"title":"One","state":"OPEN","repository":{"nameWithOwner":"spacelions/zhongkui"},"author":{"login":"ada"}}]}}
+-- plant.sql --
+insert into following values ('bad name', 'p2', 'broken');
+-- clean.sql --
+delete from following where repository = 'bad name';

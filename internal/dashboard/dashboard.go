@@ -1,5 +1,5 @@
 // Package dashboard is the flow behind zk dashboard: it changes what zk
-// follows, through internal/following, sees that zk's background service
+// follows, through internal/follow, sees that zk's background service
 // runs, and returns what zk follows and what zk's database, internal/store,
 // holds. The service, internal/daemon, is what asks the tracker and the
 // forge and keeps their answers; this flow reads them.
@@ -31,10 +31,11 @@ import (
 	"slices"
 	"time"
 
-	"github.com/spacelions/zhongkui/internal/following"
+	"github.com/spacelions/zhongkui/internal/follow"
 	"github.com/spacelions/zhongkui/internal/forge"
 	"github.com/spacelions/zhongkui/internal/launchd"
 	"github.com/spacelions/zhongkui/internal/polling"
+	"github.com/spacelions/zhongkui/internal/sharedkernel"
 	"github.com/spacelions/zhongkui/internal/store"
 	"github.com/spacelions/zhongkui/internal/tracker"
 )
@@ -51,14 +52,23 @@ var ErrNothingAdded = errors.New(
 	"no projects added: type zk dashboard add in a repository's folder",
 )
 
+// Watchlist reads and changes what zk follows.
+type Watchlist interface {
+	Now(ctx context.Context) (follow.List, error)
+	Follow(
+		ctx context.Context, repository sharedkernel.Repository,
+		projects []follow.Project,
+	) error
+	Unfollow(ctx context.Context, repository sharedkernel.Repository) error
+}
+
 // Flow runs zk dashboard. Use New; the zero value can do nothing.
 type Flow struct {
 	projects     tracker.ProjectsQuery
 	issues       tracker.IssuesQuery
 	pullRequests forge.PullRequestsQuery
 	progress     polling.ProgressQuery
-	followed     following.FollowedQuery
-	follow       following.FollowCommand
+	followed     Watchlist
 	store        store.Store
 	// home is the value of HOME.
 	home    string
@@ -82,9 +92,8 @@ type Options struct {
 	PullRequests forge.PullRequestsQuery
 	// Progress reads how far the background service's polls have come.
 	Progress polling.ProgressQuery
-	// Followed reads what zk follows, and Follow changes it.
-	Followed following.FollowedQuery
-	Follow   following.FollowCommand
+	// Followed reads and changes what zk follows.
+	Followed Watchlist
 	// Store is zk's database, which Show, Add and Remove open and close.
 	Store store.Store
 }
@@ -93,13 +102,18 @@ type Options struct {
 func New(o Options) Flow {
 	return Flow{
 		projects: o.Projects, issues: o.Issues, pullRequests: o.PullRequests,
-		progress: o.Progress, followed: o.Followed, follow: o.Follow,
+		progress: o.Progress, followed: o.Followed,
 		store: o.Store, home: o.Home, version: o.Version, program: o.Program,
 	}
 }
 
 // Followed is a repository that zk follows, with one project of the tracker.
-type Followed = following.Followed
+type Followed struct {
+	Repository string
+	// Project is the tracker's ID of the project, and Name its name.
+	Project string
+	Name    string
+}
 
 // PullRequest is a pull request as the forge answered it.
 type PullRequest = forge.PullRequest
@@ -242,8 +256,16 @@ func (f Flow) shown(ctx context.Context, s store.Store) (View, error) {
 			cmp.Compare(a.Number, b.Number),
 		)
 	})
+	var viewFollowing []Followed
+	for _, entry := range followed {
+		viewFollowing = append(viewFollowing, Followed{
+			Repository: entry.Repository.String(),
+			Project:    entry.Project,
+			Name:       entry.Name,
+		})
+	}
 	return View{
-		State: state, Following: followed, Issues: issues,
+		State: state, Following: viewFollowing, Issues: issues,
 		PullRequests: pullRequests,
 		ReviewLines: projectReviewLines(
 			time.Now().UTC().Round(0), state.Reviews, pullRequests, issues,

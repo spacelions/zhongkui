@@ -5,28 +5,147 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
 
-	"github.com/spacelions/zhongkui/internal/following"
+	"github.com/spacelions/zhongkui/internal/follow"
+	"github.com/spacelions/zhongkui/internal/sharedkernel"
 	"github.com/spacelions/zhongkui/internal/store"
 )
 
-// The files in a home folder that steer the stand-in service.
+// The files in a home folder that steer the stand-in service and share
+// fake followed entries between parent tests and the child stand-in process.
 const (
 	// versionFile holds the version it says it is, in place of testVersion.
 	versionFile = "version"
 	// looksFile names the outside services that it writes a look for, in place
 	// of both.
 	looksFile = "looks"
+	// followedFile holds JSON []Followed shared with the child stand-in.
+	followedFile = "followed.json"
 )
 
 // testVersion is the version of the flows that these tests make.
 const testVersion = "v1"
+
+// fileWatchlist is a Watchlist backed by followed.json in home so parent
+// tests and the stand-in OS process share state without touching SQLite.
+type fileWatchlist struct{ home string }
+
+func (w fileWatchlist) Now(context.Context) (follow.List, error) {
+	raw, err := os.ReadFile(filepath.Join(w.home, followedFile))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var rows []Followed
+	if err := json.Unmarshal(raw, &rows); err != nil {
+		return nil, err
+	}
+	var list follow.List
+	for _, r := range rows {
+		entry, err := follow.NewEntry(r.Repository, r.Project, r.Name)
+		if err != nil {
+			return nil, err
+		}
+		list = append(list, entry)
+	}
+	return list, nil
+}
+
+func (w fileWatchlist) Follow(
+	ctx context.Context, repository sharedkernel.Repository,
+	projects []follow.Project,
+) error {
+	if repository.String() == "" {
+		_, err := follow.ParseRepository("")
+		return err
+	}
+	cur, err := w.Now(ctx)
+	if err != nil {
+		return err
+	}
+	next := slices.DeleteFunc(cur, func(e follow.Entry) bool {
+		return e.Repository.Equal(repository)
+	})
+	for _, p := range projects {
+		next = append(next, follow.Entry{
+			Repository: repository, Project: p.ID, Name: p.Name,
+		})
+	}
+	return writeFollowed(w.home, next)
+}
+
+func (w fileWatchlist) Unfollow(
+	ctx context.Context, repository sharedkernel.Repository,
+) error {
+	if repository.String() == "" {
+		_, err := follow.ParseRepository("")
+		return err
+	}
+	cur, err := w.Now(ctx)
+	if err != nil {
+		return err
+	}
+	next := slices.DeleteFunc(cur, func(e follow.Entry) bool {
+		return e.Repository.Equal(repository)
+	})
+	return writeFollowed(w.home, next)
+}
+
+func writeFollowed(home string, list follow.List) error {
+	var rows []Followed
+	for _, e := range list {
+		rows = append(rows, Followed{
+			Repository: e.Repository.String(),
+			Project:    e.Project,
+			Name:       e.Name,
+		})
+	}
+	data, err := json.Marshal(rows)
+	if err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(home, "followed-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	if _, err := tmp.Write(data); err != nil {
+		return errors.Join(err, tmp.Close(), os.Remove(tmpName))
+	}
+	if err := tmp.Close(); err != nil {
+		return errors.Join(err, os.Remove(tmpName))
+	}
+	return os.Rename(tmpName, filepath.Join(home, followedFile))
+}
+
+// failingWatchlist returns err from every Watchlist method.
+type failingWatchlist struct{ err error }
+
+func (f failingWatchlist) Now(context.Context) (follow.List, error) {
+	return nil, f.err
+}
+
+func (f failingWatchlist) Follow(
+	context.Context, sharedkernel.Repository, []follow.Project,
+) error {
+	return f.err
+}
+
+func (f failingWatchlist) Unfollow(
+	context.Context, sharedkernel.Repository,
+) error {
+	return f.err
+}
 
 // standIn is what the test binary does when the fake launchctl runs it as
 // zk dashboard run: it stands in for the service, which this package may not
@@ -56,8 +175,9 @@ func standIn() error {
 	err = s.Started(ctx, store.Service{
 		PID: os.Getpid(), Version: version, Started: started,
 	})
+	wl := fileWatchlist{home: home}
 	for err == nil && ctx.Err() == nil {
-		err = look(ctx, s, strings.Fields(looks), started)
+		err = look(ctx, wl, strings.Fields(looks), started)
 		select {
 		case <-ctx.Done():
 		case <-time.After(20 * time.Millisecond):
@@ -69,9 +189,9 @@ func standIn() error {
 // look writes a poll of each of the outside services that names has, as
 // polling keeps it.
 func look(
-	ctx context.Context, s store.Store, names []string, started time.Time,
+	ctx context.Context, wl Watchlist, names []string, started time.Time,
 ) error {
-	followed, err := following.NewFollowedQuery(s).Now(ctx)
+	followed, err := wl.Now(ctx)
 	for _, name := range names {
 		if err == nil {
 			err = keepRecord(ctx, os.Getenv("HOME"), name, record{
@@ -100,10 +220,14 @@ type recordFollowed struct {
 }
 
 // recorded is all of followed, as a record keeps it.
-func recorded(followed following.Following) []recordFollowed {
+func recorded(followed follow.List) []recordFollowed {
 	var all []recordFollowed
 	for _, f := range followed {
-		all = append(all, recordFollowed(f))
+		all = append(all, recordFollowed{
+			Repository: f.Repository.String(),
+			Project:    f.Project,
+			Name:       f.Name,
+		})
 	}
 	return all
 }
