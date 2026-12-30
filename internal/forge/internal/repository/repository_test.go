@@ -5,6 +5,21 @@ import (
 	"testing"
 )
 
+func TestValid(t *testing.T) {
+	for _, good := range []string{"owner/name", "owner/.config"} {
+		if !Valid(good) {
+			t.Errorf("Valid(%q) = false, want true", good)
+		}
+	}
+	for _, bad := range []string{
+		"", "owner", "owner/name/more", "owner/...", "owner/na me", "owner/name\n",
+	} {
+		if Valid(bad) {
+			t.Errorf("Valid(%q) = true, want false", bad)
+		}
+	}
+}
+
 func TestOf(t *testing.T) {
 	for _, address := range []string{
 		"https://github.com/owner/na.me",

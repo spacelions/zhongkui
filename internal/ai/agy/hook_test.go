@@ -467,6 +467,9 @@ func TestRenderHookAndWrapperBehavior(t *testing.T) {
 	for _, bad := range [][]string{
 		nil,
 		{"rel", "gate", "/p"},
+		{"//", "gate", "/p"},
+		{"/.", "gate", "/p"},
+		{"/a/..", "gate", "/p"},
 		{"/zk", ""},
 		{"/zk", "bad\narg"},
 		{"/zk", "bad\x00arg"},

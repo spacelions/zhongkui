@@ -14,6 +14,7 @@ import (
 
 	"github.com/spacelions/zhongkui/internal/ai"
 	"github.com/spacelions/zhongkui/internal/check/form"
+	"github.com/spacelions/zhongkui/internal/sharedkernel"
 )
 
 type fakeAdapter struct {
@@ -36,7 +37,7 @@ func (f fakeAdapter) Prepare(a ai.Assignment) (ai.Program, error) {
 	if f.progErr != nil {
 		return ai.Program{}, f.progErr
 	}
-	if !ai.ValidAbsPath(f.program) || strings.TrimSpace(a.Model) == "" {
+	if _, err := sharedkernel.ParseAbsPath(f.program); err != nil || strings.TrimSpace(a.Model) == "" {
 		return ai.Program{}, errors.New("invalid assignment")
 	}
 	var hook strings.Builder
@@ -659,6 +660,9 @@ func TestGateFailClosedErrors(t *testing.T) {
 		"empty vendor":  func(p *GatePolicy) { p.Vendor = "  " },
 		"relative path": func(p *GatePolicy) { p.CheckoutDir = "rel" },
 		"root slash":    func(p *GatePolicy) { p.MaterialDir = "/" },
+		"double slash":  func(p *GatePolicy) { p.MaterialDir = "//" },
+		"dot root":      func(p *GatePolicy) { p.MaterialDir = "/." },
+		"dotdot root":   func(p *GatePolicy) { p.MaterialDir = "/a/.." },
 		"bad home":      func(p *GatePolicy) { p.Home = "rel" },
 		"bad form spec": func(p *GatePolicy) { p.Form.Form = "bad" },
 	} {

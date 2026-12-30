@@ -15,13 +15,6 @@ import (
 
 const systemPath = "/usr/bin:/bin:/usr/sbin:/sbin"
 
-// ValidAbsPath reports whether path is a non-root absolute path without
-// control characters that could split shell lines or arguments.
-func ValidAbsPath(path string) bool {
-	return len(path) >= 2 && path[0] == '/' &&
-		!strings.ContainsAny(path, "\x00\r\n")
-}
-
 // QuotePOSIX wraps s in POSIX single quotes so shell metacharacters stay data.
 func QuotePOSIX(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"

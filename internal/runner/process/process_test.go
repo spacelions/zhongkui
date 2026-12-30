@@ -222,13 +222,16 @@ func TestStartSessionValidationAndErrors(t *testing.T) {
 	}
 
 	cases := map[string]func(*SessionSpec){
-		"empty run id":   func(s *SessionSpec) { s.RunID = "" },
-		"slash run id":   func(s *SessionSpec) { s.RunID = "a/b" },
-		"quote run id":   func(s *SessionSpec) { s.RunID = `a"b` },
-		"rel program":    func(s *SessionSpec) { s.Program = "true" },
-		"rel dir":        func(s *SessionSpec) { s.Dir = "ws" },
-		"rel output dir": func(s *SessionSpec) { s.OutputDir = "out" },
-		"nil env":        func(s *SessionSpec) { s.Env = nil },
+		"empty run id":        func(s *SessionSpec) { s.RunID = "" },
+		"slash run id":        func(s *SessionSpec) { s.RunID = "a/b" },
+		"quote run id":        func(s *SessionSpec) { s.RunID = `a"b` },
+		"rel program":         func(s *SessionSpec) { s.Program = "true" },
+		"double slash prog":   func(s *SessionSpec) { s.Program = "//" },
+		"dot root dir":        func(s *SessionSpec) { s.Dir = "/." },
+		"dotdot root out dir": func(s *SessionSpec) { s.OutputDir = "/a/.." },
+		"rel dir":             func(s *SessionSpec) { s.Dir = "ws" },
+		"rel output dir":      func(s *SessionSpec) { s.OutputDir = "out" },
+		"nil env":             func(s *SessionSpec) { s.Env = nil },
 	}
 	for name, mutate := range cases {
 		spec := valid

@@ -111,19 +111,6 @@ func TestRegistryRoutesAndFailsClosed(t *testing.T) {
 }
 
 func TestPathAndQuoteHelpers(t *testing.T) {
-	for _, good := range []string{"/a", "/usr/bin/tool", "/dir with 'q'/x"} {
-		if !ValidAbsPath(good) {
-			t.Errorf("ValidAbsPath(%q) = false, want true", good)
-		}
-	}
-	for _, bad := range []string{
-		"", "/", "rel/path", "/a\x00b", "/a\nb", "/a\rb",
-	} {
-		if ValidAbsPath(bad) {
-			t.Errorf("ValidAbsPath(%q) = true, want false", bad)
-		}
-	}
-
 	if got := QuotePOSIX("echo 'hi' $(id)"); got != `'echo '\''hi'\'' $(id)'` {
 		t.Errorf("QuotePOSIX = %q", got)
 	}

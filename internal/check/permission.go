@@ -10,6 +10,8 @@ package check
 import (
 	"cmp"
 	"strings"
+
+	"github.com/spacelions/zhongkui/internal/sharedkernel"
 )
 
 // ToolKind is the normalized category of a reviewer tool request.
@@ -172,13 +174,14 @@ func checkCommand(scope PermissionScope, req ToolRequest) PermissionDecision {
 		return deny("command is empty")
 	case strings.ContainsRune(req.CommandLine, 0):
 		return deny("command contains a NUL byte")
-	case !validRunnerPath(scope.TryScript):
+	}
+	runnerPath, err := sharedkernel.ParseAbsPath(scope.TryScript)
+	if err != nil {
 		return deny("confined runner is not configured")
-	default:
-		return PermissionDecision{
-			Kind:      PermissionRewrite,
-			TryScript: scope.TryScript,
-		}
+	}
+	return PermissionDecision{
+		Kind:      PermissionRewrite,
+		TryScript: runnerPath.String(),
 	}
 }
 
@@ -220,11 +223,6 @@ func checkHandIn(req ToolRequest) PermissionDecision {
 	default:
 		return PermissionDecision{Kind: PermissionAllow}
 	}
-}
-
-func validRunnerPath(path string) bool {
-	return len(path) >= 2 && path[0] == '/' &&
-		!strings.ContainsAny(path, "\x00\r\n")
 }
 
 func denyTool(name string) PermissionDecision {
