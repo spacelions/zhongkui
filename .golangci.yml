@@ -517,6 +517,7 @@ linters:
             - "!${base-path}/internal/git/**"
             - "!${base-path}/internal/forge/**"
             - "!${base-path}/internal/following/**"
+            - "!${base-path}/internal/follow/**"
             - "!${base-path}/internal/tracker/**"
             - "!${base-path}/internal/dashboard/**"
           deny:
@@ -595,7 +596,7 @@ linters:
             - "!${base-path}/internal/tracker/linear/internal/storage/**"
             - "!${base-path}/internal/polling/internal/storage/**"
             - "!${base-path}/internal/following/internal/storage/**"
-            - "!${base-path}/internal/following/storage/**"
+            - "!${base-path}/internal/follow/sqlite/**"
           deny:
             - pkg: "github.com/uptrace/bun"
               desc: only the store and the storage rooms use bun
@@ -715,7 +716,7 @@ linters:
             - "github.com/spacelions/zhongkui/internal/polling$"
             - "github.com/spacelions/zhongkui/internal/polling/"
             - "github.com/spacelions/zhongkui/internal/following$"
-            - "github.com/spacelions/zhongkui/internal/following/"
+            - "github.com/spacelions/zhongkui/internal/follow$"
             - "github.com/spacelions/zhongkui/internal/store$"
             - "github.com/spacelions/zhongkui/internal/store/"
             - "github.com/spacelions/zhongkui/internal/assemble$"
@@ -755,7 +756,7 @@ linters:
             - "github.com/spacelions/zhongkui/internal/polling$"
             - "github.com/spacelions/zhongkui/internal/polling/"
             - "github.com/spacelions/zhongkui/internal/following$"
-            - "github.com/spacelions/zhongkui/internal/following/"
+            - "github.com/spacelions/zhongkui/internal/follow$"
             - "github.com/spacelions/zhongkui/internal/store$"
             - "github.com/spacelions/zhongkui/internal/store/"
             - "github.com/spacelions/zhongkui/internal/forge$"
@@ -781,7 +782,7 @@ linters:
             - "github.com/spacelions/zhongkui/internal/polling$"
             - "github.com/spacelions/zhongkui/internal/polling/"
             - "github.com/spacelions/zhongkui/internal/following$"
-            - "github.com/spacelions/zhongkui/internal/following/"
+            - "github.com/spacelions/zhongkui/internal/follow$"
             - "github.com/spacelions/zhongkui/internal/store$"
             - "github.com/spacelions/zhongkui/internal/store/"
             - "github.com/spacelions/zhongkui/internal/forge$"
@@ -816,27 +817,51 @@ linters:
               desc: what zk follows imports nothing else of zk except the shared kernel and the store
             - pkg: "github.com/spacelions/zhongkui/"
               desc: what zk follows imports nothing else of zk except the shared kernel and the store
-        following-storage-only-in-cmd:
+        # Follow: internal/follow, what zk follows, below polling and above
+        # the shared kernel. Pure domain values; zero store/bun imports
+        # (SPA-314).
+        follow-alone:
           list-mode: lax
           files:
-            - "!$test"
-            - "!${base-path}/cmd/zk/*.go"
-            - "!${base-path}/internal/following/storage/**"
+            - "${base-path}/internal/follow/**"
+            - "!${base-path}/internal/follow/sqlite/**"
+          allow:
+            - "github.com/spacelions/zhongkui/internal/follow$"
+            - "github.com/spacelions/zhongkui/internal/sharedkernel$"
+            - "github.com/spacelions/zhongkui/internal/testutil$"
+            - "github.com/spacelions/zhongkui/internal/testutil/"
           deny:
-            - pkg: "github.com/spacelions/zhongkui/internal/following/storage"
-              desc: only cmd/zk wires internal/following/storage in product code
-        following-storage-tests-only-in-callers:
+            - pkg: "github.com/spacelions/zhongkui$"
+              desc: internal/follow imports only the shared kernel
+            - pkg: "github.com/spacelions/zhongkui/"
+              desc: internal/follow imports only the shared kernel
+        follow-sqlite-alone:
+          list-mode: lax
+          files: ["${base-path}/internal/follow/sqlite/**"]
+          allow:
+            - "github.com/spacelions/zhongkui/internal/follow$"
+            - "github.com/spacelions/zhongkui/internal/follow/sqlite$"
+            - "github.com/spacelions/zhongkui/internal/sharedkernel$"
+            - "github.com/spacelions/zhongkui/internal/store$"
+            - "github.com/spacelions/zhongkui/internal/store/"
+            - "github.com/spacelions/zhongkui/internal/testutil$"
+            - "github.com/spacelions/zhongkui/internal/testutil/"
+          deny:
+            - pkg: "github.com/spacelions/zhongkui$"
+              desc: internal/follow/sqlite imports only internal/follow, sharedkernel and store
+            - pkg: "github.com/spacelions/zhongkui/"
+              desc: internal/follow/sqlite imports only internal/follow, sharedkernel and store
+        # Only cmd/zk/main.go wires internal/follow/sqlite; no other package,
+        # including tests, may import it (SPA-314).
+        follow-sqlite-only-in-cmd:
           list-mode: lax
           files:
-            - "$test"
-            - "!${base-path}/internal/following/storage/**"
-            - "!${base-path}/internal/dashboard/*.go"
-            - "!${base-path}/internal/daemon/*.go"
-            - "!${base-path}/internal/polling/*.go"
-            - "!${base-path}/internal/runner/pullrequest/*.go"
+            - "$all"
+            - "!${base-path}/cmd/zk/main.go"
+            - "!${base-path}/internal/follow/sqlite/**"
           deny:
-            - pkg: "github.com/spacelions/zhongkui/internal/following/storage"
-              desc: only tests of following's four current callers may import internal/following/storage
+            - pkg: "github.com/spacelions/zhongkui/internal/follow/sqlite"
+              desc: only cmd/zk/main.go wires internal/follow/sqlite
 
         # Runner: AI step execution shared by flows and the gate command in
         # cli. Sits below flows and above store, judging and the outside world.
@@ -849,7 +874,7 @@ linters:
             - "github.com/spacelions/zhongkui/internal/polling$"
             - "github.com/spacelions/zhongkui/internal/polling/"
             - "github.com/spacelions/zhongkui/internal/following$"
-            - "github.com/spacelions/zhongkui/internal/following/"
+            - "github.com/spacelions/zhongkui/internal/follow$"
             - "github.com/spacelions/zhongkui/internal/store$"
             - "github.com/spacelions/zhongkui/internal/store/"
             - "github.com/spacelions/zhongkui/internal/assemble$"
@@ -1155,6 +1180,7 @@ linters:
             - "!${base-path}/internal/runner/**"
             - "!${base-path}/internal/polling/**"
             - "!${base-path}/internal/following/**"
+            - "!${base-path}/internal/follow/**"
             - "!${base-path}/internal/store/**"
             - "!${base-path}/internal/testutil/**"
             - "!${base-path}/analyzers/**"
@@ -1232,6 +1258,8 @@ linters:
             - "github.com/spacelions/zhongkui/internal/polling/"
             - "github.com/spacelions/zhongkui/internal/following$"
             - "github.com/spacelions/zhongkui/internal/following/"
+            - "github.com/spacelions/zhongkui/internal/follow$"
+            - "github.com/spacelions/zhongkui/internal/follow/sqlite$"
             - "github.com/spacelions/zhongkui/internal/store$"
             - "github.com/spacelions/zhongkui/internal/store/"
             - "github.com/spacelions/zhongkui/internal/testutil$"
