@@ -29,11 +29,16 @@ type Followed interface {
 	Now(ctx context.Context) (follow.List, error)
 }
 
+// Issues reads the kept issues of the followed projects, open or not.
+type Issues interface {
+	All(ctx context.Context, projects []string) ([]tracker.Issue, error)
+}
+
 // Worker evaluates open pull requests and saves their review decisions.
 type Worker struct {
 	store        store.Store
 	pullRequests forge.PullRequestsQuery
-	issues       tracker.IssuesQuery
+	issues       Issues
 	standings    polling.StandingsQuery
 	followed     Followed
 	log          *slog.Logger
@@ -47,7 +52,7 @@ type Reads struct {
 	// Standings how what zk knows from each outside service stands, and
 	// Followed what zk follows.
 	PullRequests forge.PullRequestsQuery
-	Issues       tracker.IssuesQuery
+	Issues       Issues
 	Standings    polling.StandingsQuery
 	Followed     Followed
 }

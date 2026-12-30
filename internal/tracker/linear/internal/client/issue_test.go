@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"github.com/spacelions/zhongkui/internal/testutil"
-	"github.com/spacelions/zhongkui/internal/tracker/internal/issue"
-	"github.com/spacelions/zhongkui/internal/tracker/internal/response"
+	"github.com/spacelions/zhongkui/internal/tracker/linear/internal/issue"
+	"github.com/spacelions/zhongkui/internal/tracker/linear/internal/response"
 )
 
 // fake returns a fake Linear and a client of it.

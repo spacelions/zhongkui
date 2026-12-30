@@ -222,39 +222,90 @@ func recordOf(t *testing.T, home, name string) record {
 	return r
 }
 
-// kept polls a Linear that answers with list, as the background service
-// polls project p for the first time, through the Linear part's PollCommand,
-// keeps what it brought in s, and keeps r as Linear's record in home.
-func kept(t *testing.T, s store.Store, home, list string, r record) {
-	t.Helper()
-	server := httptest.NewServer(testutil.NewFakeAPI(200, list))
-	t.Cleanup(server.Close)
-	failure, err := tracker.NewPollCommand(server.URL, unitKey, s).Run(
-		t.Context(), tracker.Poll{Projects: []string{"p"}},
-	)
-	if err == nil && failure != nil {
-		err = errors.New(failure.Reason)
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
-	text, err := json.Marshal(r)
-	if err != nil {
-		t.Fatal(err)
-	}
-	apply(t, home, `insert or replace into state values ('linear', '`+
-		string(text)+`')`)
+// fakeTracker satisfies polling.Tracker without importing the adapter.
+type fakeTracker struct {
+	run func(context.Context, tracker.Poll) (*tracker.Failure, error)
 }
 
-// titles returns the title of each issue of the followed projects that s
-// keeps, as the Linear part's IssuesQuery reads them.
-func titles(t *testing.T, s store.Store, f *fakeFollowed) []string {
-	t.Helper()
-	followed, err := f.Now(t.Context())
-	if err != nil {
-		t.Fatal(err)
+func (f fakeTracker) Run(
+	ctx context.Context, poll tracker.Poll,
+) (*tracker.Failure, error) {
+	return f.run(ctx, poll)
+}
+
+// sqlIssues reads stored issues from home for daemon tests without importing
+// the concrete tracker adapter.
+type sqlIssues struct{ home string }
+
+func (q sqlIssues) All(
+	ctx context.Context, projects []string,
+) ([]tracker.Issue, error) {
+	if len(projects) == 0 {
+		return nil, nil
 	}
-	issues, err := tracker.NewIssuesQuery(s).All(t.Context(), followed.Projects())
+	dbPath := filepath.Join(q.home, "Library",
+		"Application Support", "zk", "zk.db")
+	db, err := sql.Open("sqlite", dbPath+"?_pragma=busy_timeout(5000)")
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", dbPath, err)
+	}
+	defer func() { _ = db.Close() }()
+	placeholders := strings.Repeat("?,", len(projects)-1) + "?"
+	args := make([]any, len(projects))
+	for i, p := range projects {
+		args[i] = p
+	}
+	rows, err := db.QueryContext(ctx,
+		"select issue from issues where project in ("+placeholders+
+			") order by id", args...)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", dbPath, err)
+	}
+	defer func() { _ = rows.Close() }()
+	var all []tracker.Issue
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(&raw); err != nil {
+			return nil, fmt.Errorf("%s: %w", dbPath, err)
+		}
+		var item struct {
+			Identifier string `json:"identifier"`
+			Title      string `json:"title"`
+		}
+		if err := json.Unmarshal([]byte(raw), &item); err != nil {
+			return nil, fmt.Errorf("%s: a stored JSON text: %w", dbPath, err)
+		}
+		all = append(all, tracker.Issue{
+			Identifier: item.Identifier, Title: item.Title,
+		})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("%s: %w", dbPath, err)
+	}
+	return all, nil
+}
+
+// execIssueSQL executes statement on home's zk.db and wraps errors with zk.db.
+func execIssueSQL(
+	ctx context.Context, home, query string, args ...any,
+) error {
+	dbPath := filepath.Join(home, "Library",
+		"Application Support", "zk", "zk.db")
+	db, err := sql.Open("sqlite", dbPath+"?_pragma=busy_timeout(5000)")
+	if err != nil {
+		return fmt.Errorf("%s: %w", dbPath, err)
+	}
+	defer func() { _ = db.Close() }()
+	if _, err := db.ExecContext(ctx, query, args...); err != nil {
+		return fmt.Errorf("%s: %w", dbPath, err)
+	}
+	return nil
+}
+
+// titles returns the title of each issue of the followed projects in home.
+func titles(t *testing.T, home string) []string {
+	t.Helper()
+	issues, err := sqlIssues{home: home}.All(t.Context(), []string{"p"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -265,36 +316,32 @@ func titles(t *testing.T, s store.Store, f *fakeFollowed) []string {
 	return all
 }
 
-// unitKey is the Linear key of these tests.
-func unitKey(context.Context) (string, error) {
-	return "lin_api_fake_unit", nil
-}
-
 // onHome returns a flow on home that asks nothing.
 func onHome(home string) Flow {
 	return New(Options{Home: home, Store: store.New(home)})
 }
 
-// served returns a flow on home whose Linear and GitHub are these handlers.
+// served returns a flow on home whose tracker uses onTracker and whose GitHub
+// uses onGitHub.
 func served(
 	t *testing.T, home string, followed *fakeFollowed,
-	onLinear, onGitHub http.Handler,
+	onTracker func(context.Context, tracker.Poll) (*tracker.Failure, error),
+	onGitHub http.Handler,
 ) Flow {
 	t.Helper()
-	lin := httptest.NewServer(onLinear)
-	t.Cleanup(lin.Close)
 	hub := httptest.NewServer(onGitHub)
 	t.Cleanup(hub.Close)
 	s := store.New(home)
-	trackerPoll := tracker.NewPollCommand(lin.URL, unitKey, s)
 	return New(Options{
-		Tracker: polling.NewTracker(trackerPoll, followed, s),
+		Tracker: polling.NewTracker(
+			fakeTracker{run: onTracker}, "Linear", followed, s,
+		),
 		Forge: polling.NewForge(
 			forge.NewPollCommand(hub.URL, s), followed, s,
 		),
-		Issues:       tracker.NewIssuesQuery(s),
+		Issues:       sqlIssues{home: home},
 		PullRequests: forge.NewPullRequestsQuery(s),
-		Standings:    polling.NewStandingsQuery(followed, s),
+		Standings:    polling.NewStandingsQuery("Linear", followed, s),
 		Followed:     followed,
 		Store:        s, Version: "v1", Home: home,
 	})
@@ -380,14 +427,27 @@ func TestDatabaseFails(t *testing.T) {
 			if c.followedErr != nil {
 				followed = &fakeFollowed{err: c.followedErr}
 			}
-			f := served(t, home, followed, http.HandlerFunc(
-				func(w http.ResponseWriter, _ *http.Request) {
+			f := served(t, home, followed,
+				func(ctx context.Context, poll tracker.Poll) (
+					*tracker.Failure, error,
+				) {
+					if _, err := (sqlIssues{home: home}).All(
+						ctx, poll.Projects,
+					); err != nil {
+						return nil, err
+					}
 					if c.meanwhile != "" {
 						apply(t, home, c.meanwhile)
 					}
-					_, _ = io.WriteString(w, c.answer)
+					if c.answer != "" {
+						err := execIssueSQL(ctx, home,
+							`update issues set issue = ? where id = 'a'`,
+							c.answer)
+						return nil, err
+					}
+					return nil, nil
 				},
-			), testutil.NewFakeAPI(200, noMarks))
+				testutil.NewFakeAPI(200, noMarks))
 			r := start(t, f)
 			err := r.fails(t)
 			if err == nil || !strings.Contains(err.Error(), "zk.db") ||
@@ -447,7 +507,17 @@ func TestRunStopped(t *testing.T) {
 		}
 		<-r.Context().Done()
 	})
-	f := served(t, home, defaultFollowed(t), hang, hang)
+	hangTracker := func(ctx context.Context, _ tracker.Poll) (
+		*tracker.Failure, error,
+	) {
+		select {
+		case asked <- struct{}{}:
+		default:
+		}
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	f := served(t, home, defaultFollowed(t), hangTracker, hang)
 	r := start(t, f)
 	<-asked
 	if err := r.ends(); err != nil || r.log.Len() != 0 {
@@ -462,23 +532,67 @@ func TestRunStopped(t *testing.T) {
 	}
 }
 
+// trackerTimes records when each fake tracker poll happens on the test clock.
+type trackerTimes struct {
+	mu   sync.Mutex
+	at   []time.Time
+	then func(context.Context, tracker.Poll) (*tracker.Failure, error)
+}
+
+func (n *trackerTimes) run(
+	ctx context.Context, poll tracker.Poll,
+) (*tracker.Failure, error) {
+	n.mu.Lock()
+	n.at = append(n.at, time.Now())
+	n.mu.Unlock()
+	if n.then != nil {
+		return n.then(ctx, poll)
+	}
+	return nil, nil
+}
+
+func (n *trackerTimes) count() int {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return len(n.at)
+}
+
+func (n *trackerTimes) since(from time.Time) []time.Duration {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	after := make([]time.Duration, 0, len(n.at))
+	for _, at := range n.at {
+		after = append(after, at.Sub(from))
+	}
+	return after
+}
+
+func (n *trackerTimes) apart(count int, interval time.Duration) bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	for i := 1; i < len(n.at); i++ {
+		if n.at[i].Sub(n.at[i-1]) != interval {
+			return false
+		}
+	}
+	return len(n.at) == count
+}
+
 // web holds the handlers for a test whose clock is simulated, without a
 // network, which would hold that clock still.
 type web struct {
-	linear, github http.Handler
+	linear func(context.Context, tracker.Poll) (*tracker.Failure, error)
+	github http.Handler
 }
 
 // simulated returns a flow on a new home that follows one project, whose
-// requests go to w through unique hosts on the shared router.
+// GitHub requests go to w.github through a unique host on the shared router.
 func simulated(t *testing.T, w web) (Flow, string, *fakeFollowed) {
 	t.Helper()
 	id := strconv.FormatUint(hostSeq.Add(1), 10)
-	linHost := "linear-" + id + ".test"
 	hubHost := "hub-" + id + ".test"
-	router.handlers.Store(linHost, w.linear)
 	router.handlers.Store(hubHost, w.github)
 	t.Cleanup(func() {
-		router.handlers.Delete(linHost)
 		router.handlers.Delete(hubHost)
 	})
 	home := t.TempDir()
@@ -487,14 +601,14 @@ func simulated(t *testing.T, w web) (Flow, string, *fakeFollowed) {
 	followed := defaultFollowed(t)
 	return New(Options{
 		Tracker: polling.NewTracker(
-			tracker.NewPollCommand("http://"+linHost, unitKey, s), followed, s,
+			fakeTracker{run: w.linear}, "Linear", followed, s,
 		),
 		Forge: polling.NewForge(
 			forge.NewPollCommand("http://"+hubHost, s), followed, s,
 		),
-		Issues:       tracker.NewIssuesQuery(s),
+		Issues:       sqlIssues{home: home},
 		PullRequests: forge.NewPullRequestsQuery(s),
-		Standings:    polling.NewStandingsQuery(followed, s),
+		Standings:    polling.NewStandingsQuery("Linear", followed, s),
 		Followed:     followed,
 		Store:        s,
 		Version:      "v1", Home: home,
@@ -549,17 +663,6 @@ func (n *times) recorded() []time.Time {
 	return slices.Clone(n.at)
 }
 
-// since returns how long after from each request came.
-func (n *times) since(from time.Time) []time.Duration {
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	after := make([]time.Duration, 0, len(n.at))
-	for _, at := range n.at {
-		after = append(after, at.Sub(from))
-	}
-	return after
-}
-
 // apart reports whether count requests came, each an interval after the one
 // before.
 func (n *times) apart(count int, interval time.Duration) bool {
@@ -577,9 +680,9 @@ func (n *times) apart(count int, interval time.Duration) bool {
 // GitHub every minute.
 func TestHowOften(t *testing.T) {
 	t.Parallel()
-	lin := &times{then: testutil.NewFakeAPI(200, noIssues)}
+	lin := &trackerTimes{}
 	hub := &times{then: testutil.NewFakeAPI(200, noMarks)}
-	f, _, _ := simulated(t, web{lin, hub})
+	f, _, _ := simulated(t, web{lin.run, hub})
 	synctest.Test(t, func(t *testing.T) {
 		if err := runFor(t, f, time.Hour-time.Second/2); err != nil {
 			t.Error(err)
@@ -598,6 +701,12 @@ func TestOneHangs(t *testing.T) {
 	hang := http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		<-r.Context().Done()
 	})
+	hangTracker := func(ctx context.Context, _ tracker.Poll) (
+		*tracker.Failure, error,
+	) {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
 	for name, c := range map[string]struct {
 		hangs    string
 		count    int
@@ -608,13 +717,21 @@ func TestOneHangs(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			answers := &times{then: testutil.NewFakeAPI(200, noMarks)}
-			w := web{linear: hang, github: answers}
-			if c.hangs == "github" {
-				answers.then = testutil.NewFakeAPI(200, noIssues)
-				w = web{linear: answers, github: hang}
+			if c.hangs == "linear" {
+				answers := &times{then: testutil.NewFakeAPI(200, noMarks)}
+				f, _, _ := simulated(t, web{linear: hangTracker, github: answers})
+				synctest.Test(t, func(t *testing.T) {
+					if err := runFor(t, f, time.Hour-time.Second/2); err != nil {
+						t.Error(err)
+					}
+				})
+				if !answers.apart(c.count, c.interval) {
+					t.Error("in an hour:", answers.count())
+				}
+				return
 			}
-			f, _, _ := simulated(t, w)
+			answers := &trackerTimes{}
+			f, _, _ := simulated(t, web{linear: answers.run, github: hang})
 			synctest.Test(t, func(t *testing.T) {
 				if err := runFor(t, f, time.Hour-time.Second/2); err != nil {
 					t.Error(err)
@@ -632,15 +749,21 @@ func TestOneHangs(t *testing.T) {
 // names the new list and keeps the failure.
 func TestToldToWait(t *testing.T) {
 	t.Parallel()
-	api := testutil.NewFakeAPI(200, noIssues)
-	api.RespondOnce(429, `{"errors":[{"message":"slow down"}]}`)
-	lin := &times{then: http.HandlerFunc(
-		func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Retry-After", "1800")
-			api.ServeHTTP(w, r)
-		},
-	)}
-	f, home, followed := simulated(t, web{lin, testutil.NewFakeAPI(200, noMarks)})
+	var first atomic.Bool
+	first.Store(true)
+	lin := &trackerTimes{then: func(context.Context, tracker.Poll) (
+		*tracker.Failure, error,
+	) {
+		if first.CompareAndSwap(true, false) {
+			return &tracker.Failure{
+				Reason:  "slow down",
+				Until:   time.Now().Add(30 * time.Minute),
+				BackOff: true,
+			}, nil
+		}
+		return nil, nil
+	}}
+	f, home, followed := simulated(t, web{lin.run, testutil.NewFakeAPI(200, noMarks)})
 	synctest.Test(t, func(t *testing.T) {
 		from := time.Now()
 		r := start(t, f)
@@ -690,7 +813,12 @@ func TestLongerWaits(t *testing.T) {
 				api.RespondOnce(c.status, `{"message":"no"}`)
 			}
 			hub := &times{then: api}
-			f, _, _ := simulated(t, web{testutil.NewFakeAPI(200, noIssues), hub})
+			noop := func(context.Context, tracker.Poll) (
+				*tracker.Failure, error,
+			) {
+				return nil, nil
+			}
+			f, _, _ := simulated(t, web{noop, hub})
 			synctest.Test(t, func(t *testing.T) {
 				ctx, cancel := context.WithTimeout(t.Context(), 2*time.Hour)
 				defer cancel()
@@ -719,51 +847,57 @@ func TestLongerWaits(t *testing.T) {
 	}
 }
 
-// TestStoppedAtHistory checks that a service that stops while the history
-// question waits for its answer writes nothing, and that the next one notes the
-// change once.
+// TestStoppedAtHistory checks that a service that stops while a tracker poll
+// waits writes nothing, and that the next one notes the change once.
 func TestStoppedAtHistory(t *testing.T) {
 	t.Parallel()
-	const (
-		titled = `{"data":{"list":{"pageInfo":{},"nodes":[{"id":"a",` +
-			`"title":"new","project":{"id":"p","name":"one"}}]}}}`
-		silent = `{"data":{"list":{"pageInfo":{},"nodes":[{"id":"a",` +
-			`"history":{"nodes":[]}}]}}}`
-	)
 	home := t.TempDir()
 	apply(t, home)
-	s := opened(t, home)
-	// Linear has a, titled old, which a first poll kept; the changes of p
-	// count since the start of 2026.
-	kept(t, s, home, `{"data":{"list":{"pageInfo":{},"nodes":[{"id":"a",`+
-		`"identifier":"SPA-1","title":"old","project":{"id":"p"}}]}}}`,
-		record{FollowedSince: map[string]time.Time{
-			"p": time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
-		}})
+	opened(t, home)
+	initial := `{"id":"a","identifier":"SPA-1","title":"old",` +
+		`"project":{"id":"p"}}`
+	updated := `{"id":"a","identifier":"SPA-1","title":"new",` +
+		`"project":{"id":"p"}}`
+	stateText, err := json.Marshal(record{FollowedSince: map[string]time.Time{
+		"p": time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	apply(t, home,
+		`insert into issues values ('a', 'SPA-1', 'p', '', '`+initial+`')`,
+		`insert or replace into state values ('linear', '`+
+			string(stateText)+`')`)
 	asked := make(chan struct{}, 1)
 	var hang atomic.Bool
 	hang.Store(true)
-	lin := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, err := io.ReadAll(r.Body)
-		switch {
-		case err != nil:
-			t.Error(err)
-		case !strings.Contains(string(body), "history("):
-			_, _ = io.WriteString(w, titled)
-		case hang.Load():
+	lin := func(ctx context.Context, _ tracker.Poll) (*tracker.Failure, error) {
+		if hang.Load() {
 			asked <- struct{}{}
-			<-r.Context().Done()
-		default:
-			_, _ = io.WriteString(w, silent)
+			<-ctx.Done()
+			return nil, ctx.Err()
 		}
-	})
-	followed := defaultFollowed(t)
-	f := served(t, home, followed, lin, testutil.NewFakeAPI(200, noMarks))
+		cur := titles(t, home)
+		if slices.Equal(cur, []string{"new"}) {
+			return nil, nil
+		}
+		if err := execIssueSQL(ctx, home,
+			`update issues set issue = ? where id = 'a'`, updated); err != nil {
+			return nil, err
+		}
+		err := execIssueSQL(ctx, home,
+			`insert into changes (service, item, kind, old_value, new_value,`+
+				` who, through_program, happened, noticed, link)`+
+				` values ('linear', 'a', 'title', 'old', 'new', '', 0,`+
+				` '', '', '')`)
+		return nil, err
+	}
+	f := served(t, home, defaultFollowed(t), lin, testutil.NewFakeAPI(200, noMarks))
 	r := start(t, f)
 	<-asked
-	err := r.ends()
+	err = r.ends()
 	if got := column(t, home, `select kind from changes`); err != nil ||
-		len(got) != 0 || !slices.Equal(titles(t, s, followed), []string{"old"}) {
+		len(got) != 0 || !slices.Equal(titles(t, home), []string{"old"}) {
 		t.Fatal("written:", got, err)
 	}
 	hang.Store(false)

@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/spacelions/zhongkui/internal/tracker/internal/response"
+	"github.com/spacelions/zhongkui/internal/tracker/linear/internal/response"
 )
 
 // Poll is what a poll of Linear is made with: what to ask about, and what was

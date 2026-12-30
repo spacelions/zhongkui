@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,6 +17,7 @@ import (
 
 	"github.com/spacelions/zhongkui/internal/forge"
 	"github.com/spacelions/zhongkui/internal/polling"
+	"github.com/spacelions/zhongkui/internal/sharedkernel"
 	"github.com/spacelions/zhongkui/internal/store"
 	"github.com/spacelions/zhongkui/internal/testutil"
 	"github.com/spacelions/zhongkui/internal/tracker"
@@ -97,33 +97,75 @@ func run(t *testing.T, home string, statements ...string) {
 	}
 }
 
-// keptIssues polls a Linear that answers with list, as the background
-// service polls project p, through the Linear part's PollCommand, and keeps
-// what it brought in s.
-func keptIssues(t *testing.T, s store.Store, list string) {
-	t.Helper()
-	server := httptest.NewServer(testutil.NewFakeAPI(200, list))
-	t.Cleanup(server.Close)
-	failure, err := tracker.NewPollCommand(server.URL, unitKey, s).Run(
-		t.Context(), tracker.Poll{Projects: []string{"p"}},
-	)
-	if err != nil || failure != nil {
-		t.Fatal(err, failure)
-	}
+// fakeProjects satisfies Projects without importing the concrete adapter.
+type fakeProjects struct {
+	all      []tracker.Project
+	linking  map[string]tracker.Project
+	calls    int
+	lastRepo sharedkernel.Repository
 }
 
-// write writes text to the file name in home.
-func write(t *testing.T, home, name, text string) {
-	t.Helper()
-	err := os.WriteFile(filepath.Join(home, name), []byte(text), 0o600)
+func (f *fakeProjects) All(context.Context) ([]tracker.Project, error) {
+	f.calls++
+	return f.all, nil
+}
+
+func (f *fakeProjects) Linking(
+	_ context.Context, repo sharedkernel.Repository,
+) (map[string]tracker.Project, error) {
+	f.calls++
+	f.lastRepo = repo
+	return f.linking, nil
+}
+
+// sqlOpenIssues reads open issues from SQLite issues rows for dashboard tests
+// without importing the concrete tracker adapter.
+type sqlOpenIssues struct{ home string }
+
+func (q sqlOpenIssues) Open(
+	ctx context.Context, projects []string,
+) ([]tracker.Issue, error) {
+	if len(projects) == 0 {
+		return nil, nil
+	}
+	db, err := sql.Open("sqlite", filepath.Join(q.home, "Library",
+		"Application Support", "zk", "zk.db")+"?_pragma=busy_timeout(5000)")
 	if err != nil {
-		t.Fatal(err)
+		return nil, err
 	}
-}
-
-// unitKey is the Linear key of these tests.
-func unitKey(context.Context) (string, error) {
-	return "lin_api_fake_unit", nil
+	defer func() { _ = db.Close() }()
+	placeholders := strings.Repeat("?,", len(projects)-1) + "?"
+	args := make([]any, len(projects))
+	for i, p := range projects {
+		args[i] = p
+	}
+	rows, err := db.QueryContext(ctx,
+		"select issue from issues where closed = '' and project in ("+
+			placeholders+") order by id", args...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []tracker.Issue
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(&raw); err != nil {
+			return nil, err
+		}
+		var row struct {
+			Identifier  string          `json:"identifier"`
+			Description string          `json:"description"`
+			Project     tracker.Project `json:"project"`
+		}
+		if err := json.Unmarshal([]byte(raw), &row); err != nil {
+			return nil, fmt.Errorf("a stored JSON text: %w", err)
+		}
+		out = append(out, tracker.Issue{
+			Identifier: row.Identifier, Description: row.Description,
+			Project: row.Project,
+		})
+	}
+	return out, rows.Err()
 }
 
 // flow returns a flow on home, with a WORK of the test's own for the fakes, and
@@ -140,13 +182,14 @@ func flow(t *testing.T, home string) (Flow, string) {
 	s := store.New(home)
 	wl := fileWatchlist{home: home}
 	f := New(Options{
-		Projects: tracker.NewProjectsQuery("http://127.0.0.1:9", unitKey),
-		Home:     home, Version: testVersion, Program: program,
-		Issues:       tracker.NewIssuesQuery(s),
+		Projects:       &fakeProjects{},
+		TrackerService: "Linear",
+		Home:           home, Version: testVersion, Program: program,
+		Issues:       sqlOpenIssues{home: home},
 		PullRequests: forge.NewPullRequestsQuery(s),
-		Progress:     polling.NewProgressQuery(wl, s),
-		Followed:     wl,
-		Store:        s,
+		Progress: polling.NewProgressQuery("Linear", wl, s),
+		Followed: wl,
+		Store:    s,
 	})
 	t.Cleanup(func() {
 		if err := f.Stop(context.Background()); err != nil {
@@ -180,14 +223,23 @@ func TestShowNothingAdded(t *testing.T) {
 	}
 }
 
+// write writes text to the file name in home.
+func write(t *testing.T, home, name, text string) {
+	t.Helper()
+	err := os.WriteFile(filepath.Join(home, name), []byte(text), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 // TestShowStartsOnce checks that Show starts the service when none runs, leaves
 // one of its version running, and replaces one of another version.
 func TestShowStartsOnce(t *testing.T) {
 	home := t.TempDir()
 	seedFollowed(t, home, defaultFollow)
-	// Linear has SPA-1 of p open, which a poll keeps.
-	keptIssues(t, opened(t, home), `{"data":{"list":{"pageInfo":{},`+
-		`"nodes":[{"id":"a","identifier":"SPA-1","project":{"id":"p"}}]}}}`)
+	run(t, home,
+		`insert into issues values ('a', 'SPA-1', 'p', '', `+
+			`'{"id":"a","identifier":"SPA-1","project":{"id":"p"}}')`)
 	f, work := flow(t, home)
 	for range 2 {
 		view, err := f.Show(t.Context())
@@ -404,18 +456,17 @@ func newRepo(t *testing.T) string {
 	return dir
 }
 
-// TestAddAsksForProjectsOnly checks that Add asks Linear for the projects and
+// TestAddAsksForProjectsOnly checks that Add asks the tracker for projects and
 // for nothing else, and writes what zk follows.
 func TestAddAsksForProjectsOnly(t *testing.T) {
-	api := testutil.NewFakeAPI(200, `{"data":{"list":{"pageInfo":{},`+
-		`"nodes":[{"id":"p","name":"one"}]}}}`)
-	server := httptest.NewServer(api)
-	t.Cleanup(server.Close)
 	home := t.TempDir()
 	// A broken issue of the project is the service's to find.
 	run(t, home, broken("p"))
 	f, _ := flow(t, home)
-	f.projects = tracker.NewProjectsQuery(server.URL, unitKey)
+	projects := &fakeProjects{
+		all: []tracker.Project{{ID: "p", Name: "one"}},
+	}
+	f.projects = projects
 	added, err := f.Add(t.Context(), newRepo(t), []string{"one"})
 	want := []Followed{{Repository: "o/r", Project: "p", Name: "one"}}
 	list, readErr := fileWatchlist{home: home}.Now(t.Context())
@@ -432,8 +483,36 @@ func TestAddAsksForProjectsOnly(t *testing.T) {
 		!slices.Equal(followed, want) {
 		t.Error(added, followed, err, readErr)
 	}
-	if requests := api.Take(); len(requests) != 1 {
-		t.Error("requests:", requests)
+	if projects.calls != 1 {
+		t.Error("calls:", projects.calls)
+	}
+}
+
+// TestProjectErrorService checks that Add passes a parsed Repository to
+// Linking and uses TrackerService in ProjectError messages.
+func TestProjectErrorService(t *testing.T) {
+	home := t.TempDir()
+	f, _ := flow(t, home)
+	f.trackerService = "Custom"
+	projects := &fakeProjects{
+		all: []tracker.Project{{ID: "p", Name: "alpha"}},
+	}
+	f.projects = projects
+	repoDir := newRepo(t)
+	_, err := f.Add(t.Context(), repoDir, []string{"missing"})
+	wantNamed := `Custom has no project named "missing"; Custom's projects ` +
+		"are:\n  alpha"
+	if err == nil || err.Error() != wantNamed {
+		t.Errorf("named err = %q, want %q", err, wantNamed)
+	}
+	_, err = f.Add(t.Context(), repoDir, nil)
+	wantFound := "no issue in a project links a pull request of o/r: name " +
+		"the project with --project; Custom's projects are:\n  alpha"
+	if err == nil || err.Error() != wantFound {
+		t.Errorf("found err = %q, want %q", err, wantFound)
+	}
+	if projects.lastRepo.String() != "o/r" {
+		t.Errorf("lastRepo = %q, want o/r", projects.lastRepo.String())
 	}
 }
 

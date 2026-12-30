@@ -3,7 +3,7 @@ package issue
 import (
 	"testing"
 
-	"github.com/spacelions/zhongkui/internal/tracker/internal/response"
+	"github.com/spacelions/zhongkui/internal/tracker/linear/internal/response"
 )
 
 // TestSince checks that an issue without a status history has the zero time.

@@ -54,8 +54,6 @@ func defaultFollowed(t *testing.T) fakeFollowed {
 	return fakeFollowed{list: follow.List{entry}}
 }
 
-const noIssues = `{"data":{"list":{"pageInfo":{},"nodes":[]}}}`
-
 // linearAsking and gitHubAsking are what a first poll of these tests asks
 // with: about the followed project p, or the followed repository o/r.
 var (
@@ -66,18 +64,6 @@ var (
 		Names: []string{"o/r"}, From: map[string]time.Time{},
 	}
 )
-
-// issues is an answer of Linear's with these issues of project p, each as its
-// ID, its identifier and what else Linear says of it.
-func issues(each ...[3]string) string {
-	nodes := make([]string, 0, len(each))
-	for _, i := range each {
-		nodes = append(nodes, `{"id":"`+i[0]+`","identifier":"`+i[1]+
-			`","project":{"id":"p","name":"one"}`+i[2]+`}`)
-	}
-	return `{"data":{"list":{"pageInfo":{},"nodes":[` +
-		strings.Join(nodes, ",") + `]}}}`
-}
 
 // opened returns the store in home.
 func opened(t *testing.T, home string) store.Store {
@@ -159,24 +145,43 @@ func keyed(t *testing.T) {
 	t.Setenv("FAKE_GH_TOKEN", "token-for-tests")
 }
 
-// unitKey is the Linear key of these tests.
-func unitKey(context.Context) (string, error) {
-	return "lin_api_fake_unit", nil
+// fakeTracker implements Tracker without importing the concrete adapter.
+type fakeTracker struct {
+	run func(context.Context, tracker.Poll) (*tracker.Failure, error)
 }
 
-// served returns the Linear part's and the GitHub part's polls backed by
-// these handlers.
+func (f fakeTracker) Run(
+	ctx context.Context, poll tracker.Poll,
+) (*tracker.Failure, error) {
+	return f.run(ctx, poll)
+}
+
+// execSQL runs a SQL statement against home's zk.db.
+func execSQL(
+	ctx context.Context, home, query string, args ...any,
+) error {
+	db, err := sql.Open("sqlite", filepath.Join(home, "Library",
+		"Application Support", "zk", "zk.db")+"?_pragma=busy_timeout(5000)")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = db.Close() }()
+	_, err = db.ExecContext(ctx, query, args...)
+	return err
+}
+
+// served returns a fake tracker poller and a real forge poller backed by
+// onGitHub.
 func served(
-	t *testing.T, s store.Store, onLinear, onGitHub http.Handler,
-) (tracker.PollCommand, forge.PollCommand) {
+	t *testing.T, s store.Store,
+	onTracker func(context.Context, tracker.Poll) (*tracker.Failure, error),
+	onGitHub http.Handler,
+) (Tracker, forge.PollCommand) {
 	t.Helper()
 	keyed(t)
-	lin := httptest.NewServer(onLinear)
-	t.Cleanup(lin.Close)
 	hub := httptest.NewServer(onGitHub)
 	t.Cleanup(hub.Close)
-	return tracker.NewPollCommand(lin.URL, unitKey, s),
-		forge.NewPollCommand(hub.URL, s)
+	return fakeTracker{run: onTracker}, forge.NewPollCommand(hub.URL, s)
 }
 
 // polledOnce polls GitHub as api answers once, as the first poll, on a
@@ -186,7 +191,7 @@ func polledOnce(t *testing.T, api http.Handler) map[string]string {
 	home := t.TempDir()
 	apply(t, home)
 	s := opened(t, home)
-	_, gh := served(t, s, api, api)
+	_, gh := served(t, s, nil, api)
 	failed, err := askForge(gh)(t.Context(), gitHubAsking)
 	if err != nil || failed != nil {
 		t.Fatal(err, failed)
@@ -219,44 +224,56 @@ func seenRow(t *testing.T, seen map[string]string) string {
 	return `insert into github_polls values ('seen', '` + string(text) + `')`
 }
 
-// TestAskLinear checks that a poll of Linear asks for the changes since the
-// time it is given, about the followed projects, and keeps what it brings,
-// and that without a response it has its reason and nothing to keep. That
-// the time is an hour before the last response is tested with the schedule.
-// What the Linear part's PollCommand brings, and why each issue that it brings
-// is no longer open, is tested with it.
+// TestAskLinear checks that askTracker passes the requested projects and
+// ChangedSince to Tracker, keeps no changes on failure, and surfaces Failure.
 func TestAskLinear(t *testing.T) {
 	home := t.TempDir()
 	apply(t, home)
 	s := opened(t, home)
-	api := testutil.NewFakeAPI(500, "{}")
-	lin, _ := served(t, s, api, api)
-	// A first poll keeps SPA-1, SPA-2 and SPA-3 of p, all open.
-	api.RespondOnce(200, issues(
-		[3]string{"a", "SPA-1"}, [3]string{"b", "SPA-2"},
-		[3]string{"c", "SPA-3"},
-	))
+	var polls []tracker.Poll
+	step := 0
+	lin, _ := served(t, s,
+		func(ctx context.Context, poll tracker.Poll) (*tracker.Failure, error) {
+			polls = append(polls, poll)
+			step++
+			switch step {
+			case 1:
+				for _, pair := range [][2]string{
+					{"a", "SPA-1"}, {"b", "SPA-2"}, {"c", "SPA-3"},
+				} {
+					if err := execSQL(ctx, home,
+						`insert into issues values (?, ?, 'p', '', '{}')`,
+						pair[0], pair[1]); err != nil {
+						return nil, err
+					}
+				}
+				return nil, nil
+			case 2:
+				if err := execSQL(ctx, home,
+					`update issues set closed = 'finished' where id = 'a'`); err != nil {
+					return nil, err
+				}
+				err := execSQL(ctx, home,
+					`update issues set closed = 'archived or deleted' where id = 'b'`)
+				return nil, err
+			default:
+				return &tracker.Failure{Reason: "500"}, nil
+			}
+		}, testutil.NewFakeAPI(500, "{}"))
 	keptLinear(t, lin, linearAsking)
-	if open := openIssues(t, s); !slices.Equal(
+	if open := openIssues(t, home); !slices.Equal(
 		open, []string{"SPA-1", "SPA-2", "SPA-3"},
 	) {
 		t.Fatal("kept by the first poll:", open)
 	}
-	api.Take()
-	// Now SPA-3 changed, SPA-1 is finished, and Linear has no SPA-2.
-	api.RespondOnce(200, issues([3]string{"c", "SPA-3"}))
-	api.RespondOnce(200, issues(
-		[3]string{"a", "SPA-1", `,"state":{"type":"completed"}`},
-	))
 	asking := linearAsking
 	asking.ChangedSince = time.Date(2026, 1, 2, 2, 4, 5, 0, time.UTC)
 	keptLinear(t, lin, asking)
-	requests := api.Take()
-	if len(requests) != 2 ||
-		!strings.Contains(requests[0].String(), "2026-01-02T02:04:05Z") {
-		t.Error("requests:", requests)
+	if len(polls) != 2 || !slices.Equal(polls[1].Projects, []string{"p"}) ||
+		!polls[1].ChangedSince.Equal(asking.ChangedSince) {
+		t.Error("polls:", polls)
 	}
-	if open := openIssues(t, s); !slices.Equal(open, []string{"SPA-3"}) {
+	if open := openIssues(t, home); !slices.Equal(open, []string{"SPA-3"}) {
 		t.Error("open:", open)
 	}
 	failed, err := askTracker(lin)(t.Context(), asking)
@@ -264,14 +281,13 @@ func TestAskLinear(t *testing.T) {
 		!strings.Contains(failed.Reason, "500") {
 		t.Error(failed, err)
 	}
-	if open := openIssues(t, s); !slices.Equal(open, []string{"SPA-3"}) {
+	if open := openIssues(t, home); !slices.Equal(open, []string{"SPA-3"}) {
 		t.Error("kept without an answer:", open)
 	}
 }
 
-// keptLinear polls Linear through lin as asking says, which keeps what it
-// brought.
-func keptLinear(t *testing.T, lin tracker.PollCommand, asking schedule.Asking) {
+// keptLinear polls the tracker through lin as asking says.
+func keptLinear(t *testing.T, lin Tracker, asking schedule.Asking) {
 	t.Helper()
 	failed, err := askTracker(lin)(t.Context(), asking)
 	if err != nil || failed != nil {
@@ -279,22 +295,11 @@ func keptLinear(t *testing.T, lin tracker.PollCommand, asking schedule.Asking) {
 	}
 }
 
-// openIssues returns the identifier of each open issue of the followed
-// projects that s keeps, as the Linear part's IssuesQuery reads them.
-func openIssues(t *testing.T, s store.Store) []string {
+// openIssues returns sorted open identifiers of project p in home.
+func openIssues(t *testing.T, home string) []string {
 	t.Helper()
-	followed, err := defaultFollowed(t).Now(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	open, err := tracker.NewIssuesQuery(s).Open(t.Context(), followed.Projects())
-	if err != nil {
-		t.Fatal(err)
-	}
-	var identifiers []string
-	for _, i := range open {
-		identifiers = append(identifiers, i.Identifier)
-	}
+	identifiers := column(t, home,
+		`select identifier from issues where closed = '' and project = 'p'`)
 	slices.Sort(identifiers)
 	return identifiers
 }
@@ -469,7 +474,7 @@ func TestAskGitHubFails(t *testing.T) {
 	apply(t, home)
 	api := testutil.NewFakeAPI(500, "{}")
 	s := opened(t, home)
-	_, gh := served(t, s, api, api)
+	_, gh := served(t, s, nil, api)
 	open := `{"data":{"repository":{"open":{"pageInfo":{},"nodes":[` +
 		`{"id":"P1"}]},"recent":{"pageInfo":{},"nodes":[]}}}}`
 	for _, first := range []string{"", open} {
@@ -495,9 +500,12 @@ func TestAskDatabaseErrorsAndMain(t *testing.T) {
 	apply(t, home,
 		`insert into issues values ('b', 'SPA-2', 'p', '', 'no JSON')`,
 		`insert into pull_requests values ('o/r', 1, '', 'no JSON')`)
-	api := testutil.NewFakeAPI(200, noIssues)
+	api := testutil.NewFakeAPI(200, "{}")
 	s := opened(t, home)
-	lin, gh := served(t, s, api, api)
+	lin, gh := served(t, s,
+		func(context.Context, tracker.Poll) (*tracker.Failure, error) {
+			return nil, errors.New("a stored JSON text")
+		}, api)
 	if _, err := askTracker(lin)(t.Context(), linearAsking); err ==
 		nil {
 		t.Error("expected askTracker database error on corrupt issue")
@@ -516,7 +524,7 @@ func TestAskDatabaseErrorsAndMain(t *testing.T) {
 		`"open":{"pageInfo":{},"nodes":[]},`+
 		`"recent":{"pageInfo":{},"nodes":[]}}}}`)
 	s2 := opened(t, home2)
-	_, gh2 := served(t, s2, api, mainAPI)
+	_, gh2 := served(t, s2, nil, mainAPI)
 	ans, err := askForge(gh2)(t.Context(), gitHubAsking)
 	var branches forge.MainBranches
 	if err == nil && ans == nil {
@@ -538,7 +546,11 @@ func TestAskKeepFails(t *testing.T) {
 	apply(t, home, refuse("issues"), refuse("github_polls"))
 	s := opened(t, home)
 	lin, gh := served(t, s,
-		testutil.NewFakeAPI(200, issues([3]string{"a", "SPA-1"})),
+		func(ctx context.Context, _ tracker.Poll) (*tracker.Failure, error) {
+			err := execSQL(ctx, home,
+				`insert into issues values ('a', 'SPA-1', 'p', '', '{}')`)
+			return nil, err
+		},
 		testutil.NewFakeAPI(200, `{"data":{"repository":{`+
 			`"open":{"pageInfo":{},"nodes":[]},`+
 			`"recent":{"pageInfo":{},"nodes":[]}}}}`))
@@ -562,7 +574,7 @@ func TestFirstPollAfterUpdate(t *testing.T) {
 			`{"id":"c","createdAt":"2099-01-01T00:00:00Z"}]},`, 1)
 	api := &hub{marks: []string{`{"id":"P1"}`}, pullRequests: []string{whole}}
 	s := opened(t, home)
-	_, gh := served(t, s, api, api)
+	_, gh := served(t, s, nil, api)
 	marks := polledOnce(t, api)
 	apply(t, home, seenRow(t, map[string]string{"P1": marks["P1"]}))
 	api.asked = nil
@@ -590,12 +602,14 @@ func TestBrokenStoredRows(t *testing.T) {
 	apply(t, home,
 		`insert into issues values ('a', 'SPA-1', 'p', 'finished', 'no JSON')`,
 		`insert into pull_requests values ('o/r', 1, 'merged', 'no JSON')`)
-	linAPI := testutil.NewFakeAPI(200, titled)
 	api := &hub{
 		marks: []string{`{"id":"P1"}`}, pullRequests: []string{pull("1", "OPEN")},
 	}
 	s := opened(t, home)
-	lin, gh := served(t, s, linAPI, api)
+	lin, gh := served(t, s,
+		func(context.Context, tracker.Poll) (*tracker.Failure, error) {
+			return nil, errors.New("a stored JSON text")
+		}, api)
 	if _, err := askTracker(lin)(t.Context(), linearAsking); err ==
 		nil {
 		t.Error("read a broken issue")
@@ -605,10 +619,6 @@ func TestBrokenStoredRows(t *testing.T) {
 		t.Error("read a broken pull request")
 	}
 }
-
-// titled is an answer with the stored issue a, renamed.
-const titled = `{"data":{"list":{"pageInfo":{},"nodes":[{"id":"a",` +
-	`"title":"new","project":{"id":"p","name":"one"}}]}}}`
 
 // responded is when the records of the record tests last responded.
 var responded = time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
@@ -645,27 +655,37 @@ func TestPollKeptBeforeRecord(t *testing.T) {
 			`'{"id":"a","identifier":"SPA-1","project":{"id":"p"}}')`,
 		lastRecord(t, storage.Tracker, "p"), refuseState)
 	s := opened(t, home)
-	api := testutil.NewFakeAPI(200, issues([3]string{
-		"a", "SPA-1",
-		`,"comments":{"nodes":[{"id":"c","createdAt":"2099-01-01T00:00:00Z"}]}`,
-	}))
-	lin, _ := served(t, s, api, api)
-	command := NewTracker(lin, defaultFollowed(t), s)
+	var polls []tracker.Poll
+	commented := false
+	lin, _ := served(t, s,
+		func(ctx context.Context, poll tracker.Poll) (*tracker.Failure, error) {
+			polls = append(polls, poll)
+			if !commented {
+				commented = true
+				err := execSQL(ctx, home,
+					`insert into changes (service, item, kind, old_value,`+
+						` new_value, who, through_program, happened,`+
+						` noticed, link) values ('linear', 'a', 'comment',`+
+						` '', '', '', 0, '', '', '')`)
+				return nil, err
+			}
+			return nil, nil
+		}, testutil.NewFakeAPI(200, "{}"))
+	command := NewTracker(lin, "Linear", defaultFollowed(t), s)
 	ctx := t.Context()
 	for i, refused := range []bool{true, false} {
 		if !refused {
 			apply(t, home, `drop trigger refuse_state`)
 		}
 		err := ranOnce(t, command, refused)
-		requests := api.Take()
 		kept, readErr := storage.Read(ctx, s)
 		changes := column(t, home, `select kind from changes`)
+		wantSince := time.Date(2026, 1, 2, 2, 4, 5, 0, time.UTC)
 		if (err != nil) != refused || readErr != nil ||
 			kept.Tracker.Responded.Equal(responded) == !refused ||
-			len(requests) == 0 ||
-			!strings.Contains(requests[0].String(), "2026-01-02T02:04:05Z") ||
+			len(polls) == 0 || !polls[0].ChangedSince.Equal(wantSince) ||
 			!slices.Equal(changes, []string{"comment"}) {
-			t.Error(i, err, readErr, kept.Tracker, changes, requests)
+			t.Error(i, err, readErr, kept.Tracker, changes, polls)
 		}
 	}
 }
@@ -779,15 +799,32 @@ func TestAskFailure(t *testing.T) {
 	limited.Header("Retry-After", "90")
 	moved := testutil.NewFakeAPI(200, "{}")
 	moved.Redirect(301, "https://example.com/graphql", "{}")
+	until := time.Now().Add(90 * time.Second)
 	for name, c := range map[string]struct {
 		api        *testutil.FakeAPI
+		failure    *tracker.Failure
 		reason     string
 		redirected bool
 	}{
-		"limited":    {limited, "429", false},
-		"redirected": {moved, "redirect", true},
+		"limited": {
+			api: limited,
+			failure: &tracker.Failure{
+				Reason: "429", Until: until, BackOff: true,
+			},
+			reason: "429",
+		},
+		"redirected": {
+			api: moved,
+			failure: &tracker.Failure{
+				Reason: "redirect", Redirected: true,
+			},
+			reason: "redirect", redirected: true,
+		},
 	} {
-		lin, gh := served(t, s, c.api, c.api)
+		lin, gh := served(t, s,
+			func(context.Context, tracker.Poll) (*tracker.Failure, error) {
+				return c.failure, nil
+			}, c.api)
 		for side, ask := range map[string]schedule.Ask{
 			"Linear": askTracker(lin), "GitHub": askForge(gh),
 		} {
@@ -815,7 +852,7 @@ func TestProgressQuery(t *testing.T) {
 	home := t.TempDir()
 	apply(t, home)
 	s := opened(t, home)
-	q := NewProgressQuery(defaultFollowed(t), s)
+	q := NewProgressQuery("Linear", defaultFollowed(t), s)
 	if got, err := q.Now(ctx); err != nil || got.Polled || got.Outages != nil {
 		t.Error("before any service:", got, err)
 	}
@@ -847,7 +884,7 @@ func TestProgressQuery(t *testing.T) {
 		t.Error("read without a table state")
 	}
 	followErr := errors.New("followed read failed")
-	bad := NewProgressQuery(fakeFollowed{err: followErr}, s)
+	bad := NewProgressQuery("Linear", fakeFollowed{err: followErr}, s)
 	if _, err := bad.Now(ctx); !errors.Is(err, followErr) {
 		t.Error("read with failing followed:", err)
 	}
@@ -876,7 +913,7 @@ func TestStandingsQuery(t *testing.T) {
 			Failure: "slow down", Until: until,
 		})
 	}
-	q := NewStandingsQuery(defaultFollowed(t), s)
+	q := NewStandingsQuery("Linear", defaultFollowed(t), s)
 	got, readErr := q.Now(ctx)
 	want := Standings{
 		Tracker: Standing{Service: "Linear", Current: true},

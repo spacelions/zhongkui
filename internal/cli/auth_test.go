@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"io"
-	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
@@ -32,26 +31,30 @@ func (failingWriter) Write([]byte) (int, error) {
 	return 0, errors.New("broken pipe")
 }
 
-// execute runs zk auth with args, stdin and stdout against a fake Linear that
-// answers status, and returns standard error and the command's error.
+// fakeUsers implements auth.Users for CLI tests without importing the adapter.
+type fakeUsers struct{ refused bool }
+
+func (f fakeUsers) Of(context.Context, string) (tracker.User, error) {
+	if f.refused {
+		return tracker.User{}, tracker.ErrRefused
+	}
+	return tracker.User{Name: "Ada"}, nil
+}
+
+// execute runs zk auth with args, stdin and stdout against a fake user lookup
+// and returns standard error and the command's error.
 func execute(
 	t *testing.T, status int, stdin io.Reader, stdout io.Writer,
 	args ...string,
 ) (string, error) {
 	t.Helper()
-	server := httptest.NewServer(testutil.NewFakeAPI(
-		status, `{"data":{"viewer":{"name":"Ada"}}}`,
-	))
-	t.Cleanup(server.Close)
 	var stderr bytes.Buffer
 	err := Execute(t.Context(), Options{
 		Args:   append([]string{"auth"}, args...),
 		Stdin:  stdin,
 		Stdout: stdout,
 		Stderr: &stderr,
-		Auth: auth.New(
-			keychain.Keychain{}, tracker.NewUserQuery(server.URL), "",
-		),
+		Auth:   auth.New(keychain.Keychain{}, fakeUsers{refused: status == 401}, ""),
 	})
 	return stderr.String(), err
 }

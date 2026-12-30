@@ -26,14 +26,14 @@ type PollCommand struct {
 	store    store.Store
 }
 
-// NewTracker returns a PollCommand that polls the tracker through command,
-// which keeps what it brought, for what followed tells that zk follows, and
-// keeps the record of each poll in s.
+// NewTracker returns a PollCommand that polls the tracker named trackerService
+// through command, which keeps what it brought, for what followed tells that
+// zk follows, and keeps the record of each poll in s.
 func NewTracker(
-	command tracker.PollCommand, followed Followed,
+	command Tracker, trackerService string, followed Followed,
 	s store.Store,
 ) PollCommand {
-	side := schedule.TrackerSide(askTracker(command), tracker.Service)
+	side := schedule.TrackerSide(askTracker(command), trackerService)
 	return PollCommand{side: side, followed: followed, store: s}
 }
 
@@ -97,7 +97,7 @@ func read(
 
 // askTracker asks the tracker through command about the projects of asking,
 // and tells why it gave no response in the schedule's words.
-func askTracker(command tracker.PollCommand) schedule.Ask {
+func askTracker(command Tracker) schedule.Ask {
 	return func(
 		ctx context.Context, a schedule.Asking,
 	) (*schedule.Failure, error) {

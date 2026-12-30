@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	"github.com/spacelions/zhongkui/internal/tracker/internal/response"
+	"github.com/spacelions/zhongkui/internal/tracker/linear/internal/response"
 )
 
 const historyQuery = `query($filter: IssueFilter!, $after: String) {

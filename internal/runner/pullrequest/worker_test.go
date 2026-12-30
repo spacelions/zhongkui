@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -600,7 +599,7 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 	}
 
 	// Unified snapshot feeds stored runs (here a running run on an older head
-	// triggering ActionStop) AND closed linked Linear issues into
+	// triggering ActionStop) AND closed linked tracker issues into
 	// refreshDecisions in a single transaction.
 	homeU := t.TempDir()
 	sU := openTestStore(t, homeU)
@@ -609,22 +608,8 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 		1, "feat[SPA-42]: linked closed issue", headC, nowU, false,
 	)
 	seedRepo(t, sU, homeU, mainC, closedPull)
-	// Linear has SPA-42 of p1 finished, which a poll keeps.
-	linAPI := testutil.NewFakeAPI(200, `{"data":{"list":{"pageInfo":{},`+
-		`"nodes":[{"id":"iss-42","identifier":"SPA-42",`+
-		`"description":"## Acceptance criteria\n- AC1: works",`+
-		`"state":{"type":"completed"},"project":{"id":"p1"}}]}}}`)
-	linServer := httptest.NewServer(linAPI)
-	t.Cleanup(linServer.Close)
-	failure, err := tracker.NewPollCommand(linServer.URL,
-		func(context.Context) (string, error) { return "a-key", nil }, sU,
-	).Run(t.Context(), tracker.Poll{Projects: []string{"p1"}, Asked: nowU})
-	if err == nil && failure != nil {
-		err = errors.New(failure.Reason)
-	}
 	// The poll is of the service that seedRepo started, so it is current.
-	stateU, stateErr := store.ReadState(t.Context(), sU)
-	err = errors.Join(err, stateErr)
+	stateU, err := store.ReadState(t.Context(), sU)
 	if err == nil {
 		err = keepRecord(t.Context(), homeU, "linear", record{
 			Service:   stateU.Service.Started,
@@ -648,8 +633,15 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 	); err != nil {
 		t.Fatal(err)
 	}
+	readsU := reads(t, sU)
+	readsU.Issues = fakeIssues{items: []tracker.Issue{{
+		Identifier:  "SPA-42",
+		Description: "## Acceptance criteria\n- AC1: works",
+		State:       tracker.State{TypeText: "completed"},
+		Project:     tracker.Project{ID: "p1"},
+	}}}
 	wU := NewWorker(
-		sU, reads(t, sU),
+		sU, readsU,
 		homeU,
 		slog.New(slog.NewTextHandler(&logBuf, nil)), wake,
 	)
@@ -809,6 +801,13 @@ func testDecisionWaitSince(t *testing.T, now time.Time) {
 	}
 }
 
+// fakeIssues satisfies Issues without importing the concrete tracker adapter.
+type fakeIssues struct{ items []tracker.Issue }
+
+func (f fakeIssues) All(context.Context, []string) ([]tracker.Issue, error) {
+	return f.items, nil
+}
+
 // reads are the reads of a worker on s, as the background service hands
 // them.
 func reads(t *testing.T, s store.Store) Reads {
@@ -816,8 +815,8 @@ func reads(t *testing.T, s store.Store) Reads {
 	followed := defaultFollowed(t)
 	return Reads{
 		PullRequests: forge.NewPullRequestsQuery(s),
-		Issues:       tracker.NewIssuesQuery(s),
-		Standings:    polling.NewStandingsQuery(followed, s),
+		Issues:       fakeIssues{},
+		Standings:    polling.NewStandingsQuery("Linear", followed, s),
 		Followed:     followed,
 	}
 }

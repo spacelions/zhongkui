@@ -20,11 +20,17 @@ import (
 	"time"
 
 	"github.com/spacelions/zhongkui/internal/follow"
+	"github.com/spacelions/zhongkui/internal/tracker"
 )
 
 // Followed reads what zk follows now.
 type Followed interface {
 	Now(ctx context.Context) (follow.List, error)
+}
+
+// Tracker polls the tracker and keeps what it brought.
+type Tracker interface {
+	Run(ctx context.Context, poll tracker.Poll) (*tracker.Failure, error)
 }
 
 // Progress is how far the background service's polls have come.

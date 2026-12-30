@@ -5,7 +5,7 @@ import (
 	"errors"
 	"maps"
 
-	"github.com/spacelions/zhongkui/internal/tracker/internal/response"
+	"github.com/spacelions/zhongkui/internal/tracker/linear/internal/response"
 )
 
 // pages asks q page after page, and returns the whole list. A response

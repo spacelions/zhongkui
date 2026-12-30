@@ -18,17 +18,22 @@ import (
 	"github.com/spacelions/zhongkui/internal/tracker"
 )
 
+// Users asks the tracker whose user a key belongs to.
+type Users interface {
+	Of(ctx context.Context, key string) (tracker.User, error)
+}
+
 // Flow runs zk auth. Use New; the zero value can ask Linear nothing.
 type Flow struct {
 	keychain keychain.Keychain
-	user     tracker.UserQuery
+	user     Users
 	// envKey is the value of LINEAR_API_KEY.
 	envKey string
 }
 
 // New returns a flow that keeps keys in kc and asks Linear through user whose
 // they are. envKey is the value of LINEAR_API_KEY.
-func New(kc keychain.Keychain, user tracker.UserQuery, envKey string) Flow {
+func New(kc keychain.Keychain, user Users, envKey string) Flow {
 	return Flow{keychain: kc, user: user, envKey: envKey}
 }
 

@@ -6,7 +6,7 @@
 //
 // zk follows a repository on the forge together with projects of the tracker.
 // The issues shown are those of the followed projects that are open as the
-// tracker's IssuesQuery.Open reads them. A pull request is open when its
+// OpenIssues.Open read returns them. A pull request is open when its
 // state is open and its repository is followed.
 //
 // Show first sees that a service of this version of zk runs, and has
@@ -19,7 +19,7 @@
 // starts nothing.
 //
 // Only Add asks an outside service, the tracker, for the projects to follow,
-// through the ProjectsQuery it is handed, which gets the key itself; the key
+// through the Projects handle it is handed, which gets the key itself; the key
 // is never stored.
 package dashboard
 
@@ -39,6 +39,19 @@ import (
 	"github.com/spacelions/zhongkui/internal/store"
 	"github.com/spacelions/zhongkui/internal/tracker"
 )
+
+// Projects asks the tracker for projects and which issues link a repository.
+type Projects interface {
+	All(ctx context.Context) ([]tracker.Project, error)
+	Linking(
+		ctx context.Context, repository sharedkernel.Repository,
+	) (map[string]tracker.Project, error)
+}
+
+// OpenIssues reads the kept open issues of the followed projects.
+type OpenIssues interface {
+	Open(ctx context.Context, projects []string) ([]tracker.Issue, error)
+}
 
 const (
 	// firstPolls is how long Show waits for the service's first polls.
@@ -64,12 +77,13 @@ type Watchlist interface {
 
 // Flow runs zk dashboard. Use New; the zero value can do nothing.
 type Flow struct {
-	projects     tracker.ProjectsQuery
-	issues       tracker.IssuesQuery
-	pullRequests forge.PullRequestsQuery
-	progress     polling.ProgressQuery
-	followed     Watchlist
-	store        store.Store
+	projects       Projects
+	trackerService string
+	issues         OpenIssues
+	pullRequests   forge.PullRequestsQuery
+	progress       polling.ProgressQuery
+	followed       Watchlist
+	store          store.Store
 	// home is the value of HOME.
 	home    string
 	version string
@@ -79,7 +93,9 @@ type Flow struct {
 // Options is what New makes a Flow of.
 type Options struct {
 	// Projects asks the tracker for the projects to follow.
-	Projects tracker.ProjectsQuery
+	Projects Projects
+	// TrackerService is the display name of the tracker used in error text.
+	TrackerService string
 	// Home is the value of HOME, below which the database is.
 	Home string
 	// Version is that of this zk, which the service must have too, and
@@ -88,7 +104,7 @@ type Options struct {
 	Program string
 	// Issues reads the issues that the tracker keeps, and PullRequests the
 	// pull requests that the forge keeps.
-	Issues       tracker.IssuesQuery
+	Issues       OpenIssues
 	PullRequests forge.PullRequestsQuery
 	// Progress reads how far the background service's polls have come.
 	Progress polling.ProgressQuery
@@ -101,7 +117,8 @@ type Options struct {
 // New returns a flow that works as o says.
 func New(o Options) Flow {
 	return Flow{
-		projects: o.Projects, issues: o.Issues, pullRequests: o.PullRequests,
+		projects: o.Projects, trackerService: o.TrackerService,
+		issues: o.Issues, pullRequests: o.PullRequests,
 		progress: o.Progress, followed: o.Followed,
 		store: o.Store, home: o.Home, version: o.Version, program: o.Program,
 	}
@@ -274,12 +291,4 @@ func (f Flow) shown(ctx context.Context, s store.Store) (View, error) {
 		),
 		Outages: progress.Outages,
 	}, errors.Join(followedErr, err, progressErr, issuesErr, pullErr)
-}
-
-func repositoryNames(repos []sharedkernel.Repository) []string {
-	names := make([]string, 0, len(repos))
-	for _, repo := range repos {
-		names = append(names, repo.String())
-	}
-	return names
 }

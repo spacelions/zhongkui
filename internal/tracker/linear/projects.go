@@ -1,9 +1,12 @@
-package tracker
+package linear
 
 import (
 	"context"
+	"errors"
 
-	"github.com/spacelions/zhongkui/internal/tracker/internal/client"
+	"github.com/spacelions/zhongkui/internal/sharedkernel"
+	"github.com/spacelions/zhongkui/internal/tracker"
+	"github.com/spacelions/zhongkui/internal/tracker/linear/internal/client"
 )
 
 // ProjectsQuery asks the service which projects there are, and which of them
@@ -22,32 +25,38 @@ func NewProjectsQuery(baseURL string, key Key) ProjectsQuery {
 }
 
 // All returns all projects.
-func (q ProjectsQuery) All(ctx context.Context) ([]Project, error) {
+func (q ProjectsQuery) All(ctx context.Context) ([]tracker.Project, error) {
 	key, err := q.key(ctx)
 	if err != nil {
 		return nil, err
 	}
 	kept, err := q.client.Projects(ctx, key)
-	projects := make([]Project, 0, len(kept))
+	projects := make([]tracker.Project, 0, len(kept))
 	for _, p := range kept {
-		projects = append(projects, Project(p))
+		projects = append(projects, tracker.Project(p))
 	}
 	return projects, err
 }
 
 // Linking returns the issues that link a pull request of repository, which
-// is owner/name: each one's project, by the issue's ID.
+// must have two segments (owner/name): each one's project, by the issue's ID.
 func (q ProjectsQuery) Linking(
-	ctx context.Context, repository string,
-) (map[string]Project, error) {
+	ctx context.Context, repository sharedkernel.Repository,
+) (map[string]tracker.Project, error) {
+	if len(repository.Segments()) != 2 {
+		return nil, errors.New(
+			"asking Linear which issues link the pull requests: " +
+				"invalid repository",
+		)
+	}
 	key, err := q.key(ctx)
 	if err != nil {
 		return nil, err
 	}
-	kept, err := q.client.LinkingIssues(ctx, key, repository)
-	projects := make(map[string]Project, len(kept))
+	kept, err := q.client.LinkingIssues(ctx, key, repository.String())
+	projects := make(map[string]tracker.Project, len(kept))
 	for issue, p := range kept {
-		projects[issue] = Project(p)
+		projects[issue] = tracker.Project(p)
 	}
 	return projects, err
 }

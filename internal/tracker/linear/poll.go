@@ -1,4 +1,4 @@
-package tracker
+package linear
 
 import (
 	"context"
@@ -6,10 +6,11 @@ import (
 
 	"github.com/spacelions/zhongkui/internal/httpapi"
 	"github.com/spacelions/zhongkui/internal/store"
-	"github.com/spacelions/zhongkui/internal/tracker/internal/changes"
-	"github.com/spacelions/zhongkui/internal/tracker/internal/client"
-	"github.com/spacelions/zhongkui/internal/tracker/internal/response"
-	"github.com/spacelions/zhongkui/internal/tracker/internal/storage"
+	"github.com/spacelions/zhongkui/internal/tracker"
+	"github.com/spacelions/zhongkui/internal/tracker/linear/internal/changes"
+	"github.com/spacelions/zhongkui/internal/tracker/linear/internal/client"
+	"github.com/spacelions/zhongkui/internal/tracker/linear/internal/response"
+	"github.com/spacelions/zhongkui/internal/tracker/linear/internal/storage"
 )
 
 // PollCommand polls the service and keeps what it saw. Only the background
@@ -32,8 +33,8 @@ func NewPollCommand(baseURL string, key Key, s store.Store) PollCommand {
 // failure, why the service gave no response, which is also that there is no
 // key, or err, a failure to read or keep what is kept.
 func (c PollCommand) Run(
-	ctx context.Context, poll Poll,
-) (failure *Failure, err error) {
+	ctx context.Context, poll tracker.Poll,
+) (failure *tracker.Failure, err error) {
 	open, err := storage.Open(ctx, c.store, poll.Projects)
 	if err != nil {
 		return nil, err
@@ -69,9 +70,9 @@ func (c PollCommand) Run(
 }
 
 // failed tells why the service gave no response in zk's words.
-func failed(why error) *Failure {
+func failed(why error) *tracker.Failure {
 	until, backOff := httpapi.Wait(why)
-	return &Failure{
+	return &tracker.Failure{
 		Reason: why.Error(), Until: until, BackOff: backOff,
 		Redirected: errors.Is(why, httpapi.ErrRedirect),
 	}

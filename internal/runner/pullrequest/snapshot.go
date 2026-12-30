@@ -10,7 +10,6 @@ package pullrequest
 import (
 	"cmp"
 	"encoding/json"
-	"strings"
 
 	"github.com/spacelions/zhongkui/internal/assemble"
 	assemblepullrequest "github.com/spacelions/zhongkui/internal/assemble/pullrequest"
@@ -114,9 +113,14 @@ func matchSnapIssues(title string, all []tracker.Issue) []tracker.Issue {
 	if ref.Kind != assemblepullrequest.IssueFound {
 		return nil
 	}
+	wantKey, err := tracker.ParseIssueKey(ref.Identifier)
+	if err != nil {
+		return nil
+	}
 	var matched []tracker.Issue
 	for _, i := range all {
-		if strings.EqualFold(i.Identifier, ref.Identifier) {
+		if key, err := tracker.ParseIssueKey(i.Identifier); err == nil &&
+			key.Equal(wantKey) {
 			matched = append(matched, i)
 		}
 	}

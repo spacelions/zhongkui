@@ -1,4 +1,4 @@
-package tracker
+package linear
 
 import (
 	"context"
@@ -14,8 +14,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/spacelions/zhongkui/internal/sharedkernel"
 	"github.com/spacelions/zhongkui/internal/store"
 	"github.com/spacelions/zhongkui/internal/testutil"
+	"github.com/spacelions/zhongkui/internal/tracker"
 )
 
 // list is a response with a page of nodes, and what follows the list.
@@ -36,12 +38,14 @@ func TestUserQuery(t *testing.T) {
 	query := NewUserQuery(server.URL)
 	user, err := query.Of(t.Context(), "a-key")
 	requests := api.Take()
-	if err != nil || user != (User{Name: "Ada"}) || len(requests) != 1 ||
+	if err != nil || user != (tracker.User{Name: "Ada"}) || len(requests) != 1 ||
 		requests[0].Header.Get("Authorization") != "a-key" {
 		t.Errorf("Of = %v, %v, requests %v", user, err, requests)
 	}
 	api.Respond(401, "{}")
-	if _, err := query.Of(t.Context(), "a-key"); !errors.Is(err, ErrRefused) {
+	if _, err := query.Of(t.Context(), "a-key"); !errors.Is(
+		err, tracker.ErrRefused,
+	) {
 		t.Errorf("Of a refused key: %v, want ErrRefused", err)
 	}
 }
@@ -61,14 +65,19 @@ func TestProjectsQuery(t *testing.T) {
 		})
 	api.RespondOnce(200, list(`{"id":"p","name":"n"}`, last))
 	all, err := query.All(t.Context())
-	if err != nil || len(all) != 1 || all[0] != (Project{"p", "n"}) {
+	if err != nil || len(all) != 1 || all[0] != (tracker.Project{ID: "p", Name: "n"}) {
 		t.Errorf("All = %v, %v", all, err)
 	}
 	api.RespondOnce(200, list(
 		`{"issue":{"id":"a","project":{"id":"p","name":"n"}}}`, last,
 	))
-	linking, err := query.Linking(t.Context(), "o/r")
-	if err != nil || len(linking) != 1 || linking["a"] != (Project{"p", "n"}) {
+	repo, err := sharedkernel.ParseRepository("o/r")
+	if err != nil {
+		t.Fatal(err)
+	}
+	linking, err := query.Linking(t.Context(), repo)
+	if err != nil || len(linking) != 1 ||
+		linking["a"] != (tracker.Project{ID: "p", Name: "n"}) {
 		t.Errorf("Linking = %v, %v", linking, err)
 	}
 	requests := api.Take()
@@ -95,13 +104,47 @@ func TestProjectsQueryWithoutKey(t *testing.T) {
 	none := errors.New("no Linear key")
 	query := NewProjectsQuery(server.URL,
 		func(context.Context) (string, error) { return "", none })
+	repo, err := sharedkernel.ParseRepository("o/r")
+	if err != nil {
+		t.Fatal(err)
+	}
 	_, allErr := query.All(t.Context())
-	_, linkingErr := query.Linking(t.Context(), "o/r")
+	_, linkingErr := query.Linking(t.Context(), repo)
 	if !errors.Is(allErr, none) || !errors.Is(linkingErr, none) {
 		t.Errorf("All: %v, Linking: %v", allErr, linkingErr)
 	}
 	if requests := api.Take(); len(requests) != 0 {
 		t.Errorf("requests without a key: %v", requests)
+	}
+}
+
+// TestProjectsQueryInvalidRepository checks that zero and non-2-segment
+// repositories fail closed before reading the key or calling Linear.
+func TestProjectsQueryInvalidRepository(t *testing.T) {
+	api := testutil.NewFakeAPI(200, "{}")
+	server := httptest.NewServer(api)
+	t.Cleanup(server.Close)
+	keyCalls := 0
+	query := NewProjectsQuery(server.URL,
+		func(context.Context) (string, error) {
+			keyCalls++
+			return "a-key", nil
+		})
+	threeSeg, err := sharedkernel.ParseRepository("a/b/c")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, repo := range map[string]sharedkernel.Repository{
+		"zero":           {},
+		"three segments": threeSeg,
+	} {
+		_, err := query.Linking(t.Context(), repo)
+		if err == nil || !strings.Contains(err.Error(), "invalid repository") {
+			t.Errorf("%s: got %v, want invalid repository error", name, err)
+		}
+	}
+	if keyCalls != 0 || len(api.Take()) != 0 {
+		t.Errorf("keyCalls=%d requests=%d, want 0", keyCalls, len(api.Take()))
 	}
 }
 
@@ -153,7 +196,7 @@ func served(t *testing.T, api *testutil.FakeAPI, s store.Store) PollCommand {
 }
 
 // polled runs command with poll, which keeps what it brought.
-func polled(t *testing.T, command PollCommand, poll Poll) {
+func polled(t *testing.T, command PollCommand, poll tracker.Poll) {
 	t.Helper()
 	failure, err := command.Run(t.Context(), poll)
 	if err != nil || failure != nil {
@@ -184,7 +227,7 @@ func column(t *testing.T, home, query string) []string {
 }
 
 // following is the poll of these tests: project p, followed and counted.
-var following = Poll{Projects: []string{"p"}}
+var following = tracker.Poll{Projects: []string{"p"}}
 
 // TestPollCommand checks what a poll brings: changes since the time it is
 // given, and by ID the kept open issues that are no longer listed, one that
@@ -377,14 +420,15 @@ func cutText(goesOn [5]bool) string {
 // that Linear cut short, each in turn, as one of zk's, and none when Linear
 // cut none.
 func TestIssuesQueryCutShort(t *testing.T) {
-	names := []List{
-		ListHistory, ListLinks, ListLinkedFrom, ListAttachments, ListComments,
+	names := []tracker.List{
+		tracker.ListHistory, tracker.ListLinks, tracker.ListLinkedFrom,
+		tracker.ListAttachments, tracker.ListComments,
 	}
 	for i := -1; i < len(names); i++ {
 		var goesOn [5]bool
-		var want []List
+		var want []tracker.List
 		if i >= 0 {
-			goesOn[i], want = true, []List{names[i]}
+			goesOn[i], want = true, []tracker.List{names[i]}
 		}
 		s, _ := opened(t, [5]string{"I1", "SPA-1", "p", "", cutText(goesOn)})
 		issues, err := NewIssuesQuery(s).All(t.Context(), []string{"p"})
@@ -421,30 +465,30 @@ func day(d int) time.Time {
 }
 
 // wantIssue is the kept issue in zk's words.
-func wantIssue() Issue {
-	return Issue{
+func wantIssue() tracker.Issue {
+	return tracker.Issue{
 		Identifier: "SPA-7", Title: "Title", URL: "https://linear.app/i/SPA-7",
 		Description: "Description", Priority: "High",
-		State:   State{Name: "In Progress", TypeText: "started"},
-		Project: Project{ID: "p", Name: "one"}, Milestone: "M3",
+		State:   tracker.State{Name: "In Progress", TypeText: "started"},
+		Project: tracker.Project{ID: "p", Name: "one"}, Milestone: "M3",
 		Creator: "Ada", CreatedAt: day(1),
-		History: []StateChange{{
+		History: []tracker.StateChange{{
 			StartedAt: day(2), EndedAt: day(3),
-			State: State{Name: "Todo", TypeText: "unstarted"},
+			State: tracker.State{Name: "Todo", TypeText: "unstarted"},
 		}},
-		Links:      []Link{{Text: "blocks", Identifier: "SPA-8"}},
-		LinkedFrom: []Link{{Text: "related", Identifier: "SPA-6"}},
-		Attachments: []Attachment{
+		Links:      []tracker.Link{{Text: "blocks", Identifier: "SPA-8"}},
+		LinkedFrom: []tracker.Link{{Text: "related", Identifier: "SPA-6"}},
+		Attachments: []tracker.Attachment{
 			{ID: "a", URL: "https://github.com/o/r/pull/1"},
 		},
-		Comments: []Comment{{
+		Comments: []tracker.Comment{{
 			ID: "c1", Author: "Bob", Body: "Root", URL: "https://c/1",
 			CreatedAt: day(4), EditedAt: day(5),
 		}, {
 			ID: "c2", Parent: "c1", Author: "bot", Body: "Reply",
 			URL: "https://c/2", CreatedAt: day(6),
 		}},
-		CutShort: []List{
+		CutShort: []tracker.List{
 			"state history", "relations", "inverse relations", "attachments",
 			"comments",
 		},
@@ -531,7 +575,7 @@ func TestPollFailure(t *testing.T) {
 	}
 	failure, err := command.Run(t.Context(), following)
 	if err != nil || failure == nil ||
-		*failure != (Failure{Reason: "no Linear key"}) {
+		*failure != (tracker.Failure{Reason: "no Linear key"}) {
 		t.Error("without a key:", failure, err)
 	}
 }

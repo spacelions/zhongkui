@@ -120,9 +120,11 @@ func TestProjectReviewLinesStaleHeadAndCriteria(t *testing.T) {
 		}
 	}
 
-	// Missing, ambiguous or unparseable open issue -> cannot resolve, keep shown.
+	// Missing, ambiguous, blank or unparseable open issue -> cannot resolve,
+	// keep shown.
 	for name, issues := range map[string][]tracker.Issue{
 		"missing":     nil,
+		"blank":       {{Identifier: "   ", Description: issueOld.Description}},
 		"ambiguous":   {issueOld, {Identifier: "spa-10"}},
 		"unparseable": {issueBad},
 	} {

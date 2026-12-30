@@ -1,10 +1,11 @@
-package tracker
+package linear
 
 import (
 	"context"
 	"errors"
 
-	"github.com/spacelions/zhongkui/internal/tracker/internal/client"
+	"github.com/spacelions/zhongkui/internal/tracker"
+	"github.com/spacelions/zhongkui/internal/tracker/linear/internal/client"
 )
 
 // UserQuery asks the service whose a key is; zk auth gets one.
@@ -19,12 +20,12 @@ func NewUserQuery(baseURL string) UserQuery {
 }
 
 // Of returns the user that key belongs to: it is handed the key, since
-// checking a key is what zk auth does. A key that the service refuses gives
-// ErrRefused.
-func (q UserQuery) Of(ctx context.Context, key string) (User, error) {
+// checking a key is what zk auth does. A key that Linear refuses gives
+// tracker.ErrRefused.
+func (q UserQuery) Of(ctx context.Context, key string) (tracker.User, error) {
 	user, err := q.client.Viewer(ctx, key)
 	if errors.Is(err, client.ErrRefused) {
-		return User{}, ErrRefused
+		return tracker.User{}, tracker.ErrRefused
 	}
-	return User{Name: user.Name}, err
+	return tracker.User{Name: user.Name}, err
 }

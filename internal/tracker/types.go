@@ -1,38 +1,19 @@
-// Package tracker is zk's one front door to where work is tracked: issues,
-// statuses, comments, projects, and whose key it is. It is an
-// anti-corruption layer. Behind it, internal/tracker/internal/ speaks only
-// the service's own words: client calls the service and decodes its
-// responses; response holds its own structs; issue holds zk's readings of an
-// issue; changes says what changed since the last poll; and storage keeps
-// rows. In front of it, zk sees only this file's types, in zk's words, and
-// the service's own words only as text for showing. Each command_ and query_
-// file is one piece that translates; cmd/zk hands each piece only to the part
-// that needs it. It only reads the service.
-//
-// No piece reads the keychain or the environment. UserQuery, zk auth's piece,
-// is handed the key that it checks; PollCommand and ProjectsQuery get the key
-// each time they ask, with the Key that cmd/zk made them with. The key goes
-// into the Authorization header and nowhere else.
+// Package tracker defines zk's vendor-neutral tracker domain: pure issue,
+// project, comment, user, poll, failure, and issue-key values. Concrete
+// adapters under internal/tracker/ translate vendor protocols into these types
+// and are wired only in cmd/zk. Callers declare the narrow interfaces they
+// call.
 package tracker
 
 import (
-	"context"
+	"errors"
 	"time"
-
-	"github.com/spacelions/zhongkui/internal/tracker/internal/client"
 )
 
-// Service is what people call the service behind this door, for text that
-// reports what it handed over.
-const Service = client.Service
-
-// Key is how a piece gets the service's key when a question to it needs it:
-// cmd/zk hands each piece the one that its user gets the key with.
-type Key func(context.Context) (string, error)
-
-// ErrRefused means that the service refused the key as unauthorized; the
-// service names itself in its text.
-var ErrRefused = client.ErrRefused
+// ErrRefused means that the tracker refused the key as unauthorized. A
+// key-lookup piece returns it when checking a key; other pieces return the
+// adapter's failure message.
+var ErrRefused = errors.New("the key was refused")
 
 // Failure is why a poll of the service got no response, in zk's words.
 type Failure struct {

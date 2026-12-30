@@ -260,7 +260,8 @@ func cleaned(err error) error {
 		names = append(names, line(name))
 	}
 	return &dashboard.ProjectError{
-		Reason: line(refused.Reason), Projects: names,
+		Service: line(refused.Service), Reason: line(refused.Reason),
+		Projects: names,
 	}
 }
 
