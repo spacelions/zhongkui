@@ -1,13 +1,12 @@
 // This file implements the ai.Vendor client for Antigravity's CLI (agy):
-// locates the installed agy binary, validates invocation paths, builds its
-// non-interactive flags and minimal environment, launches it via
-// ai.StartSession, and decodes its final JSON output envelope.
+// locates the installed agy binary, validates invocation paths, builds the
+// command to launch with its non-interactive flags and minimal environment,
+// and decodes its final JSON output envelope.
 
 package agy
 
 import (
 	"bytes"
-	"context"
 	"errors"
 	"fmt"
 	"os/exec"
@@ -103,17 +102,18 @@ func Env(inv ai.Invocation) []string {
 	return env
 }
 
-// Start validates inv and launches agy inside a waiting independent session.
-func (Client) Start(
-	ctx context.Context, inv ai.Invocation, runID, outputDir string,
-) (*ai.PendingSession, error) {
+// Command validates inv and returns the program, flags, working
+// directory, and isolated environment needed to launch agy.
+func (Client) Command(inv ai.Invocation) (ai.Command, error) {
 	if err := ValidateInvocation(inv); err != nil {
-		return nil, err
+		return ai.Command{}, err
 	}
-	return ai.StartSession(ctx, ai.SessionSpec{
-		RunID: runID, Program: inv.Program, Args: Args(inv),
-		Dir: inv.Workspace, OutputDir: outputDir, Env: Env(inv),
-	})
+	return ai.Command{
+		Program: inv.Program,
+		Args:    Args(inv),
+		Dir:     inv.Workspace,
+		Env:     Env(inv),
+	}, nil
 }
 
 // DecodeOutput parses a single JSON object emitted by agy --output-format json.

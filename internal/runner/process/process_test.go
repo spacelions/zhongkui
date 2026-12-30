@@ -1,4 +1,4 @@
-package ai
+package process
 
 import (
 	"context"
@@ -16,7 +16,10 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-const helperEnv = "ZK_AI_TEST_HELPER"
+const (
+	helperEnv  = "ZK_AI_TEST_HELPER"
+	systemPath = "/usr/bin:/bin:/usr/sbin:/sbin"
+)
 
 // TestHelperProcess runs inside child subprocesses launched by process tests
 // to exercise graceful SIGTERM, SIGTERM-trapping SIGKILL escalation, setpgid
@@ -349,7 +352,7 @@ func TestStopGracefulStubbornDescendantsAndIsolation(t *testing.T) {
 	if err != nil || !ok {
 		t.Fatalf("readProcess(visitor): ok=%v err=%v", ok, err)
 	}
-	visitorID := ProcessIdentity{
+	visitorID := Identity{
 		PID: visitorInfo.PID, SessionID: visitorInfo.SID,
 		StartTime: visitorInfo.StartTime,
 	}
@@ -360,7 +363,7 @@ func TestStopGracefulStubbornDescendantsAndIsolation(t *testing.T) {
 	if strings.Contains(visitorID.StartTime, ":") {
 		preBoot = "old-boot:1"
 	}
-	reusedID := ProcessIdentity{
+	reusedID := Identity{
 		PID: visitorID.PID, SessionID: visitorID.SessionID,
 		StartTime: preBoot,
 	}
@@ -369,14 +372,14 @@ func TestStopGracefulStubbornDescendantsAndIsolation(t *testing.T) {
 		t.Fatalf("Stop(reusedID): res=%+v err=%v", res, err)
 	}
 	// Corrupted StartTime fails Stop explicitly instead of reporting Stopped.
-	corruptID := ProcessIdentity{
+	corruptID := Identity{
 		PID: visitorID.PID, SessionID: visitorID.SessionID,
 		StartTime: "corrupt-start-time",
 	}
 	if cRes, cErr := Stop(t.Context(), corruptID); cErr == nil || cRes.Stopped {
 		t.Fatalf("Stop(corruptID): res=%+v err=%v", cRes, cErr)
 	}
-	sameBootReused := ProcessIdentity{
+	sameBootReused := Identity{
 		PID: visitorID.PID, SessionID: visitorID.SessionID,
 		StartTime: visitorID.StartTime + "-reused",
 	}
@@ -391,7 +394,7 @@ func TestStopGracefulStubbornDescendantsAndIsolation(t *testing.T) {
 			alive, err)
 	}
 	// Invalid identities return safely.
-	for _, bad := range []ProcessIdentity{
+	for _, bad := range []Identity{
 		{},
 		{PID: 1, SessionID: 1, StartTime: "1"},
 		{PID: visitorID.PID, SessionID: 0, StartTime: visitorID.StartTime},
@@ -459,7 +462,7 @@ func TestStopGracefulStubbornDescendantsAndIsolation(t *testing.T) {
 	if len(pids) != 3 {
 		t.Fatalf("expected 3 pids from stubborn-tree, got %q", pids)
 	}
-	var childIDs []ProcessIdentity
+	var childIDs []Identity
 	for _, s := range pids {
 		pid, err := strconv.Atoi(s)
 		if err != nil {
@@ -469,7 +472,7 @@ func TestStopGracefulStubbornDescendantsAndIsolation(t *testing.T) {
 		if err != nil || !alive {
 			t.Fatalf("child %d not alive: alive=%v err=%v", pid, alive, err)
 		}
-		childIDs = append(childIDs, ProcessIdentity{
+		childIDs = append(childIDs, Identity{
 			PID: info.PID, SessionID: info.SID, StartTime: info.StartTime,
 		})
 	}
@@ -581,7 +584,7 @@ func TestStopAfterWrapperExitsAndRetry(t *testing.T) {
 		t.Fatalf("bg child not in session: info=%+v alive=%v err=%v",
 			bgInfo, alive, err)
 	}
-	bgID := ProcessIdentity{bgInfo.PID, bgInfo.SID, bgInfo.StartTime}
+	bgID := Identity{bgInfo.PID, bgInfo.SID, bgInfo.StartTime}
 	if wAlive, err := IsAlive(pBg.Identity); err != nil || wAlive {
 		t.Fatalf("wrapper still alive after Done: alive=%v err=%v", wAlive, err)
 	}
@@ -623,7 +626,7 @@ func TestStopAfterWrapperExitsAndRetry(t *testing.T) {
 		t.Fatalf("stubborn child not in session: info=%+v alive=%v err=%v",
 			stubInfo, alive, err)
 	}
-	stubID := ProcessIdentity{stubInfo.PID, stubInfo.SID, stubInfo.StartTime}
+	stubID := Identity{stubInfo.PID, stubInfo.SID, stubInfo.StartTime}
 	t.Cleanup(func() { _ = unix.Kill(stubID.PID, unix.SIGKILL) })
 
 	cancelCtx, cancelNow := context.WithCancel(t.Context())
@@ -654,7 +657,7 @@ func TestStopAfterWrapperExitsAndRetry(t *testing.T) {
 // initial lookup or stop waiting never returns Stopped=true alongside err!=nil.
 func TestStopListErrorNeverReportsStopped(t *testing.T) {
 	wantErr := errors.New("proc scan failed")
-	id := ProcessIdentity{PID: 99999991, SessionID: 99999991, StartTime: "1.0"}
+	id := Identity{PID: 99999991, SessionID: 99999991, StartTime: "1.0"}
 
 	res, err := stopWithBudgets(
 		t.Context(), id, time.Second, time.Second,
@@ -687,7 +690,7 @@ func TestStopListErrorNeverReportsStopped(t *testing.T) {
 	aliveCalls := 0
 	bootCalled := false
 	res, err = stopChecked(t.Context(), id, time.Second, time.Second, stopHooks{
-		isAlive: func(ProcessIdentity) (bool, error) { return true, nil },
+		isAlive: func(Identity) (bool, error) { return true, nil },
 		checkBoot: func(string) (bool, error) {
 			bootCalled = true
 			return false, nil
@@ -700,7 +703,7 @@ func TestStopListErrorNeverReportsStopped(t *testing.T) {
 	}
 	aliveErr := errors.New("isAlive failed")
 	res, err = stopChecked(t.Context(), id, time.Second, time.Second, stopHooks{
-		isAlive:   func(ProcessIdentity) (bool, error) { return false, aliveErr },
+		isAlive:   func(Identity) (bool, error) { return false, aliveErr },
 		checkBoot: func(string) (bool, error) { bootCalled = true; return true, nil },
 		list:      func() ([]processInfo, error) { return nil, nil },
 	})
@@ -712,7 +715,7 @@ func TestStopListErrorNeverReportsStopped(t *testing.T) {
 	// Pre-boot start time (when wrapper is not live) skips process scan
 	// completely; boot check error returns Stopped=false and err.
 	called := false
-	notAlive := func(ProcessIdentity) (bool, error) { return false, nil }
+	notAlive := func(Identity) (bool, error) { return false, nil }
 	res, err = stopChecked(t.Context(), id, time.Second, time.Second, stopHooks{
 		isAlive:   notAlive,
 		checkBoot: func(string) (bool, error) { return false, nil },
@@ -733,7 +736,7 @@ func TestStopListErrorNeverReportsStopped(t *testing.T) {
 			called, res, err)
 	}
 	if res, err := stopWithBudgets(
-		t.Context(), ProcessIdentity{}, time.Second, time.Second, listProcesses,
+		t.Context(), Identity{}, time.Second, time.Second, listProcesses,
 	); err != nil || !res.Stopped {
 		t.Fatalf("empty stopWithBudgets: res=%+v err=%v", res, err)
 	}

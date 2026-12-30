@@ -6,7 +6,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/spacelions/zhongkui/internal/ai"
 )
@@ -109,11 +108,12 @@ func TestInvocationValidate(t *testing.T) {
 	}
 }
 
-// TestStartIsolatesEnvAndCapturesStreams checks that Start passes exact agy
-// flags, runs in workspace/, captures stdout and stderr separately, writes an
-// atomic private ended record, and leaks ZERO GITHUB_TOKEN, LINEAR_API_KEY,
-// GIT_* variables, or other host secrets into the child environment.
-func TestStartIsolatesEnvAndCapturesStreams(t *testing.T) {
+// TestCommandIsolatesEnvAndArgs checks that Command returns the exact agy
+// program, flags and workspace, and an environment of HOME, PATH and TMPDIR
+// alone: ZERO GITHUB_TOKEN, LINEAR_API_KEY, GIT_* variables, or other host
+// secrets. That a launched program gets exactly this is checked in
+// internal/runner.
+func TestCommandIsolatesEnvAndArgs(t *testing.T) {
 	t.Setenv("GITHUB_TOKEN", "ghp_super_secret_token")
 	t.Setenv("GH_TOKEN", "gho_super_secret_token")
 	t.Setenv("LINEAR_API_KEY", "lin_api_super_secret_key")
@@ -121,142 +121,51 @@ func TestStartIsolatesEnvAndCapturesStreams(t *testing.T) {
 	t.Setenv("GIT_WORK_TREE", "/must/not/leak/tree")
 	t.Setenv("UNRELATED_HOST_VAR", "must_not_leak")
 
-	captureDir := t.TempDir()
-	script := `#!/bin/sh
-pwd > "` + captureDir + `/pwd.txt"
-env > "` + captureDir + `/env.txt"
-: > "` + captureDir + `/args.txt"
-for a in "$@"; do printf '%s\n' "$a" >> "` + captureDir + `/args.txt"; done
-printf 'diagnostic on stderr\n' >&2
-printf '{"conversation_id":"conv-123","status":"SUCCESS",'
-printf '"response":"ok","structured_output":{"form":"zk review","version":1}}\n'
-`
-	prog := makeFakeAgy(t, script)
+	prog := makeFakeAgy(t, "#!/bin/sh\nexit 0\n")
 	inv := validInvocation(t, prog)
-	outputDir := filepath.Join(t.TempDir(), "logs", "run-42")
-
 	client := New()
-	pending, err := client.Start(t.Context(), inv, "run-42", outputDir)
+	cmd, err := client.Command(inv)
 	if err != nil {
-		t.Fatalf("Start: %v", err)
+		t.Fatalf("Command: %v", err)
 	}
-	if pending.Identity.PID <= 1 ||
-		pending.Identity.SessionID != pending.Identity.PID ||
-		pending.Identity.StartTime == "" {
-		t.Fatalf("unexpected identity: %+v", pending.Identity)
+	if cmd.Program != prog || cmd.Dir != inv.Workspace {
+		t.Errorf("program = %q in %q, want %q in %q",
+			cmd.Program, cmd.Dir, prog, inv.Workspace)
 	}
-
-	// Before Release: process is alive, ended does not exist, fake agy did not
-	// run yet.
-	if alive, err := ai.IsAlive(pending.Identity); err != nil || !alive {
-		t.Fatalf("before release IsAlive: alive=%v err=%v", alive, err)
+	wantArgs := []string{
+		"--no-server", "--model", inv.Model, "--settings", inv.SettingsFile,
+		"--output-format", "json", "--json-schema", inv.SchemaFile,
+		"--disable-slash-commands", "--print", inv.Prompt,
 	}
-	if _, ok, err := ai.ReadEnded(outputDir, "run-42"); err != nil || ok {
-		t.Fatalf("ended before release: ok=%v err=%v", ok, err)
-	}
-	if _, err := os.Stat(filepath.Join(captureDir, "env.txt")); !os.IsNotExist(
-		err,
-	) {
-		t.Fatalf("program ran before Release: %v", err)
+	if !slices.Equal(cmd.Args, wantArgs) || !slices.Equal(Args(inv), wantArgs) {
+		t.Errorf("args:\ngot  %q\nArgs %q\nwant %q", cmd.Args, Args(inv), wantArgs)
 	}
 
-	beforeRelease := time.Now().UTC().Add(-2 * time.Second)
-	if err := pending.Release(); err != nil {
-		t.Fatalf("Release: %v", err)
+	// The exact list, so that nothing from the host can be in it.
+	wantEnv := []string{
+		"HOME=" + inv.Home,
+		"PATH=" + ai.BuildPath(filepath.Dir(prog), inv.ExtraPathDirs),
+		"TMPDIR=" + inv.TmpDir,
 	}
-	select {
-	case <-pending.Done():
-	case <-time.After(10 * time.Second):
-		t.Fatal("wrapper did not finish after Release")
+	if !slices.Equal(cmd.Env, wantEnv) {
+		t.Errorf("env:\ngot  %q\nwant %q", cmd.Env, wantEnv)
 	}
-	if err := pending.Wait(); err != nil {
-		t.Fatalf("Wait: %v", err)
-	}
-
-	// Verify ended record.
-	ended, ok, err := ai.ReadEnded(outputDir, "run-42")
-	if err != nil || !ok {
-		t.Fatalf("ReadEnded: ok=%v err=%v", ok, err)
-	}
-	if ended.RunID != "run-42" || ended.ExitCode != 0 ||
-		ended.EndedAt.Before(beforeRelease) {
-		t.Errorf("unexpected ended record: %+v", ended)
-	}
-
-	// Verify decoded JSON output and separate stderr file.
-	out, err := client.ReadOutput(outputDir)
-	if err != nil {
-		t.Fatalf("ReadOutput: %v", err)
-	}
-	if !out.Succeeded() || out.ConversationID != "conv-123" ||
-		string(out.StructuredOutput) != `{"form":"zk review","version":1}` {
-		t.Errorf("unexpected output: %+v", out)
-	}
-	stderrData, err := os.ReadFile(filepath.Join(outputDir, ai.ErrFile))
-	if err != nil ||
-		strings.TrimSpace(string(stderrData)) != "diagnostic on stderr" {
-		t.Errorf("stderr file: %q err=%v", stderrData, err)
-	}
-
-	// Verify file permissions are private (0600).
-	for _, name := range []string{ai.OutFile, ai.ErrFile, ai.EndedFile} {
-		info, err := os.Stat(filepath.Join(outputDir, name))
-		if err != nil || info.Mode().Perm() != 0o600 {
-			t.Errorf("%s mode: %v err=%v", name, info, err)
-		}
-	}
-
-	// Verify working directory, exact flags, and isolated minimal environment.
-	pwdBytes, err := os.ReadFile(filepath.Join(captureDir, "pwd.txt"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	wantWS, _ := filepath.EvalSymlinks(inv.Workspace)
-	gotWS, _ := filepath.EvalSymlinks(strings.TrimSpace(string(pwdBytes)))
-	if gotWS != wantWS {
-		t.Errorf("pwd = %q, want %q", gotWS, wantWS)
-	}
-	argsBytes, err := os.ReadFile(filepath.Join(captureDir, "args.txt"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	gotArgs := strings.Split(strings.TrimSuffix(string(argsBytes), "\n"), "\n")
-	if !slices.Equal(gotArgs, Args(inv)) {
-		t.Errorf("args:\ngot  %q\nwant %q", gotArgs, Args(inv))
-	}
-	envBytes, err := os.ReadFile(filepath.Join(captureDir, "env.txt"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	envText := string(envBytes)
+	envText := strings.Join(cmd.Env, "\n")
 	for _, forbidden := range []string{
 		"GITHUB_TOKEN", "GH_TOKEN", "LINEAR_API_KEY", "UNRELATED_HOST_VAR",
-		"GIT_DIR", "GIT_WORK_TREE",
-		"ghp_super_secret_token", "lin_api_super_secret_key",
+		"GIT_DIR", "GIT_WORK_TREE", "ghp_super_secret_token",
+		"gho_super_secret_token", "lin_api_super_secret_key", "must_not_leak",
 	} {
 		if strings.Contains(envText, forbidden) {
-			t.Errorf("secret/host var %q leaked into child env:\n%s",
-				forbidden, envText)
-		}
-	}
-	wantPath := ai.BuildPath(filepath.Dir(prog), inv.ExtraPathDirs)
-	for _, required := range []string{
-		"HOME=" + inv.Home,
-		"TMPDIR=" + inv.TmpDir,
-		"PATH=" + wantPath,
-	} {
-		if !strings.Contains(envText, required) {
-			t.Errorf("missing %q in child env:\n%s", required, envText)
+			t.Errorf("secret/host var %q leaked into env:\n%s", forbidden, envText)
 		}
 	}
 
-	// Calling Start with invalid Invocation returns error without launching.
+	// An invalid Invocation returns an error and no command.
 	badInv := inv
 	badInv.Model = ""
-	if _, err := client.Start(
-		t.Context(), badInv, "run-bad", t.TempDir(),
-	); err == nil {
-		t.Error("Start accepted empty model")
+	if bad, err := client.Command(badInv); err == nil || bad.Program != "" {
+		t.Errorf("Command(empty model) = %+v, %v", bad, err)
 	}
 	wantBrain := filepath.Join(inv.Home, ".gemini", "antigravity-cli", "brain")
 	if got := client.ConversationOutputRoot(inv.Home); got != wantBrain {
@@ -293,6 +202,20 @@ func TestDecodeOutputAndReadOutputErrors(t *testing.T) {
 		if _, err := DecodeOutput(data); err == nil {
 			t.Errorf("DecodeOutput(%s): expected error", name)
 		}
+	}
+
+	// A finished run's output file is read and decoded.
+	outputDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(outputDir, ai.OutFile), []byte(
+		`{"conversation_id":"conv-123","status":"SUCCESS","response":"ok",`+
+			`"structured_output":{"form":"zk review","version":1}}`+"\n",
+	), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err = client.ReadOutput(outputDir)
+	if err != nil || !out.Succeeded() || out.ConversationID != "conv-123" ||
+		string(out.StructuredOutput) != `{"form":"zk review","version":1}` {
+		t.Errorf("ReadOutput = %+v, %v", out, err)
 	}
 
 	missingDir := filepath.Join(t.TempDir(), "missing")

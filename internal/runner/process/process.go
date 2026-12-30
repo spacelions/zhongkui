@@ -1,9 +1,13 @@
+// Package process runs programs for internal/runner in independent OS
+// sessions: it starts each one behind a waiting wrapper, tells whether it is
+// still running, stops it, and reads its exit record. It knows nothing about
+// AI tools and imports nothing else of zk.
+//
 // This file checks whether a saved review process is still running and stops
 // only that review's verified session, process group, and descendants. When
 // the wrapper PID already exited, it still cleans up any live children left in
 // the review's session, while never signalling a reused PID.
-
-package ai
+package process
 
 import (
 	"context"
@@ -20,8 +24,8 @@ const (
 	stopPollInterval = 25 * time.Millisecond
 )
 
-// ProcessIdentity identifies one live OS process uniquely across PID reuse.
-type ProcessIdentity struct {
+// Identity identifies one live OS process uniquely across PID reuse.
+type Identity struct {
 	PID, SessionID int
 	StartTime      string
 }
@@ -34,7 +38,7 @@ type processInfo struct {
 // StopResult reports what Stop observed and whether every owned process exited.
 type StopResult struct {
 	Matched, Stopped bool
-	Survivors        []ProcessIdentity
+	Survivors        []Identity
 }
 
 type ownedSet struct {
@@ -43,7 +47,7 @@ type ownedSet struct {
 }
 
 // IsAlive reports whether a live process matches id's exact identity.
-func IsAlive(id ProcessIdentity) (bool, error) {
+func IsAlive(id Identity) (bool, error) {
 	if id.PID <= 1 || id.SessionID <= 1 || id.StartTime == "" {
 		return false, nil
 	}
@@ -53,7 +57,7 @@ func IsAlive(id ProcessIdentity) (bool, error) {
 }
 
 type stopHooks struct {
-	isAlive   func(ProcessIdentity) (bool, error)
+	isAlive   func(Identity) (bool, error)
 	checkBoot func(string) (bool, error)
 	list      func() ([]processInfo, error)
 }
@@ -63,14 +67,14 @@ type stopHooks struct {
 // the exact wrapper identity is live, it stops directly even if the host boot
 // clock shifted; when the wrapper has exited, runs predating the current boot
 // are never signalled.
-func Stop(ctx context.Context, id ProcessIdentity) (StopResult, error) {
+func Stop(ctx context.Context, id Identity) (StopResult, error) {
 	return stopChecked(ctx, id, graceTimeout, killTimeout, stopHooks{
 		isAlive: IsAlive, checkBoot: sameBoot, list: listProcesses,
 	})
 }
 
 func stopChecked(
-	ctx context.Context, id ProcessIdentity, grace, killWait time.Duration,
+	ctx context.Context, id Identity, grace, killWait time.Duration,
 	h stopHooks,
 ) (StopResult, error) {
 	if id.PID <= 1 || id.SessionID <= 1 || id.StartTime == "" {
@@ -93,7 +97,7 @@ func stopChecked(
 }
 
 func stopWithBudgets(
-	ctx context.Context, id ProcessIdentity, grace, killWait time.Duration,
+	ctx context.Context, id Identity, grace, killWait time.Duration,
 	list func() ([]processInfo, error),
 ) (StopResult, error) {
 	if id.PID <= 1 || id.SessionID <= 1 || id.StartTime == "" {
@@ -117,7 +121,7 @@ func stopWithBudgets(
 	}
 	res := StopResult{Matched: true, Stopped: err == nil && len(survivors) == 0}
 	for _, p := range survivors {
-		res.Survivors = append(res.Survivors, ProcessIdentity{
+		res.Survivors = append(res.Survivors, Identity{
 			PID: p.PID, SessionID: p.SID, StartTime: p.StartTime,
 		})
 	}
@@ -125,7 +129,7 @@ func stopWithBudgets(
 }
 
 func seedOwned(
-	procs []processInfo, id ProcessIdentity,
+	procs []processInfo, id Identity,
 ) (*ownedSet, []processInfo, bool) {
 	for _, p := range procs {
 		if p.PID == id.PID {

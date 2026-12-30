@@ -5,7 +5,7 @@
 // machine's boot ID so a restart can never confuse an old process with a new
 // one, and skips finished zombie or dead entries.
 
-package ai
+package process
 
 import (
 	"bytes"
