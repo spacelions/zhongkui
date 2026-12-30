@@ -41,7 +41,7 @@
     - A new command: `zk verify`, `internal/cli/verify.go` and `internal/verify`.
     - A new call to an outside service: `CheckResultCommand` in `internal/forge/command_checkresult.go`, the call behind it in `internal/forge/internal/client/checkrun.go`, its unit test and `e2e/testdata/verdict_*.txtar`.
     - Reading another tool's output: golangci-lint's results, `internal/lang/golang/golangcilint.go`, `internal/report/finding.go` and `e2e/testdata/lint_*.txtar`.
-24. No openings in product code just for tests. When a test needs a stand-in, use a fake program or a fake server. Normal tests never call a real AI.
+24. No openings in product code just for tests. Normal tests never call a real AI.
 25. Code sits with what it belongs to, not with whichever command happens to call it first. Keep each outside system's formats, answers, and own tables behind its one front door (existing tables move when their own issue puts that system behind one), and hand out only the narrow reading or writing piece each caller needs. Before writing or reviewing a change, ask which modules it makes know things they should not know.
 
 ## Reviews, and other repositories
