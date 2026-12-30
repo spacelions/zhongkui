@@ -12,8 +12,8 @@ import (
 	"github.com/spacelions/zhongkui/internal/forge/github/internal/repository"
 )
 
-// Service is what people call the service behind this adapter.
-const Service = client.Service
+// Name is what people call the service behind this adapter.
+const Name = client.Service
 
 // Remotes extracts GitHub owner/name values from git remote addresses.
 type Remotes struct{}
