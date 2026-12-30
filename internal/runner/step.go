@@ -1,7 +1,6 @@
-// vendors.go holds the registry of AI review tools available to runner. It
-// dispatches step preparation through the unified internal/ai root without
-// importing or naming any concrete AI vendor, and hands session launch,
-// liveness checks, and process stopping to internal/runner/process.
+// step.go prepares and starts one generic AI step through ai.Preparer and
+// internal/runner/process, without naming any AI vendor or vendor-specific
+// file layout.
 
 package runner
 
@@ -49,47 +48,31 @@ type ControlOptions struct {
 	AgentsMD []byte
 }
 
-// Vendors maps configured AI vendor names to their outside-world clients.
-type Vendors struct {
-	byName map[string]ai.Vendor
-}
-
-// NewVendors builds a Vendors registry keyed by each vendor's Name. Nil
-// entries and vendors with a blank name are ignored.
-func NewVendors(vs ...ai.Vendor) Vendors {
-	byName := make(map[string]ai.Vendor, len(vs))
-	for _, v := range vs {
-		if v == nil {
-			continue
-		}
-		name := strings.TrimSpace(v.Name())
-		if name == "" {
-			continue
-		}
-		byName[name] = v
+// PrepareControls validates the preparer, form, and assignment through
+// ai.Preparer, prepares the confined sandbox runner, pins zk, builds the
+// gate policy, writes the policy and pre-run files into RunDir, and returns
+// the validated opaque PreparedStep.
+func PrepareControls(
+	preparer ai.Preparer, opts ControlOptions,
+) (PreparedStep, error) {
+	if preparer == nil {
+		return PreparedStep{}, fmt.Errorf("%w: no AI preparer configured", ai.ErrVendor)
 	}
-	return Vendors{byName: byName}
-}
-
-// Lookup returns the registered AI vendor for name, or an error when name is
-// empty or unknown. The zero value of Vendors reports every lookup as unknown.
-func (v Vendors) Lookup(name string) (ai.Vendor, error) {
-	if strings.TrimSpace(name) == "" {
-		return nil, fmt.Errorf("%w: vendor name is empty", ai.ErrVendor)
-	}
-	vendor, ok := v.byName[name]
-	if !ok {
-		return nil, fmt.Errorf("%w: %q", ai.ErrVendor, name)
-	}
-	return vendor, nil
-}
-
-// PrepareControls prepares the confined sandbox runner, pins zk, builds the
-// gate policy, asks the AI vendor what to run, writes the policy and vendor
-// pre-run files into RunDir, and returns the validated opaque PreparedStep.
-func (v Vendors) PrepareControls(opts ControlOptions) (PreparedStep, error) {
-	vendor, err := v.Lookup(opts.Vendor)
-	if err != nil {
+	schema, schemaErr := form.Schema(opts.FormSpec.Form, opts.FormSpec.Version)
+	prog, progErr := preparer.Prepare(ai.Assignment{
+		Vendor:       opts.Vendor,
+		Model:        opts.Model,
+		Instructions: opts.Prompt,
+		RunDir:       opts.Paths.RunDir,
+		WorkDir:      opts.Paths.WorkspaceDir,
+		Home:         opts.Home,
+		TmpDir:       opts.Paths.VendorTmpDir,
+		Gate:         gateCommand(opts.Paths.ZKPath, opts.Paths.GatePath),
+		Form:         schema,
+	})
+	if err := errors.Join(
+		schemaErr, progErr, checkVendorFiles(prog.Files),
+	); err != nil {
 		return PreparedStep{}, err
 	}
 	sb, err := sandbox.Prepare(sandbox.Options{
@@ -103,10 +86,6 @@ func (v Vendors) PrepareControls(opts ControlOptions) (PreparedStep, error) {
 	if err := copyExecutable(opts.Program, opts.Paths.RunDir); err != nil {
 		return PreparedStep{}, err
 	}
-	schema, err := form.Schema(opts.FormSpec.Form, opts.FormSpec.Version)
-	if err != nil {
-		return PreparedStep{}, err
-	}
 	policy := GatePolicy{
 		RunID:       opts.RunID,
 		Vendor:      opts.Vendor,
@@ -117,22 +96,9 @@ func (v Vendors) PrepareControls(opts ControlOptions) (PreparedStep, error) {
 		ResultFile:  opts.Paths.ResultPath,
 		Form:        opts.FormSpec,
 	}
-	if err := validateGatePolicy(policy); err != nil {
-		return PreparedStep{}, err
-	}
+	policyErr := validateGatePolicy(policy)
 	gateBytes, gateErr := json.MarshalIndent(policy, "", "  ")
-	prog, progErr := vendor.Program(ai.Assignment{
-		Vendor:       opts.Vendor,
-		Model:        opts.Model,
-		Instructions: opts.Prompt,
-		RunDir:       opts.Paths.RunDir,
-		WorkDir:      opts.Paths.WorkspaceDir,
-		Home:         opts.Home,
-		TmpDir:       opts.Paths.VendorTmpDir,
-		Gate:         gateCommand(opts.Paths.ZKPath, opts.Paths.GatePath),
-		Form:         schema,
-	})
-	if err := errors.Join(gateErr, progErr); err != nil {
+	if err := errors.Join(policyErr, gateErr); err != nil {
 		return PreparedStep{}, err
 	}
 	files := make([]ai.File, 0, len(prog.Files)+2)
@@ -147,6 +113,35 @@ func (v Vendors) PrepareControls(opts ControlOptions) (PreparedStep, error) {
 		return PreparedStep{}, err
 	}
 	return PreparedStep{program: prog}, nil
+}
+
+func checkVendorFiles(files []ai.File) error {
+	reserved := map[string]struct{}{
+		"zk":                                    {},
+		"gate.json":                             {},
+		"result.json":                           {},
+		"try.sb":                                {},
+		"try.sh":                                {},
+		filepath.Join("workspace", "AGENTS.md"): {},
+	}
+	reservedDirs := map[string]struct{}{
+		"checkout": {},
+		"material": {},
+		"tmp":      {},
+	}
+	for _, f := range files {
+		clean, ok := cleanRunRelPath(f.Path)
+		if !ok {
+			return fmt.Errorf("invalid AI file path %q", f.Path)
+		}
+		first, _, _ := strings.Cut(clean, string(filepath.Separator))
+		_, fileClash := reserved[clean]
+		_, dirClash := reservedDirs[first]
+		if fileClash || dirClash {
+			return fmt.Errorf("AI file %q collides with runner-owned path", clean)
+		}
+	}
+	return nil
 }
 
 // Launch starts the waiting independent AI session for step.

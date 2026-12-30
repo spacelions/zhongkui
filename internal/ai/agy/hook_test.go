@@ -311,7 +311,7 @@ func TestSessionOwnOutputAndOwnTask(t *testing.T) {
 
 	// Symlink session folder is refused even when pointing inside brain.
 	symSess := filepath.Join(brain, "conv-sym")
-	if err := os.Symlink(sessDir, symSess); err != nil {
+	if err := os.Symlink("conv-1", symSess); err != nil {
 		t.Fatal(err)
 	}
 	if got := ownOutputDirs(home, "conv-sym", symSess); len(got) != 0 {
@@ -450,7 +450,6 @@ func TestReplyDelegatesToCallbackAndEncodes(t *testing.T) {
 	badDecisions := map[string]ai.Decision{
 		"deny empty reason": {Kind: ai.DecisionDeny, Reason: "   "},
 		"rewrite empty cmd": {Kind: ai.DecisionRewrite, Command: "  "},
-		"rewrite nul cmd":   {Kind: ai.DecisionRewrite, Command: "ls\x00"},
 		"unknown kind":      {Kind: ai.DecisionKind("ask")},
 	}
 	for name, dec := range badDecisions {

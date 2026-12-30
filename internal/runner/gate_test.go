@@ -16,7 +16,7 @@ import (
 	"github.com/spacelions/zhongkui/internal/check/form"
 )
 
-type fakeVendor struct {
+type fakeAdapter struct {
 	name     string
 	program  string
 	progErr  error
@@ -25,11 +25,11 @@ type fakeVendor struct {
 	reportFn func(outputDir, fileName string) (ai.Report, error)
 }
 
-var _ ai.Vendor = fakeVendor{}
+var _ ai.Adapter = fakeAdapter{}
 
-func (f fakeVendor) Name() string { return f.name }
+func (f fakeAdapter) Name() string { return f.name }
 
-func (f fakeVendor) Program(a ai.Assignment) (ai.Program, error) {
+func (f fakeAdapter) Prepare(a ai.Assignment) (ai.Program, error) {
 	if f.progFn != nil {
 		return f.progFn(a)
 	}
@@ -61,7 +61,7 @@ func (f fakeVendor) Program(a ai.Assignment) (ai.Program, error) {
 	}, nil
 }
 
-func (f fakeVendor) Report(outputDir, fileName string) (ai.Report, error) {
+func (f fakeAdapter) ReadReport(outputDir, fileName string) (ai.Report, error) {
 	if f.reportFn != nil {
 		return f.reportFn(outputDir, fileName)
 	}
@@ -92,7 +92,7 @@ func (f fakeVendor) Report(outputDir, fileName string) (ai.Report, error) {
 	}, nil
 }
 
-func (f fakeVendor) Reply(
+func (f fakeAdapter) Reply(
 	home string, raw []byte, decide func(ai.ToolUse) ai.Decision,
 ) ([]byte, error) {
 	if f.replyErr != nil {
@@ -160,35 +160,11 @@ func decodeFakeToolUse(home string, raw []byte) ai.ToolUse {
 	}
 }
 
-func TestVendors(t *testing.T) {
-	gemini := fakeVendor{name: "gemini"}
-	reg := NewVendors(nil, fakeVendor{name: "   "}, gemini)
-
-	got, err := reg.Lookup("gemini")
-	if err != nil || got.Name() != "gemini" {
-		t.Fatalf("Lookup(gemini) = %v, %v", got, err)
-	}
-	for _, bad := range []string{"", "   ", "claude", " gemini "} {
-		if _, err := reg.Lookup(bad); err == nil {
-			t.Errorf("Lookup(%q) unexpectedly succeeded", bad)
-		}
-	}
-
-	// Zero-value Vendors never panics and rejects every lookup.
-	var zero Vendors
-	if _, err := zero.Lookup("gemini"); err == nil {
-		t.Error("zero Vendors.Lookup(gemini) unexpectedly succeeded")
-	}
-	if _, err := zero.Lookup(""); err == nil {
-		t.Error("zero Vendors.Lookup('') unexpectedly succeeded")
-	}
-}
-
 type gateFixture struct {
 	dir, home, checkout, material, ownDir string
 	resultFile, tryScript, policyPath     string
 	policy                                GatePolicy
-	vendors                               Vendors
+	gate                                  Gate
 }
 
 func newGateFixture(t *testing.T) gateFixture {
@@ -204,7 +180,7 @@ func newGateFixture(t *testing.T) gateFixture {
 		resultFile: filepath.Join(dir, "control", "result.json"),
 		tryScript:  filepath.Join(dir, "control", "try.sh"),
 		policyPath: filepath.Join(dir, "control", "gate.json"),
-		vendors:    NewVendors(fakeVendor{name: "fake"}),
+		gate:       NewGate(ai.NewRegistry(fakeAdapter{name: "fake"})),
 	}
 	for _, d := range []string{
 		f.checkout, f.material, f.ownDir, filepath.Dir(f.resultFile),
@@ -254,12 +230,12 @@ func writePolicy(t *testing.T, path string, p GatePolicy) {
 }
 
 func runGate(
-	t *testing.T, vendors Vendors, policyPath, input string,
+	t *testing.T, gate Gate, policyPath, input string,
 ) (string, error) {
 	t.Helper()
 	var out bytes.Buffer
-	err := Gate(
-		t.Context(), vendors, policyPath, strings.NewReader(input), &out,
+	err := gate.Evaluate(
+		t.Context(), policyPath, strings.NewReader(input), &out,
 	)
 	return strings.TrimSpace(out.String()), err
 }
@@ -331,7 +307,7 @@ func TestGateReadsAndSymlinkEscapes(t *testing.T) {
 	for _, tc := range allowed {
 		t.Run("allow_"+tc.name, func(t *testing.T) {
 			in := readJSON(tc.path, tc.session)
-			got, err := runGate(t, f.vendors, f.policyPath, in)
+			got, err := runGate(t, f.gate, f.policyPath, in)
 			if err != nil || got != `{"decision":"allow"}` {
 				t.Errorf("got %q, err=%v; want allow", got, err)
 			}
@@ -364,7 +340,7 @@ func TestGateReadsAndSymlinkEscapes(t *testing.T) {
 	for _, tc := range denied {
 		t.Run("deny_"+tc.name, func(t *testing.T) {
 			in := readJSON(tc.path, tc.session, tc.ownOut...)
-			got, err := runGate(t, f.vendors, f.policyPath, in)
+			got, err := runGate(t, f.gate, f.policyPath, in)
 			if err != nil || !strings.Contains(got, `"decision":"deny"`) {
 				t.Errorf("got %q, err=%v; want deny", got, err)
 			}
@@ -379,12 +355,12 @@ func TestGateReadsAndSymlinkEscapes(t *testing.T) {
 	p2.MaterialDir = filepath.Join(f.dir, "secret.txt")
 	p2Path := filepath.Join(f.dir, "control", "gate2.json")
 	writePolicy(t, p2Path, p2)
-	got, err := runGate(t, f.vendors, p2Path,
+	got, err := runGate(t, f.gate, p2Path,
 		readJSON(filepath.Join(f.ownDir, "step.txt"), "", f.ownDir))
 	if err != nil || !strings.Contains(got, `"decision":"deny"`) {
 		t.Errorf("disabled own output got %q, %v", got, err)
 	}
-	got, err = runGate(t, f.vendors, p2Path,
+	got, err = runGate(t, f.gate, p2Path,
 		readJSON(filepath.Join(f.dir, "secret.txt", "a"), ""))
 	if err != nil || !strings.Contains(got, `"decision":"deny"`) {
 		t.Errorf("broken roots got %q, %v", got, err)
@@ -399,7 +375,7 @@ func TestGateCommandsTasksAndHandIn(t *testing.T) {
 		"name":    "run_command",
 		"command": "go test './...'",
 	})
-	got, err := runGate(t, f.vendors, f.policyPath, cmdInput)
+	got, err := runGate(t, f.gate, f.policyPath, cmdInput)
 	wantCmd := `'` + f.tryScript + `' -- 'go test '\''./...'\'''`
 	var cmdReply struct {
 		Decision string `json:"decision"`
@@ -408,6 +384,16 @@ func TestGateCommandsTasksAndHandIn(t *testing.T) {
 	if err != nil || json.Unmarshal([]byte(got), &cmdReply) != nil ||
 		cmdReply.Decision != "allow" || cmdReply.Rewrite != wantCmd {
 		t.Fatalf("command got %q, err=%v; want rewrite %q", got, err, wantCmd)
+	}
+	// Detached command is refused through the real gate path.
+	detachedInput := marshalReq(t, map[string]any{
+		"kind": ai.ToolCommand, "name": "run_command",
+		"command": "go test ./...", "detached": true,
+	})
+	if got, err := runGate(t, f.gate, f.policyPath, detachedInput); err != nil ||
+		!strings.Contains(got, `"decision":"deny"`) ||
+		!strings.Contains(got, "detached") {
+		t.Fatalf("detached command = %q, %v", got, err)
 	}
 
 	taskJSON := func(action ai.TaskAction, taskID string, owned bool) string {
@@ -425,7 +411,7 @@ func TestGateCommandsTasksAndHandIn(t *testing.T) {
 		"inspect": taskJSON(ai.TaskInspect, "task-1", true),
 		"stop":    taskJSON(ai.TaskStop, "task-1", true),
 	} {
-		if got, err := runGate(t, f.vendors, f.policyPath, in); err != nil ||
+		if got, err := runGate(t, f.gate, f.policyPath, in); err != nil ||
 			got != `{"decision":"allow"}` {
 			t.Fatalf("task %s = %q, %v", name, got, err)
 		}
@@ -435,7 +421,7 @@ func TestGateCommandsTasksAndHandIn(t *testing.T) {
 		"answer":  taskJSON(ai.TaskAnswer, "task-1", true),
 		"other":   taskJSON(ai.TaskOther, "task-1", true),
 	} {
-		if got, err := runGate(t, f.vendors, f.policyPath, in); err != nil ||
+		if got, err := runGate(t, f.gate, f.policyPath, in); err != nil ||
 			!strings.Contains(got, `"decision":"deny"`) {
 			t.Errorf("task %s = %q, %v", name, got, err)
 		}
@@ -454,22 +440,31 @@ func TestGateCommandsTasksAndHandIn(t *testing.T) {
 		})
 	}
 	if got, err := runGate(
-		t, f.vendors, f.policyPath, writeReq(f.resultFile, `{}`),
+		t, f.gate, f.policyPath, writeReq(f.resultFile, `{}`),
 	); err != nil || !strings.Contains(got, `"decision":"deny"`) ||
 		!strings.Contains(got, "invalid result form:") {
 		t.Fatalf("bad form hand-in = %q, %v", got, err)
 	}
 	if got, err := runGate(
-		t, f.vendors, f.policyPath,
+		t, f.gate, f.policyPath,
 		writeReq(filepath.Join(f.checkout, "result.json"), `{}`),
 	); err != nil || !strings.Contains(got, `"decision":"deny"`) ||
 		strings.Contains(got, "invalid result form:") {
 		t.Fatalf("permission must deny before form check = %q, %v", got, err)
 	}
 	if got, err := runGate(
-		t, f.vendors, f.policyPath, writeReq(f.resultFile, validForm),
+		t, f.gate, f.policyPath, writeReq(f.resultFile, validForm),
 	); err != nil || got != `{"decision":"allow"}` {
 		t.Fatalf("valid hand-in = %q, %v", got, err)
+	}
+	for name, fields := range map[string]map[string]any{
+		"append": {"kind": ai.ToolWrite, "name": "write_file", "path": f.resultFile, "content": validForm, "append": true},
+		"extras": {"kind": ai.ToolWrite, "name": "write_file", "path": f.resultFile, "content": validForm, "extras": true},
+	} {
+		if got, err := runGate(t, f.gate, f.policyPath, marshalReq(t, fields)); err != nil ||
+			!strings.Contains(got, `"decision":"deny"`) {
+			t.Errorf("hand-in %s = %q, %v", name, got, err)
+		}
 	}
 	for name, target := range map[string]string{
 		"relative":    "result.json",
@@ -479,7 +474,7 @@ func TestGateCommandsTasksAndHandIn(t *testing.T) {
 		"missing dir": filepath.Join(f.dir, "nope", "result.json"),
 	} {
 		got, err := runGate(
-			t, f.vendors, f.policyPath, writeReq(target, validForm),
+			t, f.gate, f.policyPath, writeReq(target, validForm),
 		)
 		if err != nil || !strings.Contains(got, `"decision":"deny"`) {
 			t.Errorf("hand-in %s = %q, %v", name, got, err)
@@ -493,7 +488,7 @@ func TestGateCommandsTasksAndHandIn(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got, err := runGate(
-		t, f.vendors, f.policyPath, writeReq(f.resultFile, validForm),
+		t, f.gate, f.policyPath, writeReq(f.resultFile, validForm),
 	); err != nil || !strings.Contains(got, `"decision":"deny"`) {
 		t.Fatalf("symlink hand-in = %q, %v", got, err)
 	}
@@ -505,14 +500,14 @@ func TestGateCommandsTasksAndHandIn(t *testing.T) {
 	badResPath := filepath.Join(f.dir, "control", "badres.json")
 	writePolicy(t, badResPath, pBadRes)
 	if got, err := runGate(
-		t, f.vendors, badResPath, writeReq(pBadRes.ResultFile, validForm),
+		t, f.gate, badResPath, writeReq(pBadRes.ResultFile, validForm),
 	); err != nil || !strings.Contains(got, `"decision":"deny"`) {
 		t.Fatalf("missing result parent = %q, %v", got, err)
 	}
 	pBadRes.ResultFile = filepath.Join(f.dir, "secret.txt", "result.json")
 	writePolicy(t, badResPath, pBadRes)
 	if got, err := runGate(
-		t, f.vendors, badResPath, writeReq(pBadRes.ResultFile, validForm),
+		t, f.gate, badResPath, writeReq(pBadRes.ResultFile, validForm),
 	); err != nil || !strings.Contains(got, `"decision":"deny"`) {
 		t.Fatalf("non-dir result parent = %q, %v", got, err)
 	}
@@ -524,7 +519,7 @@ func TestGateCommandsTasksAndHandIn(t *testing.T) {
 	pBadRes.ResultFile = filepath.Join(noSearchDir, "result.json")
 	writePolicy(t, badResPath, pBadRes)
 	if got, err := runGate(
-		t, f.vendors, badResPath, writeReq(pBadRes.ResultFile, validForm),
+		t, f.gate, badResPath, writeReq(pBadRes.ResultFile, validForm),
 	); err != nil || !strings.Contains(got, `"decision":"deny"`) {
 		t.Fatalf("non-searchable result dir = %q, %v", got, err)
 	}
@@ -534,7 +529,7 @@ func TestGateCommandsTasksAndHandIn(t *testing.T) {
 	otherTool := marshalReq(t, map[string]any{
 		"kind": ai.ToolOther, "name": "edit_file",
 	})
-	if got, err := runGate(t, f.vendors, f.policyPath, otherTool); err != nil ||
+	if got, err := runGate(t, f.gate, f.policyPath, otherTool); err != nil ||
 		!strings.Contains(got, "tool edit_file is not allowed") {
 		t.Fatalf("other tool = %q, %v", got, err)
 	}
@@ -542,22 +537,22 @@ func TestGateCommandsTasksAndHandIn(t *testing.T) {
 		"kind": ai.ToolUnreadable, "name": "read_file", "problem": "bad args",
 	})
 	if got, err := runGate(
-		t, f.vendors, f.policyPath, unreadableReq,
+		t, f.gate, f.policyPath, unreadableReq,
 	); err != nil || !strings.Contains(got, "bad args") {
 		t.Fatalf("unreadable = %q, %v", got, err)
 	}
-	if got, err := runGate(t, f.vendors, f.policyPath, `{broken`); err != nil ||
+	if got, err := runGate(t, f.gate, f.policyPath, `{broken`); err != nil ||
 		!strings.Contains(got, `"decision":"deny"`) {
 		t.Fatalf("broken json = %q, %v", got, err)
 	}
 	var nilOut bytes.Buffer
-	if err := Gate(
-		t.Context(), f.vendors, f.policyPath, nil, &nilOut,
+	if err := f.gate.Evaluate(
+		t.Context(), f.policyPath, nil, &nilOut,
 	); err != nil || !strings.Contains(nilOut.String(), `"decision":"deny"`) {
 		t.Fatalf("nil stdin = %q, %v", nilOut.String(), err)
 	}
 	huge := strings.Repeat("a", ai.MaxHookBytes+5)
-	if got, err := runGate(t, f.vendors, f.policyPath, huge); err != nil ||
+	if got, err := runGate(t, f.gate, f.policyPath, huge); err != nil ||
 		!strings.Contains(got, "1 MiB") {
 		t.Fatalf("oversized = %q, %v", got, err)
 	}
@@ -572,32 +567,42 @@ func TestGateFailClosedErrors(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if err := Gate(
-		ctx, f.vendors, f.policyPath, strings.NewReader("{}"), io.Discard,
+	if err := f.gate.Evaluate(
+		ctx, f.policyPath, strings.NewReader("{}"), io.Discard,
 	); err == nil {
 		t.Error("expected cancelled context error")
 	}
 
-	// Unknown vendor and zero Vendors fail closed BEFORE reading stdin.
-	for name, vs := range map[string]Vendors{
-		"zero vendors":    {},
-		"other vendor":    NewVendors(fakeVendor{name: "other"}),
-		"nil vendor only": NewVendors(nil),
+	// Nil responder fails closed with ai.ErrVendor BEFORE reading stdin.
+	var nilOut bytes.Buffer
+	if err := NewGate(nil).Evaluate(
+		t.Context(), f.policyPath, errReader{}, &nilOut,
+	); !errors.Is(err, ai.ErrVendor) || nilOut.Len() != 0 {
+		t.Errorf("nil responder: err=%v out=%q", err, nilOut.String())
+	}
+
+	// Zero Registry and unknown vendor fail closed with ai.ErrVendor without writing stdout.
+	for name, reg := range map[string]ai.Responder{
+		"zero registry":    ai.Registry{},
+		"other vendor":     ai.NewRegistry(fakeAdapter{name: "other"}),
+		"nil adapter only": ai.NewRegistry(nil),
 	} {
 		var out bytes.Buffer
-		err := Gate(t.Context(), vs, f.policyPath, errReader{}, &out)
-		if err == nil || strings.Contains(err.Error(), "boom") || out.Len() != 0 {
+		err := NewGate(reg).Evaluate(
+			t.Context(), f.policyPath, strings.NewReader(`{}`), &out,
+		)
+		if !errors.Is(err, ai.ErrVendor) || out.Len() != 0 {
 			t.Errorf("%s: err=%v out=%q", name, err, out.String())
 		}
 	}
 
 	// Reply error fails closed without writing stdout.
-	badVendors := NewVendors(fakeVendor{
+	badGate := NewGate(ai.NewRegistry(fakeAdapter{
 		name: "fake", replyErr: errors.New("encode failed"),
-	})
+	}))
 	var out bytes.Buffer
-	err := Gate(
-		t.Context(), badVendors, f.policyPath, strings.NewReader(`{}`), &out,
+	err := badGate.Evaluate(
+		t.Context(), f.policyPath, strings.NewReader(`{}`), &out,
 	)
 	if err == nil || out.Len() != 0 {
 		t.Errorf("replyErr: err=%v out=%q", err, out.String())
@@ -643,7 +648,7 @@ func TestGateFailClosedErrors(t *testing.T) {
 	}
 	for _, p := range badPolicies {
 		var out bytes.Buffer
-		err := Gate(t.Context(), f.vendors, p, strings.NewReader("{}"), &out)
+		err := f.gate.Evaluate(t.Context(), p, strings.NewReader("{}"), &out)
 		if err == nil || out.Len() != 0 {
 			t.Errorf("policy %q: err=%v, out=%q", p, err, out.String())
 		}
@@ -661,13 +666,13 @@ func TestGateFailClosedErrors(t *testing.T) {
 		mut(&p)
 		path := filepath.Join(f.dir, "control", "inv-"+name+".json")
 		writePolicy(t, path, p)
-		if _, err := runGate(t, f.vendors, path, `{}`); err == nil {
+		if _, err := runGate(t, f.gate, path, `{}`); err == nil {
 			t.Errorf("invalid policy %s unexpectedly succeeded", name)
 		}
 	}
 
-	if err := Gate(
-		t.Context(), f.vendors, f.policyPath, errReader{}, io.Discard,
+	if err := f.gate.Evaluate(
+		t.Context(), f.policyPath, errReader{}, io.Discard,
 	); err == nil {
 		t.Error("expected stdin read error")
 	}

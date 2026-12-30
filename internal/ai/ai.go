@@ -1,203 +1,113 @@
-// Package ai defines the shared interface and types for outside AI review
-// tools, and provides shared path, file, and JSON helpers for vendor
-// subpackages. A vendor describes what to run, translates hook requests and
-// decisions, and reads its own report without starting any process.
+// ai.go defines zk's narrow reviewing-AI interfaces (Preparer, Responder,
+// Reporter), the Adapter contract that vendor packages implement, and
+// Registry, which routes calls by vendor name without importing any concrete
+// adapter.
+
 package ai
 
 import (
-	"bytes"
-	"encoding/json"
 	"errors"
-	"io"
-	"os"
-	"slices"
+	"fmt"
 	"strings"
 )
 
-// ErrVendor is wrapped when zk has no tool for the requested AI vendor.
-var ErrVendor = errors.New("unknown AI vendor")
+// Preparer prepares the program, arguments, explicit environment, and pre-run
+// files for one AI step without writing to disk or starting any process.
+type Preparer interface {
+	Prepare(a Assignment) (Program, error)
+}
 
-// Shared size limits for AI hook requests and final output files.
-const (
-	MaxHookBytes   = 1 << 20
-	MaxOutputBytes = 2 << 20
+// Responder translates one incoming vendor tool request into zk's ToolUse,
+// invokes decide, and encodes the resulting Decision in the vendor's wire
+// format.
+type Responder interface {
+	Reply(
+		vendor, home string, raw []byte, decide func(ToolUse) Decision,
+	) ([]byte, error)
+}
 
-	systemPath = "/usr/bin:/bin:/usr/sbin:/sbin"
-)
+// Reporter reads one finished AI run's output file and translates it into
+// zk's Report.
+type Reporter interface {
+	ReadReport(vendor, outputDir, fileName string) (Report, error)
+}
 
-// Vendor talks to one outside AI review tool, handling its CLI flags, hook
-// wire format, and final report.
-type Vendor interface {
+// Adapter is one reviewing AI vendor's anti-corruption layer. Each vendor
+// package implements Adapter and translates its protocol directly into zk's
+// types without starting any process.
+type Adapter interface {
 	Name() string
-	Program(a Assignment) (Program, error)
+	Prepare(a Assignment) (Program, error)
 	Reply(home string, raw []byte, decide func(ToolUse) Decision) ([]byte, error)
-	Report(outputDir, fileName string) (Report, error)
+	ReadReport(outputDir, fileName string) (Report, error)
 }
 
-// Assignment describes one non-interactive AI step for a vendor to prepare.
-type Assignment struct {
-	Vendor        string
-	Model         string
-	Instructions  string
-	RunDir        string
-	WorkDir       string
-	Home          string
-	TmpDir        string
-	ExtraPathDirs []string
-	Gate          []string
-	Form          []byte
+// Registry routes Preparer, Responder, and Reporter calls to the registered
+// Adapter matching the requested vendor name. The zero value rejects every
+// vendor with ErrVendor.
+type Registry struct {
+	byName map[string]Adapter
 }
 
-// File is one private file that must be written inside RunDir before the AI
-// program starts.
-type File struct {
-	Path       string
-	Data       []byte
-	Executable bool
-}
-
-// Program describes the executable, arguments, working directory, explicit
-// environment, and pre-run files needed to start one AI step.
-type Program struct {
-	Path  string
-	Args  []string
-	Dir   string
-	Env   []string
-	Files []File
-}
-
-// Report holds what an AI tool reported in its output file, in zk's words.
-type Report struct {
-	Done    bool
-	Failure string
-	Result  json.RawMessage
-	Session string
-}
-
-// ToolKind classifies a decoded tool request across AI vendors.
-type ToolKind string
-
-// Normalized tool kinds handled by zk's per-step gate.
-const (
-	ToolRead       ToolKind = "read"
-	ToolWrite      ToolKind = "write"
-	ToolCommand    ToolKind = "command"
-	ToolTask       ToolKind = "task"
-	ToolOther      ToolKind = "other"
-	ToolUnreadable ToolKind = "unreadable"
-)
-
-// TaskAction classifies an action on a background task across AI vendors.
-type TaskAction string
-
-// Normalized background task actions in zk's words.
-const (
-	TaskList    TaskAction = "list_all"
-	TaskInspect TaskAction = "inspect"
-	TaskStop    TaskAction = "stop"
-	TaskAnswer  TaskAction = "answer"
-	TaskOther   TaskAction = "other"
-)
-
-// ToolUse holds one decoded tool request translated into zk's words.
-type ToolUse struct {
-	Kind       ToolKind
-	Name       string
-	Path       string
-	Content    string
-	Append     bool
-	Extras     bool
-	Command    string
-	Unconfined bool
-	Detached   bool
-	Task       TaskAction
-	TaskID     string
-	OwnTask    bool
-	OwnOutput  []string
-	Problem    string
-}
-
-// DecisionKind is the outcome of zk's gate decision.
-type DecisionKind string
-
-// Decision kinds returned to a vendor for encoding in its reply format.
-const (
-	DecisionAllow   DecisionKind = "allow"
-	DecisionRewrite DecisionKind = "rewrite"
-	DecisionDeny    DecisionKind = "deny"
-)
-
-// Decision holds zk's gate verdict for one ToolUse.
-type Decision struct {
-	Kind    DecisionKind
-	Reason  string
-	Command string
-}
-
-// ValidAbsPath reports whether path is a non-root absolute path without
-// control characters that could split shell lines or arguments.
-func ValidAbsPath(path string) bool {
-	return len(path) >= 2 && path[0] == '/' &&
-		!strings.ContainsAny(path, "\x00\r\n")
-}
-
-// QuotePOSIX wraps s in POSIX single quotes so shell metacharacters stay data.
-func QuotePOSIX(s string) string {
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
-}
-
-// BuildPath builds a deduplicated PATH starting with programDir, then extra,
-// then standard system directories.
-func BuildPath(programDir string, extra []string) string {
-	dirs := slices.Concat(
-		[]string{programDir}, extra, strings.Split(systemPath, ":"),
-	)
-	var parts []string
-	for _, dir := range dirs {
-		if dir != "" && !slices.Contains(parts, dir) {
-			parts = append(parts, dir)
+// NewRegistry builds a Registry keyed by each adapter's trimmed Name. Nil
+// entries and adapters with a blank name are ignored.
+func NewRegistry(adapters ...Adapter) Registry {
+	byName := make(map[string]Adapter, len(adapters))
+	for _, a := range adapters {
+		if a == nil {
+			continue
 		}
+		name := strings.TrimSpace(a.Name())
+		if name == "" {
+			continue
+		}
+		byName[name] = a
 	}
-	return strings.Join(parts, ":")
+	return Registry{byName: byName}
 }
 
-// ReadPrivateFile reads at most limit bytes of name inside dir via os.OpenRoot.
-func ReadPrivateFile(dir, name string, limit int64) ([]byte, error) {
-	root, err := os.OpenRoot(dir)
+func (r Registry) lookup(vendor string) (Adapter, error) {
+	if strings.TrimSpace(vendor) == "" {
+		return nil, fmt.Errorf("%w: vendor name is empty", ErrVendor)
+	}
+	adapter, ok := r.byName[vendor]
+	if !ok {
+		return nil, fmt.Errorf("%w: %q", ErrVendor, vendor)
+	}
+	return adapter, nil
+}
+
+// Prepare validates the vendor name and delegates to the matching adapter.
+func (r Registry) Prepare(a Assignment) (Program, error) {
+	adapter, err := r.lookup(a.Vendor)
+	if err != nil {
+		return Program{}, err
+	}
+	return adapter.Prepare(a)
+}
+
+// Reply validates the vendor name and callback and delegates to the matching
+// adapter.
+func (r Registry) Reply(
+	vendor, home string, raw []byte, decide func(ToolUse) Decision,
+) ([]byte, error) {
+	adapter, err := r.lookup(vendor)
 	if err != nil {
 		return nil, err
 	}
-	file, err := root.Open(name)
-	if err != nil {
-		return nil, errors.Join(err, root.Close())
+	if decide == nil {
+		return nil, errors.New("decision callback is required")
 	}
-	data, readErr := io.ReadAll(io.LimitReader(file, limit))
-	return data, errors.Join(readErr, file.Close(), root.Close())
+	return adapter.Reply(home, raw, decide)
 }
 
-// DecodeOneObject parses a single JSON object of at most limit bytes into T.
-// When strict is true, unknown fields are rejected.
-func DecodeOneObject[T any](
-	data []byte, limit int, strict bool,
-) (T, error) {
-	var zero T
-	if len(data) > limit {
-		return zero, errors.New("exceeds size limit")
+// ReadReport validates the vendor name and delegates to the matching adapter.
+func (r Registry) ReadReport(
+	vendor, outputDir, fileName string,
+) (Report, error) {
+	adapter, err := r.lookup(vendor)
+	if err != nil {
+		return Report{}, err
 	}
-	trimmed := bytes.TrimSpace(data)
-	if len(trimmed) == 0 || trimmed[0] != '{' {
-		return zero, errors.New("not a JSON object")
-	}
-	dec := json.NewDecoder(bytes.NewReader(trimmed))
-	if strict {
-		dec.DisallowUnknownFields()
-	}
-	var value T
-	if err := dec.Decode(&value); err != nil {
-		return zero, err
-	}
-	if !errors.Is(dec.Decode(new(any)), io.EOF) {
-		return zero, errors.New("trailing data")
-	}
-	return value, nil
+	return adapter.ReadReport(outputDir, fileName)
 }

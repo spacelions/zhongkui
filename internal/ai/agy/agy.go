@@ -1,7 +1,7 @@
-// This file implements the ai.Vendor client for Antigravity's CLI (agy):
-// locates the installed agy binary, validates an assignment, builds its
-// non-interactive flags, minimal environment, and pre-run files, and decodes
-// its final JSON output envelope into zk's Report.
+// This file implements the ai.Adapter anti-corruption layer for Antigravity's
+// CLI (agy): locates the installed agy binary, validates an assignment, builds
+// its non-interactive flags, minimal environment, and pre-run files, and
+// decodes its final JSON output envelope into zk's Report.
 
 package agy
 
@@ -32,14 +32,13 @@ type rawOutput struct {
 	ConversationID   string          `json:"conversation_id"`
 	Status           string          `json:"status"`
 	Error            string          `json:"error"`
-	Response         string          `json:"response"`
 	StructuredOutput json.RawMessage `json:"structured_output"`
 }
 
-// Client implements ai.Vendor for Antigravity's agy CLI.
+// Client implements ai.Adapter for Antigravity's agy CLI.
 type Client struct{}
 
-var _ ai.Vendor = Client{}
+var _ ai.Adapter = Client{}
 
 // New returns a Client for Antigravity's agy CLI.
 func New() Client { return Client{} }
@@ -47,9 +46,9 @@ func New() Client { return Client{} }
 // Name returns the configured vendor identifier ("gemini").
 func (Client) Name() string { return VendorName }
 
-// Program validates a, locates agy on PATH, and returns the executable, flags,
+// Prepare validates a, locates agy on PATH, and returns the executable, flags,
 // directory, isolated environment, and private files needed to run it.
-func (Client) Program(a ai.Assignment) (ai.Program, error) {
+func (Client) Prepare(a ai.Assignment) (ai.Program, error) {
 	relWork, err := validateAssignment(a)
 	if err != nil {
 		return ai.Program{}, err
@@ -81,9 +80,9 @@ func (Client) Program(a ai.Assignment) (ai.Program, error) {
 	}, err
 }
 
-// Report reads fileName inside outputDir via os.OpenRoot and translates agy's
-// output envelope into zk's Report.
-func (Client) Report(outputDir, fileName string) (ai.Report, error) {
+// ReadReport reads fileName inside outputDir via os.OpenRoot and translates
+// agy's output envelope into zk's Report.
+func (Client) ReadReport(outputDir, fileName string) (ai.Report, error) {
 	data, err := ai.ReadPrivateFile(outputDir, fileName, ai.MaxOutputBytes+1)
 	if err != nil {
 		return ai.Report{}, err

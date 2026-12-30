@@ -80,8 +80,8 @@ type Options struct {
 	Dashboard dashboard.Flow
 	// Daemon is the flow behind zk dashboard run, the background service.
 	Daemon daemon.Flow
-	// Vendors are the AI reviewers available to the hidden gate command.
-	Vendors runner.Vendors
+	// Gate evaluates AI reviewer tool requests for the hidden gate command.
+	Gate runner.Gate
 }
 
 // Execute runs the command line in opts and returns the command's error.
@@ -120,7 +120,7 @@ func newRoot(opts Options) *cobra.Command {
 	root.AddCommand(newVerdict(opts.Verdict))
 	root.AddCommand(newAuth(opts.Auth, opts.Stdin))
 	root.AddCommand(newDashboard(
-		opts.Dashboard, opts.Daemon, opts.Vendors, opts.Stdin,
+		opts.Dashboard, opts.Daemon, opts.Gate, opts.Stdin,
 	))
 	return root
 }

@@ -57,7 +57,7 @@ func TestProgramValidationAndLookup(t *testing.T) {
 	progDir := filepath.Dir(prog)
 	t.Setenv("PATH", progDir)
 
-	if _, err := client.Program(validAssignment(t, progDir)); err != nil {
+	if _, err := client.Prepare(validAssignment(t, progDir)); err != nil {
 		t.Fatalf("valid assignment rejected: %v", err)
 	}
 
@@ -82,7 +82,7 @@ func TestProgramValidationAndLookup(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			a := validAssignment(t, progDir)
 			mutate(&a)
-			if _, err := client.Program(a); err == nil {
+			if _, err := client.Prepare(a); err == nil {
 				t.Errorf("%s: expected error", name)
 			}
 		})
@@ -90,15 +90,15 @@ func TestProgramValidationAndLookup(t *testing.T) {
 
 	// Missing binary on PATH returns error.
 	t.Setenv("PATH", t.TempDir())
-	if _, err := client.Program(validAssignment(t, progDir)); err == nil {
-		t.Error("Program succeeded with empty PATH dir")
+	if _, err := client.Prepare(validAssignment(t, progDir)); err == nil {
+		t.Error("Prepare succeeded with empty PATH dir")
 	}
 
 	// Relative PATH entry is rejected (exec.ErrDot).
 	t.Chdir(progDir)
 	t.Setenv("PATH", ".")
-	if _, err := client.Program(validAssignment(t, progDir)); err == nil {
-		t.Error("Program succeeded with relative PATH")
+	if _, err := client.Prepare(validAssignment(t, progDir)); err == nil {
+		t.Error("Prepare succeeded with relative PATH")
 	}
 }
 
@@ -119,9 +119,9 @@ func TestProgramIsolatesEnvArgsAndFiles(t *testing.T) {
 	t.Setenv("PATH", progDir)
 
 	a := validAssignment(t, progDir)
-	got, err := New().Program(a)
+	got, err := New().Prepare(a)
 	if err != nil {
-		t.Fatalf("Program: %v", err)
+		t.Fatalf("Prepare: %v", err)
 	}
 	if got.Path != prog || got.Dir != a.WorkDir {
 		t.Errorf("path/dir = %q in %q, want %q in %q",
@@ -180,9 +180,22 @@ func TestProgramIsolatesEnvArgsAndFiles(t *testing.T) {
 	if !bytes.Equal(byPath["form.json"].Data, a.Form) {
 		t.Errorf("form.json = %q, want %q", byPath["form.json"].Data, a.Form)
 	}
+	wantHookCmd := ai.QuotePOSIX(filepath.Join(a.RunDir, "hook.sh"))
 	var settings settingsConfig
 	if err := json.Unmarshal(byPath["settings.json"].Data, &settings); err != nil {
 		t.Fatalf("settings.json invalid: %v", err)
+	}
+	var hooks map[string]hookDefinition
+	if err := json.Unmarshal(
+		byPath[filepath.Join("workspace", ".agents", "hooks.json")].Data, &hooks,
+	); err != nil {
+		t.Fatalf("hooks.json invalid: %v", err)
+	}
+	if gotCmd := settings.Hooks["zk-gate"].PreToolUse[0].Hooks[0].Command; gotCmd != wantHookCmd {
+		t.Errorf("settings.json hook command = %q, want %q", gotCmd, wantHookCmd)
+	}
+	if gotCmd := hooks["zk-gate"].PreToolUse[0].Hooks[0].Command; gotCmd != wantHookCmd {
+		t.Errorf("hooks.json hook command = %q, want %q", gotCmd, wantHookCmd)
 	}
 	if !strings.Contains(string(byPath["hook.sh"].Data), "'/run/zk' 'check-gate' '/run/gate.json'") {
 		t.Errorf("hook.sh missing handed-in gate command:\n%s", byPath["hook.sh"].Data)
@@ -235,18 +248,18 @@ func TestReportDecodingAndErrors(t *testing.T) {
 	), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	rep, err = client.Report(outputDir, "out.json")
+	rep, err = client.ReadReport(outputDir, "out.json")
 	if err != nil || !rep.Done || rep.Failure != "" ||
 		rep.Session != "conv-123" ||
 		string(rep.Result) != `{"form":"zk review","version":1}` {
-		t.Errorf("Report = %+v, %v", rep, err)
+		t.Errorf("ReadReport = %+v, %v", rep, err)
 	}
 
 	missingDir := filepath.Join(t.TempDir(), "missing")
-	if _, err := client.Report(missingDir, "out.json"); err == nil {
-		t.Error("Report on missing dir succeeded")
+	if _, err := client.ReadReport(missingDir, "out.json"); err == nil {
+		t.Error("ReadReport on missing dir succeeded")
 	}
-	if _, err := client.Report(t.TempDir(), "out.json"); err == nil {
-		t.Error("Report on missing file succeeded")
+	if _, err := client.ReadReport(t.TempDir(), "out.json"); err == nil {
+		t.Error("ReadReport on missing file succeeded")
 	}
 }

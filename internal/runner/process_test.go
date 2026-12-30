@@ -50,8 +50,8 @@ func TestLaunchObserveSettleAndStopRun(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	fv := fakeVendor{name: "alpha", program: prog}
-	vendors := NewVendors(fv)
+	fa := fakeAdapter{name: "alpha", program: prog}
+	reporter := ai.NewRegistry(fa)
 	step := PreparedStep{
 		program: ai.Program{
 			Path: prog, Dir: runDir,
@@ -89,7 +89,7 @@ func TestLaunchObserveSettleAndStopRun(t *testing.T) {
 	<-pending.Done()
 
 	obs, err := ReadObservation(
-		vendors, "alpha", "run-proc", outDir, runDir, pending.Identity,
+		reporter, "alpha", "run-proc", outDir, runDir, pending.Identity,
 	)
 	if err != nil {
 		t.Fatalf("ReadObservation: %v", err)
@@ -140,7 +140,7 @@ printf '"result":{"form":"zk review","version":1}}\n'
 	if err := os.WriteFile(prog, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	vendor := fakeVendor{name: "alpha", program: prog}
+	adapter := fakeAdapter{name: "alpha", program: prog}
 	aiProg := ai.Program{
 		Path: prog,
 		Args: []string{"--model", "model-1", "--print", "it's $HOME; *", ""},
@@ -199,9 +199,9 @@ printf '"result":{"form":"zk review","version":1}}\n'
 		t.Errorf("unexpected ended record: %+v", ended)
 	}
 
-	// The vendor reads its report where the session wrote it, and stderr is in
+	// The adapter reads its report where the session wrote it, and stderr is in
 	// a file of its own.
-	rep, err := vendor.Report(outputDir, process.OutFile)
+	rep, err := adapter.ReadReport(outputDir, process.OutFile)
 	if err != nil {
 		t.Fatalf("Report: %v", err)
 	}
@@ -258,21 +258,85 @@ printf '"result":{"form":"zk review","version":1}}\n'
 	}
 }
 
-func TestReadObservationEdgeCasesAndMissingGatePolicy(t *testing.T) {
-	fv := fakeVendor{name: "alpha"}
-	vendors := NewVendors(fv)
+func TestReadObservationFinishesDuringLivenessCheck(t *testing.T) {
+	outDir := t.TempDir()
+	runDir := t.TempDir()
+	if err := os.WriteFile(
+		filepath.Join(outDir, process.OutFile), nil, 0o600,
+	); err != nil {
+		t.Fatal(err)
+	}
+	spec := form.Spec{
+		Form: form.Review, Version: form.Version, Reviewer: "Gemini", Round: 1,
+	}
+	pol := GatePolicy{
+		RunID: "run-race", Vendor: "alpha", CheckoutDir: runDir,
+		MaterialDir: runDir, TryScript: filepath.Join(runDir, "try.sh"),
+		ResultFile: filepath.Join(runDir, "result.json"), Form: spec,
+	}
+	polBytes, err := json.Marshal(pol)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(
+		filepath.Join(runDir, "gate.json"), polBytes, 0o600,
+	); err != nil {
+		t.Fatal(err)
+	}
+	endedAt := time.Now().UTC().Round(0)
+	reporter := ai.NewRegistry(fakeAdapter{name: "alpha"})
+	obs, err := readObservationWith(reporter, ObserveInput{
+		Vendor: "alpha", RunID: "run-race", OutputDir: outDir, RunDir: runDir,
+	}, func(ProcessIdentity) (bool, error) {
+		rawOut := `{"session":"s-race","done":true,"result":` +
+			string(validReviewFormJSON()) + `}`
+		if wErr := os.WriteFile(
+			filepath.Join(outDir, process.OutFile), []byte(rawOut), 0o600,
+		); wErr != nil {
+			return false, wErr
+		}
+		rawEnd, mErr := json.Marshal(process.EndedRecord{
+			RunID: "run-race", ExitCode: 0, EndedAt: endedAt,
+		})
+		if mErr != nil {
+			return false, mErr
+		}
+		if wErr := os.WriteFile(
+			filepath.Join(outDir, process.EndedFile), rawEnd, 0o600,
+		); wErr != nil {
+			return false, wErr
+		}
+		return false, nil
+	})
+	if err != nil {
+		t.Fatalf("readObservationWith: %v", err)
+	}
+	dec := Settle(endedAt.Add(time.Second), endedAt.Add(RunTimeout), obs, false, "")
+	if dec.Outcome != EndPosting || dec.Form == nil {
+		t.Fatalf("Settle after race = %+v (obs=%+v), want EndPosting", dec, obs)
+	}
+}
 
-	// Unknown vendor returns an error immediately.
+func TestReadObservationEdgeCasesAndMissingGatePolicy(t *testing.T) {
+	fa := fakeAdapter{name: "alpha"}
+	reporter := ai.NewRegistry(fa)
+
+	// Nil reporter and unknown vendor return ErrVendor immediately.
 	if _, err := ReadObservation(
-		vendors, "unknown", "run-1", t.TempDir(), t.TempDir(),
+		nil, "alpha", "run-1", t.TempDir(), t.TempDir(), ProcessIdentity{},
+	); !errors.Is(err, ai.ErrVendor) {
+		t.Fatalf("ReadObservation(nil reporter) = %v, want ErrVendor", err)
+	}
+	if _, err := ReadObservation(
+		reporter, "unknown", "run-1", t.TempDir(), t.TempDir(),
 		ProcessIdentity{},
 	); !errors.Is(err, ai.ErrVendor) {
 		t.Fatalf("ReadObservation(unknown vendor) = %v, want ErrVendor", err)
 	}
 
-	// ErrVendor from Report propagates as a top-level ReadObservation error
+	// ErrVendor from ReadReport propagates as a top-level ReadObservation error
 	// rather than being stored in obs.OutputError.
-	errVendorClients := NewVendors(fakeVendor{
+	errVendorClients := ai.NewRegistry(fakeAdapter{
 		name: "alpha",
 		reportFn: func(string, string) (ai.Report, error) {
 			return ai.Report{}, ai.ErrVendor
@@ -282,7 +346,7 @@ func TestReadObservationEdgeCasesAndMissingGatePolicy(t *testing.T) {
 		errVendorClients, "alpha", "run-1", t.TempDir(), t.TempDir(),
 		ProcessIdentity{},
 	); !errors.Is(err, ai.ErrVendor) {
-		t.Fatalf("ReadObservation(Report ErrVendor) = %v, want ErrVendor", err)
+		t.Fatalf("ReadObservation(ReadReport ErrVendor) = %v, want ErrVendor", err)
 	}
 
 	// Report Result fallback + missing gate.json sets FormError so exited
@@ -308,7 +372,7 @@ func TestReadObservationEdgeCasesAndMissingGatePolicy(t *testing.T) {
 	); err != nil {
 		t.Fatal(err)
 	}
-	_, dec, err := ObserveAndSettle(t.Context(), vendors, ObserveInput{
+	_, dec, err := ObserveAndSettle(t.Context(), reporter, ObserveInput{
 		Vendor: "alpha", RunID: "run-nogate", OutputDir: outDir, RunDir: runDir,
 		DeadlineAt: endedAt.Add(RunTimeout),
 	})
@@ -336,7 +400,7 @@ func TestReadObservationEdgeCasesAndMissingGatePolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 	mismatchObs, err := ReadObservation(
-		vendors, "alpha", "run-nogate", outDir, runDir, ProcessIdentity{},
+		reporter, "alpha", "run-nogate", outDir, runDir, ProcessIdentity{},
 	)
 	if err != nil || !strings.Contains(mismatchObs.FormError, "does not match") {
 		t.Fatalf("mismatched run_id obs = %+v, err=%v", mismatchObs, err)
@@ -355,7 +419,7 @@ func TestReadObservationEdgeCasesAndMissingGatePolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 	vendorMismatchObs, err := ReadObservation(
-		vendors, "alpha", "run-nogate", outDir, runDir, ProcessIdentity{},
+		reporter, "alpha", "run-nogate", outDir, runDir, ProcessIdentity{},
 	)
 	if err != nil || !strings.Contains(vendorMismatchObs.FormError, "vendor") {
 		t.Fatalf("mismatched vendor obs = %+v, err=%v", vendorMismatchObs, err)
@@ -378,7 +442,7 @@ func TestReadObservationEdgeCasesAndMissingGatePolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 	symObs, err := ReadObservation(
-		vendors, "alpha", "run-nogate", outDir, runDir, ProcessIdentity{},
+		reporter, "alpha", "run-nogate", outDir, runDir, ProcessIdentity{},
 	)
 	if err != nil || !strings.Contains(symObs.FormError, "reading result.json:") {
 		t.Fatalf("symlink result.json obs = %+v, err=%v", symObs, err)
@@ -404,7 +468,7 @@ func TestReadObservationEdgeCasesAndMissingGatePolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 	symNoStructObs, err := ReadObservation(
-		vendors, "alpha", "run-nogate", noStructOut, runDir, ProcessIdentity{},
+		reporter, "alpha", "run-nogate", noStructOut, runDir, ProcessIdentity{},
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -430,7 +494,7 @@ func TestReadObservationEdgeCasesAndMissingGatePolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 	conflictObs, err := ReadObservation(
-		vendors, "alpha", "run-nogate", outDir, runDir, ProcessIdentity{},
+		reporter, "alpha", "run-nogate", outDir, runDir, ProcessIdentity{},
 	)
 	if err != nil || !strings.Contains(conflictObs.FormError, "disagrees") {
 		t.Fatalf("conflicting full forms obs = %+v, err=%v", conflictObs, err)
@@ -444,7 +508,7 @@ func TestReadObservationEdgeCasesAndMissingGatePolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 	agreeObs, err := ReadObservation(
-		vendors, "alpha", "run-nogate", outDir, runDir, ProcessIdentity{},
+		reporter, "alpha", "run-nogate", outDir, runDir, ProcessIdentity{},
 	)
 	if err != nil || agreeObs.FormError != "" {
 		t.Fatalf("agreeing forms obs = %+v, err=%v", agreeObs, err)
@@ -458,7 +522,7 @@ func TestReadObservationEdgeCasesAndMissingGatePolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 	partialObs, err := ReadObservation(
-		vendors, "alpha", "run-nogate", partialOutDir, runDir, ProcessIdentity{},
+		reporter, "alpha", "run-nogate", partialOutDir, runDir, ProcessIdentity{},
 	)
 	if err != nil || !strings.Contains(partialObs.FormError, "disagrees") {
 		t.Fatalf("partial result conflict obs = %+v, err=%v", partialObs, err)
@@ -467,7 +531,7 @@ func TestReadObservationEdgeCasesAndMissingGatePolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 	invalidResObs, err := ReadObservation(
-		vendors, "alpha", "run-nogate", outDir, runDir, ProcessIdentity{},
+		reporter, "alpha", "run-nogate", outDir, runDir, ProcessIdentity{},
 	)
 	if err != nil || invalidResObs.FormError != "" {
 		t.Fatalf("invalid result.json obs = %+v, err=%v", invalidResObs, err)
@@ -481,7 +545,7 @@ func TestReadObservationEdgeCasesAndMissingGatePolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 	obs, err := ReadObservation(
-		vendors, "alpha", "run-x", outDir, "", ProcessIdentity{},
+		reporter, "alpha", "run-x", outDir, "", ProcessIdentity{},
 	)
 	if err != nil {
 		t.Fatalf("ReadObservation(empty runDir): %v", err)
@@ -495,7 +559,7 @@ func TestReadObservationEdgeCasesAndMissingGatePolicy(t *testing.T) {
 	// readObservationWith propagates IsAlive errors.
 	aliveErr := errors.New("proc scan failed")
 	if _, err := readObservationWith(
-		vendors, ObserveInput{
+		reporter, ObserveInput{
 			Vendor: "alpha", RunID: "run-x", OutputDir: outDir, RunDir: runDir,
 		},
 		func(ProcessIdentity) (bool, error) { return false, aliveErr },
@@ -511,7 +575,7 @@ func TestReadObservationEdgeCasesAndMissingGatePolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 	var o1 Observation
-	if _, err := readOutputArtifact(fv, badOut, &o1); err != nil {
+	if _, err := readOutputArtifact(reporter, "alpha", badOut, &o1); err != nil {
 		t.Fatalf("corrupt out.json unexpected top-level err: %v", err)
 	}
 	if !o1.OutputPresent || o1.OutputValid || o1.OutputError == "" {
@@ -519,7 +583,7 @@ func TestReadObservationEdgeCasesAndMissingGatePolicy(t *testing.T) {
 	}
 	var o2 Observation
 	if _, err := readOutputArtifact(
-		fv, filepath.Join(t.TempDir(), "absent"), &o2,
+		reporter, "alpha", filepath.Join(t.TempDir(), "absent"), &o2,
 	); err != nil {
 		t.Fatalf("absent outDir unexpected top-level err: %v", err)
 	}
@@ -530,7 +594,7 @@ func TestReadObservationEdgeCasesAndMissingGatePolicy(t *testing.T) {
 
 func TestObserveAndSettleAllPaths(t *testing.T) {
 	now := time.Now().UTC().Round(0)
-	vendors := NewVendors(fakeVendor{name: "alpha"})
+	reporter := ai.NewRegistry(fakeAdapter{name: "alpha"})
 	spec := form.Spec{
 		Form: form.Review, Version: form.Version, Reviewer: "Gemini", Round: 1,
 	}
@@ -538,15 +602,15 @@ func TestObserveAndSettleAllPaths(t *testing.T) {
 		Vendor: "alpha", RunID: "run-o", OutputDir: t.TempDir(),
 		RunDir: t.TempDir(), DeadlineAt: now.Add(RunTimeout),
 	}
-	if _, dec, err := ObserveAndSettle(t.Context(), vendors, in); err != nil ||
+	if _, dec, err := ObserveAndSettle(t.Context(), reporter, in); err != nil ||
 		dec.Outcome != EndFailed {
 		t.Fatalf("ObserveAndSettle(empty) = %+v, %v", dec, err)
 	}
 
 	readErr := errors.New("read failed")
 	if _, _, err := observeAndSettleWith(
-		t.Context(), vendors, in,
-		func(Vendors, ObserveInput) (Observation, error) {
+		t.Context(), reporter, in,
+		func(ai.Reporter, ObserveInput) (Observation, error) {
 			return Observation{}, readErr
 		},
 		StopRun,
@@ -557,8 +621,8 @@ func TestObserveAndSettleAllPaths(t *testing.T) {
 	// Alive within deadline -> EndWatch without calling StopRun.
 	stopCalls := 0
 	_, dec, err := observeAndSettleWith(
-		t.Context(), vendors, in,
-		func(Vendors, ObserveInput) (Observation, error) {
+		t.Context(), reporter, in,
+		func(ai.Reporter, ObserveInput) (Observation, error) {
 			return Observation{Alive: true, FormSpec: spec}, nil
 		},
 		func(context.Context, ProcessIdentity) (StopResult, error) {
@@ -574,8 +638,8 @@ func TestObserveAndSettleAllPaths(t *testing.T) {
 	expired := in
 	expired.DeadlineAt = now.Add(-time.Second)
 	_, _, err = observeAndSettleWith(
-		t.Context(), vendors, expired,
-		func(Vendors, ObserveInput) (Observation, error) {
+		t.Context(), reporter, expired,
+		func(ai.Reporter, ObserveInput) (Observation, error) {
 			return Observation{Alive: true, FormSpec: spec}, nil
 		},
 		func(context.Context, ProcessIdentity) (StopResult, error) {
@@ -592,8 +656,8 @@ func TestObserveAndSettleAllPaths(t *testing.T) {
 	// EndStop stops process then re-observes; error on 2nd read propagates.
 	calls := 0
 	_, _, err = observeAndSettleWith(
-		t.Context(), vendors, expired,
-		func(Vendors, ObserveInput) (Observation, error) {
+		t.Context(), reporter, expired,
+		func(ai.Reporter, ObserveInput) (Observation, error) {
 			calls++
 			if calls == 1 {
 				return Observation{Alive: true, FormSpec: spec}, nil
@@ -611,8 +675,8 @@ func TestObserveAndSettleAllPaths(t *testing.T) {
 	// EndStop re-observes timely output written just before stop -> EndPosting.
 	calls = 0
 	obs, dec, err := observeAndSettleWith(
-		t.Context(), vendors, expired,
-		func(Vendors, ObserveInput) (Observation, error) {
+		t.Context(), reporter, expired,
+		func(ai.Reporter, ObserveInput) (Observation, error) {
 			calls++
 			if calls == 1 {
 				return Observation{Alive: true, FormSpec: spec}, nil

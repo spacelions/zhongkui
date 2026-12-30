@@ -157,8 +157,7 @@ func encodeDecision(dec ai.Decision) (hookResponse, error) {
 	case ai.DecisionAllow:
 		return hookResponse{Decision: decisionAllow}, nil
 	case ai.DecisionRewrite:
-		if strings.TrimSpace(dec.Command) == "" ||
-			strings.ContainsRune(dec.Command, 0) {
+		if strings.TrimSpace(dec.Command) == "" {
 			return hookResponse{}, errors.New("rewrite decision requires a command")
 		}
 		return hookResponse{

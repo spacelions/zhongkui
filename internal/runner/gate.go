@@ -5,10 +5,10 @@
 //
 // gate.go implements the hidden "zk dashboard gate" helper that an AI
 // reviewer's hook calls on every tool request. It loads the run's fixed policy
-// file from outside the checkout, looks up the configured vendor, reads one
-// bounded request from standard input, checks any file paths on disk, asks the
-// check rules for a decision, and writes the vendor's JSON reply to standard
-// output without opening the database.
+// file from outside the checkout, reads one bounded request from standard
+// input, checks any file paths on disk, asks the check rules for a decision,
+// and writes the vendor's reply to standard output through ai.Responder
+// without opening the database.
 package runner
 
 import (
@@ -40,28 +40,38 @@ type GatePolicy struct {
 	Form        form.Spec `json:"form"`
 }
 
-// gateCommand returns the hidden gate command handed to the AI door so vendor
-// rooms never hardcode zk's subcommand layout.
+// Gate evaluates AI reviewer tool requests against a fixed run policy using
+// ai.Responder.
+type Gate struct {
+	responder ai.Responder
+}
+
+// NewGate returns a Gate backed by responder.
+func NewGate(responder ai.Responder) Gate {
+	return Gate{responder: responder}
+}
+
+// gateCommand returns the hidden gate command handed to the AI adapter so
+// adapters never hardcode zk's subcommand layout.
 func gateCommand(zkPath, policyPath string) []string {
 	return []string{zkPath, "dashboard", "gate", policyPath}
 }
 
-// Gate evaluates one bounded AI tool request from stdin against the fixed run
-// policy at policyPath and writes the vendor's reply to stdout. It uses no
-// database connection and fails closed if policy loading or vendor lookup
-// fails.
-func Gate(
-	ctx context.Context, vendors Vendors, policyPath string,
+// Evaluate reads one bounded AI tool request from stdin, checks it against
+// the fixed run policy at policyPath, and writes the vendor's reply to stdout.
+// It uses no database connection and fails closed on policy, vendor, or read
+// errors.
+func (g Gate) Evaluate(
+	ctx context.Context, policyPath string,
 	stdin io.Reader, stdout io.Writer,
 ) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	policy, err := loadGatePolicy(policyPath)
-	if err != nil {
-		return err
+	if g.responder == nil {
+		return fmt.Errorf("%w: no AI responder configured", ai.ErrVendor)
 	}
-	vendor, err := vendors.Lookup(policy.Vendor)
+	policy, err := loadGatePolicy(policyPath)
 	if err != nil {
 		return err
 	}
@@ -69,11 +79,14 @@ func Gate(
 	if err != nil {
 		return err
 	}
-	resp, err := vendor.Reply(policy.Home, raw, func(use ai.ToolUse) ai.Decision {
-		scope, tool := buildGateRequest(policy, use)
-		perm := decideGate(scope, tool, policy.Form, []byte(use.Content))
-		return toAIDecision(perm, use.Command)
-	})
+	resp, err := g.responder.Reply(
+		policy.Vendor, policy.Home, raw,
+		func(use ai.ToolUse) ai.Decision {
+			scope, tool := buildGateRequest(policy, use)
+			perm := decideGate(scope, tool, policy.Form, []byte(use.Content))
+			return toAIDecision(perm, use.Command)
+		},
+	)
 	if err != nil {
 		return err
 	}

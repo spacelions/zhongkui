@@ -14,16 +14,16 @@ import (
 
 // newGate builds the hidden zk dashboard gate command, which evaluates one
 // reviewer tool request from stdin against a fixed run policy file and writes
-// the JSON hook response to stdout.
-func newGate(vendors runner.Vendors, stdin io.Reader) *cobra.Command {
+// the vendor hook response to stdout.
+func newGate(gate runner.Gate, stdin io.Reader) *cobra.Command {
 	return &cobra.Command{
 		Use:    "gate <policy>",
 		Short:  "Evaluate one reviewer tool request",
 		Hidden: true,
 		Args:   cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			err := runner.Gate(
-				cmd.Context(), vendors, args[0], stdin, cmd.OutOrStdout(),
+			err := gate.Evaluate(
+				cmd.Context(), args[0], stdin, cmd.OutOrStdout(),
 			)
 			if err != nil {
 				return cleaned(err)

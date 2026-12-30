@@ -74,7 +74,7 @@ type failureScreen struct{ Service, Reason, Kind, Since string }
 // newDashboard builds zk dashboard and its commands, which run flow, and, for
 // the hidden zk dashboard run, the background service.
 func newDashboard(
-	flow dashboard.Flow, run daemon.Flow, vendors runner.Vendors,
+	flow dashboard.Flow, run daemon.Flow, gate runner.Gate,
 	stdin io.Reader,
 ) *cobra.Command {
 	cmd := &cobra.Command{
@@ -107,7 +107,7 @@ func newDashboard(
 	}
 	cmd.AddCommand(
 		newAdd(flow), newRemove(flow), newStop(flow),
-		newRun(run), newGate(vendors, stdin),
+		newRun(run), newGate(gate, stdin),
 	)
 	return cmd
 }
