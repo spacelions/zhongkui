@@ -1,7 +1,7 @@
-// gatepath.go checks file paths and task names for the gate on disk. Every
-// read or write path must be a clean absolute path, and reads are opened
-// through os.Root inside the run's checkout, review material, or own output
-// folder so symlinks cannot escape into other files on the machine.
+// gatepath.go checks file paths for the gate on disk. Every read or write
+// path must be a clean absolute path, and reads are opened through os.Root
+// inside the run's checkout, review material, or own output folder so
+// symlinks cannot escape into other files on the machine.
 
 package runner
 
@@ -18,39 +18,32 @@ import (
 )
 
 func resolveReadTarget(
-	policy GatePolicy, req ai.HookRequest, tool *check.ToolRequest,
+	policy GatePolicy, use ai.ToolUse, tool *check.ToolRequest,
 ) {
-	if !filepath.IsAbs(req.Path) || filepath.Clean(req.Path) != req.Path {
+	if !filepath.IsAbs(use.Path) || filepath.Clean(use.Path) != use.Path {
 		tool.ReadDeniedReason = "read path must be a clean absolute path"
 		return
 	}
-	roots := []struct {
+	type readRoot struct {
 		kind check.RootKind
 		dir  string
-	}{
-		{check.RootCheckout, policy.CheckoutDir},
-		{check.RootMaterial, policy.MaterialDir},
-		{check.RootOwnOutput, policy.OutputDir},
+	}
+	roots := make([]readRoot, 0, 2+len(use.OwnOutput))
+	roots = append(roots,
+		readRoot{check.RootCheckout, policy.CheckoutDir},
+		readRoot{check.RootMaterial, policy.MaterialDir},
+	)
+	for _, dir := range use.OwnOutput {
+		roots = append(roots, readRoot{check.RootOwnOutput, dir})
 	}
 	var lastReason string
 	for _, r := range roots {
 		if r.dir == "" {
 			continue
 		}
-		rel, matched, ok, reason := probeDir(r.dir, req.Path)
+		rel, matched, ok, reason := probeDir(r.dir, use.Path)
 		if ok {
 			tool.ReadRoot, tool.ReadPath, tool.ReadRegular = r.kind, rel, true
-			return
-		}
-		if matched {
-			lastReason = reason
-		}
-	}
-	if policy.ConvOutRoot != "" {
-		rel, matched, ok, reason := probeConvOutput(policy, req)
-		if ok {
-			tool.ReadRoot = check.RootOwnOutput
-			tool.ReadPath, tool.ReadRegular = rel, true
 			return
 		}
 		if matched {
@@ -61,29 +54,6 @@ func resolveReadTarget(
 		lastReason = "read target is outside the permitted roots"
 	}
 	tool.ReadDeniedReason = lastReason
-}
-
-func probeConvOutput(
-	policy GatePolicy, req ai.HookRequest,
-) (string, bool, bool, string) {
-	realBase, err := filepath.EvalSymlinks(policy.ConvOutRoot)
-	if err != nil || !validSegment(req.ConversationID) {
-		return "", false, false, ""
-	}
-	rawDir := filepath.Join(policy.ConvOutRoot, req.ConversationID)
-	realDir := filepath.Join(realBase, req.ConversationID)
-	if !sameDirPath(req.ArtifactDirectoryPath, rawDir, realDir) {
-		return "", false, false, ""
-	}
-	baseRoot, err := os.OpenRoot(realBase)
-	if err != nil {
-		return "", false, false, ""
-	}
-	convRoot, err := baseRoot.OpenRoot(req.ConversationID)
-	if errors.Join(err, baseRoot.Close()) != nil {
-		return "", false, false, ""
-	}
-	return probeOpenedRoot(convRoot, rawDir, realDir, req.Path)
 }
 
 func probeDir(rootDir, target string) (string, bool, bool, string) {
@@ -177,14 +147,6 @@ func stripPrefix(base, target string) (string, bool) {
 		return ".", true
 	}
 	return strings.CutPrefix(target, clean+string(filepath.Separator))
-}
-
-func sameDirPath(got, rawWant, realWant string) bool {
-	if got == "" {
-		return false
-	}
-	clean := filepath.Clean(got)
-	return clean == filepath.Clean(rawWant) || clean == filepath.Clean(realWant)
 }
 
 func validSegment(s string) bool {

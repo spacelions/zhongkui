@@ -231,13 +231,9 @@ func TestWorkspaceErrorPaths(t *testing.T) {
 	}); err == nil {
 		t.Error("PrepareControls invalid schema succeeded")
 	}
-	// Invalid gate policy (bad ConvOutRoot) fails before writing gate.json.
-	badConvVendors := NewVendors(fakeVendor{
-		name: "alpha", program: fakeBin,
-		convRoot: func(string) string { return "rel/brain" },
-	})
-	if _, err := badConvVendors.PrepareControls(ControlOptions{
-		Home: home, Program: fakeZK, Vendor: "alpha", VendorProgram: fakeBin,
+	// Invalid gate policy (bad Home) fails before writing gate.json.
+	if _, err := vendors.PrepareControls(ControlOptions{
+		Home: "rel/home", Program: fakeZK, Vendor: "alpha", VendorProgram: fakeBin,
 		RunID: "run-err", Model: "m", Prompt: "p", Paths: paths,
 		FormSpec: validSpec,
 	}); err == nil {

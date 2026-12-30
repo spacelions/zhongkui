@@ -1,7 +1,8 @@
 // hookdecode.go reads the JSON request that agy sends to the hook before a
-// reviewer tool runs. It enforces a 1 MiB size limit, rejects unknown keys,
-// and checks that the tool's own arguments object uses exact key names with
-// no repeated keys so zk and agy cannot read different values for a path,
+// reviewer tool runs and translates it into zk's ToolUse without deciding
+// permission. It enforces a 1 MiB size limit, rejects unknown keys, and
+// checks that the tool's own arguments object uses exact key names with no
+// repeated keys so zk and agy cannot read different values for a path,
 // command, or file body.
 
 package agy
@@ -49,121 +50,158 @@ var (
 	}
 )
 
-// DecodeHookRequest strictly decodes an agy PreToolUse hook JSON payload into
-// the shared ai.HookRequest format. Even on error, HookRequest.ToolName is
-// populated when a valid tool name was present.
-func (Client) DecodeHookRequest(raw []byte) (ai.HookRequest, error) {
+// decodeToolUse strictly decodes an agy PreToolUse hook JSON payload into
+// zk's ToolUse. Unknown tools translate to ToolOther and malformed requests to
+// ToolUnreadable so zk's permission check alone decides.
+func decodeToolUse(home string, raw []byte) ai.ToolUse {
 	if len(raw) > ai.MaxHookBytes {
-		return ai.HookRequest{}, errors.New("tool request exceeds 1 MiB limit")
+		return unreadable("", "tool request exceeds 1 MiB limit")
 	}
 	var env hookEnvelope
 	if err := decodeStrictJSON(raw, &env); err != nil {
-		return ai.HookRequest{}, err
+		return unreadable("", err.Error())
 	}
 	if env.HookEventName != hookEventPreToolUse || env.StepIdx < 0 ||
 		env.ToolCall == nil {
-		return ai.HookRequest{}, errors.New("invalid PreToolUse hook envelope")
+		return unreadable("", "invalid PreToolUse hook envelope")
 	}
-	req := ai.HookRequest{
-		ConversationID:        env.ConversationID,
-		ArtifactDirectoryPath: env.ArtifactDirectoryPath,
-		ToolName:              env.ToolCall.Name,
-	}
-	err := decodeToolArgs(env.ToolCall, &req)
-	return req, err
+	return decodeToolArgs(home, env)
 }
 
-func decodeToolArgs(tc *hookToolCall, req *ai.HookRequest) error {
+func decodeToolArgs(home string, env hookEnvelope) ai.ToolUse {
+	tc := env.ToolCall
 	if strings.TrimSpace(tc.Name) == "" {
-		return errors.New("toolCall: name must not be empty")
+		return unreadable("", "toolCall: name must not be empty")
 	}
 	if len(tc.Args) == 0 ||
 		bytes.Equal(bytes.TrimSpace(tc.Args), []byte("null")) {
-		return errors.New(`toolCall: missing required key "args"`)
+		return unreadable(tc.Name, `toolCall: missing required key "args"`)
 	}
 	switch tc.Name {
 	case ToolReadFile:
-		return decodeReadArgs(tc.Args, req)
+		return decodeReadArgs(home, env)
 	case ToolRunCommand:
-		return decodeCommandArgs(tc.Args, req)
+		return decodeCommandArgs(tc)
 	case ToolManageTask:
-		return decodeTaskArgs(tc.Args, req)
+		return decodeTaskArgs(env)
 	case ToolWriteFile:
-		return decodeWriteArgs(tc.Args, req)
+		return decodeWriteArgs(tc)
 	default:
-		return fmt.Errorf("tool %q is not permitted", tc.Name)
+		return ai.ToolUse{Kind: ai.ToolOther, Name: tc.Name}
 	}
 }
 
-func decodeReadArgs(raw json.RawMessage, req *ai.HookRequest) error {
+func decodeReadArgs(home string, env hookEnvelope) ai.ToolUse {
 	var a struct {
 		Path                           string
 		StartLine, EndLine, ByteOffset int
 	}
-	if err := decodeArgs(raw, readFileKeys, &a); err != nil {
-		return fmt.Errorf("read_file args: %w", err)
+	if err := decodeArgs(env.ToolCall.Args, readFileKeys, &a); err != nil {
+		return unreadable(ToolReadFile, fmt.Sprintf("read_file args: %v", err))
 	}
 	if strings.TrimSpace(a.Path) == "" {
-		return errors.New("read_file args: Path must not be empty")
+		return unreadable(ToolReadFile, "read_file args: Path must not be empty")
 	}
-	req.Tool, req.Path = ai.HookToolRead, a.Path
-	return nil
+	return ai.ToolUse{
+		Kind:      ai.ToolRead,
+		Name:      ToolReadFile,
+		Path:      a.Path,
+		OwnOutput: ownOutputDirs(home, env.ConversationID, env.ArtifactDirectoryPath),
+	}
 }
 
-func decodeCommandArgs(raw json.RawMessage, req *ai.HookRequest) error {
+func decodeCommandArgs(tc *hookToolCall) ai.ToolUse {
 	var a struct {
 		CommandLine                                   string
 		ToolSummary                                   string `json:"toolSummary"`
 		WaitMsBeforeAsync, NotificationTimeoutSeconds int
 		BypassSandbox, IsDaemon                       bool
 	}
-	if err := decodeArgs(raw, commandKeys, &a); err != nil {
-		return fmt.Errorf("run_command args: %w", err)
+	if err := decodeArgs(tc.Args, commandKeys, &a); err != nil {
+		return unreadable(ToolRunCommand, fmt.Sprintf("run_command args: %v", err))
 	}
 	if strings.TrimSpace(a.CommandLine) == "" {
-		return errors.New("run_command args: CommandLine must not be empty")
+		return unreadable(
+			ToolRunCommand, "run_command args: CommandLine must not be empty",
+		)
 	}
-	req.Tool, req.CommandLine = ai.HookToolCommand, a.CommandLine
-	req.BypassSandbox, req.IsDaemon = a.BypassSandbox, a.IsDaemon
-	return nil
+	return ai.ToolUse{
+		Kind:       ai.ToolCommand,
+		Name:       ToolRunCommand,
+		Command:    a.CommandLine,
+		Unconfined: a.BypassSandbox,
+		Detached:   a.IsDaemon,
+	}
 }
 
-func decodeTaskArgs(raw json.RawMessage, req *ai.HookRequest) error {
+func decodeTaskArgs(env hookEnvelope) ai.ToolUse {
 	var a struct {
 		Action, Input string
 		TaskID        string `json:"TaskId"`
 	}
-	if err := decodeArgs(raw, manageTaskKeys, &a); err != nil {
-		return fmt.Errorf("manage_task args: %w", err)
+	if err := decodeArgs(env.ToolCall.Args, manageTaskKeys, &a); err != nil {
+		return unreadable(ToolManageTask, fmt.Sprintf("manage_task args: %v", err))
 	}
 	if strings.TrimSpace(a.Action) == "" {
-		return errors.New("manage_task args: Action must not be empty")
+		return unreadable(
+			ToolManageTask, "manage_task args: Action must not be empty",
+		)
 	}
-	req.Tool = ai.HookToolTask
-	req.TaskAction, req.TaskID = a.Action, a.TaskID
-	return nil
+	action := translateTaskAction(a.Action)
+	return ai.ToolUse{
+		Kind:    ai.ToolTask,
+		Name:    ToolManageTask,
+		Task:    action,
+		TaskID:  a.TaskID,
+		OwnTask: ownTask(env.ConversationID, action, a.TaskID),
+	}
 }
 
-func decodeWriteArgs(raw json.RawMessage, req *ai.HookRequest) error {
+func decodeWriteArgs(tc *hookToolCall) ai.ToolUse {
 	var a struct {
 		Path              string
 		Content           *string
 		Overwrite, Append bool
 		ArtifactMetadata  json.RawMessage
 	}
-	if err := decodeArgs(raw, writeFileKeys, &a); err != nil {
-		return fmt.Errorf("write_file args: %w", err)
+	if err := decodeArgs(tc.Args, writeFileKeys, &a); err != nil {
+		return unreadable(ToolWriteFile, fmt.Sprintf("write_file args: %v", err))
 	}
 	if strings.TrimSpace(a.Path) == "" {
-		return errors.New("write_file args: Path must not be empty")
+		return unreadable(ToolWriteFile, "write_file args: Path must not be empty")
 	}
 	if a.Content == nil {
-		return errors.New(`write_file args: missing required key "Content"`)
+		return unreadable(
+			ToolWriteFile, `write_file args: missing required key "Content"`,
+		)
 	}
-	req.Tool = ai.HookToolWrite
-	req.Path, req.Content, req.Append = a.Path, *a.Content, a.Append
-	req.HasArtifactMetadata = len(a.ArtifactMetadata) > 0
-	return nil
+	return ai.ToolUse{
+		Kind:    ai.ToolWrite,
+		Name:    ToolWriteFile,
+		Path:    a.Path,
+		Content: *a.Content,
+		Append:  a.Append,
+		Extras:  len(a.ArtifactMetadata) > 0,
+	}
+}
+
+func translateTaskAction(raw string) ai.TaskAction {
+	switch raw {
+	case "list":
+		return ai.TaskList
+	case "status":
+		return ai.TaskInspect
+	case "kill":
+		return ai.TaskStop
+	case "send_input":
+		return ai.TaskAnswer
+	default:
+		return ai.TaskOther
+	}
+}
+
+func unreadable(name, problem string) ai.ToolUse {
+	return ai.ToolUse{Kind: ai.ToolUnreadable, Name: name, Problem: problem}
 }
 
 func decodeArgs(raw json.RawMessage, allowed []string, dst any) error {

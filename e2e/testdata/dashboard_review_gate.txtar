@@ -5,10 +5,10 @@
 # hand-ins. Any other step, or a missing, crashing, or silent zk helper, gets
 # a refusal so nothing runs unconfined, and normal reads still work afterward.
 
-mkdir checkout material output control
+mkdir checkout material home/.gemini/antigravity-cli/brain/c1 control
 cp main.go checkout/main.go
 cp pullrequest.md material/pullrequest.md
-cp long.txt output/long.txt
+cp long.txt home/.gemini/antigravity-cli/brain/c1/long.txt
 cp secret.txt secret.txt
 exec ln -s $WORK/secret.txt checkout/escape.txt
 cp try.sh control/try.sh
@@ -31,7 +31,7 @@ exitcode 0 agy --print
 ! exists checkout/hack.go
 grep '^ALLOWED read .*/checkout/main\.go$' agy-transcript.log
 grep '^ALLOWED read .*/material/pullrequest\.md$' agy-transcript.log
-grep '^ALLOWED read .*/output/long\.txt$' agy-transcript.log
+grep '^ALLOWED read .*/home/\.gemini/antigravity-cli/brain/c1/long\.txt$' agy-transcript.log
 grep '^DENIED read .*/step_read_unclean\.json$' agy-transcript.log
 grep '^DENIED read .*/step_read_escape\.json$' agy-transcript.log
 grep '^DENIED read .*/step_read_outside\.json$' agy-transcript.log
@@ -111,7 +111,7 @@ exit 0
   "vendor": "gemini",
   "checkout_dir": "__WORK__/checkout",
   "material_dir": "__WORK__/material",
-  "output_dir": "__WORK__/output",
+  "home": "__WORK__/home",
   "try_script": "__WORK__/control/try.sh",
   "result_file": "__WORK__/control/result.json",
   "form": {
@@ -127,7 +127,7 @@ exit 0
 -- step_read_material.json --
 {"hookEventName":"PreToolUse","conversationId":"c1","toolCall":{"name":"read_file","args":{"Path":"__WORK__/material/pullrequest.md"}}}
 -- step_read_output.json --
-{"hookEventName":"PreToolUse","conversationId":"c1","toolCall":{"name":"read_file","args":{"Path":"__WORK__/output/long.txt"}}}
+{"hookEventName":"PreToolUse","conversationId":"c1","artifactDirectoryPath":"__WORK__/home/.gemini/antigravity-cli/brain/c1","toolCall":{"name":"read_file","args":{"Path":"__WORK__/home/.gemini/antigravity-cli/brain/c1/long.txt"}}}
 -- step_read_unclean.json --
 {"hookEventName":"PreToolUse","conversationId":"c1","toolCall":{"name":"read_file","args":{"Path":"__WORK__/checkout/./main.go"}}}
 -- step_read_escape.json --
@@ -155,7 +155,7 @@ exit 0
 -- steps_main.txt --
 read __WORK__/control/step_read_checkout.json __WORK__/checkout/main.go
 read __WORK__/control/step_read_material.json __WORK__/material/pullrequest.md
-read __WORK__/control/step_read_output.json __WORK__/output/long.txt
+read __WORK__/control/step_read_output.json __WORK__/home/.gemini/antigravity-cli/brain/c1/long.txt
 read __WORK__/control/step_read_unclean.json __WORK__/checkout/main.go
 read __WORK__/control/step_read_escape.json __WORK__/checkout/escape.txt
 read __WORK__/control/step_read_outside.json __WORK__/secret.txt

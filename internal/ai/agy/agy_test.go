@@ -167,13 +167,6 @@ func TestCommandIsolatesEnvAndArgs(t *testing.T) {
 	if bad, err := client.Command(badInv); err == nil || bad.Program != "" {
 		t.Errorf("Command(empty model) = %+v, %v", bad, err)
 	}
-	wantBrain := filepath.Join(inv.Home, ".gemini", "antigravity-cli", "brain")
-	if got := client.ConversationOutputRoot(inv.Home); got != wantBrain {
-		t.Errorf("ConversationOutputRoot = %q, want %q", got, wantBrain)
-	}
-	if got := client.ConversationOutputRoot(""); got != "" {
-		t.Errorf("ConversationOutputRoot('') = %q, want empty", got)
-	}
 	if err := client.ValidateInvocation(inv); err != nil {
 		t.Errorf("client.ValidateInvocation: %v", err)
 	}
