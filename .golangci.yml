@@ -435,12 +435,6 @@ linters:
               desc: outside-world packages never import each other, judging or higher layers
             - pkg: "github.com/spacelions/zhongkui/"
               desc: outside-world packages never import each other, judging or higher layers
-        ai-root-no-vendors:
-          list-mode: lax
-          files: ["${base-path}/internal/ai/*.go"]
-          deny:
-            - pkg: "github.com/spacelions/zhongkui/internal/ai/"
-              desc: the unified internal/ai root never imports concrete vendor subpackages
         sandbox-alone:
           list-mode: lax
           files: ["${base-path}/internal/sandbox/**"]
@@ -820,9 +814,9 @@ linters:
               desc: the generic runner root knows no forge, tracker, polling, following, assemble or domain runner subpackage (only internal/runner/process)
         runner-subpackages-no-ai:
           list-mode: lax
-          # Subpackage tests construct runner.Vendors through internal/ai's
-          # Vendor interface; runner-stays-below-flows still blocks concrete
-          # vendor subpackages everywhere under internal/runner.
+          # Subpackage tests may import the internal/ai front door;
+          # runner-stays-below-flows blocks concrete vendor rooms everywhere
+          # under internal/runner.
           files:
             - "${base-path}/internal/runner/**"
             - "!${base-path}/internal/runner/*.go"
@@ -953,10 +947,10 @@ linters:
         #   and never imports flows, cli, keychain or launchd. The runner root
         #   stays generic, independent of the forge, the tracker, polling,
         #   following, assemble and domain runner subpackages; it uses only the
-        #   unified internal/ai root (never concrete vendor subpackages), and
+        #   internal/ai front door (never its private vendor rooms), and
         #   domain runner subpackages reach AI only through internal/runner
-        #   (subpackage tests may import the internal/ai root to build fake
-        #   vendors). internal/runner/process, used only by the generic runner
+        #   (subpackage tests may import the internal/ai front door).
+        #   internal/runner/process, used only by the generic runner
         #   root, may start independent OS sessions (os/exec, gosec G204); it
         #   imports nothing else of zk and no net/http.
         # - Polling: internal/polling, below the runner and above following,
@@ -993,19 +987,19 @@ linters:
         #   and imports only the standard library; internal/assemble sits
         #   above workflow and check.
         # - Outside world: one package per outside system, named after it,
-        #   such as internal/git, nix and ai (whose root defines the unified
-        #   AI tool interface without importing vendor subpackages), or by its
-        #   role where another service of the same kind could stand behind
-        #   it: internal/forge, where code is discussed (GitHub), and
-        #   internal/tracker, where work is tracked (Linear).
+        #   such as internal/git, nix and ai, or by its role where another
+        #   service of the same kind could stand behind it: internal/forge,
+        #   where code is discussed (GitHub), and internal/tracker, where work
+        #   is tracked (Linear).
         #   It holds what zk knows of that system: how to ask it, and what its
         #   answers mean, such as what changed between two of them. It decides
         #   nothing of zk's own work: what to do next, or whether a check
-        #   passes. These never import each other or judging. internal/forge
-        #   and internal/tracker are anti-corruption layers: behind each front
-        #   door, its internal/ speaks only that service's words; the front
-        #   door's command_ and query_ files translate them into zk's, with
-        #   every shape that crosses the door defined once in types.go.
+        #   passes. These never import each other or judging. internal/forge,
+        #   internal/tracker and internal/ai are anti-corruption layers: behind
+        #   each front door, its internal/ speaks only that service's words;
+        #   the front door's command_ and query_ files translate them into
+        #   zk's, with every shape that crosses the door defined once in
+        #   types.go.
         # - Shared by the API clients: internal/httpapi, the request code that
         #   internal/forge and internal/tracker share, below the outside
         #   world.
@@ -1189,7 +1183,7 @@ linters:
       # packages; G204 would flag every call.
       - linters: [gosec]
         text: "G204"
-        path: "^internal/(ai|git|keychain|launchd|nix|sandbox|runner/process)/"
+        path: "^internal/(git|keychain|launchd|nix|sandbox|runner/process)/"
       # Flow, outside-world and test-helper packages read files at paths
       # they are given.
       - linters: [gosec]
