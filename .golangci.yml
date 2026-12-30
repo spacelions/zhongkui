@@ -300,6 +300,19 @@ linters:
               desc: report and config sit at the bottom of judging
             - pkg: "github.com/spacelions/zhongkui/internal/assemble"
               desc: report and config sit at the bottom of judging
+        # The settings stand alone, tests included: every part of zk may read
+        # them, so they take nothing from any part of zk.
+        config-alone:
+          list-mode: lax
+          files: ["${base-path}/internal/config/**"]
+          allow:
+            - "github.com/spacelions/zhongkui/internal/config$"
+            - "github.com/spacelions/zhongkui/internal/config/"
+          deny:
+            - pkg: "github.com/spacelions/zhongkui$"
+              desc: config stands alone and imports nothing of zk but itself
+            - pkg: "github.com/spacelions/zhongkui/"
+              desc: config stands alone and imports nothing of zk but itself
         language-packs:
           list-mode: lax
           files: ["${base-path}/internal/lang/**"]
