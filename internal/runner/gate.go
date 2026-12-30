@@ -7,8 +7,8 @@
 // reviewer's hook calls on every tool request. It loads the run's fixed policy
 // file from outside the checkout, reads one bounded request from standard
 // input, checks any file paths on disk, asks the check rules for a decision,
-// and writes the vendor's reply to standard output through the narrow
-// ai.Responder port without opening the database.
+// and writes the vendor's reply to standard output through ai.Responder
+// without opening the database.
 package runner
 
 import (
@@ -41,7 +41,7 @@ type GatePolicy struct {
 }
 
 // Gate evaluates AI reviewer tool requests against a fixed run policy using
-// the narrow ai.Responder port.
+// ai.Responder.
 type Gate struct {
 	responder ai.Responder
 }

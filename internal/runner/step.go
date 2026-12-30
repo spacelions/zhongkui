@@ -1,6 +1,6 @@
-// step.go prepares and starts one generic AI step through the narrow
-// ai.Preparer port and internal/runner/process, without naming any AI vendor
-// or vendor-specific file layout.
+// step.go prepares and starts one generic AI step through ai.Preparer and
+// internal/runner/process, without naming any AI vendor or vendor-specific
+// file layout.
 
 package runner
 
@@ -48,8 +48,8 @@ type ControlOptions struct {
 	AgentsMD []byte
 }
 
-// PrepareControls validates the preparer, form, and assignment through the
-// ai.Preparer port, prepares the confined sandbox runner, pins zk, builds the
+// PrepareControls validates the preparer, form, and assignment through
+// ai.Preparer, prepares the confined sandbox runner, pins zk, builds the
 // gate policy, writes the policy and pre-run files into RunDir, and returns
 // the validated opaque PreparedStep.
 func PrepareControls(

@@ -1,8 +1,8 @@
-// Package ai defines zk's reviewing-AI domain dictionary, narrow ports,
-// adapter contract, and vendor registry. Concrete vendor adapters live in
-// sibling subpackages, import this package, and translate their CLI, hook wire
-// format, and output envelope into zk's types; this package never imports any
-// adapter or names any concrete AI vendor.
+// Package ai defines zk's reviewing-AI types, narrow interfaces, adapter
+// contract, and vendor registry. Concrete vendor adapters live in sibling
+// subpackages, import this package, and translate their CLI, hook wire format,
+// and output envelope into zk's types; this package never imports any adapter
+// or names any concrete AI vendor.
 package ai
 
 import (

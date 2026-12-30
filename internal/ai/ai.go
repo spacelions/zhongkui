@@ -1,7 +1,7 @@
-// port.go defines zk's narrow reviewing-AI ports (Preparer, Responder,
-// Reporter), the Adapter anti-corruption contract that vendor packages
-// implement, and Registry, which routes calls by vendor name without importing
-// any concrete adapter.
+// ai.go defines zk's narrow reviewing-AI interfaces (Preparer, Responder,
+// Reporter), the Adapter contract that vendor packages implement, and
+// Registry, which routes calls by vendor name without importing any concrete
+// adapter.
 
 package ai
 

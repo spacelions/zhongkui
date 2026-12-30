@@ -1,6 +1,6 @@
 // Run observation and settlement orchestration: inspects a running AI step's
 // process liveness, exit record, AI report, gate policy and handed-in result
-// file through the narrow ai.Reporter port and internal/runner/process, settles
+// file through ai.Reporter and internal/runner/process, settles
 // outcomes through ClassifyEnd, and stops verified sessions before settling a
 // run while preserving late outputs.
 

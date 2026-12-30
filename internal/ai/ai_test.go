@@ -66,7 +66,7 @@ func TestRegistryRoutesAndFailsClosed(t *testing.T) {
 	}
 	reg := NewRegistry(nil, stubAdapter{name: "   "}, stub)
 
-	// Narrow ports all accept Registry.
+	// All three narrow interfaces accept Registry.
 	var (
 		prep Preparer  = reg
 		resp Responder = reg
