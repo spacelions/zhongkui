@@ -481,6 +481,7 @@ linters:
             - "!${base-path}/internal/runner/process/**"
             - "!${base-path}/internal/git/**"
             - "!${base-path}/internal/forge/**"
+            - "!${base-path}/internal/following/**"
           deny:
             - pkg: "github.com/spacelions/zhongkui/internal/sharedkernel"
               desc: only the modules that use the shared values import them
@@ -555,6 +556,7 @@ linters:
             - "!${base-path}/internal/tracker/internal/storage/**"
             - "!${base-path}/internal/polling/internal/storage/**"
             - "!${base-path}/internal/following/internal/storage/**"
+            - "!${base-path}/internal/following/storage/**"
           deny:
             - pkg: "github.com/uptrace/bun"
               desc: only the store and the storage rooms use bun
@@ -762,15 +764,37 @@ linters:
           allow:
             - "github.com/spacelions/zhongkui/internal/following$"
             - "github.com/spacelions/zhongkui/internal/following/"
+            - "github.com/spacelions/zhongkui/internal/sharedkernel$"
             - "github.com/spacelions/zhongkui/internal/store$"
             - "github.com/spacelions/zhongkui/internal/store/"
             - "github.com/spacelions/zhongkui/internal/testutil$"
             - "github.com/spacelions/zhongkui/internal/testutil/"
           deny:
             - pkg: "github.com/spacelions/zhongkui$"
-              desc: what zk follows imports nothing else of zk but the store
+              desc: what zk follows imports nothing else of zk except the shared kernel and the store
             - pkg: "github.com/spacelions/zhongkui/"
-              desc: what zk follows imports nothing else of zk but the store
+              desc: what zk follows imports nothing else of zk except the shared kernel and the store
+        following-storage-only-in-cmd:
+          list-mode: lax
+          files:
+            - "!$test"
+            - "!${base-path}/cmd/zk/*.go"
+            - "!${base-path}/internal/following/storage/**"
+          deny:
+            - pkg: "github.com/spacelions/zhongkui/internal/following/storage"
+              desc: only cmd/zk wires internal/following/storage in product code
+        following-storage-tests-only-in-callers:
+          list-mode: lax
+          files:
+            - "$test"
+            - "!${base-path}/internal/following/storage/**"
+            - "!${base-path}/internal/dashboard/*.go"
+            - "!${base-path}/internal/daemon/*.go"
+            - "!${base-path}/internal/polling/*.go"
+            - "!${base-path}/internal/runner/pullrequest/*.go"
+          deny:
+            - pkg: "github.com/spacelions/zhongkui/internal/following/storage"
+              desc: only tests of following's four current callers may import internal/following/storage
 
         # Runner: AI step execution shared by flows and the gate command in
         # cli. Sits below flows and above store, judging and the outside world.
