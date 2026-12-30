@@ -15,12 +15,12 @@ import (
 // Service is what people call the service behind this adapter.
 const Service = client.Service
 
-// RemoteParser extracts GitHub owner/name values from git remote addresses.
-type RemoteParser struct{}
+// Remotes extracts GitHub owner/name values from git remote addresses.
+type Remotes struct{}
 
 // RepositoryOf returns the repository, as owner/name, that a remote's address
 // on GitHub points to. The address is not repeated in the error, since it can
 // hold a password.
-func (RemoteParser) RepositoryOf(address string) (string, error) {
+func (Remotes) RepositoryOf(address string) (string, error) {
 	return repository.Of(address)
 }

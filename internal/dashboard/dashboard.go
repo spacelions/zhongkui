@@ -62,15 +62,15 @@ type Watchlist interface {
 	Unfollow(ctx context.Context, repository sharedkernel.Repository) error
 }
 
-// PullRequestLister reads open pull requests from the forge.
-type PullRequestLister interface {
+// OpenPullRequests reads open pull requests from the forge.
+type OpenPullRequests interface {
 	Open(
 		ctx context.Context, repositories []string,
 	) ([]forge.PullRequest, error)
 }
 
-// RemoteParser extracts a repository name from a git remote address.
-type RemoteParser interface {
+// Remotes extracts a repository name from a git remote address.
+type Remotes interface {
 	RepositoryOf(address string) (string, error)
 }
 
@@ -78,8 +78,8 @@ type RemoteParser interface {
 type Flow struct {
 	projects     tracker.ProjectsQuery
 	issues       tracker.IssuesQuery
-	pullRequests PullRequestLister
-	remotes      RemoteParser
+	pullRequests OpenPullRequests
+	remotes      Remotes
 	progress     polling.ProgressQuery
 	followed     Watchlist
 	store        store.Store
@@ -103,8 +103,8 @@ type Options struct {
 	// open pull requests that the forge keeps, and Remotes parses git remote
 	// addresses for the forge.
 	Issues       tracker.IssuesQuery
-	PullRequests PullRequestLister
-	Remotes      RemoteParser
+	PullRequests OpenPullRequests
+	Remotes      Remotes
 	// Progress reads how far the background service's polls have come.
 	Progress polling.ProgressQuery
 	// Followed reads and changes what zk follows.

@@ -65,11 +65,11 @@ var (
 	}
 )
 
-type fakeForgePoller struct {
+type fakeForge struct {
 	fn func(ctx context.Context, poll forge.Poll) (*forge.Failure, error)
 }
 
-func (f fakeForgePoller) Poll(
+func (f fakeForge) Poll(
 	ctx context.Context, poll forge.Poll,
 ) (*forge.Failure, error) {
 	if f.fn == nil {
@@ -254,10 +254,10 @@ func openIssues(t *testing.T, s store.Store) []string {
 }
 
 // TestAskForgeForwardsPoll checks that askForge passes repositories, watched
-// times, changed-since, and asked time unchanged to ForgePoller.
+// times, changed-since, and asked time unchanged to Forge.
 func TestAskForgeForwardsPoll(t *testing.T) {
 	var got forge.Poll
-	poller := fakeForgePoller{
+	fake := fakeForge{
 		fn: func(_ context.Context, poll forge.Poll) (*forge.Failure, error) {
 			got = poll
 			return nil, nil
@@ -274,7 +274,7 @@ func TestAskForgeForwardsPoll(t *testing.T) {
 		ChangedSince: since,
 		Asked:        asked,
 	}
-	failed, err := askForge(poller)(t.Context(), asking)
+	failed, err := askForge(fake)(t.Context(), asking)
 	want := forge.Poll{
 		Repositories: []string{"o/r"},
 		Watched: map[string]forge.Watch{
@@ -296,12 +296,12 @@ func TestAskForgeFailureAndError(t *testing.T) {
 	wantFailure := &forge.Failure{
 		Reason: "500", Until: until, BackOff: true, Redirected: false,
 	}
-	poller := fakeForgePoller{
+	fake := fakeForge{
 		fn: func(context.Context, forge.Poll) (*forge.Failure, error) {
 			return wantFailure, nil
 		},
 	}
-	failed, err := askForge(poller)(t.Context(), gitHubAsking)
+	failed, err := askForge(fake)(t.Context(), gitHubAsking)
 	if err != nil || failed == nil ||
 		failed.Reason != "500" || !failed.Until.Equal(until) ||
 		!failed.BackOff || failed.Redirected {
@@ -309,12 +309,12 @@ func TestAskForgeFailureAndError(t *testing.T) {
 	}
 
 	boom := errors.New("db failed")
-	errPoller := fakeForgePoller{
+	errForge := fakeForge{
 		fn: func(context.Context, forge.Poll) (*forge.Failure, error) {
 			return nil, boom
 		},
 	}
-	failed, err = askForge(errPoller)(t.Context(), gitHubAsking)
+	failed, err = askForge(errForge)(t.Context(), gitHubAsking)
 	if !errors.Is(err, boom) || failed != nil {
 		t.Fatalf("err = %v, failed = %+v", err, failed)
 	}
@@ -333,7 +333,7 @@ func TestAskDatabaseErrors(t *testing.T) {
 		t.Error("expected askTracker database error on corrupt issue")
 	}
 	boom := errors.New("corrupt pull request")
-	gh := fakeForgePoller{
+	gh := fakeForge{
 		fn: func(context.Context, forge.Poll) (*forge.Failure, error) {
 			return nil, boom
 		},
@@ -448,7 +448,7 @@ func TestForgePollKeptBeforeRecord(t *testing.T) {
 	apply(t, home, lastRecord(t, storage.Forge, "o/r"), refuseState)
 	s := opened(t, home)
 	var polls []forge.Poll
-	gh := fakeForgePoller{
+	gh := fakeForge{
 		fn: func(_ context.Context, poll forge.Poll) (*forge.Failure, error) {
 			polls = append(polls, poll)
 			return nil, nil
@@ -516,7 +516,7 @@ func TestAskFailure(t *testing.T) {
 		},
 	} {
 		lin := servedLinear(t, s, c.api)
-		gh := fakeForgePoller{
+		gh := fakeForge{
 			fn: func(context.Context, forge.Poll) (*forge.Failure, error) {
 				return c.failure, nil
 			},

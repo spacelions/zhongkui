@@ -22,15 +22,15 @@ import (
 	"github.com/spacelions/zhongkui/internal/testutil"
 )
 
-// TestCheckResultWriter checks passed and failed check runs, exact repository
+// TestCheckResults checks passed and failed check runs, exact repository
 // error wrapping and wording (matching both client.ErrRepository and
 // forge.ErrRepository), and that the zero value returns an error.
-func TestCheckResultWriter(t *testing.T) {
+func TestCheckResults(t *testing.T) {
 	t.Setenv("GITHUB_TOKEN", "token-for-tests")
 	api := testutil.NewFakeAPI(http.StatusCreated, `{"id": 1}`)
 	server := httptest.NewServer(api)
 	t.Cleanup(server.Close)
-	writer := NewCheckResultWriter(server.URL)
+	writer := NewCheckResults(server.URL)
 
 	for _, tc := range []struct {
 		passed     bool
@@ -67,16 +67,16 @@ func TestCheckResultWriter(t *testing.T) {
 		t.Errorf("bad repo sent %d requests", len(reqs))
 	}
 
-	var zero CheckResultWriter
+	var zero CheckResults
 	if err := zero.WriteCheckResult(t.Context(), "o/r", forge.CheckResult{}); err == nil {
-		t.Error("zero CheckResultWriter succeeded")
+		t.Error("zero CheckResults succeeded")
 	}
 }
 
-// TestRemoteParser checks that RemoteParser parses github.com remotes and
-// hides credentials in errors.
-func TestRemoteParser(t *testing.T) {
-	var parser RemoteParser
+// TestRemotes checks that Remotes parses github.com remotes and hides
+// credentials in errors.
+func TestRemotes(t *testing.T) {
+	var parser Remotes
 	got, err := parser.RepositoryOf("git@github.com:o/r.git")
 	if err != nil || got != "o/r" {
 		t.Fatalf("RepositoryOf = %q, %v", got, err)
@@ -175,12 +175,12 @@ func run(t *testing.T, home string, statements ...string) {
 	}
 }
 
-// TestPullRequestReader checks that a kept pull request and main's metadata
-// are read back in zk's words with nothing lost, one pull request whatever
-// the case of its repository, and none that is not kept.
-func TestPullRequestReader(t *testing.T) {
+// TestPullRequests checks that a kept pull request and main's metadata are
+// read back in zk's words with nothing lost, one pull request whatever the
+// case of its repository, and none that is not kept.
+func TestPullRequests(t *testing.T) {
 	ctx := t.Context()
-	query := NewPullRequestReader(keptBy(t, t.TempDir(),
+	query := NewPullRequests(keptBy(t, t.TempDir(),
 		map[string]mainbranch.Summary{
 			"o/r": {
 				SHA: "main", SettingsStatus: "present", SettingsText: "text",
@@ -220,7 +220,7 @@ func TestClosedPullRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 	merged.ID, merged.Number, merged.State = "PR_merged", 8, "MERGED"
-	query := NewPullRequestReader(keeping(t, t.TempDir(), client.Result{
+	query := NewPullRequests(keeping(t, t.TempDir(), client.Result{
 		PullRequests: []response.GitHubPullRequest{merged},
 	}))
 	open, err := query.Open(ctx, []string{"o/r"})
@@ -236,7 +236,7 @@ func TestClosedPullRequest(t *testing.T) {
 // every read.
 func TestMainBranchOfAnyCase(t *testing.T) {
 	ctx := t.Context()
-	query := NewPullRequestReader(keptBy(t, t.TempDir(),
+	query := NewPullRequests(keptBy(t, t.TempDir(),
 		map[string]mainbranch.Summary{
 			"O/R": {
 				SHA: "main", RulesStatus: "known",
@@ -266,7 +266,7 @@ func TestBrokenMainBranches(t *testing.T) {
 	s := keptBy(t, home, nil)
 	run(t, home,
 		`update github_polls set value = 'x' where name = 'main_branches'`)
-	query := NewPullRequestReader(s)
+	query := NewPullRequests(s)
 	_, openErr := query.Open(ctx, []string{"o/r"})
 	_, _, oneErr := query.One(ctx, "o/r", 7)
 	_, branchesErr := query.MainBranches(ctx)
@@ -444,7 +444,7 @@ func TestPollFailure(t *testing.T) {
 			server := httptest.NewServer(api)
 			t.Cleanup(server.Close)
 			before := time.Now()
-			failure, err := NewPoller(server.URL, s).Poll(t.Context(),
+			failure, err := NewPoll(server.URL, s).Poll(t.Context(),
 				forge.Poll{Repositories: []string{"o/r"}, Asked: before})
 			if err != nil || failure == nil ||
 				!strings.Contains(failure.Reason, c.reason) ||

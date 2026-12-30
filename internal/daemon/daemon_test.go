@@ -124,11 +124,11 @@ func defaultFollowed(t *testing.T) *fakeFollowed {
 	}
 }
 
-type fakeForgePoller struct {
+type fakeForge struct {
 	fn func(ctx context.Context, poll forge.Poll) (*forge.Failure, error)
 }
 
-func (f fakeForgePoller) Poll(
+func (f fakeForge) Poll(
 	ctx context.Context, poll forge.Poll,
 ) (*forge.Failure, error) {
 	if f.fn == nil {
@@ -294,7 +294,7 @@ func onHome(home string) Flow {
 // onForge.
 func served(
 	t *testing.T, home string, followed *fakeFollowed,
-	onLinear http.Handler, onForge polling.ForgePoller,
+	onLinear http.Handler, onForge polling.Forge,
 ) Flow {
 	t.Helper()
 	lin := httptest.NewServer(onLinear)
@@ -402,7 +402,7 @@ func TestDatabaseFails(t *testing.T) {
 					}
 					_, _ = io.WriteString(w, c.answer)
 				},
-			), fakeForgePoller{
+			), fakeForge{
 				fn: func(context.Context, forge.Poll) (*forge.Failure, error) {
 					return nil, c.forgeErr
 				},
@@ -466,7 +466,7 @@ func TestRunStopped(t *testing.T) {
 		}
 		<-r.Context().Done()
 	})
-	hangForge := fakeForgePoller{
+	hangForge := fakeForge{
 		fn: func(ctx context.Context, _ forge.Poll) (*forge.Failure, error) {
 			<-ctx.Done()
 			return nil, ctx.Err()
@@ -491,7 +491,7 @@ func TestRunStopped(t *testing.T) {
 // simulated, without a network, which would hold that clock still.
 type web struct {
 	linear http.Handler
-	forge  polling.ForgePoller
+	forge  polling.Forge
 }
 
 // simulated returns a flow on a new home that follows one project, whose
@@ -608,8 +608,8 @@ func (n *times) apart(count int, interval time.Duration) bool {
 func pollRecorder(n *times, fn func(context.Context, forge.Poll) (
 	*forge.Failure, error,
 ),
-) polling.ForgePoller {
-	return fakeForgePoller{
+) polling.Forge {
+	return fakeForge{
 		fn: func(ctx context.Context, poll forge.Poll) (*forge.Failure, error) {
 			var failure *forge.Failure
 			var err error
@@ -647,7 +647,7 @@ func TestOneHangs(t *testing.T) {
 	hang := http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		<-r.Context().Done()
 	})
-	hangForge := fakeForgePoller{
+	hangForge := fakeForge{
 		fn: func(ctx context.Context, _ forge.Poll) (*forge.Failure, error) {
 			<-ctx.Done()
 			return nil, ctx.Err()
@@ -697,7 +697,7 @@ func TestToldToWait(t *testing.T) {
 			api.ServeHTTP(w, r)
 		},
 	)}
-	f, home, followed := simulated(t, web{lin, fakeForgePoller{}})
+	f, home, followed := simulated(t, web{lin, fakeForge{}})
 	synctest.Test(t, func(t *testing.T) {
 		from := time.Now()
 		r := start(t, f)
@@ -826,7 +826,7 @@ func TestStoppedAtHistory(t *testing.T) {
 		}
 	})
 	followed := defaultFollowed(t)
-	f := served(t, home, followed, lin, fakeForgePoller{})
+	f := served(t, home, followed, lin, fakeForge{})
 	r := start(t, f)
 	<-asked
 	err := r.ends()

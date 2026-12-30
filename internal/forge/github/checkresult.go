@@ -8,27 +8,27 @@ import (
 	"github.com/spacelions/zhongkui/internal/forge/github/internal/client"
 )
 
-// CheckResultWriter writes a finished check result on a commit using CI's
-// GitHub token.
-type CheckResultWriter struct {
+// CheckResults writes a finished check result on a commit using CI's GitHub
+// token.
+type CheckResults struct {
 	client client.Client
 }
 
-// NewCheckResultWriter returns a CheckResultWriter for the GitHub API at
-// baseURL, on CI's token.
-func NewCheckResultWriter(baseURL string) CheckResultWriter {
-	return CheckResultWriter{client: client.New(baseURL)}
+// NewCheckResults returns CheckResults for the GitHub API at baseURL, on CI's
+// token.
+func NewCheckResults(baseURL string) CheckResults {
+	return CheckResults{client: client.New(baseURL)}
 }
 
 // WriteCheckResult writes result on repository as a finished check run.
-func (w CheckResultWriter) WriteCheckResult(
+func (c CheckResults) WriteCheckResult(
 	ctx context.Context, repository string, result forge.CheckResult,
 ) error {
 	conclusion := "failure"
 	if result.Passed {
 		conclusion = "success"
 	}
-	err := w.client.CreateCheckRun(ctx, repository, client.GitHubCheckRun{
+	err := c.client.CreateCheckRun(ctx, repository, client.GitHubCheckRun{
 		Name: result.Name, HeadSHA: result.HeadSHA,
 		Status: "completed", Conclusion: conclusion,
 		Output: client.GitHubOutput{

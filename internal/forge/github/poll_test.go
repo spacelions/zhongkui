@@ -133,7 +133,7 @@ func TestPollIncrementalAndGone(t *testing.T) {
 	api := &withholdingHub{FakeGitHub: testutil.NewFakeGitHub()}
 	server := httptest.NewServer(api)
 	t.Cleanup(server.Close)
-	poller := NewPoller(server.URL, s)
+	poller := NewPoll(server.URL, s)
 	for _, number := range []int{1, 2, 5, 6} {
 		api.Put("o/r", testutil.GitHubPullRequest{
 			Number: number, Title: "feat[SPA-0]: one",
@@ -171,7 +171,7 @@ func TestPollIncrementalAndGone(t *testing.T) {
 	if !slices.EqualFunc(api.asked, [][]string{ids(2, 3, 5, 6)}, slices.Equal) {
 		t.Error("asked in full for", api.asked)
 	}
-	reader := NewPullRequestReader(s)
+	reader := NewPullRequests(s)
 	var states []forge.PullRequestState
 	for _, number := range []int{1, 2, 3, 5, 6} {
 		kept, _, err := reader.One(t.Context(), "o/r", number)
@@ -207,7 +207,7 @@ func TestPollFailsAndCorruptRows(t *testing.T) {
 	api := testutil.NewFakeAPI(http.StatusInternalServerError, "{}")
 	server := httptest.NewServer(api)
 	t.Cleanup(server.Close)
-	poller := NewPoller(server.URL, s)
+	poller := NewPoll(server.URL, s)
 	open := `{"data":{"repository":{"open":{"pageInfo":{},"nodes":[` +
 		`{"id":"P1"}]},"recent":{"pageInfo":{},"nodes":[]}}}}`
 	for _, first := range []string{"", open} {
@@ -231,7 +231,7 @@ func TestPollFailsAndCorruptRows(t *testing.T) {
 	okAPI := testutil.NewFakeAPI(http.StatusOK, open)
 	okServer := httptest.NewServer(okAPI)
 	t.Cleanup(okServer.Close)
-	if _, err := NewPoller(okServer.URL, s2).Poll(t.Context(),
+	if _, err := NewPoll(okServer.URL, s2).Poll(t.Context(),
 		forge.Poll{Repositories: []string{"o/r"}}); err == nil {
 		t.Error("expected database error on corrupt pull request")
 	}
@@ -245,7 +245,7 @@ func TestPollFailsAndCorruptRows(t *testing.T) {
 			`"recent":{"pageInfo":{},"nodes":[]}}}}`)
 	emptyServer := httptest.NewServer(emptyAPI)
 	t.Cleanup(emptyServer.Close)
-	if failure, err := NewPoller(emptyServer.URL, s3).Poll(t.Context(),
+	if failure, err := NewPoll(emptyServer.URL, s3).Poll(t.Context(),
 		forge.Poll{Repositories: []string{"o/r"}}); err == nil ||
 		failure != nil {
 		t.Error(failure, err)
@@ -266,9 +266,9 @@ func TestPollMainAndLegacyRows(t *testing.T) {
 		`"recent":{"pageInfo":{},"nodes":[]}}}}`)
 	mainServer := httptest.NewServer(mainAPI)
 	t.Cleanup(mainServer.Close)
-	failure, err := NewPoller(mainServer.URL, s).Poll(t.Context(),
+	failure, err := NewPoll(mainServer.URL, s).Poll(t.Context(),
 		forge.Poll{Repositories: []string{"o/r"}})
-	branches, branchesErr := NewPullRequestReader(s).MainBranches(t.Context())
+	branches, branchesErr := NewPullRequests(s).MainBranches(t.Context())
 	if err != nil || failure != nil || branchesErr != nil ||
 		branches.Of("o/r").SHA != sha {
 		t.Fatalf("branches = %+v, failure = %+v, err = %v/%v",
@@ -289,7 +289,7 @@ func TestPollMainAndLegacyRows(t *testing.T) {
 	t.Cleanup(server.Close)
 	seedHome := t.TempDir()
 	seedStore := openStore(t, seedHome)
-	if f, e := NewPoller(server.URL, seedStore).Poll(t.Context(),
+	if f, e := NewPoll(server.URL, seedStore).Poll(t.Context(),
 		forge.Poll{Repositories: []string{"o/r"}}); e != nil || f != nil {
 		t.Fatal(f, e)
 	}
@@ -307,7 +307,7 @@ func TestPollMainAndLegacyRows(t *testing.T) {
 	run(t, home2,
 		`insert into github_polls values ('seen', '`+string(seenText)+`')`)
 	api.asked = nil
-	if f, e := NewPoller(server.URL, s2).Poll(t.Context(), forge.Poll{
+	if f, e := NewPoll(server.URL, s2).Poll(t.Context(), forge.Poll{
 		Repositories: []string{"o/r"},
 		ChangedSince: time.Now().Add(-time.Hour),
 	}); e != nil || f != nil {
@@ -327,7 +327,7 @@ func TestPollMainAndLegacyRows(t *testing.T) {
 	s3 := openStore(t, home3)
 	run(t, home3,
 		`insert into pull_requests values ('o/r', 1, 'merged', 'no JSON')`)
-	if _, err := NewPoller(server.URL, s3).Poll(t.Context(),
+	if _, err := NewPoll(server.URL, s3).Poll(t.Context(),
 		forge.Poll{Repositories: []string{"o/r"}}); err == nil {
 		t.Error("read a broken closed pull request")
 	}
@@ -342,7 +342,7 @@ func TestPollFollowedVsFrom(t *testing.T) {
 	api := testutil.NewFakeGitHub()
 	server := httptest.NewServer(api)
 	t.Cleanup(server.Close)
-	poller := NewPoller(server.URL, s)
+	poller := NewPoll(server.URL, s)
 	ran := time.Date(2026, 12, 26, 10, 0, 0, 0, time.UTC)
 	created := ran.Add(-2 * time.Hour)
 	api.Put("o/r", testutil.GitHubPullRequest{

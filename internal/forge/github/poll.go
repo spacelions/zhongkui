@@ -12,24 +12,24 @@ import (
 	"github.com/spacelions/zhongkui/internal/store"
 )
 
-// Poller polls GitHub and keeps what it saw.
-type Poller struct {
+// Poll polls GitHub and keeps what it saw.
+type Poll struct {
 	client client.Client
 	store  store.Store
 }
 
-// NewPoller returns a Poller for the API at baseURL, on the background
-// service's token, that keeps what it saw in s: it never reads a token from
-// the environment.
-func NewPoller(baseURL string, s store.Store) Poller {
-	return Poller{client: client.NewForService(baseURL), store: s}
+// NewPoll returns a Poll for the API at baseURL, on the background service's
+// token, that keeps what it saw in s: it never reads a token from the
+// environment.
+func NewPoll(baseURL string, s store.Store) Poll {
+	return Poll{client: client.NewForService(baseURL), store: s}
 }
 
 // Poll asks GitHub about poll's repositories, compares what it returns with
 // what was kept, and keeps the pull requests, the changes in them, the marks
 // of what was seen and the summaries of the main branches. It returns failure,
 // why GitHub gave no response, or err, a failure to read or keep what is kept.
-func (p Poller) Poll(
+func (p Poll) Poll(
 	ctx context.Context, poll forge.Poll,
 ) (failure *forge.Failure, err error) {
 	open, seen, err := storage.Known(ctx, p.store, poll.Repositories)

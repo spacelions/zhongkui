@@ -13,21 +13,21 @@ import (
 	"github.com/spacelions/zhongkui/internal/store"
 )
 
-// PullRequestReader reads the pull requests and main branches that this
-// adapter kept, in zk's words.
-type PullRequestReader struct {
+// PullRequests reads the pull requests and main branches that this adapter
+// kept, in zk's words.
+type PullRequests struct {
 	store store.Store
 }
 
-// NewPullRequestReader returns a PullRequestReader that reads what s keeps.
-func NewPullRequestReader(s store.Store) PullRequestReader {
-	return PullRequestReader{store: s}
+// NewPullRequests returns PullRequests that reads what s keeps.
+func NewPullRequests(s store.Store) PullRequests {
+	return PullRequests{store: s}
 }
 
 // Open returns the kept open pull requests of repositories, with how each
 // check that their main branch requires stands. With no repository it reads
 // nothing.
-func (q PullRequestReader) Open(
+func (q PullRequests) Open(
 	ctx context.Context, repositories []string,
 ) ([]forge.PullRequest, error) {
 	if len(repositories) == 0 {
@@ -45,7 +45,7 @@ func (q PullRequestReader) Open(
 // One returns the kept pull request of repository and number, open or not,
 // with how each check that its main branch requires stands, and whether it
 // is kept.
-func (q PullRequestReader) One(
+func (q PullRequests) One(
 	ctx context.Context, repository string, number int,
 ) (forge.PullRequest, bool, error) {
 	kept, found, mains, err := storage.One(ctx, q.store, repository, number)
@@ -56,7 +56,7 @@ func (q PullRequestReader) One(
 }
 
 // MainBranches returns what was kept of each repository's main branch.
-func (q PullRequestReader) MainBranches(
+func (q PullRequests) MainBranches(
 	ctx context.Context,
 ) (forge.MainBranches, error) {
 	kept, err := storage.MainBranches(ctx, q.store)

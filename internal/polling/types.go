@@ -2,7 +2,7 @@
 // the record of each poll, when to poll again, how long to wait after a poll
 // that got no response, and from when the changes of each followed thing
 // count. It polls the tracker through its front door's PollCommand and the
-// forge through a ForgePoller, and knows nothing of their issues or pull
+// forge through a Forge, and knows nothing of their issues or pull
 // requests. It reads what zk follows through its narrow Followed interface,
 // and keeps its
 // own copy of it in each poll's record.
@@ -29,8 +29,8 @@ type Followed interface {
 	Now(ctx context.Context) (follow.List, error)
 }
 
-// ForgePoller polls the forge once and keeps what it saw.
-type ForgePoller interface {
+// Forge polls the forge once and keeps what it saw.
+type Forge interface {
 	Poll(ctx context.Context, poll forge.Poll) (*forge.Failure, error)
 }
 

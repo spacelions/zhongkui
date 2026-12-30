@@ -886,7 +886,7 @@ func testDecisionWaitSince(t *testing.T, now time.Time) {
 
 // reads are the reads of a worker on s, as the background service hands
 // them.
-func reads(t *testing.T, s store.Store, prs Reader) Reads {
+func reads(t *testing.T, s store.Store, prs PullRequests) Reads {
 	t.Helper()
 	followed := defaultFollowed(t)
 	return Reads{

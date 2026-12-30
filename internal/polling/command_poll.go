@@ -41,7 +41,7 @@ func NewTracker(
 // through command, which keeps what it brought, for what followed tells that
 // zk follows, and keeps the record of each poll in s.
 func NewForge(
-	command ForgePoller, forgeService string,
+	command Forge, forgeService string,
 	followed Followed, s store.Store,
 ) PollCommand {
 	side := schedule.ForgeSide(askForge(command), forgeService)
@@ -118,7 +118,7 @@ func askTracker(command tracker.PollCommand) schedule.Ask {
 // askForge asks the forge through command about the repositories of asking,
 // each with since when zk has been writing its changes down, and tells why it
 // gave no response in the schedule's words.
-func askForge(command ForgePoller) schedule.Ask {
+func askForge(command Forge) schedule.Ask {
 	return func(
 		ctx context.Context, a schedule.Asking,
 	) (*schedule.Failure, error) {

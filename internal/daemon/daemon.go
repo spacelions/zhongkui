@@ -33,7 +33,7 @@ type Flow struct {
 	standings      polling.StandingsQuery
 	followed       pullrequest.Followed
 	issues         tracker.IssuesQuery
-	pullRequests   pullrequest.Reader
+	pullRequests   pullrequest.PullRequests
 	store          store.Store
 	version        string
 	home           string
@@ -50,7 +50,7 @@ type Options struct {
 	// Issues and PullRequests read what was kept of the tracker and of the
 	// forge.
 	Issues       tracker.IssuesQuery
-	PullRequests pullrequest.Reader
+	PullRequests pullrequest.PullRequests
 	// Store is zk's database, which Run opens and closes.
 	Store store.Store
 	// Version is that of this zk, and Home the value of HOME.

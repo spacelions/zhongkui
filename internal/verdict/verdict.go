@@ -36,8 +36,8 @@ import (
 // changes count from where the head commit forked from it.
 const base = "origin/main"
 
-// CheckResultWriter writes a finished check result to the forge.
-type CheckResultWriter interface {
+// CheckResults writes a finished check result to the forge.
+type CheckResults interface {
 	WriteCheckResult(
 		ctx context.Context, repository string, result forge.CheckResult,
 	) error
@@ -46,14 +46,14 @@ type CheckResultWriter interface {
 // Flow runs zk verdict in one repository.
 type Flow struct {
 	repo       git.Repo
-	checkRun   CheckResultWriter
+	checkRun   CheckResults
 	repository string
 }
 
 // New returns the flow that judges commits in repo and writes the results
 // through checkRun on repository.
 func New(
-	repo git.Repo, checkRun CheckResultWriter, repository string,
+	repo git.Repo, checkRun CheckResults, repository string,
 ) Flow {
 	return Flow{repo: repo, checkRun: checkRun, repository: repository}
 }
