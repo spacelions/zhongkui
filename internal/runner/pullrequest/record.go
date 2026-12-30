@@ -56,10 +56,13 @@ func (w *Worker) read(ctx context.Context) (sweepRead, error) {
 		Snapshot: snap, Following: followed, Standings: standings,
 	}
 	var issuesErr, pullErr, branchesErr error
+	repos := followed.Repositories()
+	repoNames := make([]string, 0, len(repos))
+	for _, repo := range repos {
+		repoNames = append(repoNames, repo.String())
+	}
 	read.Issues, issuesErr = w.issues.All(ctx, followed.Projects())
-	read.PullRequests, pullErr = w.pullRequests.Open(
-		ctx, followed.Repositories(),
-	)
+	read.PullRequests, pullErr = w.pullRequests.Open(ctx, repoNames)
 	read.Branches, branchesErr = w.pullRequests.MainBranches(ctx)
 	return read, errors.Join(standingsErr, issuesErr, pullErr, branchesErr)
 }

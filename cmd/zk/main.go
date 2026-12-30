@@ -40,7 +40,8 @@ import (
 	"github.com/spacelions/zhongkui/internal/cli"
 	"github.com/spacelions/zhongkui/internal/daemon"
 	"github.com/spacelions/zhongkui/internal/dashboard"
-	"github.com/spacelions/zhongkui/internal/follow/sqlite"
+	"github.com/spacelions/zhongkui/internal/follow"
+	followsqlite "github.com/spacelions/zhongkui/internal/follow/sqlite"
 	"github.com/spacelions/zhongkui/internal/forge"
 	"github.com/spacelions/zhongkui/internal/git"
 	"github.com/spacelions/zhongkui/internal/keychain"
@@ -72,7 +73,7 @@ func main() {
 	// One store for the process, opened by the flows that need it; every
 	// piece that reads or keeps what zk saw gets it when it is made.
 	database := store.New(home)
-	followed := sqlite.New(database)
+	followed := follow.New(followsqlite.New(database))
 	aiAdapters := ai.NewRegistry(agy.New())
 	err = cli.Execute(ctx, cli.Options{
 		Version: info.Main.Version,

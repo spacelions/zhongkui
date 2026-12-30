@@ -22,17 +22,17 @@ stdout '^SPA-1 '
 ! stderr .
 
 # Plant a malformed repository row while the background service runs. Its 1s
-# polling loop fails through the SQLite follow adapter, logs the error safely
-# naming "bad name", exits with "zk: zk's database ...", and fails again on
-# restart while the row remains.
+# polling loop fails through follow.Watchlist after sqlite.Adapter.Load, logs
+# the error safely naming "bad name", exits with "zk: followed repository ...",
+# and fails again on restart while the row remains.
 sql plant.sql
 waitlog 2 'level=ERROR msg="zk''s database failed".*followed repository \\"bad name\\": invalid repository: must contain at least two segments'
-waitlog 2 '^zk: zk''s database .*/zk\.db: followed repository "bad name": invalid repository: must contain at least two segments$'
+waitlog 2 '^zk: followed repository "bad name": invalid repository: must contain at least two segments$'
 
 # zk dashboard exits 2, prints nothing to stdout, and names the bad entry.
 exitcode 2 zk dashboard
 ! stdout .
-stderr '^zk: zk''s database .*/zk\.db: followed repository "bad name": invalid repository: must contain at least two segments$'
+stderr '^zk: followed repository "bad name": invalid repository: must contain at least two segments$'
 
 # Removing the malformed row restores zk dashboard.
 exitcode 0 zk dashboard stop
