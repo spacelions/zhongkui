@@ -17,6 +17,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/spacelions/zhongkui/internal/sharedkernel"
 )
 
 // FetchTimeout is the time limit of one fetch into zk's bare copy.
@@ -25,11 +27,7 @@ const FetchTimeout = 2 * time.Minute
 // ErrPinMismatch means origin/main in zk's copy does not match the pinned SHA.
 var ErrPinMismatch = errors.New("origin/main does not match the pinned commit")
 
-var (
-	ownerPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*$`)
-	repoPattern  = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
-	oidPattern   = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
-)
+var ownerPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*$`)
 
 // Copy is zk's isolated bare copy of one GitHub repository.
 type Copy struct {
@@ -175,10 +173,10 @@ func (c Copy) checkInputs(mainPin, headSHA string) error {
 	if c.repo.Dir == "" || !c.repo.isolated || c.repository == "" {
 		return errors.New("git copy was not opened with OpenCopy")
 	}
-	if !oidPattern.MatchString(mainPin) {
+	if _, err := sharedkernel.ParseCommitSHA(mainPin); err != nil {
 		return fmt.Errorf("main pin %q is not a full hex object ID", mainPin)
 	}
-	if !oidPattern.MatchString(headSHA) {
+	if _, err := sharedkernel.ParseCommitSHA(headSHA); err != nil {
 		return fmt.Errorf("head %q is not a full hex object ID", headSHA)
 	}
 	return nil
@@ -246,14 +244,16 @@ func parseAddedLines(diff []byte) []string {
 
 // parseRepository validates owner/name before using it in a path or HTTPS URL.
 func parseRepository(repository string) (owner, name string, err error) {
-	owner, name, ok := strings.Cut(repository, "/")
-	if !ok || strings.Contains(name, "/") ||
-		!ownerPattern.MatchString(owner) ||
-		!repoPattern.MatchString(name) ||
-		name == "." || name == ".." || strings.HasPrefix(name, "-") {
-		return "", "", fmt.Errorf(
-			"repository %q is not a valid owner/name", repository,
-		)
+	parsed, err := sharedkernel.ParseRepository(repository)
+	if err == nil {
+		segs := parsed.Segments()
+		if len(segs) == 2 &&
+			ownerPattern.MatchString(segs[0]) &&
+			!strings.HasPrefix(segs[1], "-") {
+			return segs[0], segs[1], nil
+		}
 	}
-	return owner, name, nil
+	return "", "", fmt.Errorf(
+		"repository %q is not a valid owner/name", repository,
+	)
 }

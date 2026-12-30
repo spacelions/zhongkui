@@ -25,6 +25,7 @@ import (
 	"github.com/spacelions/zhongkui/internal/ai"
 	"github.com/spacelions/zhongkui/internal/check"
 	"github.com/spacelions/zhongkui/internal/check/form"
+	"github.com/spacelions/zhongkui/internal/sharedkernel"
 )
 
 // GatePolicy is the fixed per-run permission and result-form policy written
@@ -191,19 +192,16 @@ func validateGatePolicy(p GatePolicy) error {
 		"checkout_dir": p.CheckoutDir, "material_dir": p.MaterialDir,
 		"try_script": p.TryScript, "result_file": p.ResultFile,
 	} {
-		if !validPolicyPath(path) {
+		if _, err := sharedkernel.ParseAbsPath(path); err != nil {
 			return fmt.Errorf("gate policy %s must be an absolute path", name)
 		}
 	}
-	if p.Home != "" && !validPolicyPath(p.Home) {
-		return errors.New("gate policy home must be an absolute path")
+	if p.Home != "" {
+		if _, err := sharedkernel.ParseAbsPath(p.Home); err != nil {
+			return errors.New("gate policy home must be an absolute path")
+		}
 	}
 	return form.ValidateSpec(p.Form)
-}
-
-func validPolicyPath(path string) bool {
-	return filepath.IsAbs(path) && !strings.ContainsAny(path, "\x00\r\n") &&
-		filepath.Clean(path) != "/"
 }
 
 func buildGateRequest(

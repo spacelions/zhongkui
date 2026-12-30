@@ -199,6 +199,21 @@ func TestPermissionDenied(t *testing.T) {
 			req:     ToolRequest{Kind: ToolCommand, CommandLine: "go test"},
 			wantSub: "confined runner",
 		},
+		"command double slash runner": {
+			scope:   PermissionScope{TryScript: "//"},
+			req:     ToolRequest{Kind: ToolCommand, CommandLine: "go test"},
+			wantSub: "confined runner",
+		},
+		"command dot root runner": {
+			scope:   PermissionScope{TryScript: "/."},
+			req:     ToolRequest{Kind: ToolCommand, CommandLine: "go test"},
+			wantSub: "confined runner",
+		},
+		"command dotdot root runner": {
+			scope:   PermissionScope{TryScript: "/a/.."},
+			req:     ToolRequest{Kind: ToolCommand, CommandLine: "go test"},
+			wantSub: "confined runner",
+		},
 		"task list with ID": {
 			scope: scope,
 			req: ToolRequest{

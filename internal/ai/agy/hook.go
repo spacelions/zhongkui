@@ -24,6 +24,7 @@ import (
 	"text/template"
 
 	"github.com/spacelions/zhongkui/internal/ai"
+	"github.com/spacelions/zhongkui/internal/sharedkernel"
 )
 
 //go:embed hook.sh.tmpl
@@ -108,7 +109,11 @@ func encodeIndentedJSON(v any) ([]byte, error) {
 // renderHook renders hook.sh.tmpl with each word of gate POSIX-quoted,
 // refusing control characters and invalid executable paths.
 func renderHook(gate []string) ([]byte, error) {
-	if len(gate) == 0 || !ai.ValidAbsPath(gate[0]) {
+	var prog string
+	if len(gate) > 0 {
+		prog = gate[0]
+	}
+	if _, err := sharedkernel.ParseAbsPath(prog); err != nil {
 		return nil, errors.New("gate command must start with an absolute path")
 	}
 	quoted := make([]string, len(gate))

@@ -120,7 +120,7 @@ func TestOpenCopyValidation(t *testing.T) {
 	root := t.TempDir()
 	for _, bad := range []string{
 		"", "owner", "owner/", "/repo", "a/b/c", "../repo", "owner/..",
-		"owner/.", "-owner/repo", "owner/-repo", "owner/repo?x",
+		"owner/.", "owner/...", "-owner/repo", "owner/-repo", "owner/repo?x",
 	} {
 		if _, err := OpenCopy(t.Context(), root, bad); err == nil {
 			t.Errorf("OpenCopy(%q) succeeded", bad)
@@ -763,7 +763,7 @@ func TestCopyWorktreeAndDiffPatchErrors(t *testing.T) {
 	}
 
 	// Bad paths and SHAs.
-	for _, badDir := range []string{"", "rel", "/", "/tmp/a\nb", "/a/../b"} {
+	for _, badDir := range []string{"", "rel", "/", "//", "/.", "/a/..", "/tmp/a\nb", "/a/../b"} {
 		if err := cp.AddWorktree(t.Context(), badDir, mainSHA); err == nil {
 			t.Errorf("AddWorktree(%q) succeeded", badDir)
 		}

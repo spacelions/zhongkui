@@ -11,7 +11,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
+
+	"github.com/spacelions/zhongkui/internal/sharedkernel"
 )
 
 // AddWorktree checks out headSHA into a new detached worktree at dir with
@@ -80,13 +81,15 @@ func (c Copy) checkWorktreeArgs(dir, headSHA string, needSHA bool) error {
 	if c.repo.Dir == "" || !c.repo.isolated || c.repository == "" {
 		return errors.New("git copy was not opened with OpenCopy")
 	}
-	if dir == "" || !filepath.IsAbs(dir) || filepath.Clean(dir) != dir ||
-		dir == "/" || strings.ContainsAny(dir, "\x00\r\n") {
+	p, err := sharedkernel.ParseAbsPath(dir)
+	if err != nil || !p.IsClean() {
 		return fmt.Errorf("worktree path must be a clean absolute path: %q",
 			dir)
 	}
-	if needSHA && !oidPattern.MatchString(headSHA) {
-		return fmt.Errorf("head %q is not a full hex object ID", headSHA)
+	if needSHA {
+		if _, err := sharedkernel.ParseCommitSHA(headSHA); err != nil {
+			return fmt.Errorf("head %q is not a full hex object ID", headSHA)
+		}
 	}
 	return nil
 }

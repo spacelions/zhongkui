@@ -16,9 +16,10 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
-	"strings"
 	"sync"
 	"syscall"
+
+	"github.com/spacelions/zhongkui/internal/sharedkernel"
 )
 
 var runIDPattern = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
@@ -137,7 +138,7 @@ func validateSessionSpec(spec SessionSpec) error {
 		return fmt.Errorf("invalid run ID %q", spec.RunID)
 	}
 	for _, p := range [3]string{spec.Program, spec.Dir, spec.OutputDir} {
-		if !validAbsPath(p) {
+		if _, err := sharedkernel.ParseAbsPath(p); err != nil {
 			return fmt.Errorf("session path %q must be an absolute path", p)
 		}
 	}
@@ -145,12 +146,6 @@ func validateSessionSpec(spec SessionSpec) error {
 		return errors.New("session environment must be explicitly set")
 	}
 	return nil
-}
-
-// validAbsPath reports whether path is a non-root absolute path without
-// control characters that could split shell lines or arguments.
-func validAbsPath(path string) bool {
-	return len(path) >= 2 && path[0] == '/' && !strings.ContainsAny(path, "\x00\r\n")
 }
 
 func openRunFiles(outputDir string) (outF, errF, partF *os.File, err error) {

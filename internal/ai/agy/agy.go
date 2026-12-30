@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/spacelions/zhongkui/internal/ai"
+	"github.com/spacelions/zhongkui/internal/sharedkernel"
 )
 
 // VendorName is the configured vendor identifier for Antigravity's agy CLI.
@@ -107,7 +108,7 @@ func validateAssignment(a ai.Assignment) (string, error) {
 		paths = append(paths, a.TmpDir)
 	}
 	for _, p := range slices.Concat(paths, a.ExtraPathDirs) {
-		if !ai.ValidAbsPath(p) {
+		if _, err := sharedkernel.ParseAbsPath(p); err != nil {
 			return "", fmt.Errorf("agy path %q must be an absolute path", p)
 		}
 	}

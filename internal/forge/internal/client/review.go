@@ -11,15 +11,12 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 
 	"github.com/spacelions/zhongkui/internal/forge/internal/repository"
+	"github.com/spacelions/zhongkui/internal/sharedkernel"
 )
-
-// commitSHAPattern matches a full lowercase Git commit SHA (SHA-1 or SHA-256).
-var commitSHAPattern = regexp.MustCompile(`^[0-9a-f]{40}(?:[0-9a-f]{24})?$`)
 
 // GitHubCreatedReview is the review that GitHub created on a pull request.
 type GitHubCreatedReview struct {
@@ -79,7 +76,7 @@ func validateReviewInput(
 	if number < 1 {
 		return errors.New("pull request number must be positive")
 	}
-	if !commitSHAPattern.MatchString(commitID) {
+	if _, err := sharedkernel.ParseCommitSHA(commitID); err != nil {
 		return errors.New("commit ID is not a full commit SHA")
 	}
 	if strings.TrimSpace(body) == "" {
