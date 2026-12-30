@@ -7,8 +7,8 @@
 // reviewer's hook calls on every tool request. It loads the run's fixed policy
 // file from outside the checkout, reads one bounded request from standard
 // input, checks any file paths on disk, asks the check rules for a decision,
-// and writes the vendor's reply to standard output through ReplyQuery without
-// opening the database.
+// and writes the vendor's reply to standard output through internal/ai.Reply
+// without opening the database.
 package runner
 
 import (
@@ -40,28 +40,17 @@ type GatePolicy struct {
 	Form        form.Spec `json:"form"`
 }
 
-// Gate evaluates AI reviewer tool requests against a fixed run policy using
-// the AI front door's ReplyQuery.
-type Gate struct {
-	replies ai.ReplyQuery
-}
-
-// NewGate returns a Gate backed by replies.
-func NewGate(replies ai.ReplyQuery) Gate {
-	return Gate{replies: replies}
-}
-
 // gateCommand returns the hidden gate command handed to the AI door so vendor
 // rooms never hardcode zk's subcommand layout.
 func gateCommand(zkPath, policyPath string) []string {
 	return []string{zkPath, "dashboard", "gate", policyPath}
 }
 
-// Evaluate reads one bounded AI tool request from stdin, checks it against
-// the fixed run policy at policyPath, and writes the vendor's reply to stdout.
+// Gate reads one bounded AI tool request from stdin, checks it against the
+// fixed run policy at policyPath, and writes the vendor's reply to stdout.
 // It uses no database connection and fails closed on policy, vendor, or read
 // errors.
-func (g Gate) Evaluate(
+func Gate(
 	ctx context.Context, policyPath string,
 	stdin io.Reader, stdout io.Writer,
 ) error {
@@ -76,7 +65,7 @@ func (g Gate) Evaluate(
 	if err != nil {
 		return err
 	}
-	resp, err := g.replies.Reply(
+	resp, err := ai.Reply(
 		policy.Vendor, policy.Home, raw,
 		func(use ai.ToolUse) ai.Decision {
 			scope, tool := buildGateRequest(policy, use)

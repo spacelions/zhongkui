@@ -523,7 +523,7 @@ func gateHook(ts *testscript.TestScript, neg bool, args []string) {
 		}
 		outPath := ts.MkAbs(args[1])
 		runDir := filepath.Dir(outPath)
-		prog, err := ai.NewProgramQuery().Program(ai.Assignment{
+		prog, err := ai.Prepare(ai.Assignment{
 			Vendor:       "gemini",
 			Model:        "model",
 			Instructions: "review",

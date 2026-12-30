@@ -1,6 +1,6 @@
-// step.go prepares and starts one generic AI step through internal/ai's
-// ProgramQuery and internal/runner/process, without naming any AI vendor or
-// vendor-specific file layout.
+// step.go prepares and starts one generic AI step through internal/ai.Prepare
+// and internal/runner/process, without naming any AI vendor or vendor-specific
+// file layout.
 
 package runner
 
@@ -48,14 +48,13 @@ type ControlOptions struct {
 	AgentsMD []byte
 }
 
-// PrepareControls prepares the confined sandbox runner, pins zk, builds the
-// gate policy, asks programs what to run, writes the policy and pre-run files
-// into RunDir, and returns the validated opaque PreparedStep.
-func PrepareControls(
-	programs ai.ProgramQuery, opts ControlOptions,
-) (PreparedStep, error) {
+// PrepareControls validates the form and assignment through internal/ai,
+// prepares the confined sandbox runner, pins zk, builds the gate policy,
+// writes the policy and pre-run files into RunDir, and returns the validated
+// opaque PreparedStep.
+func PrepareControls(opts ControlOptions) (PreparedStep, error) {
 	schema, schemaErr := form.Schema(opts.FormSpec.Form, opts.FormSpec.Version)
-	prog, progErr := programs.Program(ai.Assignment{
+	prog, progErr := ai.Prepare(ai.Assignment{
 		Vendor:       opts.Vendor,
 		Model:        opts.Model,
 		Instructions: opts.Prompt,

@@ -1,20 +1,14 @@
-// query_program.go holds ProgramQuery, the front-door piece that tells the
-// runner what program, flags, environment, and pre-run files start one AI step.
+// prepare.go holds Prepare, the front-door entry that tells the runner what
+// program, flags, environment, and pre-run files start one AI step.
 
 package ai
 
 import "github.com/spacelions/zhongkui/internal/ai/internal/agy"
 
-// ProgramQuery prepares the program and pre-run files for an AI step without
-// writing to disk or starting any process.
-type ProgramQuery struct{}
-
-// NewProgramQuery returns a ProgramQuery for zk's configured AI rooms.
-func NewProgramQuery() ProgramQuery { return ProgramQuery{} }
-
-// Program validates a, locates the vendor's tool, and returns what to run in
-// zk's words. An unknown vendor fails with ErrVendor before anything runs.
-func (ProgramQuery) Program(a Assignment) (Program, error) {
+// Prepare validates a, locates the vendor's tool, and returns what to run in
+// zk's words without writing to disk or starting any process. An unknown
+// vendor fails with ErrVendor before anything runs.
+func Prepare(a Assignment) (Program, error) {
 	if err := checkVendor(a.Vendor); err != nil {
 		return Program{}, err
 	}

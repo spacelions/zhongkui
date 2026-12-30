@@ -1,6 +1,6 @@
 // Run observation and settlement orchestration: inspects a running AI step's
 // process liveness, exit record, AI report, gate policy and handed-in result
-// file through internal/ai's ReportQuery and internal/runner/process, settles
+// file through internal/ai.ReadReport and internal/runner/process, settles
 // outcomes through ClassifyEnd, and stops verified sessions before settling a
 // run while preserving late outputs.
 
@@ -31,18 +31,16 @@ type Observation struct {
 // ReadObservation inspects process liveness, exit record, AI report, saved
 // gate form spec, and handed-in result file for one run.
 func ReadObservation(
-	reports ai.ReportQuery, vendor, runID, outputDir, runDir string,
-	id ProcessIdentity,
+	vendor, runID, outputDir, runDir string, id ProcessIdentity,
 ) (Observation, error) {
-	return readObservationWith(reports, ObserveInput{
+	return readObservationWith(ObserveInput{
 		Vendor: vendor, RunID: runID, OutputDir: outputDir,
 		RunDir: runDir, Identity: id,
 	}, IsAlive)
 }
 
 func readObservationWith(
-	reports ai.ReportQuery, in ObserveInput,
-	isAlive func(ProcessIdentity) (bool, error),
+	in ObserveInput, isAlive func(ProcessIdentity) (bool, error),
 ) (Observation, error) {
 	alive, err := isAlive(in.Identity)
 	if err != nil {
@@ -57,9 +55,7 @@ func readObservationWith(
 	} else if eErr != nil {
 		obs.EndedError = eErr.Error()
 	}
-	reportResult, err := readOutputArtifact(
-		reports, in.Vendor, in.OutputDir, &obs,
-	)
+	reportResult, err := readOutputArtifact(in.Vendor, in.OutputDir, &obs)
 	if err != nil {
 		return Observation{}, err
 	}
@@ -72,9 +68,9 @@ func readObservationWith(
 }
 
 func readOutputArtifact(
-	reports ai.ReportQuery, vendor, outputDir string, obs *Observation,
+	vendor, outputDir string, obs *Observation,
 ) ([]byte, error) {
-	rep, rErr := reports.Report(vendor, outputDir, process.OutFile)
+	rep, rErr := ai.ReadReport(vendor, outputDir, process.OutFile)
 	if errors.Is(rErr, ai.ErrVendor) {
 		return nil, rErr
 	}
@@ -175,23 +171,21 @@ type ObserveInput struct {
 // verified processes before settling the run, and re-observes on stop so late
 // outputs are preserved.
 func ObserveAndSettle(
-	ctx context.Context, reports ai.ReportQuery, in ObserveInput,
+	ctx context.Context, in ObserveInput,
 ) (Observation, EndedDecision, error) {
-	return observeAndSettleWith(ctx, reports, in, func(
-		rq ai.ReportQuery, oi ObserveInput,
-	) (Observation, error) {
+	return observeAndSettleWith(ctx, in, func(oi ObserveInput) (Observation, error) {
 		return ReadObservation(
-			rq, oi.Vendor, oi.RunID, oi.OutputDir, oi.RunDir, oi.Identity,
+			oi.Vendor, oi.RunID, oi.OutputDir, oi.RunDir, oi.Identity,
 		)
 	}, StopRun)
 }
 
 func observeAndSettleWith(
-	ctx context.Context, reports ai.ReportQuery, in ObserveInput,
-	readObs func(ai.ReportQuery, ObserveInput) (Observation, error),
+	ctx context.Context, in ObserveInput,
+	readObs func(ObserveInput) (Observation, error),
 	stopFn func(context.Context, ProcessIdentity) (StopResult, error),
 ) (Observation, EndedDecision, error) {
-	obs, err := readObs(reports, in)
+	obs, err := readObs(in)
 	if err != nil {
 		return Observation{}, EndedDecision{}, err
 	}
@@ -206,7 +200,7 @@ func observeAndSettleWith(
 			cmp.Or(stopErr, errors.New("run process survived stop"))
 	}
 	if dec.Outcome == EndStop {
-		obs, err = readObs(reports, in)
+		obs, err = readObs(in)
 		if err != nil {
 			return Observation{}, EndedDecision{}, err
 		}

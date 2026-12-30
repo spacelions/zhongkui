@@ -34,7 +34,6 @@ import (
 	"os/signal"
 	"runtime/debug"
 
-	"github.com/spacelions/zhongkui/internal/ai"
 	"github.com/spacelions/zhongkui/internal/auth"
 	"github.com/spacelions/zhongkui/internal/cli"
 	"github.com/spacelions/zhongkui/internal/daemon"
@@ -45,7 +44,6 @@ import (
 	"github.com/spacelions/zhongkui/internal/keychain"
 	"github.com/spacelions/zhongkui/internal/nix"
 	"github.com/spacelions/zhongkui/internal/polling"
-	"github.com/spacelions/zhongkui/internal/runner"
 	"github.com/spacelions/zhongkui/internal/store"
 	"github.com/spacelions/zhongkui/internal/tracker"
 	"github.com/spacelions/zhongkui/internal/verdict"
@@ -114,7 +112,6 @@ func main() {
 			Version:      info.Main.Version,
 			Home:         home,
 		}),
-		Gate: runner.NewGate(ai.NewReplyQuery()),
 	})
 	stop()
 	if errors.Is(err, cli.ErrChecksFailed) {
