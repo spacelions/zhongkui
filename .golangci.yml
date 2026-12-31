@@ -403,21 +403,54 @@ linters:
               desc: outside-world packages never import each other, judging or higher layers
             - pkg: "github.com/spacelions/zhongkui/"
               desc: outside-world packages never import each other, judging or higher layers
-        # Only cmd/zk and the four caller test packages may import the Linear
-        # adapter (SPA-312).
+        # Only cmd/zk/main.go wires internal/tracker/linear; no other package,
+        # including tests, may import it (SPA-312).
         tracker-linear-only-in-wiring:
           list-mode: lax
           files:
             - "$all"
-            - "!${base-path}/cmd/zk/**"
+            - "!${base-path}/cmd/zk/main.go"
             - "!${base-path}/internal/tracker/linear/**"
-            - "!${base-path}/internal/cli/*_test.go"
-            - "!${base-path}/internal/daemon/*_test.go"
-            - "!${base-path}/internal/dashboard/*_test.go"
-            - "!${base-path}/internal/runner/pullrequest/*_test.go"
           deny:
             - pkg: "github.com/spacelions/zhongkui/internal/tracker/linear"
-              desc: only cmd/zk and caller tests may import internal/tracker/linear
+              desc: only cmd/zk/main.go wires internal/tracker/linear
+        # internal/tracker/sqlite keeps issues in SQLite through store, and
+        # imports only internal/tracker and store (SPA-312).
+        # testutil-only-in-tests keeps testutil to its tests.
+        tracker-sqlite-alone:
+          list-mode: lax
+          files: ["${base-path}/internal/tracker/sqlite/**"]
+          allow:
+            - "github.com/spacelions/zhongkui/internal/tracker$"
+            - "github.com/spacelions/zhongkui/internal/tracker/sqlite$"
+            - "github.com/spacelions/zhongkui/internal/store$"
+            - "github.com/spacelions/zhongkui/internal/store/"
+            - "github.com/spacelions/zhongkui/internal/testutil$"
+            - "github.com/spacelions/zhongkui/internal/testutil/"
+          deny:
+            - pkg: "github.com/spacelions/zhongkui$"
+              desc: internal/tracker/sqlite imports only internal/tracker and store
+            - pkg: "github.com/spacelions/zhongkui/"
+              desc: internal/tracker/sqlite imports only internal/tracker and store
+            - pkg: "github.com/spacelions/zhongkui/internal/httpapi"
+              desc: internal/tracker/sqlite keeps stored issues and never imports httpapi
+            - pkg: "net/http"
+              desc: internal/tracker/sqlite keeps stored issues and never makes HTTP calls
+            - pkg: "github.com/spacelions/zhongkui/internal/tracker/linear"
+              desc: internal/tracker/sqlite never imports internal/tracker/linear
+            - pkg: "github.com/spacelions/zhongkui/internal/sharedkernel"
+              desc: internal/tracker/sqlite never imports internal/sharedkernel
+        # Only cmd/zk/main.go wires internal/tracker/sqlite; no other package,
+        # including tests, may import it (SPA-312).
+        tracker-sqlite-only-in-cmd:
+          list-mode: lax
+          files:
+            - "$all"
+            - "!${base-path}/cmd/zk/main.go"
+            - "!${base-path}/internal/tracker/sqlite/**"
+          deny:
+            - pkg: "github.com/spacelions/zhongkui/internal/tracker/sqlite"
+              desc: only cmd/zk/main.go wires internal/tracker/sqlite
         git-alone:
           list-mode: lax
           files: ["${base-path}/internal/git/**"]
@@ -580,6 +613,7 @@ linters:
             - "!${base-path}/internal/forge/github/internal/storage/**"
             - "!${base-path}/internal/tracker/internal/storage/**"
             - "!${base-path}/internal/tracker/linear/internal/storage/**"
+            - "!${base-path}/internal/tracker/sqlite/**"
             - "!${base-path}/internal/poll/sqlite/**"
             - "!${base-path}/internal/follow/sqlite/**"
           deny:
