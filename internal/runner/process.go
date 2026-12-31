@@ -1,6 +1,6 @@
 // Run observation and settlement orchestration: inspects a running AI step's
 // process liveness, exit record, AI report, gate policy and handed-in result
-// file through ai.Reporter and internal/runner/process, settles
+// file through Reporter and internal/runner/process, settles
 // outcomes through ClassifyEnd, and stops verified sessions before settling a
 // run while preserving late outputs.
 
@@ -28,10 +28,16 @@ type Observation struct {
 	Session string
 }
 
+// Reporter reads one finished AI run's output file and translates it into
+// ai.Report.
+type Reporter interface {
+	ReadReport(vendor, outputDir, fileName string) (ai.Report, error)
+}
+
 // ReadObservation inspects process liveness, exit record, AI report, saved
 // gate form spec, and handed-in result file for one run.
 func ReadObservation(
-	reporter ai.Reporter, vendor, runID, outputDir, runDir string,
+	reporter Reporter, vendor, runID, outputDir, runDir string,
 	id ProcessIdentity,
 ) (Observation, error) {
 	return readObservationWith(reporter, ObserveInput{
@@ -41,7 +47,7 @@ func ReadObservation(
 }
 
 func readObservationWith(
-	reporter ai.Reporter, in ObserveInput,
+	reporter Reporter, in ObserveInput,
 	isAlive func(ProcessIdentity) (bool, error),
 ) (Observation, error) {
 	if reporter == nil {
@@ -73,7 +79,7 @@ func readObservationWith(
 }
 
 func readOutputArtifact(
-	reporter ai.Reporter, vendor, outputDir string, obs *Observation,
+	reporter Reporter, vendor, outputDir string, obs *Observation,
 ) ([]byte, error) {
 	rep, rErr := reporter.ReadReport(vendor, outputDir, process.OutFile)
 	if errors.Is(rErr, ai.ErrVendor) {
@@ -176,10 +182,10 @@ type ObserveInput struct {
 // verified processes before settling the run, and re-observes on stop so late
 // outputs are preserved.
 func ObserveAndSettle(
-	ctx context.Context, reporter ai.Reporter, in ObserveInput,
+	ctx context.Context, reporter Reporter, in ObserveInput,
 ) (Observation, EndedDecision, error) {
 	return observeAndSettleWith(ctx, reporter, in, func(
-		r ai.Reporter, oi ObserveInput,
+		r Reporter, oi ObserveInput,
 	) (Observation, error) {
 		return ReadObservation(
 			r, oi.Vendor, oi.RunID, oi.OutputDir, oi.RunDir, oi.Identity,
@@ -188,8 +194,8 @@ func ObserveAndSettle(
 }
 
 func observeAndSettleWith(
-	ctx context.Context, reporter ai.Reporter, in ObserveInput,
-	readObs func(ai.Reporter, ObserveInput) (Observation, error),
+	ctx context.Context, reporter Reporter, in ObserveInput,
+	readObs func(Reporter, ObserveInput) (Observation, error),
 	stopFn func(context.Context, ProcessIdentity) (StopResult, error),
 ) (Observation, EndedDecision, error) {
 	obs, err := readObs(reporter, in)

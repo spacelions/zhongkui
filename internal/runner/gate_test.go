@@ -583,7 +583,7 @@ func TestGateFailClosedErrors(t *testing.T) {
 	}
 
 	// Zero Registry and unknown vendor fail closed with ai.ErrVendor without writing stdout.
-	for name, reg := range map[string]ai.Responder{
+	for name, reg := range map[string]Responder{
 		"zero registry":    ai.Registry{},
 		"other vendor":     ai.NewRegistry(fakeAdapter{name: "other"}),
 		"nil adapter only": ai.NewRegistry(nil),

@@ -66,45 +66,38 @@ func TestRegistryRoutesAndFailsClosed(t *testing.T) {
 	}
 	reg := NewRegistry(nil, stubAdapter{name: "   "}, stub)
 
-	// All three narrow interfaces accept Registry.
-	var (
-		prep Preparer  = reg
-		resp Responder = reg
-		rep  Reporter  = reg
-	)
-
 	// Blank, padded, or unknown vendor names fail with ErrVendor.
 	for _, bad := range []string{"", "   ", "beta", " alpha "} {
-		if _, err := prep.Prepare(Assignment{Vendor: bad}); !errors.Is(err, ErrVendor) {
+		if _, err := reg.Prepare(Assignment{Vendor: bad}); !errors.Is(err, ErrVendor) {
 			t.Errorf("Prepare(%q) = %v, want ErrVendor", bad, err)
 		}
-		if _, err := resp.Reply(bad, "", nil, func(ToolUse) Decision {
+		if _, err := reg.Reply(bad, "", nil, func(ToolUse) Decision {
 			return Decision{Kind: DecisionAllow}
 		}); !errors.Is(err, ErrVendor) {
 			t.Errorf("Reply(%q) = %v, want ErrVendor", bad, err)
 		}
-		if _, err := rep.ReadReport(bad, "/dir", "out.json"); !errors.Is(err, ErrVendor) {
+		if _, err := reg.ReadReport(bad, "/dir", "out.json"); !errors.Is(err, ErrVendor) {
 			t.Errorf("ReadReport(%q) = %v, want ErrVendor", bad, err)
 		}
 	}
 
-	if _, err := resp.Reply("alpha", "/home", []byte("f"), nil); err == nil {
+	if _, err := reg.Reply("alpha", "/home", []byte("f"), nil); err == nil {
 		t.Error("Reply(nil callback) succeeded")
 	}
 
-	gotProg, err := prep.Prepare(Assignment{Vendor: "alpha", Model: "m1"})
+	gotProg, err := reg.Prepare(Assignment{Vendor: "alpha", Model: "m1"})
 	if err != nil || gotProg.Path != "/bin/alpha" || len(gotProg.Args) != 1 || gotProg.Args[0] != "m1" {
 		t.Fatalf("Prepare = %+v, %v", gotProg, err)
 	}
 	var seenPath string
-	gotReply, err := resp.Reply("alpha", "/home", []byte("doc.md"), func(u ToolUse) Decision {
+	gotReply, err := reg.Reply("alpha", "/home", []byte("doc.md"), func(u ToolUse) Decision {
 		seenPath = u.Path
 		return Decision{Kind: DecisionAllow}
 	})
 	if err != nil || string(gotReply) != "allow" || seenPath != "/home/doc.md" {
 		t.Fatalf("Reply = %q (seen=%q), %v", gotReply, seenPath, err)
 	}
-	gotRep, err := rep.ReadReport("alpha", "/logs", "out.json")
+	gotRep, err := reg.ReadReport("alpha", "/logs", "out.json")
 	if err != nil || !gotRep.Done || gotRep.Session != "/logs/out.json" {
 		t.Fatalf("ReadReport = %+v, %v", gotRep, err)
 	}

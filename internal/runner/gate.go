@@ -7,7 +7,7 @@
 // reviewer's hook calls on every tool request. It loads the run's fixed policy
 // file from outside the checkout, reads one bounded request from standard
 // input, checks any file paths on disk, asks the check rules for a decision,
-// and writes the vendor's reply to standard output through ai.Responder
+// and writes the vendor's reply to standard output through Responder
 // without opening the database.
 package runner
 
@@ -41,14 +41,23 @@ type GatePolicy struct {
 	Form        form.Spec `json:"form"`
 }
 
+// Responder translates one incoming vendor tool request into ai.ToolUse,
+// invokes decide, and encodes the resulting ai.Decision in the vendor's wire
+// format.
+type Responder interface {
+	Reply(
+		vendor, home string, raw []byte, decide func(ai.ToolUse) ai.Decision,
+	) ([]byte, error)
+}
+
 // Gate evaluates AI reviewer tool requests against a fixed run policy using
-// ai.Responder.
+// Responder.
 type Gate struct {
-	responder ai.Responder
+	responder Responder
 }
 
 // NewGate returns a Gate backed by responder.
-func NewGate(responder ai.Responder) Gate {
+func NewGate(responder Responder) Gate {
 	return Gate{responder: responder}
 }
 

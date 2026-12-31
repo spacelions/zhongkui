@@ -610,7 +610,7 @@ func TestObserveAndSettleAllPaths(t *testing.T) {
 	readErr := errors.New("read failed")
 	if _, _, err := observeAndSettleWith(
 		t.Context(), reporter, in,
-		func(ai.Reporter, ObserveInput) (Observation, error) {
+		func(Reporter, ObserveInput) (Observation, error) {
 			return Observation{}, readErr
 		},
 		StopRun,
@@ -622,7 +622,7 @@ func TestObserveAndSettleAllPaths(t *testing.T) {
 	stopCalls := 0
 	_, dec, err := observeAndSettleWith(
 		t.Context(), reporter, in,
-		func(ai.Reporter, ObserveInput) (Observation, error) {
+		func(Reporter, ObserveInput) (Observation, error) {
 			return Observation{Alive: true, FormSpec: spec}, nil
 		},
 		func(context.Context, ProcessIdentity) (StopResult, error) {
@@ -639,7 +639,7 @@ func TestObserveAndSettleAllPaths(t *testing.T) {
 	expired.DeadlineAt = now.Add(-time.Second)
 	_, _, err = observeAndSettleWith(
 		t.Context(), reporter, expired,
-		func(ai.Reporter, ObserveInput) (Observation, error) {
+		func(Reporter, ObserveInput) (Observation, error) {
 			return Observation{Alive: true, FormSpec: spec}, nil
 		},
 		func(context.Context, ProcessIdentity) (StopResult, error) {
@@ -657,7 +657,7 @@ func TestObserveAndSettleAllPaths(t *testing.T) {
 	calls := 0
 	_, _, err = observeAndSettleWith(
 		t.Context(), reporter, expired,
-		func(ai.Reporter, ObserveInput) (Observation, error) {
+		func(Reporter, ObserveInput) (Observation, error) {
 			calls++
 			if calls == 1 {
 				return Observation{Alive: true, FormSpec: spec}, nil
@@ -676,7 +676,7 @@ func TestObserveAndSettleAllPaths(t *testing.T) {
 	calls = 0
 	obs, dec, err := observeAndSettleWith(
 		t.Context(), reporter, expired,
-		func(ai.Reporter, ObserveInput) (Observation, error) {
+		func(Reporter, ObserveInput) (Observation, error) {
 			calls++
 			if calls == 1 {
 				return Observation{Alive: true, FormSpec: spec}, nil

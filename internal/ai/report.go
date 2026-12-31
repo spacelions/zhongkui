@@ -1,5 +1,5 @@
-// helpers.go holds small path, POSIX-quoting, private-file, and bounded JSON
-// helpers shared across AI adapters.
+// report.go defines zk's AI run report type, output size limit, and bounded
+// private-file and single-JSON-object reading helpers shared by adapters.
 
 package ai
 
@@ -9,30 +9,17 @@ import (
 	"errors"
 	"io"
 	"os"
-	"slices"
-	"strings"
 )
 
-const systemPath = "/usr/bin:/bin:/usr/sbin:/sbin"
+// MaxOutputBytes is the shared size limit for AI final output files.
+const MaxOutputBytes = 2 << 20
 
-// QuotePOSIX wraps s in POSIX single quotes so shell metacharacters stay data.
-func QuotePOSIX(s string) string {
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
-}
-
-// BuildPath builds a deduplicated PATH starting with programDir, then extra,
-// then standard system directories.
-func BuildPath(programDir string, extra []string) string {
-	dirs := slices.Concat(
-		[]string{programDir}, extra, strings.Split(systemPath, ":"),
-	)
-	var parts []string
-	for _, dir := range dirs {
-		if dir != "" && !slices.Contains(parts, dir) {
-			parts = append(parts, dir)
-		}
-	}
-	return strings.Join(parts, ":")
+// Report holds what an AI tool reported in its output file, in zk's words.
+type Report struct {
+	Done    bool
+	Failure string
+	Result  json.RawMessage
+	Session string
 }
 
 // ReadPrivateFile reads at most limit bytes of name inside dir via os.OpenRoot.
