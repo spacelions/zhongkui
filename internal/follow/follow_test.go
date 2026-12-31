@@ -142,6 +142,22 @@ func TestFollowedValidationAndImmutability(t *testing.T) {
 	}
 }
 
+// TestProjectIDsKeepTheirCase checks that projects whose IDs differ only in
+// letter case are two projects of one repository.
+func TestProjectIDsKeepTheirCase(t *testing.T) {
+	lower := mustProject(t, "p1", "one")
+	upper := mustProject(t, "P1", "two")
+	item, err := NewFollowed(mustRepo(t, "o/r"), []Project{lower, upper})
+	if err != nil || !slices.Equal(item.Projects(), []Project{lower, upper}) {
+		t.Fatalf("NewFollowed(p1, P1) = %v, %v; want both", item.Projects(), err)
+	}
+	list, err := NewList([]Followed{item})
+	if got := list.ProjectIDs(); err != nil ||
+		!slices.Equal(got, []string{"P1", "p1"}) {
+		t.Errorf("ProjectIDs() = %v, %v; want [P1 p1]", got, err)
+	}
+}
+
 func TestListValidationAndMethods(t *testing.T) {
 	var empty List
 	if !empty.Empty() || empty.All() != nil ||

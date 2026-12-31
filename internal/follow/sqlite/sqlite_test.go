@@ -168,6 +168,24 @@ func TestSaveAndDeleteExplicitCollateNoCase(t *testing.T) {
 	}
 }
 
+// TestProjectIDsKeepTheirCase checks that projects whose IDs differ only in
+// letter case are saved and loaded as two projects of one repository.
+func TestProjectIDsKeepTheirCase(t *testing.T) {
+	ctx := t.Context()
+	s, _ := opened(t)
+	st := New(s)
+	item := mustFollowed(t, "o/r",
+		mustProject(t, "p1", "one"), mustProject(t, "P1", "two"))
+	if err := st.Save(ctx, item); err != nil {
+		t.Fatal(err)
+	}
+	got, err := st.Load(ctx)
+	want := []string{"o/r|p1|one", "o/r|P1|two"}
+	if err != nil || !slices.Equal(flatten(got), want) {
+		t.Errorf("Load() = %v, %v; want %v", flatten(got), err, want)
+	}
+}
+
 func TestSaveAllOrNothing(t *testing.T) {
 	ctx := t.Context()
 	s, _ := opened(t,

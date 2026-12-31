@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -47,7 +48,7 @@ func database(t *testing.T, home string) *sql.DB {
 
 // TestKeepOnlyItsRowAndExactJSONShape checks that saves touch only poll rows,
 // omit empty optional fields, and write all 8 exact JSON field names when set,
-// and the 3 of each following entry.
+// and each following entry's 3 field names with their values.
 func TestKeepOnlyItsRowAndExactJSONShape(t *testing.T) {
 	const (
 		branches = `{"o/r":{"sha":"aaaa"}}`
@@ -129,20 +130,19 @@ func TestKeepOnlyItsRowAndExactJSONShape(t *testing.T) {
 		t.Errorf("full stored JSON = %s (keys=%v); want %v",
 			rawForge, fullKeys, wantFullKeys)
 	}
-	// Verify the exact JSON field names of each following entry.
+	// Verify the exact JSON field names of each following entry, each with
+	// its own value.
 	entries, _ := fullFields["following"].([]any)
-	var entryKeys []string
+	var entry map[string]any
 	if len(entries) == 1 {
-		entry, _ := entries[0].(map[string]any)
-		for k := range entry {
-			entryKeys = append(entryKeys, k)
-		}
+		entry, _ = entries[0].(map[string]any)
 	}
-	slices.Sort(entryKeys)
-	wantEntryKeys := []string{"name", "project", "repository"}
-	if !slices.Equal(entryKeys, wantEntryKeys) {
-		t.Errorf("stored following = %v (keys=%v); want one entry with %v",
-			fullFields["following"], entryKeys, wantEntryKeys)
+	wantEntry := map[string]any{
+		"repository": "o/r", "project": "p", "name": "one",
+	}
+	if !maps.Equal(entry, wantEntry) {
+		t.Errorf("stored following = %v; want [%v]",
+			fullFields["following"], wantEntry)
 	}
 	// The other rows of table state, and the rows of github_polls, remain
 	// byte for byte as they were.
