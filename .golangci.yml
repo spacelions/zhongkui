@@ -357,7 +357,9 @@ linters:
 
         # Outside world: forge, tracker, git, nix, ai, sandbox. A
         # package for an outside service may keep its own tables
-        # through the store; so far only internal/forge and internal/tracker do.
+        # through the store; so far internal/forge and internal/tracker/sqlite
+        # do (internal/tracker root and internal/tracker/linear never touch
+        # the store).
         # In every allowlist, testutil-only-in-tests keeps testutil to the tests.
         forge-alone:
           list-mode: lax
@@ -391,24 +393,81 @@ linters:
           deny:
             - pkg: "github.com/spacelions/zhongkui/internal/forge/github"
               desc: only cmd/zk and caller tests may import internal/forge/github
-        tracker-alone:
+        # Tracker: pure stdlib-only, vendor-neutral domain root (SPA-312).
+        # Uses an exact allowlist because $gostd expands to entries longer
+        # than non-$ deny entries in depguard strict mode and would override
+        # them.
+        tracker-root-alone:
+          list-mode: strict
+          files:
+            - "${base-path}/internal/tracker/**"
+            - "!${base-path}/internal/tracker/linear/**"
+            - "!${base-path}/internal/tracker/sqlite/**"
+          allow:
+            - "cmp$"
+            - "errors$"
+            - "fmt$"
+            - "maps$"
+            - "slices$"
+            - "strings$"
+            - "testing$"
+            - "time$"
+            - "github.com/spacelions/zhongkui/internal/tracker$"
+          deny:
+            - pkg: "github.com/spacelions/zhongkui/internal/tracker/linear"
+              desc: internal/tracker root never imports internal/tracker/linear
+            - pkg: "github.com/spacelions/zhongkui/internal/tracker/sqlite"
+              desc: internal/tracker root never imports internal/tracker/sqlite
+            - pkg: "github.com/spacelions/zhongkui/internal/store"
+              desc: internal/tracker root never imports internal/store
+            - pkg: "github.com/spacelions/zhongkui/internal/httpapi"
+              desc: internal/tracker root never imports internal/httpapi
+            - pkg: "github.com/spacelions/zhongkui/internal/sharedkernel"
+              desc: internal/tracker root stays stdlib-only and never imports internal/sharedkernel
+            - pkg: "database/sql"
+              desc: internal/tracker root stays pure and never imports database/sql
+            - pkg: "modernc.org/sqlite"
+              desc: internal/tracker root stays pure and never imports SQLite drivers
+            - pkg: "github.com/uptrace/bun"
+              desc: internal/tracker root stays pure and never imports bun
+            - pkg: "net/http"
+              desc: internal/tracker root stays pure and never makes HTTP calls
+            - pkg: "os"
+              desc: internal/tracker root stays pure and never imports os
+        # Linear adapter: talks to Linear over httpapi, translates responses
+        # into internal/tracker values, and never touches store, bun, sql,
+        # sqlite, or processes (SPA-312).
+        tracker-linear-alone:
           list-mode: lax
-          files: ["${base-path}/internal/tracker/**"]
+          files: ["${base-path}/internal/tracker/linear/**"]
           allow:
             - "github.com/spacelions/zhongkui/internal/tracker$"
-            - "github.com/spacelions/zhongkui/internal/tracker/"
+            - "github.com/spacelions/zhongkui/internal/tracker/linear$"
+            - "github.com/spacelions/zhongkui/internal/tracker/linear/"
             - "github.com/spacelions/zhongkui/internal/httpapi$"
             - "github.com/spacelions/zhongkui/internal/httpapi/"
             - "github.com/spacelions/zhongkui/internal/sharedkernel$"
-            - "github.com/spacelions/zhongkui/internal/store$"
-            - "github.com/spacelions/zhongkui/internal/store/"
             - "github.com/spacelions/zhongkui/internal/testutil$"
             - "github.com/spacelions/zhongkui/internal/testutil/"
           deny:
             - pkg: "github.com/spacelions/zhongkui$"
-              desc: outside-world packages never import each other, judging or higher layers
+              desc: internal/tracker/linear imports only tracker, httpapi, sharedkernel and its own internals
             - pkg: "github.com/spacelions/zhongkui/"
-              desc: outside-world packages never import each other, judging or higher layers
+              desc: internal/tracker/linear imports only tracker, httpapi, sharedkernel and its own internals
+            - pkg: "github.com/spacelions/zhongkui/internal/store"
+              desc: internal/tracker/linear never touches internal/store
+            - pkg: "github.com/spacelions/zhongkui/internal/tracker/sqlite"
+              desc: internal/tracker/linear never imports internal/tracker/sqlite
+            - pkg: "github.com/uptrace/bun"
+              desc: internal/tracker/linear never imports bun
+            - pkg: "database/sql"
+              desc: internal/tracker/linear never imports database/sql
+            - pkg: "modernc.org/sqlite"
+              desc: internal/tracker/linear never imports SQLite drivers
+            - pkg: "os/exec"
+              desc: internal/tracker/linear never starts processes
+            - pkg: "golang.org/x/sys/execabs"
+              desc: internal/tracker/linear never starts processes
         # Only cmd/zk/main.go wires internal/tracker/linear; no other package,
         # including tests, may import it (SPA-312).
         tracker-linear-only-in-wiring:
@@ -540,7 +599,7 @@ linters:
             - "!${base-path}/internal/git/**"
             - "!${base-path}/internal/forge/**"
             - "!${base-path}/internal/follow/**"
-            - "!${base-path}/internal/tracker/**"
+            - "!${base-path}/internal/tracker/linear/**"
             - "!${base-path}/internal/dashboard/**"
           deny:
             - pkg: "github.com/spacelions/zhongkui/internal/sharedkernel"
@@ -551,7 +610,7 @@ linters:
           list-mode: lax
           files:
             - "!${base-path}/internal/forge/**"
-            - "!${base-path}/internal/tracker/**"
+            - "!${base-path}/internal/tracker/linear/**"
             - "!${base-path}/internal/httpapi/**"
           deny:
             - pkg: "github.com/spacelions/zhongkui/internal/httpapi"
@@ -587,7 +646,7 @@ linters:
           files:
             - "!$test"
             - "!${base-path}/internal/forge/**"
-            - "!${base-path}/internal/tracker/**"
+            - "!${base-path}/internal/tracker/linear/**"
             - "!${base-path}/internal/git/**"
             - "!${base-path}/internal/nix/**"
             - "!${base-path}/internal/auth/keychain/**"
@@ -617,8 +676,6 @@ linters:
             - "!${base-path}/internal/store/**"
             - "!${base-path}/internal/forge/internal/storage/**"
             - "!${base-path}/internal/forge/github/internal/storage/**"
-            - "!${base-path}/internal/tracker/internal/storage/**"
-            - "!${base-path}/internal/tracker/linear/internal/storage/**"
             - "!${base-path}/internal/tracker/sqlite/**"
             - "!${base-path}/internal/poll/sqlite/**"
             - "!${base-path}/internal/follow/sqlite/**"
@@ -634,12 +691,8 @@ linters:
           files:
             - "${base-path}/internal/forge/internal/**"
             - "${base-path}/internal/forge/github/internal/**"
-            - "${base-path}/internal/tracker/internal/**"
-            - "${base-path}/internal/tracker/linear/internal/**"
             - "!${base-path}/internal/forge/internal/storage/**"
             - "!${base-path}/internal/forge/github/internal/storage/**"
-            - "!${base-path}/internal/tracker/internal/storage/**"
-            - "!${base-path}/internal/tracker/linear/internal/storage/**"
           deny:
             - pkg: "github.com/spacelions/zhongkui/internal/store"
               desc: behind a front door, only its storage room uses the store
@@ -782,7 +835,6 @@ linters:
             - "github.com/spacelions/zhongkui/internal/forge$"
             - "github.com/spacelions/zhongkui/internal/forge/github$"
             - "github.com/spacelions/zhongkui/internal/tracker$"
-            - "github.com/spacelions/zhongkui/internal/tracker/linear$"
             - "github.com/spacelions/zhongkui/internal/sharedkernel$"
             - "github.com/spacelions/zhongkui/internal/git$"
             - "github.com/spacelions/zhongkui/internal/git/"
@@ -809,7 +861,6 @@ linters:
             - "github.com/spacelions/zhongkui/internal/forge$"
             - "github.com/spacelions/zhongkui/internal/forge/github$"
             - "github.com/spacelions/zhongkui/internal/tracker$"
-            - "github.com/spacelions/zhongkui/internal/tracker/linear$"
             - "github.com/spacelions/zhongkui/internal/testutil$"
             - "github.com/spacelions/zhongkui/internal/testutil/"
           deny:
@@ -977,7 +1028,6 @@ linters:
             - "github.com/spacelions/zhongkui/internal/forge$"
             - "github.com/spacelions/zhongkui/internal/forge/github$"
             - "github.com/spacelions/zhongkui/internal/tracker$"
-            - "github.com/spacelions/zhongkui/internal/tracker/linear$"
             - "github.com/spacelions/zhongkui/internal/git$"
             - "github.com/spacelions/zhongkui/internal/git/"
             - "github.com/spacelions/zhongkui/internal/nix$"
@@ -1189,8 +1239,8 @@ linters:
         # - Store: internal/store, zk's own database, which the flows share. It
         #   only saves and reads what they hand it, and imports nothing else of
         #   zk, so it knows no service whose answers it keeps. A package for an
-        #   outside service may keep its own tables through it (so far only
-        #   internal/forge and internal/tracker): the store runs the
+        #   outside service may keep its own tables through it (so far
+        #   internal/forge and internal/tracker/sqlite): the store runs the
         #   connection, the transactions and every table's upgrades, and that
         #   package writes and reads its own rows; internal/poll/sqlite keeps
         #   its own rows of the table state, and internal/follow/sqlite keeps
@@ -1214,10 +1264,16 @@ linters:
         #   answers mean, such as what changed between two of them. It decides
         #   nothing of zk's own work: what to do next, or whether a check
         #   passes. These never import each other or judging. internal/forge
-        #   and internal/tracker are anti-corruption layers: behind each front
-        #   door, its internal/ speaks only that service's words; the front
-        #   door's command_ and query_ files translate them into zk's, with
-        #   every shape that crosses the door defined once in types.go.
+        #   is an anti-corruption layer: behind its front door, its internal/
+        #   speaks only that service's words; the front door's command_ and
+        #   query_ files translate them into zk's, with every shape that
+        #   crosses the door defined once in types.go. internal/tracker is an
+        #   inverted pure domain package (stdlib-only, vendor-neutral values
+        #   and change detection); internal/tracker/linear translates Linear's
+        #   API responses through internal/httpapi and internal/sharedkernel
+        #   with zero store, bun, sql, or sqlite imports, and
+        #   internal/tracker/sqlite keeps translated issues in SQLite through
+        #   internal/store; both adapters are wired only in cmd/zk/main.go.
         #   internal/ai is an inverted anti-corruption layer: its root defines
         #   zk's types, narrow interfaces, adapter contract, and registry,
         #   while concrete adapters such as internal/ai/agy import internal/ai
@@ -1237,7 +1293,7 @@ linters:
         #   G204), imports only internal/auth and no net/http, and is wired
         #   only in cmd/zk/main.go.
         # - Shared by the API clients: internal/httpapi, the request code that
-        #   internal/forge and internal/tracker share, below the outside
+        #   internal/forge and internal/tracker/linear share, below the outside
         #   world.
         #   Nothing else may import it.
         # - Support: internal/testutil for shared test helpers, and e2e/ for
@@ -1325,7 +1381,9 @@ linters:
             - "github.com/spacelions/zhongkui/internal/forge$"
             - "github.com/spacelions/zhongkui/internal/forge/"
             - "github.com/spacelions/zhongkui/internal/tracker$"
-            - "github.com/spacelions/zhongkui/internal/tracker/"
+            - "github.com/spacelions/zhongkui/internal/tracker/linear$"
+            - "github.com/spacelions/zhongkui/internal/tracker/linear/"
+            - "github.com/spacelions/zhongkui/internal/tracker/sqlite$"
             - "github.com/spacelions/zhongkui/internal/git$"
             - "github.com/spacelions/zhongkui/internal/git/"
             - "github.com/spacelions/zhongkui/internal/nix$"
@@ -1406,7 +1464,7 @@ linters:
       # (SPA-295). It may name the type, to take it in a constructor.
       - linters: [forbidigo]
         text: 'forbidden because "a front door only holds the store[^"]*"$'
-        path-except: '^internal/(forge|forge/github|tracker|tracker/linear)/[^/]+\.go$'
+        path-except: '^internal/(forge|forge/github)/[^/]+\.go$'
       - linters: [forbidigo]
         text: 'forbidden because "a front door only holds the store[^"]*"$'
         path: '_test\.go$'
