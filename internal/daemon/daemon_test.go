@@ -265,7 +265,8 @@ type fakeTracker struct {
 	mu      sync.Mutex
 	issues  []tracker.Issue
 	changes []string
-	err     error
+	pollErr error
+	loadErr error
 }
 
 func (f *fakeTracker) post(ctx context.Context, body string) (*http.Response, error) {
@@ -282,7 +283,7 @@ func (f *fakeTracker) run(
 	ctx context.Context, _ tracker.Poll,
 ) (*tracker.Failure, error) {
 	f.mu.Lock()
-	runErr := f.err
+	runErr := f.pollErr
 	f.mu.Unlock()
 	if runErr != nil {
 		return nil, runErr
@@ -365,8 +366,8 @@ func (f *fakeTracker) loadIssues(
 ) ([]tracker.Issue, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.err != nil {
-		return nil, f.err
+	if f.loadErr != nil {
+		return nil, f.loadErr
 	}
 	return slices.Clone(f.issues), nil
 }
@@ -464,16 +465,20 @@ func (r *ran) fails(t *testing.T) error {
 func TestDatabaseFails(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {
-		before      string
-		followedErr error
-		pollLoadErr error
-		trackerErr  error
+		before         string
+		followedErr    error
+		pollLoadErr    error
+		trackerPollErr error
+		trackerLoadErr error
 	}{
 		"a broken followed list": {
 			followedErr: errors.New(`zk.db: followed repository "bad name"`),
 		},
+		"a write that is refused": {
+			trackerPollErr: errors.New("zk.db: read-only database"),
+		},
 		"a broken issue": {
-			trackerErr: errors.New("zk.db: a stored JSON text"),
+			trackerLoadErr: errors.New("zk.db: a stored JSON text"),
 		},
 		"a broken pull request": {
 			before: `insert into pull_requests values ('o/r', 1, '', 'no JSON')`,
@@ -498,7 +503,8 @@ func TestDatabaseFails(t *testing.T) {
 				testutil.NewFakeAPI(200, noIssues),
 				testutil.NewFakeAPI(200, noMarks))
 			polls.loadErr = c.pollLoadErr
-			ft.err = c.trackerErr
+			ft.pollErr = c.trackerPollErr
+			ft.loadErr = c.trackerLoadErr
 			r := start(t, f)
 			err := r.fails(t)
 			if err == nil || !strings.Contains(err.Error(), "zk.db") ||

@@ -80,7 +80,7 @@ func main() {
 	followed := followsqlite.New(database)
 	pollStore := pollsqlite.New(database)
 	pollStatus := poll.NewStatus(
-		followed.Load, pollStore.Load, linear.Service, forge.Service,
+		followed.Load, pollStore.Load, linear.Name, forge.Service,
 	)
 	aiAdapters := ai.NewRegistry(agy.New())
 	service := daemon.New(daemon.Options{
@@ -88,7 +88,7 @@ func main() {
 		Tracker: poll.NewTrackerLoop(
 			linear.NewPoll(linearURL,
 				keys.KeptLinearKey, database).Run,
-			followed.Load, pollStore, linear.Service,
+			followed.Load, pollStore, linear.Name,
 		).Run,
 		Forge: poll.NewForgeLoop(
 			forge.NewPollCommand(githubURL, database).Run,
@@ -119,7 +119,7 @@ func main() {
 		Dashboard: dashboard.New(dashboard.Options{
 			Projects:       linear.NewProjects(linearURL, keys.LinearKey),
 			Issues:         linear.NewIssues(database).Open,
-			TrackerService: linear.Service,
+			TrackerService: linear.Name,
 			PullRequests:   forge.NewPullRequestsQuery(database),
 			Progress:       pollStatus.Progress,
 			Followed:       followed,
