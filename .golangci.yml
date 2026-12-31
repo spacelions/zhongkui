@@ -567,7 +567,9 @@ linters:
         # Only the outside world starts processes or makes HTTP calls;
         # httpapi makes the calls of its API clients. internal/runner/process
         # starts independent OS sessions for the runner, and
-        # runner-process-alone denies net/http there.
+        # runner-process-alone denies net/http there. internal/auth/keychain
+        # runs security for auth, and auth-keychain-alone denies net/http
+        # there.
         processes-and-http-stay-outside:
           list-mode: lax
           files:
@@ -577,6 +579,7 @@ linters:
             - "!${base-path}/internal/git/**"
             - "!${base-path}/internal/nix/**"
             - "!${base-path}/internal/keychain/**"
+            - "!${base-path}/internal/auth/keychain/**"
             - "!${base-path}/internal/launchd/**"
             - "!${base-path}/internal/ai/**"
             - "!${base-path}/internal/sandbox/**"
@@ -701,7 +704,9 @@ linters:
         # dashboard get the kept key through a function that cmd/zk hands them.
         auth-alone:
           list-mode: lax
-          files: ["${base-path}/internal/auth/**"]
+          files:
+            - "${base-path}/internal/auth/**"
+            - "!${base-path}/internal/auth/keychain/**"
           allow:
             - "github.com/spacelions/zhongkui/internal/auth$"
             - "github.com/spacelions/zhongkui/internal/auth/"
@@ -715,6 +720,35 @@ linters:
               desc: auth imports only the keychain and the tracker
             - pkg: "github.com/spacelions/zhongkui/"
               desc: auth imports only the keychain and the tracker
+        # internal/auth/keychain is auth's adapter for the macOS keychain: it
+        # runs security, and imports only internal/auth, its domain (SPA-321).
+        # testutil-only-in-tests keeps testutil to its tests.
+        auth-keychain-alone:
+          list-mode: lax
+          files: ["${base-path}/internal/auth/keychain/**"]
+          allow:
+            - "github.com/spacelions/zhongkui/internal/auth$"
+            - "github.com/spacelions/zhongkui/internal/auth/keychain$"
+            - "github.com/spacelions/zhongkui/internal/testutil$"
+            - "github.com/spacelions/zhongkui/internal/testutil/"
+          deny:
+            - pkg: "github.com/spacelions/zhongkui$"
+              desc: internal/auth/keychain imports only internal/auth
+            - pkg: "github.com/spacelions/zhongkui/"
+              desc: internal/auth/keychain imports only internal/auth
+            - pkg: "net/http"
+              desc: internal/auth/keychain runs security and never makes HTTP calls
+        # Only cmd/zk/main.go wires internal/auth/keychain; no other package,
+        # including tests, may import it (SPA-321).
+        auth-keychain-only-in-cmd:
+          list-mode: lax
+          files:
+            - "$all"
+            - "!${base-path}/cmd/zk/main.go"
+            - "!${base-path}/internal/auth/keychain/**"
+          deny:
+            - pkg: "github.com/spacelions/zhongkui/internal/auth/keychain"
+              desc: only cmd/zk/main.go wires internal/auth/keychain
         dashboard-alone:
           list-mode: lax
           files: ["${base-path}/internal/dashboard/**"]
@@ -1299,7 +1333,7 @@ linters:
             - "github.com/spacelions/zhongkui/internal/sandbox$"
             - "github.com/spacelions/zhongkui/internal/sandbox/"
             - "github.com/spacelions/zhongkui/internal/auth$"
-            - "github.com/spacelions/zhongkui/internal/auth/"
+            - "github.com/spacelions/zhongkui/internal/auth/keychain$"
             - "github.com/spacelions/zhongkui/internal/dashboard$"
             - "github.com/spacelions/zhongkui/internal/dashboard/"
             - "github.com/spacelions/zhongkui/internal/daemon$"
@@ -1384,7 +1418,7 @@ linters:
       # packages; G204 would flag every call.
       - linters: [gosec]
         text: "G204"
-        path: "^internal/(git|keychain|launchd|nix|sandbox|runner/process)/"
+        path: "^internal/(git|keychain|auth/keychain|launchd|nix|sandbox|runner/process)/"
       # Flow, outside-world and test-helper packages read files at paths
       # they are given.
       - linters: [gosec]
