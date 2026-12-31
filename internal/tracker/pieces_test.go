@@ -28,21 +28,30 @@ func list(nodes, pageInfo string) string {
 const last = `{"hasNextPage":false}`
 
 // TestUserQuery checks that Of sends the key it is handed and returns whose
-// it is, and that a refused key gives ErrRefused.
+// it is, that a refused key gives refused and no error, and that any other
+// failure is an error and not a refusal.
 func TestUserQuery(t *testing.T) {
 	api := testutil.NewFakeAPI(200, `{"data":{"viewer":{"name":"Ada"}}}`)
 	server := httptest.NewServer(api)
 	t.Cleanup(server.Close)
 	query := NewUserQuery(server.URL)
-	user, err := query.Of(t.Context(), "a-key")
+	name, refused, err := query.Of(t.Context(), "a-key")
 	requests := api.Take()
-	if err != nil || user != (User{Name: "Ada"}) || len(requests) != 1 ||
+	if err != nil || name != "Ada" || refused || len(requests) != 1 ||
 		requests[0].Header.Get("Authorization") != "a-key" {
-		t.Errorf("Of = %v, %v, requests %v", user, err, requests)
+		t.Errorf("Of = %q, %v, %v, requests %v", name, refused, err, requests)
 	}
 	api.Respond(401, "{}")
-	if _, err := query.Of(t.Context(), "a-key"); !errors.Is(err, ErrRefused) {
-		t.Errorf("Of a refused key: %v, want ErrRefused", err)
+	name, refused, err = query.Of(t.Context(), "a-key")
+	if err != nil || name != "" || !refused {
+		t.Errorf("Of a refused key = %q, %v, %v; want refused", name, refused,
+			err)
+	}
+	api.Respond(500, "{}")
+	name, refused, err = query.Of(t.Context(), "a-key")
+	if err == nil || name != "" || refused {
+		t.Errorf("Of on a server error = %q, %v, %v; want an error", name,
+			refused, err)
 	}
 }
 
