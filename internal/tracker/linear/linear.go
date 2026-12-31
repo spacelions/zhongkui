@@ -1,6 +1,7 @@
 // Package linear adapts Linear's GraphQL API to zk's tracker domain. It
-// holds Linear's request client, wire-format structs, display name, and API
-// key callback; only cmd/zk/main.go wires this package into callers.
+// holds Linear's request client, wire-format structs, response translation,
+// display name, and API key callback; only cmd/zk/main.go wires this package
+// into callers.
 //
 // No piece reads the keychain or the environment. Users, zk auth's piece, is
 // handed the key that it checks; Poll and Projects get the key each time they
@@ -10,7 +11,10 @@ package linear
 
 import (
 	"context"
+	"errors"
 
+	"github.com/spacelions/zhongkui/internal/httpapi"
+	"github.com/spacelions/zhongkui/internal/tracker"
 	"github.com/spacelions/zhongkui/internal/tracker/linear/internal/client"
 )
 
@@ -19,3 +23,12 @@ const Name = client.Service
 
 // Key is how a piece gets Linear's API key when a question needs it.
 type Key func(context.Context) (string, error)
+
+// failed tells why Linear gave no response in zk's words.
+func failed(why error) *tracker.Failure {
+	until, backOff := httpapi.Wait(why)
+	return &tracker.Failure{
+		Reason: why.Error(), Until: until, BackOff: backOff,
+		Redirected: errors.Is(why, httpapi.ErrRedirect),
+	}
+}

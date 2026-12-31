@@ -11,7 +11,7 @@ import (
 
 	"github.com/spacelions/zhongkui/internal/store"
 	"github.com/spacelions/zhongkui/internal/store/tables"
-	"github.com/spacelions/zhongkui/internal/tracker/linear/internal/changes"
+	"github.com/spacelions/zhongkui/internal/tracker"
 	"github.com/spacelions/zhongkui/internal/tracker/linear/internal/response"
 )
 
@@ -47,7 +47,7 @@ func column(t *testing.T, s store.Store, query string) []string {
 // kept keeps these issues and changes with s, as a poll that began at asked.
 func kept(
 	t *testing.T, s store.Store, issues []response.LinearIssue,
-	changed []changes.Change, asked time.Time,
+	changed []tracker.Change, asked time.Time,
 ) {
 	t.Helper()
 	if err := Keep(t.Context(), s, issues, changed, asked); err != nil {
@@ -86,7 +86,7 @@ func TestKeepAndRead(t *testing.T) {
 	kept(t, s, []response.LinearIssue{
 		made("1", "p", "one", false), made("2", "p", "two", true),
 		made("3", "q", "three", false),
-	}, []changes.Change{
+	}, []tracker.Change{
 		{Item: "1", Kind: "title", Old: whole, New: whole, Who: "Ada"},
 		{Item: "1", Kind: "comment", Text: "\n one\n\ntwo\nthree"},
 	}, time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC))
@@ -144,7 +144,7 @@ func TestKeepNothingOnError(t *testing.T) {
 	bad.CreatedAt = time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC)
 	err := Keep(t.Context(), s,
 		[]response.LinearIssue{made("1", "p", "one", false), bad},
-		[]changes.Change{{Item: "1", Kind: "comment"}}, time.Now())
+		[]tracker.Change{{Item: "1", Kind: "comment"}}, time.Now())
 	rows := column(t, s, `select count(*) from issues
 		union all select count(*) from changes`)
 	if err == nil || !slices.Equal(rows, []string{"0", "0"}) {

@@ -14,7 +14,7 @@ import (
 
 	"github.com/spacelions/zhongkui/internal/store"
 	"github.com/spacelions/zhongkui/internal/store/tables"
-	"github.com/spacelions/zhongkui/internal/tracker/linear/internal/changes"
+	"github.com/spacelions/zhongkui/internal/tracker"
 	"github.com/spacelions/zhongkui/internal/tracker/linear/internal/issue"
 	"github.com/spacelions/zhongkui/internal/tracker/linear/internal/response"
 )
@@ -94,7 +94,7 @@ func All(
 // issues come every few minutes. With an error, nothing is kept.
 func Keep(
 	ctx context.Context, s store.Store, issues []response.LinearIssue,
-	changed []changes.Change, asked time.Time,
+	changed []tracker.Change, asked time.Time,
 ) error {
 	writes := make([]store.Write, 0, len(issues)+1)
 	var failed error
@@ -120,7 +120,7 @@ func Keep(
 }
 
 // changeRows returns the changes of issues as the store takes them.
-func changeRows(changed []changes.Change, noticed time.Time) []store.Change {
+func changeRows(changed []tracker.Change, noticed time.Time) []store.Change {
 	rows := make([]store.Change, 0, len(changed))
 	for _, c := range changed {
 		rows = append(rows, store.Change{

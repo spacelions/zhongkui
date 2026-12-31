@@ -19,6 +19,13 @@ import (
 // ErrIssue reports an invalid issue, such as one missing its ID.
 var ErrIssue = errors.New("invalid issue")
 
+// Closed reasons for issues that are no longer open.
+const (
+	ClosedNone     = ""
+	ClosedFinished = "finished"
+	ClosedArchived = "archived or deleted"
+)
+
 // Project is a tracker project.
 type Project struct {
 	ID   string
@@ -43,11 +50,12 @@ const (
 	ListComments    List = "comments"
 )
 
-// State is a status: its name, and the outside service's word for its type,
-// such as started, for showing only.
+// State is a status: its name, the outside service's word for its type,
+// such as started, for showing only, and whether it finishes the issue.
 type State struct {
 	Name     string
 	TypeText string
+	Finished bool
 }
 
 // StateChange is one entry of an issue's status history.
@@ -64,12 +72,14 @@ type Link struct {
 	// showing only.
 	Text       string
 	Identifier string
+	Blocks     bool
 }
 
 // Attachment is a link on an issue.
 type Attachment struct {
-	ID  string
-	URL string
+	ID          string
+	URL         string
+	PullRequest bool
 }
 
 // Comment is one comment on an issue.
@@ -78,33 +88,36 @@ type Comment struct {
 	// Parent is the ID of the comment that it replies to, or "".
 	Parent string
 	// Author is who wrote it, or "" when the outside service names nobody.
-	Author    string
-	Body      string
-	URL       string
-	CreatedAt time.Time
+	Author         string
+	Body           string
+	URL            string
+	ThroughProgram bool
+	CreatedAt      time.Time
 	// EditedAt is when its author last edited it, or zero.
 	EditedAt time.Time
 }
 
 // IssueFields carries the fields used to construct an immutable Issue.
 type IssueFields struct {
-	ID          string
-	Identifier  string
-	Title       string
-	URL         string
-	Description string
-	Priority    string
-	State       State
-	Project     Project
-	Milestone   Milestone
-	Creator     string
-	CreatedAt   time.Time
-	History     []StateChange
-	Links       []Link
-	LinkedFrom  []Link
-	Attachments []Attachment
-	Comments    []Comment
-	CutShort    []List
+	ID               string
+	Identifier       string
+	Title            string
+	URL              string
+	Description      string
+	Priority         string
+	State            State
+	Project          Project
+	Milestone        Milestone
+	Creator          string
+	CreatedAt        time.Time
+	AddedToProjectAt time.Time
+	ArchivedAt       time.Time
+	History          []StateChange
+	Links            []Link
+	LinkedFrom       []Link
+	Attachments      []Attachment
+	Comments         []Comment
+	CutShort         []List
 }
 
 // Issue is an immutable, validated issue snapshot in zk's words. Its zero
@@ -160,6 +173,12 @@ func (i Issue) Creator() string { return i.data.Creator }
 // CreatedAt returns when the issue was created.
 func (i Issue) CreatedAt() time.Time { return i.data.CreatedAt }
 
+// AddedToProjectAt returns when the issue last entered its project.
+func (i Issue) AddedToProjectAt() time.Time { return i.data.AddedToProjectAt }
+
+// ArchivedAt returns when the issue was archived or deleted, or zero.
+func (i Issue) ArchivedAt() time.Time { return i.data.ArchivedAt }
+
 // History returns a defensive copy of the issue's recent status changes.
 func (i Issue) History() []StateChange { return slices.Clone(i.data.History) }
 
@@ -182,6 +201,29 @@ func (i Issue) CutShort() []List { return slices.Clone(i.data.CutShort) }
 
 // IsZero reports whether i is the zero Issue.
 func (i Issue) IsZero() bool { return i.data.ID == "" }
+
+// Closed returns why i is no longer open, or ClosedNone. A finished state
+// takes precedence over ArchivedAt.
+func (i Issue) Closed() string {
+	if i.data.State.Finished {
+		return ClosedFinished
+	}
+	if !i.data.ArchivedAt.IsZero() {
+		return ClosedArchived
+	}
+	return ClosedNone
+}
+
+// WithArchivedAt returns a copy of i with ArchivedAt set to at, or the zero
+// Issue when i is zero.
+func (i Issue) WithArchivedAt(at time.Time) Issue {
+	if i.IsZero() {
+		return Issue{}
+	}
+	next := i.data
+	next.ArchivedAt = at
+	return Issue{data: next}
+}
 
 // Since returns when the issue got its newest status, or the zero time when
 // the outside service did not say.
