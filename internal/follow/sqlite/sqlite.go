@@ -5,7 +5,6 @@ package sqlite
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"github.com/uptrace/bun"
@@ -16,12 +15,9 @@ import (
 	"github.com/spacelions/zhongkui/internal/store/tables"
 )
 
-// ErrUnconfigured reports that Store was used without a configured store.Store.
-var ErrUnconfigured = errors.New("follow sqlite store is not configured")
-
 // Store persists followed repositories in table following via Load, Save, and
 // Delete, enforcing package follow's persistence guarantees and reconstituting
-// validated domain values on read. Use New; the zero value fails closed.
+// validated domain values on read. Use New; the zero value can do nothing.
 type Store struct{ store store.Store }
 
 // New returns a Store backed by s.
@@ -41,9 +37,6 @@ type row struct {
 // Load reads table following in one transaction and reconstitutes a validated,
 // canonically ordered follow.List. Corrupt rows fail closed.
 func (s Store) Load(ctx context.Context) (follow.List, error) {
-	if s.store == (store.Store{}) {
-		return follow.List{}, ErrUnconfigured
-	}
 	var rows []row
 	err := s.store.Read(ctx, func(ctx context.Context, tx store.Tx) error {
 		return tables.DB(tx).NewSelect().Model(&rows).Scan(ctx)
@@ -82,9 +75,6 @@ func (s Store) Load(ctx context.Context) (follow.List, error) {
 // Save atomically replaces the repository's projects, matching
 // case-insensitively and preserving item's repository letter case.
 func (s Store) Save(ctx context.Context, item follow.Followed) error {
-	if s.store == (store.Store{}) {
-		return ErrUnconfigured
-	}
 	if item.IsZero() {
 		return fmt.Errorf("%w: empty entry", follow.ErrFollowed)
 	}
@@ -101,12 +91,9 @@ func (s Store) Save(ctx context.Context, item follow.Followed) error {
 func (s Store) Delete(
 	ctx context.Context, repository sharedkernel.Repository,
 ) error {
-	if s.store == (store.Store{}) {
-		return ErrUnconfigured
-	}
 	if repository.String() == "" {
-		_, err := follow.ParseRepository("")
-		return err
+		return fmt.Errorf("followed repository %q: %w", "",
+			sharedkernel.ErrRepository)
 	}
 	return s.store.Keep(ctx, deleteByRepository(repository.String()))
 }

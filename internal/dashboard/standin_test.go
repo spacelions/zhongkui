@@ -34,11 +34,11 @@ const (
 // testVersion is the version of the flows that these tests make.
 const testVersion = "v1"
 
-// fileFollowing is a Following backed by followed.json in home so parent
+// fileFollowingStore is a FollowingStore backed by followed.json in home so parent
 // tests and the stand-in OS process share state without touching SQLite.
-type fileFollowing struct{ home string }
+type fileFollowingStore struct{ home string }
 
-func (w fileFollowing) Load(context.Context) (follow.List, error) {
+func (w fileFollowingStore) Load(context.Context) (follow.List, error) {
 	raw, err := os.ReadFile(filepath.Join(w.home, followedFile))
 	if errors.Is(err, fs.ErrNotExist) {
 		return follow.List{}, nil
@@ -81,7 +81,7 @@ func listFromFollowed(rows []FollowedRow) (follow.List, error) {
 	return follow.NewList(items)
 }
 
-func (w fileFollowing) Save(
+func (w fileFollowingStore) Save(
 	ctx context.Context, item follow.Followed,
 ) error {
 	cur, err := w.Load(ctx)
@@ -99,7 +99,7 @@ func (w fileFollowing) Save(
 	return writeFollowed(w.home, list)
 }
 
-func (w fileFollowing) Delete(
+func (w fileFollowingStore) Delete(
 	ctx context.Context, repository sharedkernel.Repository,
 ) error {
 	cur, err := w.Load(ctx)
@@ -144,20 +144,20 @@ func writeFollowed(home string, list follow.List) error {
 	return os.Rename(tmpName, filepath.Join(home, followedFile))
 }
 
-// failingFollowing returns err from every Following method.
-type failingFollowing struct{ err error }
+// failingFollowingStore returns err from every FollowingStore method.
+type failingFollowingStore struct{ err error }
 
-func (f failingFollowing) Load(context.Context) (follow.List, error) {
+func (f failingFollowingStore) Load(context.Context) (follow.List, error) {
 	return follow.List{}, f.err
 }
 
-func (f failingFollowing) Save(
+func (f failingFollowingStore) Save(
 	context.Context, follow.Followed,
 ) error {
 	return f.err
 }
 
-func (f failingFollowing) Delete(
+func (f failingFollowingStore) Delete(
 	context.Context, sharedkernel.Repository,
 ) error {
 	return f.err
@@ -191,7 +191,7 @@ func standIn() error {
 	err = s.Started(ctx, store.Service{
 		PID: os.Getpid(), Version: version, Started: started,
 	})
-	followed := fileFollowing{home: home}
+	followed := fileFollowingStore{home: home}
 	for err == nil && ctx.Err() == nil {
 		err = look(ctx, followed, strings.Fields(looks), started)
 		select {
@@ -205,7 +205,7 @@ func standIn() error {
 // look writes a poll of each of the outside services that names has, as
 // polling keeps it.
 func look(
-	ctx context.Context, following Following, names []string, started time.Time,
+	ctx context.Context, following FollowingStore, names []string, started time.Time,
 ) error {
 	followed, err := following.Load(ctx)
 	for _, name := range names {

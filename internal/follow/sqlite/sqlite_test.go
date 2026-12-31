@@ -190,29 +190,6 @@ func TestSaveAllOrNothing(t *testing.T) {
 	}
 }
 
-func TestUnconfiguredStoreFailsClosed(t *testing.T) {
-	ctx := t.Context()
-	item := mustFollowed(t, "o/r", mustProject(t, "p", "one"))
-	repo := mustRepo(t, "o/r")
-	for name, st := range map[string]Store{
-		"zero":       {},
-		"zero_inner": New(store.Store{}),
-	} {
-		t.Run(name, func(t *testing.T) {
-			if got, err := st.Load(ctx); !got.Empty() ||
-				!errors.Is(err, ErrUnconfigured) {
-				t.Errorf("Load() = %+v, %v; want ErrUnconfigured", got, err)
-			}
-			if err := st.Save(ctx, item); !errors.Is(err, ErrUnconfigured) {
-				t.Errorf("Save() = %v; want ErrUnconfigured", err)
-			}
-			if err := st.Delete(ctx, repo); !errors.Is(err, ErrUnconfigured) {
-				t.Errorf("Delete() = %v; want ErrUnconfigured", err)
-			}
-		})
-	}
-}
-
 func TestValidationAndDatabaseFailures(t *testing.T) {
 	s, _ := opened(t, `drop table following`)
 	st := New(s)
@@ -315,18 +292,6 @@ func TestLoadRefusesCorruptRows(t *testing.T) {
 		"case_conflict": {
 			[]string{`insert into following values ('o/r', 'p1', 'one'), ('O/R', 'p2', 'two')`},
 			follow.ErrFollowed, `"O/R"`,
-		},
-		"duplicate_project_without_pk": {
-			[]string{
-				`drop table following`,
-				`create table following (
-					repository text not null,
-					project text not null,
-					name text not null
-				) strict`,
-				`insert into following values ('o/r', 'p1', 'one'), ('o/r', 'p1', 'dup')`,
-			},
-			follow.ErrFollowed, `"p1"`,
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

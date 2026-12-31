@@ -33,19 +33,19 @@ func TestMain(m *testing.M) {
 	os.Exit(testutil.RunWithFakes(m))
 }
 
-type fakeFollowed struct {
+type fakeFollowingStore struct {
 	list follow.List
 	err  error
 }
 
-func (f fakeFollowed) Load(context.Context) (follow.List, error) {
+func (f fakeFollowingStore) Load(context.Context) (follow.List, error) {
 	if f.err != nil {
 		return follow.List{}, f.err
 	}
 	return f.list, nil
 }
 
-func defaultFollowed(t *testing.T) fakeFollowed {
+func defaultFollowed(t *testing.T) fakeFollowingStore {
 	t.Helper()
 	repo, err := follow.ParseRepository("o/r")
 	if err != nil {
@@ -63,7 +63,7 @@ func defaultFollowed(t *testing.T) fakeFollowed {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return fakeFollowed{list: list}
+	return fakeFollowingStore{list: list}
 }
 
 const noIssues = `{"data":{"list":{"pageInfo":{},"nodes":[]}}}`
@@ -299,7 +299,7 @@ func openIssues(t *testing.T, s store.Store) []string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	open, err := tracker.NewIssuesQuery(s).Open(t.Context(), followed.Projects())
+	open, err := tracker.NewIssuesQuery(s).Open(t.Context(), followed.ProjectIDs())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -859,7 +859,7 @@ func TestProgressQuery(t *testing.T) {
 		t.Error("read without a table state")
 	}
 	followErr := errors.New("followed read failed")
-	bad := NewProgressQuery(fakeFollowed{err: followErr}, s)
+	bad := NewProgressQuery(fakeFollowingStore{err: followErr}, s)
 	if _, err := bad.Now(ctx); !errors.Is(err, followErr) {
 		t.Error("read with failing followed:", err)
 	}

@@ -145,7 +145,7 @@ func TestFollowedValidationAndImmutability(t *testing.T) {
 func TestListValidationAndMethods(t *testing.T) {
 	var empty List
 	if !empty.Empty() || empty.All() != nil ||
-		empty.Projects() != nil || empty.Repositories() != nil ||
+		empty.ProjectIDs() != nil || empty.Repositories() != nil ||
 		empty.Follows("o/r") {
 		t.Errorf("empty list methods returned unexpected non-empty values")
 	}
@@ -187,8 +187,8 @@ func TestListValidationAndMethods(t *testing.T) {
 	if got := list.Repositories(); !slices.Equal(got, wantRepos) {
 		t.Errorf("Repositories() = %v; want %v", got, wantRepos)
 	}
-	if got := list.Projects(); !slices.Equal(got, []string{"p", "q"}) {
-		t.Errorf("Projects() = %v; want [p q]", got)
+	if got := list.ProjectIDs(); !slices.Equal(got, []string{"p", "q"}) {
+		t.Errorf("ProjectIDs() = %v; want [p q]", got)
 	}
 	all := list.All()
 	if len(all) != 3 || all[0].Repository().String() != "a/b" ||
