@@ -139,7 +139,7 @@ type fakeFollowed struct {
 	err  error
 }
 
-func (f fakeFollowed) Now(context.Context) (follow.List, error) {
+func (f fakeFollowed) Load(context.Context) (follow.List, error) {
 	if f.err != nil {
 		return follow.List{}, f.err
 	}

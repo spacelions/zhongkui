@@ -39,7 +39,7 @@ func TestMain(m *testing.M) {
 }
 
 // seedFollowed writes followed entries to followed.json in home for the
-// fake Watchlist shared with the stand-in service.
+// fake FollowStore shared with the stand-in service.
 func seedFollowed(t *testing.T, home string, entries ...Followed) {
 	t.Helper()
 	data, err := json.Marshal(entries)
@@ -138,7 +138,7 @@ func flow(t *testing.T, home string) (Flow, string) {
 		t.Fatal(err)
 	}
 	s := store.New(home)
-	wl := fileWatchlist{home: home}
+	wl := fileFollowStore{home: home}
 	f := New(Options{
 		Projects: tracker.NewProjectsQuery("http://127.0.0.1:9", unitKey),
 		Home:     home, Version: testVersion, Program: program,
@@ -274,7 +274,7 @@ func TestShowEarlierPolls(t *testing.T) {
 	// The stand-in writes no poll of its own.
 	write(t, home, looksFile, "")
 	_ = opened(t, home)
-	followed, err := fileWatchlist{home: home}.Now(t.Context())
+	followed, err := fileFollowStore{home: home}.Load(t.Context())
 	for _, name := range []string{"linear", "github"} {
 		if err == nil {
 			err = keepRecord(t.Context(), home, name, record{
@@ -329,7 +329,7 @@ func TestShowErrors(t *testing.T) {
 	run(t, f.home, `insert into state values ('service', 'not JSON')`)
 	fails(f, "a stored JSON text")
 	brokenFollow := f
-	brokenFollow.followed = failingWatchlist{err: errors.New("followed read failed")}
+	brokenFollow.followed = failingFollowStore{err: errors.New("followed read failed")}
 	fails(brokenFollow, "followed read failed")
 }
 
@@ -418,11 +418,11 @@ func TestAddAsksForProjectsOnly(t *testing.T) {
 	f.projects = tracker.NewProjectsQuery(server.URL, unitKey)
 	added, err := f.Add(t.Context(), newRepo(t), []string{"one"})
 	want := []Followed{{Repository: "o/r", Project: "p", Name: "one"}}
-	list, readErr := fileWatchlist{home: home}.Now(t.Context())
+	list, readErr := fileFollowStore{home: home}.Load(t.Context())
 	var followed []Followed
-	for _, sub := range list.Subscriptions() {
-		repo := sub.Repository().String()
-		for _, p := range sub.Projects() {
+	for _, item := range list.All() {
+		repo := item.Repository().String()
+		for _, p := range item.Projects() {
 			followed = append(followed, Followed{
 				Repository: repo, Project: p.ID(), Name: p.Name(),
 			})

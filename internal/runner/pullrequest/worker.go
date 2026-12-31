@@ -24,9 +24,9 @@ import (
 	"github.com/spacelions/zhongkui/internal/workflow"
 )
 
-// Followed reads what zk follows now.
+// Followed loads what zk follows now.
 type Followed interface {
-	Now(ctx context.Context) (follow.List, error)
+	Load(ctx context.Context) (follow.List, error)
 }
 
 // Worker evaluates open pull requests and saves their review decisions.

@@ -32,11 +32,11 @@ func mustList(
 	if err != nil {
 		t.Fatal(err)
 	}
-	sub, err := follow.NewSubscription(repo, []follow.Project{p})
+	item, err := follow.NewFollowed(repo, []follow.Project{p})
 	if err != nil {
 		t.Fatal(err)
 	}
-	list, err := follow.NewList([]follow.Subscription{sub})
+	list, err := follow.NewList([]follow.Followed{item})
 	if err != nil {
 		t.Fatal(err)
 	}

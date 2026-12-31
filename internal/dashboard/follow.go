@@ -69,11 +69,11 @@ func (f Flow) Add(
 		}
 		projects = append(projects, project)
 	}
-	sub, err := follow.NewSubscription(repo, projects)
+	item, err := follow.NewFollowed(repo, projects)
 	if err != nil {
 		return Added{}, err
 	}
-	return added, f.followed.Follow(ctx, sub)
+	return added, f.followed.Save(ctx, item)
 }
 
 // Remove ends following the repository of folder, and returns the repository.
@@ -90,7 +90,7 @@ func (f Flow) Remove(
 		return "", err
 	}
 	defer func() { err = errors.Join(err, s.Close()) }()
-	return repo.String(), f.followed.Unfollow(ctx, repo)
+	return repo.String(), f.followed.Delete(ctx, repo)
 }
 
 // repositoryOf returns the validated repository on the forge, as owner/name,

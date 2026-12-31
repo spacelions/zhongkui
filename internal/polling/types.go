@@ -22,9 +22,9 @@ import (
 	"github.com/spacelions/zhongkui/internal/follow"
 )
 
-// Followed reads what zk follows now.
+// Followed loads what zk follows now.
 type Followed interface {
-	Now(ctx context.Context) (follow.List, error)
+	Load(ctx context.Context) (follow.List, error)
 }
 
 // Progress is how far the background service's polls have come.

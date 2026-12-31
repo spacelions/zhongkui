@@ -101,29 +101,29 @@ func TestMain(m *testing.M) {
 }
 
 type fakeFollowed struct {
-	mu   sync.Mutex
-	subs []follow.Subscription
-	err  error
+	mu    sync.Mutex
+	items []follow.Followed
+	err   error
 }
 
-func (f *fakeFollowed) Now(context.Context) (follow.List, error) {
+func (f *fakeFollowed) Load(context.Context) (follow.List, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.err != nil {
 		return follow.List{}, f.err
 	}
-	return follow.NewList(f.subs)
+	return follow.NewList(f.items)
 }
 
-func (f *fakeFollowed) add(sub follow.Subscription) {
+func (f *fakeFollowed) add(item follow.Followed) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.subs = append(f.subs, sub)
+	f.items = append(f.items, item)
 }
 
-func mustSubscription(
+func mustFollowed(
 	t *testing.T, repository, project, name string,
-) follow.Subscription {
+) follow.Followed {
 	t.Helper()
 	repo, err := follow.ParseRepository(repository)
 	if err != nil {
@@ -133,17 +133,17 @@ func mustSubscription(
 	if err != nil {
 		t.Fatal(err)
 	}
-	sub, err := follow.NewSubscription(repo, []follow.Project{p})
+	item, err := follow.NewFollowed(repo, []follow.Project{p})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return sub
+	return item
 }
 
 func defaultFollowed(t *testing.T) *fakeFollowed {
 	t.Helper()
 	return &fakeFollowed{
-		subs: []follow.Subscription{mustSubscription(t, "o/r", "p", "one")},
+		items: []follow.Followed{mustFollowed(t, "o/r", "p", "one")},
 	}
 }
 
@@ -260,7 +260,7 @@ func kept(t *testing.T, s store.Store, home, list string, r record) {
 // keeps, as the Linear part's IssuesQuery reads them.
 func titles(t *testing.T, s store.Store, f *fakeFollowed) []string {
 	t.Helper()
-	followed, err := f.Now(t.Context())
+	followed, err := f.Load(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -655,7 +655,7 @@ func TestToldToWait(t *testing.T) {
 		from := time.Now()
 		r := start(t, f)
 		until(10 * time.Minute)
-		followed.add(mustSubscription(t, "o/s", "q", "two"))
+		followed.add(mustFollowed(t, "o/s", "q", "two"))
 		until(10 * time.Second)
 		poll := recordOf(t, home, "linear")
 		if len(poll.Following) != 2 || !poll.Asked.IsZero() ||

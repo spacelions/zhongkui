@@ -61,22 +61,22 @@ func mustProject(t *testing.T, id, name string) follow.Project {
 	return p
 }
 
-func mustSub(
+func mustFollowed(
 	t *testing.T, raw string, projects ...follow.Project,
-) follow.Subscription {
+) follow.Followed {
 	t.Helper()
-	sub, err := follow.NewSubscription(mustRepo(t, raw), projects)
+	item, err := follow.NewFollowed(mustRepo(t, raw), projects)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return sub
+	return item
 }
 
 func flatten(list follow.List) []string {
 	var out []string
-	for _, sub := range list.Subscriptions() {
-		repo := sub.Repository().String()
-		for _, p := range sub.Projects() {
+	for _, item := range list.All() {
+		repo := item.Repository().String()
+		for _, p := range item.Projects() {
 			out = append(out, repo+"|"+p.ID()+"|"+p.Name())
 		}
 	}
@@ -112,13 +112,13 @@ func TestSaveAndDeleteCaseInsensitively(t *testing.T) {
 	p2 := mustProject(t, "q", "two")
 	p3 := mustProject(t, "r", "three")
 
-	if err := st.Save(ctx, mustSub(t, "a/b", p1)); err != nil {
+	if err := st.Save(ctx, mustFollowed(t, "a/b", p1)); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.Save(ctx, mustSub(t, "o/r", p1, p2)); err != nil {
+	if err := st.Save(ctx, mustFollowed(t, "o/r", p1, p2)); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.Save(ctx, mustSub(t, "O/R", p3)); err != nil {
+	if err := st.Save(ctx, mustFollowed(t, "O/R", p3)); err != nil {
 		t.Fatal(err)
 	}
 	got, err := st.Load(ctx)
@@ -149,10 +149,10 @@ func TestSaveAndDeleteExplicitCollateNoCase(t *testing.T) {
 	st := New(s)
 	p1 := mustProject(t, "p", "one")
 	p2 := mustProject(t, "q", "two")
-	if err := st.Save(ctx, mustSub(t, "o/r", p1)); err != nil {
+	if err := st.Save(ctx, mustFollowed(t, "o/r", p1)); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.Save(ctx, mustSub(t, "O/R", p2)); err != nil {
+	if err := st.Save(ctx, mustFollowed(t, "O/R", p2)); err != nil {
 		t.Fatal(err)
 	}
 	got, err := st.Load(ctx)
@@ -176,11 +176,11 @@ func TestSaveAllOrNothing(t *testing.T) {
 			when new.project = 'q'
 			begin select raise(abort, 'refused'); end`)
 	st := New(s)
-	sub := mustSub(t, "o/r",
+	item := mustFollowed(t, "o/r",
 		mustProject(t, "p2", "alpha"),
 		mustProject(t, "q", "beta"),
 	)
-	if err := st.Save(ctx, sub); err == nil {
+	if err := st.Save(ctx, item); err == nil {
 		t.Error("expected trigger rollback failure")
 	}
 	got, err := st.Load(ctx)
@@ -190,17 +190,40 @@ func TestSaveAllOrNothing(t *testing.T) {
 	}
 }
 
+func TestUnconfiguredStoreFailsClosed(t *testing.T) {
+	ctx := t.Context()
+	item := mustFollowed(t, "o/r", mustProject(t, "p", "one"))
+	repo := mustRepo(t, "o/r")
+	for name, st := range map[string]Store{
+		"zero":       {},
+		"zero_inner": New(store.Store{}),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got, err := st.Load(ctx); !got.Empty() ||
+				!errors.Is(err, ErrUnconfigured) {
+				t.Errorf("Load() = %+v, %v; want ErrUnconfigured", got, err)
+			}
+			if err := st.Save(ctx, item); !errors.Is(err, ErrUnconfigured) {
+				t.Errorf("Save() = %v; want ErrUnconfigured", err)
+			}
+			if err := st.Delete(ctx, repo); !errors.Is(err, ErrUnconfigured) {
+				t.Errorf("Delete() = %v; want ErrUnconfigured", err)
+			}
+		})
+	}
+}
+
 func TestValidationAndDatabaseFailures(t *testing.T) {
 	s, _ := opened(t, `drop table following`)
 	st := New(s)
 	if got, err := st.Load(t.Context()); !got.Empty() || err == nil {
 		t.Errorf("load without table: %+v, %v", got, err)
 	}
-	var zeroSub follow.Subscription
-	if err := st.Save(t.Context(), zeroSub); !errors.Is(
-		err, follow.ErrSubscription,
+	var zeroItem follow.Followed
+	if err := st.Save(t.Context(), zeroItem); !errors.Is(
+		err, follow.ErrFollowed,
 	) {
-		t.Errorf("save zero sub = %v; want ErrSubscription", err)
+		t.Errorf("save zero entry = %v; want ErrFollowed", err)
 	}
 	var zeroRepo sharedkernel.Repository
 	if err := st.Delete(t.Context(), zeroRepo); !errors.Is(
@@ -217,7 +240,7 @@ func TestValidationAndDatabaseFailures(t *testing.T) {
 		t.Errorf("canceled Load err = %v; want context.Canceled", err)
 	}
 	if err := intactStore.Save(
-		canceled, mustSub(t, "o/r", mustProject(t, "q", "two")),
+		canceled, mustFollowed(t, "o/r", mustProject(t, "q", "two")),
 	); !errors.Is(err, context.Canceled) {
 		t.Errorf("canceled Save err = %v; want context.Canceled", err)
 	}
@@ -238,7 +261,7 @@ func TestSQLSpecialCharactersInProjectAndName(t *testing.T) {
 	s, _ := opened(t)
 	st := New(s)
 	project := mustProject(t, "p"+odd, odd)
-	if err := st.Save(t.Context(), mustSub(t, "o/r", project)); err != nil {
+	if err := st.Save(t.Context(), mustFollowed(t, "o/r", project)); err != nil {
 		t.Fatal(err)
 	}
 	got, err := st.Load(t.Context())
@@ -265,12 +288,12 @@ func TestLoadRefusesCorruptRows(t *testing.T) {
 			); err != nil {
 				t.Fatal(err)
 			}
-			got, err := follow.New(New(s)).Now(t.Context())
+			got, err := New(s).Load(t.Context())
 			wantQuoted := fmt.Sprintf("%q", bad)
 			if !got.Empty() || err == nil ||
 				!errors.Is(err, sharedkernel.ErrRepository) ||
 				!strings.Contains(err.Error(), wantQuoted) {
-				t.Errorf("Now() = %+v, %v; want wrapped error naming %s",
+				t.Errorf("Load() = %+v, %v; want wrapped error naming %s",
 					got, err, wantQuoted)
 			}
 		})
@@ -291,7 +314,7 @@ func TestLoadRefusesCorruptRows(t *testing.T) {
 		},
 		"case_conflict": {
 			[]string{`insert into following values ('o/r', 'p1', 'one'), ('O/R', 'p2', 'two')`},
-			follow.ErrSubscription, `"O/R"`,
+			follow.ErrFollowed, `"O/R"`,
 		},
 		"duplicate_project_without_pk": {
 			[]string{
@@ -303,7 +326,7 @@ func TestLoadRefusesCorruptRows(t *testing.T) {
 				) strict`,
 				`insert into following values ('o/r', 'p1', 'one'), ('o/r', 'p1', 'dup')`,
 			},
-			follow.ErrSubscription, `"p1"`,
+			follow.ErrFollowed, `"p1"`,
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

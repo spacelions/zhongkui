@@ -52,11 +52,11 @@ var ErrNothingAdded = errors.New(
 	"no projects added: type zk dashboard add in a repository's folder",
 )
 
-// Watchlist reads and changes what zk follows.
-type Watchlist interface {
-	Now(ctx context.Context) (follow.List, error)
-	Follow(ctx context.Context, subscription follow.Subscription) error
-	Unfollow(ctx context.Context, repository sharedkernel.Repository) error
+// FollowStore loads, saves and deletes what zk follows.
+type FollowStore interface {
+	Load(ctx context.Context) (follow.List, error)
+	Save(ctx context.Context, item follow.Followed) error
+	Delete(ctx context.Context, repository sharedkernel.Repository) error
 }
 
 // Flow runs zk dashboard. Use New; the zero value can do nothing.
@@ -65,7 +65,7 @@ type Flow struct {
 	issues       tracker.IssuesQuery
 	pullRequests forge.PullRequestsQuery
 	progress     polling.ProgressQuery
-	followed     Watchlist
+	followed     FollowStore
 	store        store.Store
 	// home is the value of HOME.
 	home    string
@@ -89,8 +89,8 @@ type Options struct {
 	PullRequests forge.PullRequestsQuery
 	// Progress reads how far the background service's polls have come.
 	Progress polling.ProgressQuery
-	// Followed reads and changes what zk follows.
-	Followed Watchlist
+	// Followed loads, saves and deletes what zk follows.
+	Followed FollowStore
 	// Store is zk's database, which Show, Add and Remove open and close.
 	Store store.Store
 }
@@ -145,7 +145,7 @@ func (f Flow) Show(ctx context.Context) (view View, err error) {
 		return View{}, err
 	}
 	defer func() { err = errors.Join(err, s.Close()) }()
-	followed, err := f.followed.Now(ctx)
+	followed, err := f.followed.Load(ctx)
 	if err != nil {
 		return View{}, err
 	}
@@ -233,7 +233,7 @@ func (f Flow) service(
 // shown reads what Show returns: what zk follows, then the state from s,
 // then the issues and the pull requests from their owners.
 func (f Flow) shown(ctx context.Context, s store.Store) (View, error) {
-	followed, followedErr := f.followed.Now(ctx)
+	followed, followedErr := f.followed.Load(ctx)
 	state, err := store.ReadState(ctx, s)
 	progress, progressErr := f.progress.Now(ctx)
 	issues, issuesErr := f.issues.Open(ctx, followed.Projects())
@@ -256,9 +256,9 @@ func (f Flow) shown(ctx context.Context, s store.Store) (View, error) {
 		)
 	})
 	var viewFollowing []Followed
-	for _, sub := range followed.Subscriptions() {
-		repo := sub.Repository().String()
-		for _, p := range sub.Projects() {
+	for _, item := range followed.All() {
+		repo := item.Repository().String()
+		for _, p := range item.Projects() {
 			viewFollowing = append(viewFollowing, Followed{
 				Repository: repo, Project: p.ID(), Name: p.Name(),
 			})

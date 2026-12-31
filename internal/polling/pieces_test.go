@@ -38,7 +38,7 @@ type fakeFollowed struct {
 	err  error
 }
 
-func (f fakeFollowed) Now(context.Context) (follow.List, error) {
+func (f fakeFollowed) Load(context.Context) (follow.List, error) {
 	if f.err != nil {
 		return follow.List{}, f.err
 	}
@@ -55,11 +55,11 @@ func defaultFollowed(t *testing.T) fakeFollowed {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sub, err := follow.NewSubscription(repo, []follow.Project{project})
+	item, err := follow.NewFollowed(repo, []follow.Project{project})
 	if err != nil {
 		t.Fatal(err)
 	}
-	list, err := follow.NewList([]follow.Subscription{sub})
+	list, err := follow.NewList([]follow.Followed{item})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -295,7 +295,7 @@ func keptLinear(t *testing.T, lin tracker.PollCommand, asking schedule.Asking) {
 // projects that s keeps, as the Linear part's IssuesQuery reads them.
 func openIssues(t *testing.T, s store.Store) []string {
 	t.Helper()
-	followed, err := defaultFollowed(t).Now(t.Context())
+	followed, err := defaultFollowed(t).Load(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,10 +1,10 @@
-// Package sqlite persists follow subscriptions in zk's table following
-// through internal/store. Only cmd/zk/main.go wires this store into
-// follow.New.
+// Package sqlite persists followed repositories in zk's table following
+// through internal/store. Only cmd/zk/main.go wires this store into callers.
 package sqlite
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/uptrace/bun"
@@ -15,8 +15,12 @@ import (
 	"github.com/spacelions/zhongkui/internal/store/tables"
 )
 
-// Store implements follow.Store over table following via Load, Save, and
-// Delete, reconstituting validated domain values on read.
+// ErrUnconfigured reports that Store was used without a configured store.Store.
+var ErrUnconfigured = errors.New("follow sqlite store is not configured")
+
+// Store persists followed repositories in table following via Load, Save, and
+// Delete, reconstituting validated domain values on read. Use New; the zero
+// value fails closed.
 type Store struct{ store store.Store }
 
 // New returns a Store backed by s.
@@ -36,6 +40,9 @@ type row struct {
 // Load reads table following in one transaction and reconstitutes a validated,
 // canonically ordered follow.List. Corrupt rows fail closed.
 func (s Store) Load(ctx context.Context) (follow.List, error) {
+	if s.store == (store.Store{}) {
+		return follow.List{}, ErrUnconfigured
+	}
 	var rows []row
 	err := s.store.Read(ctx, func(ctx context.Context, tx store.Tx) error {
 		return tables.DB(tx).NewSelect().Model(&rows).Scan(ctx)
@@ -60,28 +67,29 @@ func (s Store) Load(ctx context.Context) (follow.List, error) {
 		}
 		groups[repo] = append(groups[repo], project)
 	}
-	subs := make([]follow.Subscription, 0, len(order))
+	items := make([]follow.Followed, 0, len(order))
 	for _, repo := range order {
-		sub, err := follow.NewSubscription(repo, groups[repo])
+		item, err := follow.NewFollowed(repo, groups[repo])
 		if err != nil {
 			return follow.List{}, err
 		}
-		subs = append(subs, sub)
+		items = append(items, item)
 	}
-	return follow.NewList(subs)
+	return follow.NewList(items)
 }
 
 // Save atomically replaces the repository's projects, matching
-// case-insensitively and preserving subscription's repository letter case.
-func (s Store) Save(
-	ctx context.Context, subscription follow.Subscription,
-) error {
-	if subscription.IsZero() {
-		return fmt.Errorf("%w: empty subscription", follow.ErrSubscription)
+// case-insensitively and preserving item's repository letter case.
+func (s Store) Save(ctx context.Context, item follow.Followed) error {
+	if s.store == (store.Store{}) {
+		return ErrUnconfigured
 	}
-	name := subscription.Repository().String()
+	if item.IsZero() {
+		return fmt.Errorf("%w: empty entry", follow.ErrFollowed)
+	}
+	name := item.Repository().String()
 	writes := []store.Write{deleteByRepository(name)}
-	for _, p := range subscription.Projects() {
+	for _, p := range item.Projects() {
 		writes = append(writes, tables.Does(tables.Queries().NewInsert().
 			Model(&row{Repository: name, Project: p.ID(), Name: p.Name()})))
 	}
@@ -92,6 +100,9 @@ func (s Store) Save(
 func (s Store) Delete(
 	ctx context.Context, repository sharedkernel.Repository,
 ) error {
+	if s.store == (store.Store{}) {
+		return ErrUnconfigured
+	}
 	if repository.String() == "" {
 		_, err := follow.ParseRepository("")
 		return err

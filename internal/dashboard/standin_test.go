@@ -34,11 +34,11 @@ const (
 // testVersion is the version of the flows that these tests make.
 const testVersion = "v1"
 
-// fileWatchlist is a Watchlist backed by followed.json in home so parent
+// fileFollowStore is a FollowStore backed by followed.json in home so parent
 // tests and the stand-in OS process share state without touching SQLite.
-type fileWatchlist struct{ home string }
+type fileFollowStore struct{ home string }
 
-func (w fileWatchlist) Now(context.Context) (follow.List, error) {
+func (w fileFollowStore) Load(context.Context) (follow.List, error) {
 	raw, err := os.ReadFile(filepath.Join(w.home, followedFile))
 	if errors.Is(err, fs.ErrNotExist) {
 		return follow.List{}, nil
@@ -75,28 +75,28 @@ func listFromFollowed(rows []Followed) (follow.List, error) {
 		}
 		groups[key] = &group{repo: repo, projects: []follow.Project{project}}
 	}
-	subs := make([]follow.Subscription, 0, len(groups))
+	items := make([]follow.Followed, 0, len(groups))
 	for _, g := range groups {
-		sub, err := follow.NewSubscription(g.repo, g.projects)
+		item, err := follow.NewFollowed(g.repo, g.projects)
 		if err != nil {
 			return follow.List{}, err
 		}
-		subs = append(subs, sub)
+		items = append(items, item)
 	}
-	return follow.NewList(subs)
+	return follow.NewList(items)
 }
 
-func (w fileWatchlist) Follow(
-	ctx context.Context, sub follow.Subscription,
+func (w fileFollowStore) Save(
+	ctx context.Context, item follow.Followed,
 ) error {
-	cur, err := w.Now(ctx)
+	cur, err := w.Load(ctx)
 	if err != nil {
 		return err
 	}
-	next := slices.DeleteFunc(cur.Subscriptions(), func(s follow.Subscription) bool {
-		return s.Repository().Equal(sub.Repository())
+	next := slices.DeleteFunc(cur.All(), func(f follow.Followed) bool {
+		return f.Repository().Equal(item.Repository())
 	})
-	next = append(next, sub)
+	next = append(next, item)
 	list, err := follow.NewList(next)
 	if err != nil {
 		return err
@@ -104,15 +104,15 @@ func (w fileWatchlist) Follow(
 	return writeFollowed(w.home, list)
 }
 
-func (w fileWatchlist) Unfollow(
+func (w fileFollowStore) Delete(
 	ctx context.Context, repository sharedkernel.Repository,
 ) error {
-	cur, err := w.Now(ctx)
+	cur, err := w.Load(ctx)
 	if err != nil {
 		return err
 	}
-	next := slices.DeleteFunc(cur.Subscriptions(), func(s follow.Subscription) bool {
-		return s.Repository().Equal(repository)
+	next := slices.DeleteFunc(cur.All(), func(f follow.Followed) bool {
+		return f.Repository().Equal(repository)
 	})
 	list, err := follow.NewList(next)
 	if err != nil {
@@ -123,9 +123,9 @@ func (w fileWatchlist) Unfollow(
 
 func writeFollowed(home string, list follow.List) error {
 	var rows []Followed
-	for _, sub := range list.Subscriptions() {
-		repo := sub.Repository().String()
-		for _, p := range sub.Projects() {
+	for _, item := range list.All() {
+		repo := item.Repository().String()
+		for _, p := range item.Projects() {
 			rows = append(rows, Followed{
 				Repository: repo, Project: p.ID(), Name: p.Name(),
 			})
@@ -149,20 +149,20 @@ func writeFollowed(home string, list follow.List) error {
 	return os.Rename(tmpName, filepath.Join(home, followedFile))
 }
 
-// failingWatchlist returns err from every Watchlist method.
-type failingWatchlist struct{ err error }
+// failingFollowStore returns err from every FollowStore method.
+type failingFollowStore struct{ err error }
 
-func (f failingWatchlist) Now(context.Context) (follow.List, error) {
+func (f failingFollowStore) Load(context.Context) (follow.List, error) {
 	return follow.List{}, f.err
 }
 
-func (f failingWatchlist) Follow(
-	context.Context, follow.Subscription,
+func (f failingFollowStore) Save(
+	context.Context, follow.Followed,
 ) error {
 	return f.err
 }
 
-func (f failingWatchlist) Unfollow(
+func (f failingFollowStore) Delete(
 	context.Context, sharedkernel.Repository,
 ) error {
 	return f.err
@@ -196,7 +196,7 @@ func standIn() error {
 	err = s.Started(ctx, store.Service{
 		PID: os.Getpid(), Version: version, Started: started,
 	})
-	wl := fileWatchlist{home: home}
+	wl := fileFollowStore{home: home}
 	for err == nil && ctx.Err() == nil {
 		err = look(ctx, wl, strings.Fields(looks), started)
 		select {
@@ -210,9 +210,9 @@ func standIn() error {
 // look writes a poll of each of the outside services that names has, as
 // polling keeps it.
 func look(
-	ctx context.Context, wl Watchlist, names []string, started time.Time,
+	ctx context.Context, wl FollowStore, names []string, started time.Time,
 ) error {
-	followed, err := wl.Now(ctx)
+	followed, err := wl.Load(ctx)
 	for _, name := range names {
 		if err == nil {
 			err = keepRecord(ctx, os.Getenv("HOME"), name, record{
@@ -243,9 +243,9 @@ type recordFollowed struct {
 // recorded is all of followed, as a record keeps it.
 func recorded(followed follow.List) []recordFollowed {
 	var all []recordFollowed
-	for _, sub := range followed.Subscriptions() {
-		repo := sub.Repository().String()
-		for _, p := range sub.Projects() {
+	for _, item := range followed.All() {
+		repo := item.Repository().String()
+		for _, p := range item.Projects() {
 			all = append(all, recordFollowed{
 				Repository: repo, Project: p.ID(), Name: p.Name(),
 			})

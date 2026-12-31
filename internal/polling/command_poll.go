@@ -74,14 +74,14 @@ func (c PollCommand) Run(
 func read(
 	ctx context.Context, followed Followed, s store.Store,
 ) (storage.Kept, error) {
-	now, err := followed.Now(ctx)
+	now, err := followed.Load(ctx)
 	if err != nil {
 		return storage.Kept{}, err
 	}
 	k, err := storage.Read(ctx, s)
-	for _, sub := range now.Subscriptions() {
-		repo := sub.Repository().String()
-		for _, p := range sub.Projects() {
+	for _, item := range now.All() {
+		repo := item.Repository().String()
+		for _, p := range item.Projects() {
 			k.Following = append(k.Following, storage.Followed{
 				Repository: repo, Project: p.ID(), Name: p.Name(),
 			})
