@@ -10,7 +10,7 @@ import (
 
 // shortNames returns the names without the owner, in small letters, that
 // several of the followed repositories have.
-func shortNames(following []dashboard.Followed) map[string]bool {
+func shortNames(following []dashboard.FollowedRow) map[string]bool {
 	owners := map[string]string{}
 	shared := map[string]bool{}
 	for _, f := range following {

@@ -1,5 +1,6 @@
-// Package sqlite persists followed repositories in zk's table following
-// through internal/store. Only cmd/zk/main.go wires this store into callers.
+// Package sqlite implements package follow's persistence guarantees in zk's
+// table following through internal/store. Only cmd/zk/main.go wires this
+// store into callers.
 package sqlite
 
 import (
@@ -19,8 +20,8 @@ import (
 var ErrUnconfigured = errors.New("follow sqlite store is not configured")
 
 // Store persists followed repositories in table following via Load, Save, and
-// Delete, reconstituting validated domain values on read. Use New; the zero
-// value fails closed.
+// Delete, enforcing package follow's persistence guarantees and reconstituting
+// validated domain values on read. Use New; the zero value fails closed.
 type Store struct{ store store.Store }
 
 // New returns a Store backed by s.

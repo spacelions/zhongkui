@@ -62,7 +62,7 @@ type screen struct {
 	TrackerInterval, ForgeInterval time.Duration
 	// Failures are the services that gave no response the last time.
 	Failures  []failureScreen
-	Following []dashboard.Followed
+	Following []dashboard.FollowedRow
 	// Rows are the lines of the list, their cells parted by tabs.
 	Rows []string
 }
@@ -239,8 +239,8 @@ func screenOf(view dashboard.View) screen {
 }
 
 // cleanedFollowing returns following with its names cleaned.
-func cleanedFollowing(following []dashboard.Followed) []dashboard.Followed {
-	clean := make([]dashboard.Followed, 0, len(following))
+func cleanedFollowing(following []dashboard.FollowedRow) []dashboard.FollowedRow {
+	clean := make([]dashboard.FollowedRow, 0, len(following))
 	for _, f := range following {
 		f.Repository, f.Name = line(f.Repository), line(f.Name)
 		clean = append(clean, f)

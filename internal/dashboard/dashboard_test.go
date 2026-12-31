@@ -40,7 +40,7 @@ func TestMain(m *testing.M) {
 
 // seedFollowed writes followed entries to followed.json in home for the
 // fake Following shared with the stand-in service.
-func seedFollowed(t *testing.T, home string, entries ...Followed) {
+func seedFollowed(t *testing.T, home string, entries ...FollowedRow) {
 	t.Helper()
 	data, err := json.Marshal(entries)
 	if err != nil {
@@ -53,7 +53,7 @@ func seedFollowed(t *testing.T, home string, entries ...Followed) {
 	}
 }
 
-var defaultFollow = Followed{Repository: "o/r", Project: "p", Name: "one"}
+var defaultFollow = FollowedRow{Repository: "o/r", Project: "p", Name: "one"}
 
 // broken is a stored issue of project whose text is not JSON.
 func broken(project string) string {
@@ -417,13 +417,13 @@ func TestAddAsksForProjectsOnly(t *testing.T) {
 	f, _ := flow(t, home)
 	f.projects = tracker.NewProjectsQuery(server.URL, unitKey)
 	added, err := f.Add(t.Context(), newRepo(t), []string{"one"})
-	want := []Followed{{Repository: "o/r", Project: "p", Name: "one"}}
+	want := []FollowedRow{{Repository: "o/r", Project: "p", Name: "one"}}
 	list, readErr := fileFollowing{home: home}.Load(t.Context())
-	var followed []Followed
+	var followed []FollowedRow
 	for _, item := range list.All() {
 		repo := item.Repository().String()
 		for _, p := range item.Projects() {
-			followed = append(followed, Followed{
+			followed = append(followed, FollowedRow{
 				Repository: repo, Project: p.ID(), Name: p.Name(),
 			})
 		}

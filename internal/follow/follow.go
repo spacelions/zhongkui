@@ -1,6 +1,20 @@
-// Package follow defines zk's storage-free domain values for what zk follows:
+// Package follow defines zk's storage-free domain model for what zk follows:
 // each repository on the forge that zk dashboard add made zk follow, together
 // with its projects of the tracker.
+//
+// Each Followed entry is identified by its repository, compared without
+// regard to letter case while preserving its display spelling. Any store
+// backing this domain must enforce these guarantees, proved by its tests:
+//
+//   - zk follows each repository at most once, ignoring letter case;
+//   - saving a Followed entry atomically replaces the whole set of projects
+//     for that repository, matching case-insensitively and updating its
+//     display spelling;
+//   - deleting removes the repository ignoring letter case;
+//   - loading returns the canonical List (repositories ordered by
+//     sharedkernel.Repository.Compare and each repository's projects ordered
+//     by Project.Compare) and fails closed with an error if any stored row
+//     is malformed or violates these invariants.
 //
 // Consumers declare their own narrow interfaces for the operations they need,
 // and cmd/zk/main.go wires internal/follow/sqlite directly into callers.
@@ -67,7 +81,8 @@ func (p Project) Compare(other Project) int {
 }
 
 // Followed is one followed repository together with its non-empty,
-// deduplicated, canonically ordered tracker projects.
+// deduplicated, canonically ordered tracker projects. Its identity is its
+// repository, compared without regard to letter case.
 type Followed struct {
 	repository sharedkernel.Repository
 	projects   []Project

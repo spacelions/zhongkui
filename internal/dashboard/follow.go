@@ -19,7 +19,7 @@ import (
 // Added is what Add made zk follow.
 type Added struct {
 	// Following is the repository with each of its projects.
-	Following []Followed
+	Following []FollowedRow
 	// When zk found the project itself, Linking is how many issues link a
 	// pull request of the repository, and InProject how many of them are in
 	// the project. Both are 0 when the projects were named.
@@ -138,7 +138,7 @@ func (f Flow) named(
 			known = true
 			if !taken[p.ID] {
 				taken[p.ID] = true
-				added.Following = append(added.Following, Followed{
+				added.Following = append(added.Following, FollowedRow{
 					Repository: repo.String(), Project: p.ID, Name: p.Name,
 				})
 			}
@@ -186,7 +186,7 @@ func (f Flow) found(
 			)
 		})
 	return Added{
-		Following: []Followed{{
+		Following: []FollowedRow{{
 			Repository: repository, Project: most.ID, Name: most.Name,
 		}},
 		Linking:   len(linking),

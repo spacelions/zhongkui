@@ -104,8 +104,8 @@ func New(o Options) Flow {
 	}
 }
 
-// Followed is a repository that zk follows, with one project of the tracker.
-type Followed struct {
+// FollowedRow is one repository-and-project row rendered by the dashboard.
+type FollowedRow struct {
 	Repository string
 	// Project is the tracker's ID of the project, and Name its name.
 	Project string
@@ -123,7 +123,7 @@ type Outage = polling.Outage
 type View struct {
 	store.State
 	// Following is all that zk follows, in the order of the repositories.
-	Following []Followed
+	Following []FollowedRow
 	// Issues are the open ones of the followed projects.
 	Issues []tracker.Issue
 	// PullRequests are the open ones of the followed repositories.
@@ -255,11 +255,11 @@ func (f Flow) shown(ctx context.Context, s store.Store) (View, error) {
 			cmp.Compare(a.Number, b.Number),
 		)
 	})
-	var viewFollowing []Followed
+	var viewFollowing []FollowedRow
 	for _, item := range followed.All() {
 		repo := item.Repository().String()
 		for _, p := range item.Projects() {
-			viewFollowing = append(viewFollowing, Followed{
+			viewFollowing = append(viewFollowing, FollowedRow{
 				Repository: repo, Project: p.ID(), Name: p.Name(),
 			})
 		}

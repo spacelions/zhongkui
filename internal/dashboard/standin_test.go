@@ -27,7 +27,7 @@ const (
 	// looksFile names the outside services that it writes a look for, in place
 	// of both.
 	looksFile = "looks"
-	// followedFile holds JSON []Followed shared with the child stand-in.
+	// followedFile holds JSON []FollowedRow shared with the child stand-in.
 	followedFile = "followed.json"
 )
 
@@ -46,14 +46,14 @@ func (w fileFollowing) Load(context.Context) (follow.List, error) {
 	if err != nil {
 		return follow.List{}, err
 	}
-	var rows []Followed
+	var rows []FollowedRow
 	if err := json.Unmarshal(raw, &rows); err != nil {
 		return follow.List{}, err
 	}
 	return listFromFollowed(rows)
 }
 
-func listFromFollowed(rows []Followed) (follow.List, error) {
+func listFromFollowed(rows []FollowedRow) (follow.List, error) {
 	groups := map[sharedkernel.Repository][]follow.Project{}
 	var order []sharedkernel.Repository
 	for _, r := range rows {
@@ -117,11 +117,11 @@ func (w fileFollowing) Delete(
 }
 
 func writeFollowed(home string, list follow.List) error {
-	var rows []Followed
+	var rows []FollowedRow
 	for _, item := range list.All() {
 		repo := item.Repository().String()
 		for _, p := range item.Projects() {
-			rows = append(rows, Followed{
+			rows = append(rows, FollowedRow{
 				Repository: repo, Project: p.ID(), Name: p.Name(),
 			})
 		}
