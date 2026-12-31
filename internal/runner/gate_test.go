@@ -181,7 +181,7 @@ func newGateFixture(t *testing.T) gateFixture {
 		resultFile: filepath.Join(dir, "control", "result.json"),
 		tryScript:  filepath.Join(dir, "control", "try.sh"),
 		policyPath: filepath.Join(dir, "control", "gate.json"),
-		gate:       NewGate(ai.NewRegistry(fakeAdapter{name: "fake"})),
+		gate:       NewGate(ai.NewRegistry(fakeAdapter{name: "fake"}).Reply),
 	}
 	for _, d := range []string{
 		f.checkout, f.material, f.ownDir, filepath.Dir(f.resultFile),
@@ -574,22 +574,22 @@ func TestGateFailClosedErrors(t *testing.T) {
 		t.Error("expected cancelled context error")
 	}
 
-	// Nil responder fails closed with ai.ErrVendor BEFORE reading stdin.
+	// Nil reply hook fails closed with ai.ErrVendor BEFORE reading stdin.
 	var nilOut bytes.Buffer
 	if err := NewGate(nil).Evaluate(
 		t.Context(), f.policyPath, errReader{}, &nilOut,
 	); !errors.Is(err, ai.ErrVendor) || nilOut.Len() != 0 {
-		t.Errorf("nil responder: err=%v out=%q", err, nilOut.String())
+		t.Errorf("nil reply hook: err=%v out=%q", err, nilOut.String())
 	}
 
 	// Zero Registry and unknown vendor fail closed with ai.ErrVendor without writing stdout.
-	for name, reg := range map[string]ai.Responder{
-		"zero registry":    ai.Registry{},
-		"other vendor":     ai.NewRegistry(fakeAdapter{name: "other"}),
-		"nil adapter only": ai.NewRegistry(nil),
+	for name, reply := range map[string]ReplyHook{
+		"zero registry":    (ai.Registry{}).Reply,
+		"other vendor":     ai.NewRegistry(fakeAdapter{name: "other"}).Reply,
+		"nil adapter only": ai.NewRegistry(nil).Reply,
 	} {
 		var out bytes.Buffer
-		err := NewGate(reg).Evaluate(
+		err := NewGate(reply).Evaluate(
 			t.Context(), f.policyPath, strings.NewReader(`{}`), &out,
 		)
 		if !errors.Is(err, ai.ErrVendor) || out.Len() != 0 {
@@ -600,7 +600,7 @@ func TestGateFailClosedErrors(t *testing.T) {
 	// Reply error fails closed without writing stdout.
 	badGate := NewGate(ai.NewRegistry(fakeAdapter{
 		name: "fake", replyErr: errors.New("encode failed"),
-	}))
+	}).Reply)
 	var out bytes.Buffer
 	err := badGate.Evaluate(
 		t.Context(), f.policyPath, strings.NewReader(`{}`), &out,

@@ -1,8 +1,8 @@
-// ai.go defines zk's narrow reviewing-AI interfaces (Preparer, Responder,
-// Reporter), the Adapter contract that vendor packages implement, and
-// Registry, which routes calls by vendor name without importing any concrete
-// adapter.
-
+// Package ai defines zk's reviewing-AI types, adapter contract, and vendor
+// registry. Concrete vendor adapters live in sibling subpackages, import this
+// package, and translate their CLI, hook wire format, and output envelope into
+// zk's types; this package never imports any adapter or names any concrete AI
+// vendor.
 package ai
 
 import (
@@ -11,26 +11,8 @@ import (
 	"strings"
 )
 
-// Preparer prepares the program, arguments, explicit environment, and pre-run
-// files for one AI step without writing to disk or starting any process.
-type Preparer interface {
-	Prepare(a Assignment) (Program, error)
-}
-
-// Responder translates one incoming vendor tool request into zk's ToolUse,
-// invokes decide, and encodes the resulting Decision in the vendor's wire
-// format.
-type Responder interface {
-	Reply(
-		vendor, home string, raw []byte, decide func(ToolUse) Decision,
-	) ([]byte, error)
-}
-
-// Reporter reads one finished AI run's output file and translates it into
-// zk's Report.
-type Reporter interface {
-	ReadReport(vendor, outputDir, fileName string) (Report, error)
-}
+// ErrVendor is wrapped when zk has no adapter for the requested AI vendor.
+var ErrVendor = errors.New("unknown AI vendor")
 
 // Adapter is one reviewing AI vendor's anti-corruption layer. Each vendor
 // package implements Adapter and translates its protocol directly into zk's
@@ -42,7 +24,7 @@ type Adapter interface {
 	ReadReport(outputDir, fileName string) (Report, error)
 }
 
-// Registry routes Preparer, Responder, and Reporter calls to the registered
+// Registry routes Prepare, Reply, and ReadReport calls to the registered
 // Adapter matching the requested vendor name. The zero value rejects every
 // vendor with ErrVendor.
 type Registry struct {

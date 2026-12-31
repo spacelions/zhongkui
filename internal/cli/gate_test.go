@@ -58,7 +58,7 @@ func TestDashboardGateCommand(t *testing.T) {
 		Stdin:  strings.NewReader(req),
 		Stdout: &stdout,
 		Stderr: &stderr,
-		Gate:   runner.NewGate(ai.NewRegistry(agy.New())),
+		Gate:   runner.NewGate(ai.NewRegistry(agy.New()).Reply),
 	})
 	if err != nil || strings.TrimSpace(stdout.String()) != `{"decision":"allow"}` {
 		t.Fatalf("gate allow: stdout=%q err=%v", stdout.String(), err)
