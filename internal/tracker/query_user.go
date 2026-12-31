@@ -18,13 +18,16 @@ func NewUserQuery(baseURL string) UserQuery {
 	return UserQuery{client: client.New(baseURL)}
 }
 
-// Of returns the user that key belongs to: it is handed the key, since
-// checking a key is what zk auth does. A key that the service refuses gives
-// ErrRefused.
-func (q UserQuery) Of(ctx context.Context, key string) (User, error) {
+// Of returns the name of the user that key belongs to, and whether the service
+// refused the key as unauthorized: it is handed the key, since checking a key
+// is what zk auth does. It gives the name only: zk auth login's output goes on
+// public pull requests. A refused key gives no name and no error.
+func (q UserQuery) Of(
+	ctx context.Context, key string,
+) (name string, refused bool, err error) {
 	user, err := q.client.Viewer(ctx, key)
 	if errors.Is(err, client.ErrRefused) {
-		return User{}, ErrRefused
+		return "", true, nil
 	}
-	return User{Name: user.Name}, err
+	return user.Name, false, err
 }

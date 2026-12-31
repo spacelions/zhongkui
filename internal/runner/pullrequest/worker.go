@@ -18,7 +18,7 @@ import (
 	assemblepullrequest "github.com/spacelions/zhongkui/internal/assemble/pullrequest"
 	"github.com/spacelions/zhongkui/internal/follow"
 	"github.com/spacelions/zhongkui/internal/forge"
-	"github.com/spacelions/zhongkui/internal/polling"
+	"github.com/spacelions/zhongkui/internal/poll"
 	"github.com/spacelions/zhongkui/internal/store"
 	"github.com/spacelions/zhongkui/internal/tracker"
 	"github.com/spacelions/zhongkui/internal/workflow"
@@ -29,12 +29,15 @@ type FollowingStore interface {
 	Load(ctx context.Context) (follow.List, error)
 }
 
+// ReadPollStandings reads how what zk knows from each outside service stands.
+type ReadPollStandings func(ctx context.Context) (poll.Standings, error)
+
 // Worker evaluates open pull requests and saves their review decisions.
 type Worker struct {
 	store        store.Store
 	pullRequests forge.PullRequestsQuery
 	issues       tracker.IssuesQuery
-	standings    polling.StandingsQuery
+	standings    ReadPollStandings
 	followed     FollowingStore
 	log          *slog.Logger
 	wake         <-chan struct{}
@@ -48,7 +51,7 @@ type Reads struct {
 	// Followed what zk follows.
 	PullRequests forge.PullRequestsQuery
 	Issues       tracker.IssuesQuery
-	Standings    polling.StandingsQuery
+	Standings    ReadPollStandings
 	Followed     FollowingStore
 }
 

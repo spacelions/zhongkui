@@ -28,10 +28,10 @@ const authHelp = "zk auth keeps the keys for outside services. Linear is " +
 	"nowhere else.\n\n" +
 	"zk never shows a key."
 
-// newAuth builds zk auth and its commands, which run flow and read the key
+// newAuth builds zk auth and its commands, which run keys and read the key
 // from stdin. No usage error under it repeats what was typed, since a key can
 // be typed in the wrong place.
-func newAuth(flow auth.Flow, stdin io.Reader) *cobra.Command {
+func newAuth(keys auth.Keys, stdin io.Reader) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "auth",
 		Short: "Keep the keys for outside services",
@@ -45,7 +45,7 @@ func newAuth(flow auth.Flow, stdin io.Reader) *cobra.Command {
 	cmd.SetFlagErrorFunc(flagError(
 		"zk auth takes only the flags that --help lists, with their values",
 	))
-	cmd.AddCommand(newLogin(flow, stdin), newStatus(flow), newLogout(flow))
+	cmd.AddCommand(newLogin(keys, stdin), newStatus(keys), newLogout(keys))
 	return cmd
 }
 
@@ -77,7 +77,7 @@ func checkService(name string) error {
 }
 
 // newLogin builds zk auth login.
-func newLogin(flow auth.Flow, stdin io.Reader) *cobra.Command {
+func newLogin(keys auth.Keys, stdin io.Reader) *cobra.Command {
 	var withToken bool
 	cmd := &cobra.Command{
 		Use:   "login linear --with-token",
@@ -99,7 +99,7 @@ func newLogin(flow auth.Flow, stdin io.Reader) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			name, err := flow.Login(cmd.Context(), key)
+			name, err := keys.Login(cmd.Context(), key)
 			if err != nil {
 				return err
 			}
@@ -148,7 +148,7 @@ func readKey(ctx context.Context, stdin io.Reader) (string, error) {
 }
 
 // newStatus builds zk auth status.
-func newStatus(flow auth.Flow) *cobra.Command {
+func newStatus(keys auth.Keys) *cobra.Command {
 	return &cobra.Command{
 		Use:   "status",
 		Short: "Say whether the services accept their keys",
@@ -157,7 +157,7 @@ func newStatus(flow auth.Flow) *cobra.Command {
 			"1 when Linear refuses it.",
 		Args: noWords("zk auth status takes no argument"),
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			status, err := flow.Status(cmd.Context())
+			status, err := keys.Status(cmd.Context())
 			if err != nil {
 				return err
 			}
@@ -191,7 +191,7 @@ func statusLine(status auth.Status) string {
 }
 
 // newLogout builds zk auth logout.
-func newLogout(flow auth.Flow) *cobra.Command {
+func newLogout(keys auth.Keys) *cobra.Command {
 	return &cobra.Command{
 		Use:   "logout linear",
 		Short: "Remove a key from the keychain",
@@ -202,7 +202,7 @@ func newLogout(flow auth.Flow) *cobra.Command {
 			if err := checkService(args[0]); err != nil {
 				return err
 			}
-			if err := flow.Logout(cmd.Context()); err != nil {
+			if err := keys.Logout(cmd.Context()); err != nil {
 				return err
 			}
 			return say(cmd, "Removed the Linear key from the keychain.")

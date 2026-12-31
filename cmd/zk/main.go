@@ -7,14 +7,15 @@
 // verdict's flow posts through a GitHub client for the API at
 // GITHUB_API_URL, GitHub's public one when that is not set, on the
 // repository that GITHUB_REPOSITORY names; GitHub Actions sets both. main
-// only passes them on, so no other command needs them. zk auth's flow keeps
-// keys in the keychain and asks Linear about them, at LINEAR_API_URL, Linear's
-// own address when that is not set, and uses the key in LINEAR_API_KEY before
-// the kept one. zk dashboard's flow asks the same Linear with the same key,
-// keeps its database below HOME, and has this zk run as the background
-// service. That service, zk dashboard run, asks the same Linear and the same
-// GitHub as zk verdict; launchd passes it neither address nor LINEAR_API_KEY,
-// so it uses their own addresses and the kept key. When
+// only passes them on, so no other command needs them. zk auth runs zk's
+// keys, which main builds once: they are kept in the keychain through
+// internal/auth/keychain and checked with Linear at LINEAR_API_URL, Linear's
+// own address when that is not set, and the key in LINEAR_API_KEY comes
+// before the kept one. zk dashboard's flow asks the same Linear with the key
+// that zk's keys give it, keeps its database below HOME, and has this zk run
+// as the background service. That service, zk dashboard run, asks the same
+// Linear and the same GitHub as zk verdict; launchd passes it neither address
+// nor LINEAR_API_KEY, so it uses their own addresses and the kept key. When
 // a command returns
 // cli.ErrChecksFailed, as zk verify does when a check fails and zk auth status
 // when a key is refused, it has already written its report, or logged why it
@@ -37,15 +38,16 @@ import (
 	"github.com/spacelions/zhongkui/internal/ai"
 	"github.com/spacelions/zhongkui/internal/ai/agy"
 	"github.com/spacelions/zhongkui/internal/auth"
+	"github.com/spacelions/zhongkui/internal/auth/keychain"
 	"github.com/spacelions/zhongkui/internal/cli"
 	"github.com/spacelions/zhongkui/internal/daemon"
 	"github.com/spacelions/zhongkui/internal/dashboard"
 	followsqlite "github.com/spacelions/zhongkui/internal/follow/sqlite"
 	"github.com/spacelions/zhongkui/internal/forge"
 	"github.com/spacelions/zhongkui/internal/git"
-	"github.com/spacelions/zhongkui/internal/keychain"
 	"github.com/spacelions/zhongkui/internal/nix"
-	"github.com/spacelions/zhongkui/internal/polling"
+	"github.com/spacelions/zhongkui/internal/poll"
+	pollsqlite "github.com/spacelions/zhongkui/internal/poll/sqlite"
 	"github.com/spacelions/zhongkui/internal/runner"
 	"github.com/spacelions/zhongkui/internal/store"
 	"github.com/spacelions/zhongkui/internal/tracker"
@@ -62,10 +64,11 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	// Go puts build information into every binary it builds, so it is there.
 	info, _ := debug.ReadBuildInfo()
-	// zk auth, zk dashboard add and the service ask the same Linear; zk auth
-	// and zk dashboard add choose the key the same way.
+	// zk auth, zk dashboard add and the service ask the same Linear, with the
+	// key that keys gives each.
 	linearURL := os.Getenv("LINEAR_API_URL")
-	linearKey := os.Getenv("LINEAR_API_KEY")
+	keys := auth.New(keychain.Store{}, tracker.NewUserQuery(linearURL),
+		os.Getenv("LINEAR_API_KEY"))
 	// zk verdict posts to the GitHub that zk's background service asks.
 	githubURL := os.Getenv("GITHUB_API_URL")
 	home := os.Getenv("HOME")
@@ -73,6 +76,10 @@ func main() {
 	// piece that reads or keeps what zk saw gets it when it is made.
 	database := store.New(home)
 	followed := followsqlite.New(database)
+	pollStore := pollsqlite.New(database)
+	pollStatus := poll.NewStatus(
+		followed.Load, pollStore.Load, tracker.Service, forge.Service,
+	)
 	aiAdapters := ai.NewRegistry(agy.New())
 	err = cli.Execute(ctx, cli.Options{
 		Version: info.Main.Version,
@@ -84,30 +91,30 @@ func main() {
 		Verdict: verdict.New(git.Repo{Dir: "."},
 			forge.NewCheckResultCommand(githubURL),
 			os.Getenv("GITHUB_REPOSITORY")),
-		Auth: auth.New(keychain.Keychain{}, tracker.NewUserQuery(linearURL),
-			linearKey),
+		Auth: keys,
 		Dashboard: dashboard.New(dashboard.Options{
-			Projects: tracker.NewProjectsQuery(linearURL,
-				func(ctx context.Context) (string, error) {
-					return keychain.Keychain{}.LinearKey(ctx, linearKey)
-				}),
+			Projects:     tracker.NewProjectsQuery(linearURL, keys.LinearKey),
 			Home:         home,
 			Version:      info.Main.Version,
 			Program:      program,
 			Issues:       tracker.NewIssuesQuery(database),
 			PullRequests: forge.NewPullRequestsQuery(database),
-			Progress:     polling.NewProgressQuery(followed, database),
+			Progress:     pollStatus.Progress,
 			Followed:     followed,
 			Store:        database,
 		}),
 		Daemon: daemon.New(daemon.Options{
 			// The service has no LINEAR_API_KEY: launchd passes on nothing.
-			Tracker: polling.NewTracker(tracker.NewPollCommand(linearURL,
-				keychain.Keychain{}.KeptLinearKey, database), followed, database),
-			Forge: polling.NewForge(
-				forge.NewPollCommand(githubURL, database), followed, database,
-			),
-			Standings:    polling.NewStandingsQuery(followed, database),
+			Tracker: poll.NewTrackerLoop(
+				tracker.NewPollCommand(linearURL,
+					keys.KeptLinearKey, database).Run,
+				followed.Load, pollStore, tracker.Service,
+			).Run,
+			Forge: poll.NewForgeLoop(
+				forge.NewPollCommand(githubURL, database).Run,
+				followed.Load, pollStore, forge.Service,
+			).Run,
+			Standings:    pollStatus.Standings,
 			Followed:     followed,
 			Issues:       tracker.NewIssuesQuery(database),
 			PullRequests: forge.NewPullRequestsQuery(database),
