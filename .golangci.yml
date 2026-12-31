@@ -606,6 +606,7 @@ linters:
             - "!${base-path}/internal/tracker/internal/storage/**"
             - "!${base-path}/internal/tracker/linear/internal/storage/**"
             - "!${base-path}/internal/polling/internal/storage/**"
+            - "!${base-path}/internal/poll/sqlite/**"
             - "!${base-path}/internal/follow/sqlite/**"
           deny:
             - pkg: "github.com/uptrace/bun"
@@ -723,6 +724,7 @@ linters:
             - "github.com/spacelions/zhongkui/internal/runner$"
             - "github.com/spacelions/zhongkui/internal/polling$"
             - "github.com/spacelions/zhongkui/internal/polling/"
+            - "github.com/spacelions/zhongkui/internal/poll$"
             - "github.com/spacelions/zhongkui/internal/follow$"
             - "github.com/spacelions/zhongkui/internal/store$"
             - "github.com/spacelions/zhongkui/internal/store/"
@@ -762,6 +764,7 @@ linters:
             - "github.com/spacelions/zhongkui/internal/runner/"
             - "github.com/spacelions/zhongkui/internal/polling$"
             - "github.com/spacelions/zhongkui/internal/polling/"
+            - "github.com/spacelions/zhongkui/internal/poll$"
             - "github.com/spacelions/zhongkui/internal/follow$"
             - "github.com/spacelions/zhongkui/internal/store$"
             - "github.com/spacelions/zhongkui/internal/store/"
@@ -787,6 +790,7 @@ linters:
           allow:
             - "github.com/spacelions/zhongkui/internal/polling$"
             - "github.com/spacelions/zhongkui/internal/polling/"
+            - "github.com/spacelions/zhongkui/internal/poll$"
             - "github.com/spacelions/zhongkui/internal/follow$"
             - "github.com/spacelions/zhongkui/internal/store$"
             - "github.com/spacelions/zhongkui/internal/store/"
@@ -801,6 +805,58 @@ linters:
               desc: polling only polls and keeps its record; other work belongs in the runner or judging
             - pkg: "github.com/spacelions/zhongkui/"
               desc: polling only polls and keeps its record; other work belongs in the runner or judging
+
+        # Poll: internal/poll, below the runner and above follow and the
+        # outside world. Pure scheduling/status domain with zero store, bun,
+        # sql or sqlite imports; internal/poll/sqlite keeps poll records in
+        # table state and is wired only in cmd/zk/main.go (SPA-315).
+        poll-alone:
+          list-mode: lax
+          files:
+            - "${base-path}/internal/poll/**"
+            - "!${base-path}/internal/poll/sqlite/**"
+          allow:
+            - "github.com/spacelions/zhongkui/internal/poll$"
+            - "github.com/spacelions/zhongkui/internal/follow$"
+            - "github.com/spacelions/zhongkui/internal/forge$"
+            - "github.com/spacelions/zhongkui/internal/tracker$"
+            - "github.com/spacelions/zhongkui/internal/testutil$"
+            - "github.com/spacelions/zhongkui/internal/testutil/"
+          deny:
+            - pkg: "github.com/spacelions/zhongkui$"
+              desc: internal/poll imports only internal/follow, internal/forge and internal/tracker
+            - pkg: "github.com/spacelions/zhongkui/"
+              desc: internal/poll imports only internal/follow, internal/forge and internal/tracker
+            - pkg: "database/sql"
+              desc: internal/poll must not import database/sql or SQLite drivers
+            - pkg: "modernc.org/sqlite"
+              desc: internal/poll must not import database/sql or SQLite drivers
+        poll-sqlite-alone:
+          list-mode: lax
+          files: ["${base-path}/internal/poll/sqlite/**"]
+          allow:
+            - "github.com/spacelions/zhongkui/internal/poll$"
+            - "github.com/spacelions/zhongkui/internal/poll/sqlite$"
+            - "github.com/spacelions/zhongkui/internal/store$"
+            - "github.com/spacelions/zhongkui/internal/store/"
+            - "github.com/spacelions/zhongkui/internal/testutil$"
+            - "github.com/spacelions/zhongkui/internal/testutil/"
+          deny:
+            - pkg: "github.com/spacelions/zhongkui$"
+              desc: internal/poll/sqlite imports only internal/poll and store
+            - pkg: "github.com/spacelions/zhongkui/"
+              desc: internal/poll/sqlite imports only internal/poll and store
+        # Only cmd/zk/main.go wires internal/poll/sqlite; no other package,
+        # including tests, may import it (SPA-315).
+        poll-sqlite-only-in-cmd:
+          list-mode: lax
+          files:
+            - "$all"
+            - "!${base-path}/cmd/zk/main.go"
+            - "!${base-path}/internal/poll/sqlite/**"
+          deny:
+            - pkg: "github.com/spacelions/zhongkui/internal/poll/sqlite"
+              desc: only cmd/zk/main.go wires internal/poll/sqlite
 
         # Follow: internal/follow, what zk follows, below polling and above
         # the shared kernel. Pure domain values and Watchlist; zero
@@ -862,6 +918,7 @@ linters:
             - "github.com/spacelions/zhongkui/internal/runner/"
             - "github.com/spacelions/zhongkui/internal/polling$"
             - "github.com/spacelions/zhongkui/internal/polling/"
+            - "github.com/spacelions/zhongkui/internal/poll$"
             - "github.com/spacelions/zhongkui/internal/follow$"
             - "github.com/spacelions/zhongkui/internal/store$"
             - "github.com/spacelions/zhongkui/internal/store/"
@@ -1071,6 +1128,13 @@ linters:
         #   internal/runner/process, used only by the generic runner
         #   root, may start independent OS sessions (os/exec, gosec G204); it
         #   imports nothing else of zk and no net/http.
+        # - Poll: internal/poll (replacing internal/polling in SPA-315), below
+        #   the runner and above follow and the outside world. It holds pure
+        #   scheduling/status logic and consumer interfaces with zero store or
+        #   database imports; internal/poll/sqlite keeps poll records in table
+        #   state and is wired only in cmd/zk/main.go. Only cmd/zk, the daemon,
+        #   zk dashboard and the review runner's subpackages import
+        #   internal/poll.
         # - Polling: internal/polling, below the runner and above follow,
         #   the store, judging and the outside world. It owns the record of
         #   each poll, when to poll again, how long to wait after a failure,
@@ -1168,6 +1232,7 @@ linters:
             - "!${base-path}/internal/daemon/**"
             - "!${base-path}/internal/runner/**"
             - "!${base-path}/internal/polling/**"
+            - "!${base-path}/internal/poll/**"
             - "!${base-path}/internal/follow/**"
             - "!${base-path}/internal/store/**"
             - "!${base-path}/internal/testutil/**"
@@ -1244,6 +1309,8 @@ linters:
             - "github.com/spacelions/zhongkui/internal/runner/"
             - "github.com/spacelions/zhongkui/internal/polling$"
             - "github.com/spacelions/zhongkui/internal/polling/"
+            - "github.com/spacelions/zhongkui/internal/poll$"
+            - "github.com/spacelions/zhongkui/internal/poll/sqlite$"
             - "github.com/spacelions/zhongkui/internal/follow$"
             - "github.com/spacelions/zhongkui/internal/follow/sqlite$"
             - "github.com/spacelions/zhongkui/internal/store$"
