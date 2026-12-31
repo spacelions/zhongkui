@@ -95,7 +95,7 @@ func main() {
 			followed.Load, pollStore, forge.Service,
 		).Run,
 		Standings:    pollStatus.Standings,
-		Followed:     followed,
+		Followed:     followed.Load,
 		Issues:       tracker.NewIssuesQuery(database),
 		PullRequests: forge.NewPullRequestsQuery(database),
 		Store:        database,

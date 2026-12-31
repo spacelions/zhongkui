@@ -24,10 +24,8 @@ import (
 	"github.com/spacelions/zhongkui/internal/workflow"
 )
 
-// FollowingStore loads what zk follows now.
-type FollowingStore interface {
-	Load(ctx context.Context) (follow.List, error)
-}
+// LoadFollowing loads what zk follows now.
+type LoadFollowing func(ctx context.Context) (follow.List, error)
 
 // ReadPollStandings reads how what zk knows from each outside service stands.
 type ReadPollStandings func(ctx context.Context) (poll.Standings, error)
@@ -38,7 +36,7 @@ type Worker struct {
 	pullRequests forge.PullRequestsQuery
 	issues       tracker.IssuesQuery
 	standings    ReadPollStandings
-	followed     FollowingStore
+	followed     LoadFollowing
 	log          *slog.Logger
 	wake         <-chan struct{}
 	diffs        *diffCache
@@ -52,7 +50,7 @@ type Reads struct {
 	PullRequests forge.PullRequestsQuery
 	Issues       tracker.IssuesQuery
 	Standings    ReadPollStandings
-	Followed     FollowingStore
+	Followed     LoadFollowing
 }
 
 // NewWorker returns a pull request decision worker reading and writing s,

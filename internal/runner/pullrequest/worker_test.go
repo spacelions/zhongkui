@@ -638,7 +638,7 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 
 	// What zk follows that cannot be read fails the sweep too.
 	followErr := errors.New("followed read failed")
-	w2.followed = fakeFollowingStore{err: followErr}
+	w2.followed = fakeFollowingStore{err: followErr}.Load
 	if _, err := w2.sweep(t.Context()); !errors.Is(err, followErr) {
 		t.Error("expected an error reading what zk follows:", err)
 	}
@@ -750,6 +750,6 @@ func reads(t *testing.T, s store.Store) Reads {
 				Forge:   poll.Standing{Service: "GitHub", Current: true},
 			},
 		}.Standings,
-		Followed: followed,
+		Followed: followed.Load,
 	}
 }

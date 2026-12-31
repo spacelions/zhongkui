@@ -55,7 +55,7 @@ type RunPoll func(
 type Flow struct {
 	tracker, forge RunPoll
 	standings      pullrequest.ReadPollStandings
-	followed       pullrequest.FollowingStore
+	followed       pullrequest.LoadFollowing
 	issues         tracker.IssuesQuery
 	pullRequests   forge.PullRequestsQuery
 	store          store.Store
@@ -73,7 +73,7 @@ type Options struct {
 	// Standings reads how what zk knows from each service stands, and
 	// Followed what zk follows, for the review runner.
 	Standings pullrequest.ReadPollStandings
-	Followed  pullrequest.FollowingStore
+	Followed  pullrequest.LoadFollowing
 	// Issues and PullRequests read what was kept of the tracker and of the
 	// forge.
 	Issues       tracker.IssuesQuery
