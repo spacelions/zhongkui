@@ -2,12 +2,9 @@ package linear
 
 import (
 	"context"
-	"errors"
 
-	"github.com/spacelions/zhongkui/internal/httpapi"
 	"github.com/spacelions/zhongkui/internal/store"
 	"github.com/spacelions/zhongkui/internal/tracker"
-	"github.com/spacelions/zhongkui/internal/tracker/linear/internal/changes"
 	"github.com/spacelions/zhongkui/internal/tracker/linear/internal/client"
 	"github.com/spacelions/zhongkui/internal/tracker/linear/internal/response"
 	"github.com/spacelions/zhongkui/internal/tracker/linear/internal/storage"
@@ -49,31 +46,30 @@ func (p Poll) Run(
 	if why != nil {
 		return failed(why), nil
 	}
-	came := make([]string, 0, len(result.Issues))
+	cameIDs := make([]string, 0, len(result.Issues))
 	for _, i := range result.Issues {
-		came = append(came, i.ID)
+		cameIDs = append(cameIDs, i.ID)
 	}
-	kept, err := storage.These(ctx, p.store, came)
+	keptRaw, err := storage.These(ctx, p.store, cameIDs)
 	if err != nil {
 		return nil, err
 	}
+	kept, err := translateIssues(keptRaw)
+	if err != nil {
+		return nil, err
+	}
+	came, err := translateIssues(result.Issues)
+	if err != nil {
+		return failed(err), nil
+	}
 	var history map[string][]response.LinearHistoryEntry
-	needed := changes.HistoryNeeded(kept, result.Issues, poll.From)
+	needed := tracker.HistoryNeeded(kept, came, poll.From)
 	if len(needed) > 0 {
 		history, why = p.client.Histories(ctx, key, needed)
 		if why != nil {
 			return failed(why), nil
 		}
 	}
-	changed := changes.Of(kept, result.Issues, history, poll.From)
+	changed := tracker.Changes(kept, came, translateHistory(history), poll.From)
 	return nil, storage.Keep(ctx, p.store, result.Issues, changed, poll.Asked)
-}
-
-// failed tells why Linear gave no response in zk's words.
-func failed(why error) *tracker.Failure {
-	until, backOff := httpapi.Wait(why)
-	return &tracker.Failure{
-		Reason: why.Error(), Until: until, BackOff: backOff,
-		Redirected: errors.Is(why, httpapi.ErrRedirect),
-	}
 }

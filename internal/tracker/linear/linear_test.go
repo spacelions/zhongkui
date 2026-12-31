@@ -374,16 +374,26 @@ const keptBefore = `{"id":"I1","identifier":"SPA-7","title":"Title",` +
 // TestIssues checks that an issue kept by the code from before the front door
 // is read back by each read in zk's words with nothing lost.
 func TestIssues(t *testing.T) {
-	s, _ := opened(t, [5]string{"I1", "SPA-7", "p", "", keptBefore})
+	s, _ := opened(t,
+		[5]string{"I1", "SPA-7", "p", "", keptBefore},
+		[5]string{
+			"I2", "SPA-8", "p", "finished",
+			`{"id":"I2","identifier":"SPA-8","archivedAt":"2026-01-08T00:00:00Z",` +
+				`"state":{"name":"Done","type":"completed"},` +
+				`"stateHistory":{"nodes":[{"startedAt":"2026-01-08T00:00:00Z",` +
+				`"state":{"name":"Done","type":"completed"}}]},` +
+				`"inverseRelations":{"nodes":[{"type":"blocks","issue":{"identifier":"SPA-9"}}]}}`,
+		},
+	)
 	query := NewIssues(s)
 	open, err := query.Open(t.Context(), []string{"p"})
 	all, allErr := query.All(t.Context(), []string{"p"})
-	if err = errors.Join(err, allErr); err != nil || len(open) != 1 {
-		t.Fatal(open, err)
+	if err = errors.Join(err, allErr); err != nil || len(open) != 1 || len(all) != 2 {
+		t.Fatal(open, all, err)
 	}
-	filled(t, "Issue", reflect.ValueOf(open[0]))
+	filled(t, "Issue", reflect.ValueOf(all[0]), reflect.ValueOf(all[1]))
 	want := wantIssue(t)
-	if !reflect.DeepEqual(open[0], want) || !reflect.DeepEqual(all, open) {
+	if !reflect.DeepEqual(open[0], want) || !reflect.DeepEqual(all[0], open[0]) {
 		t.Errorf("got\n%+v\nwant\n%+v", open[0], want)
 	}
 	if since := open[0].Since(); !since.Equal(day(2)) {
@@ -462,22 +472,22 @@ func wantIssue(t *testing.T) tracker.Issue {
 		State:     tracker.State{Name: "In Progress", TypeText: "started"},
 		Project:   tracker.Project{ID: "p", Name: "one"},
 		Milestone: tracker.Milestone{ID: "m", Name: "M3"},
-		Creator:   "Ada", CreatedAt: day(1),
+		Creator:   "Ada", CreatedAt: day(1), AddedToProjectAt: day(1),
 		History: []tracker.StateChange{{
 			StartedAt: day(2), EndedAt: day(3),
 			State: tracker.State{Name: "Todo", TypeText: "unstarted"},
 		}},
-		Links:      []tracker.Link{{Text: "blocks", Identifier: "SPA-8"}},
+		Links:      []tracker.Link{{Text: "blocks", Identifier: "SPA-8", Blocks: true}},
 		LinkedFrom: []tracker.Link{{Text: "related", Identifier: "SPA-6"}},
 		Attachments: []tracker.Attachment{
-			{ID: "a", URL: "https://github.com/o/r/pull/1"},
+			{ID: "a", URL: "https://github.com/o/r/pull/1", PullRequest: true},
 		},
 		Comments: []tracker.Comment{{
 			ID: "c1", Author: "Bob", Body: "Root", URL: "https://c/1",
 			CreatedAt: day(4), EditedAt: day(5),
 		}, {
 			ID: "c2", Parent: "c1", Author: "bot", Body: "Reply",
-			URL: "https://c/2", CreatedAt: day(6),
+			URL: "https://c/2", ThroughProgram: true, CreatedAt: day(6),
 		}},
 		CutShort: []tracker.List{
 			"state history", "relations", "inverse relations", "attachments",
