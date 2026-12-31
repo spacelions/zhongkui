@@ -45,100 +45,172 @@ func database(t *testing.T, home string) *sql.DB {
 
 func mustRepo(t *testing.T, raw string) sharedkernel.Repository {
 	t.Helper()
-	repo, err := sharedkernel.ParseRepository(raw)
+	repo, err := follow.ParseRepository(raw)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return repo
 }
 
-func TestEmptyAndOrdering(t *testing.T) {
+func mustProject(t *testing.T, id, name string) follow.Project {
+	t.Helper()
+	p, err := follow.NewProject(id, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func mustSub(
+	t *testing.T, raw string, projects ...follow.Project,
+) follow.Subscription {
+	t.Helper()
+	sub, err := follow.NewSubscription(mustRepo(t, raw), projects)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sub
+}
+
+func flatten(list follow.List) []string {
+	var out []string
+	for _, sub := range list.Subscriptions() {
+		repo := sub.Repository().String()
+		for _, p := range sub.Projects() {
+			out = append(out, repo+"|"+p.ID()+"|"+p.Name())
+		}
+	}
+	return out
+}
+
+func TestEmptyAndDomainOrdering(t *testing.T) {
 	s, _ := opened(t)
-	adapter := New(s)
-	if got, err := adapter.Load(t.Context()); got != nil || err != nil {
-		t.Errorf("empty table: got %v, %v", got, err)
+	st := New(s)
+	if got, err := st.Load(t.Context()); !got.Empty() || err != nil {
+		t.Errorf("empty table: got %+v, %v", got, err)
 	}
 	s, _ = opened(t, `insert into following values
 		('o/s', 'q', 'two'), ('o/r', 'q', 'two'), ('a/b', 'p', 'one'),
 		('o/r', 'p', 'one')`)
 	got, err := New(s).Load(t.Context())
-	want := []follow.Record{
-		{Repository: "a/b", Project: "p", Name: "one"},
-		{Repository: "o/r", Project: "p", Name: "one"},
-		{Repository: "o/r", Project: "q", Name: "two"},
-		{Repository: "o/s", Project: "q", Name: "two"},
+	want := []string{
+		"a/b|p|one",
+		"o/r|p|one",
+		"o/r|q|two",
+		"o/s|q|two",
 	}
-	if err != nil || !slices.Equal(got, want) {
-		t.Errorf("Load() = %v, %v; want %v", got, err, want)
+	if err != nil || !slices.Equal(flatten(got), want) {
+		t.Errorf("Load() = %v, %v; want %v", flatten(got), err, want)
 	}
 }
 
-func TestReplaceAndDeleteCaseInsensitively(t *testing.T) {
+func TestSaveAndDeleteCaseInsensitively(t *testing.T) {
 	ctx := t.Context()
 	s, _ := opened(t)
-	adapter := New(s)
-	other := mustRepo(t, "a/b")
-	lower := mustRepo(t, "o/r")
-	upper := mustRepo(t, "O/R")
+	st := New(s)
+	p1 := mustProject(t, "p", "one")
+	p2 := mustProject(t, "q", "two")
+	p3 := mustProject(t, "r", "three")
 
-	if err := adapter.Replace(ctx, other, []follow.Project{
-		{ID: "p", Name: "one"},
-	}); err != nil {
+	if err := st.Save(ctx, mustSub(t, "a/b", p1)); err != nil {
 		t.Fatal(err)
 	}
-	if err := adapter.Replace(ctx, lower, []follow.Project{
-		{ID: "p", Name: "one"},
-		{ID: "q", Name: "two"},
-	}); err != nil {
+	if err := st.Save(ctx, mustSub(t, "o/r", p1, p2)); err != nil {
 		t.Fatal(err)
 	}
-	if err := adapter.Replace(ctx, upper, []follow.Project{
-		{ID: "r", Name: "three"},
-	}); err != nil {
+	if err := st.Save(ctx, mustSub(t, "O/R", p3)); err != nil {
 		t.Fatal(err)
 	}
-	got, err := adapter.Load(ctx)
-	want := []follow.Record{
-		{Repository: "a/b", Project: "p", Name: "one"},
-		{Repository: "O/R", Project: "r", Name: "three"},
+	got, err := st.Load(ctx)
+	want := []string{"a/b|p|one", "O/R|r|three"}
+	if err != nil || !slices.Equal(flatten(got), want) {
+		t.Errorf("after save: %v, %v; want %v", flatten(got), err, want)
 	}
-	if err != nil || !slices.Equal(got, want) {
-		t.Errorf("after replace: %v, %v; want %v", got, err, want)
-	}
-	if err := adapter.Delete(ctx, lower); err != nil {
+	if err := st.Delete(ctx, mustRepo(t, "o/r")); err != nil {
 		t.Fatal(err)
 	}
-	got, err = adapter.Load(ctx)
-	if err != nil || !slices.Equal(got, want[:1]) {
-		t.Errorf("after delete: %v, %v; want %v", got, err, want[:1])
+	got, err = st.Load(ctx)
+	if err != nil || !slices.Equal(flatten(got), want[:1]) {
+		t.Errorf("after delete: %v, %v; want %v", flatten(got), err, want[:1])
 	}
 }
 
-func TestReplaceAllOrNothing(t *testing.T) {
+func TestSaveAndDeleteExplicitCollateNoCase(t *testing.T) {
 	ctx := t.Context()
-	s, _ := opened(t, `insert into following values ('o/r', 'p', 'one')`)
-	adapter := New(s)
-	dup := follow.Project{ID: "q", Name: "two"}
-	if err := adapter.Replace(ctx, mustRepo(t, "o/r"), []follow.Project{
-		dup, dup,
-	}); err == nil {
-		t.Error("expected duplicate primary-key failure")
+	// Verify SQL itself specifies COLLATE NOCASE even without DDL collation.
+	s, _ := opened(t,
+		`drop table following`,
+		`create table following (
+			repository text not null,
+			project text not null,
+			name text not null,
+			primary key (repository, project)
+		) strict`)
+	st := New(s)
+	p1 := mustProject(t, "p", "one")
+	p2 := mustProject(t, "q", "two")
+	if err := st.Save(ctx, mustSub(t, "o/r", p1)); err != nil {
+		t.Fatal(err)
 	}
-	got, err := adapter.Load(ctx)
-	want := []follow.Record{{Repository: "o/r", Project: "p", Name: "one"}}
-	if err != nil || !slices.Equal(got, want) {
-		t.Errorf("after failed replace: %v, %v; want %v", got, err, want)
+	if err := st.Save(ctx, mustSub(t, "O/R", p2)); err != nil {
+		t.Fatal(err)
+	}
+	got, err := st.Load(ctx)
+	if err != nil || !slices.Equal(flatten(got), []string{"O/R|q|two"}) {
+		t.Errorf("after binary-table save: %v, %v", flatten(got), err)
+	}
+	if err := st.Delete(ctx, mustRepo(t, "o/r")); err != nil {
+		t.Fatal(err)
+	}
+	got, err = st.Load(ctx)
+	if err != nil || !got.Empty() {
+		t.Errorf("after binary-table delete: %v, %v", flatten(got), err)
 	}
 }
 
-func TestLoadAndDeleteFail(t *testing.T) {
+func TestSaveAllOrNothing(t *testing.T) {
+	ctx := t.Context()
+	s, _ := opened(t,
+		`insert into following values ('o/r', 'p', 'one')`,
+		`create trigger refuse_second before insert on following
+			when new.project = 'q'
+			begin select raise(abort, 'refused'); end`)
+	st := New(s)
+	sub := mustSub(t, "o/r",
+		mustProject(t, "p2", "alpha"),
+		mustProject(t, "q", "beta"),
+	)
+	if err := st.Save(ctx, sub); err == nil {
+		t.Error("expected trigger rollback failure")
+	}
+	got, err := st.Load(ctx)
+	want := []string{"o/r|p|one"}
+	if err != nil || !slices.Equal(flatten(got), want) {
+		t.Errorf("after failed save: %v, %v; want %v", flatten(got), err, want)
+	}
+}
+
+func TestValidationAndDatabaseFailures(t *testing.T) {
 	s, _ := opened(t, `drop table following`)
-	if got, err := New(s).Load(t.Context()); got != nil || err == nil {
-		t.Errorf("load without table: %v, %v", got, err)
+	st := New(s)
+	if got, err := st.Load(t.Context()); !got.Empty() || err == nil {
+		t.Errorf("load without table: %+v, %v", got, err)
+	}
+	var zeroSub follow.Subscription
+	if err := st.Save(t.Context(), zeroSub); !errors.Is(
+		err, follow.ErrSubscription,
+	) {
+		t.Errorf("save zero sub = %v; want ErrSubscription", err)
+	}
+	var zeroRepo sharedkernel.Repository
+	if err := st.Delete(t.Context(), zeroRepo); !errors.Is(
+		err, sharedkernel.ErrRepository,
+	) {
+		t.Errorf("delete zero repo = %v; want ErrRepository", err)
 	}
 	canceled, cancel := context.WithCancel(t.Context())
 	cancel()
-	if err := New(s).Delete(canceled, mustRepo(t, "o/r")); err == nil {
+	if err := st.Delete(canceled, mustRepo(t, "o/r")); err == nil {
 		t.Error("deleted with canceled context")
 	}
 }
@@ -146,24 +218,19 @@ func TestLoadAndDeleteFail(t *testing.T) {
 func TestSQLSpecialCharactersInProjectAndName(t *testing.T) {
 	const odd = `'?0 ?'); drop table issues; --`
 	s, _ := opened(t)
-	adapter := New(s)
-	repo := mustRepo(t, "o/r")
-	project := follow.Project{ID: "p" + odd, Name: odd}
-	if err := adapter.Replace(t.Context(), repo, []follow.Project{
-		project,
-	}); err != nil {
+	st := New(s)
+	project := mustProject(t, "p"+odd, odd)
+	if err := st.Save(t.Context(), mustSub(t, "o/r", project)); err != nil {
 		t.Fatal(err)
 	}
-	got, err := adapter.Load(t.Context())
-	want := []follow.Record{
-		{Repository: "o/r", Project: project.ID, Name: project.Name},
-	}
-	if err != nil || !slices.Equal(got, want) {
-		t.Errorf("Load() = %v, %v; want %v", got, err, want)
+	got, err := st.Load(t.Context())
+	want := []string{"o/r|" + project.ID() + "|" + project.Name()}
+	if err != nil || !slices.Equal(flatten(got), want) {
+		t.Errorf("Load() = %v, %v; want %v", flatten(got), err, want)
 	}
 }
 
-func TestWatchlistWithSQLiteRefusesMalformedRow(t *testing.T) {
+func TestLoadRefusesCorruptRows(t *testing.T) {
 	// The STRICT primary key rejects NULL on insert, so "" covers empty values.
 	for _, bad := range []string{
 		"",
@@ -172,7 +239,7 @@ func TestWatchlistWithSQLiteRefusesMalformedRow(t *testing.T) {
 		"o /r",
 		"o/r\nforged\x1b[2J\x00",
 	} {
-		t.Run(fmt.Sprintf("%q", bad), func(t *testing.T) {
+		t.Run(fmt.Sprintf("repo_%q", bad), func(t *testing.T) {
 			s, home := opened(t,
 				`insert into following values ('a/b', 'p1', 'ok')`)
 			if _, err := database(t, home).ExecContext(t.Context(),
@@ -182,11 +249,37 @@ func TestWatchlistWithSQLiteRefusesMalformedRow(t *testing.T) {
 			}
 			got, err := follow.New(New(s)).Now(t.Context())
 			wantQuoted := fmt.Sprintf("%q", bad)
-			if got != nil || err == nil ||
+			if !got.Empty() || err == nil ||
 				!errors.Is(err, sharedkernel.ErrRepository) ||
 				!strings.Contains(err.Error(), wantQuoted) {
-				t.Errorf("Now() = %v, %v; want nil and wrapped error naming %s",
+				t.Errorf("Now() = %+v, %v; want wrapped error naming %s",
 					got, err, wantQuoted)
+			}
+		})
+	}
+
+	for name, stmt := range map[string]struct {
+		sql  string
+		want error
+	}{
+		"blank_project_id": {
+			`insert into following values ('o/r', '  ', 'one')`,
+			follow.ErrProject,
+		},
+		"blank_project_name": {
+			`insert into following values ('o/r', 'p1', '  ')`,
+			follow.ErrProject,
+		},
+		"case_conflict": {
+			`insert into following values ('o/r', 'p1', 'one'), ('O/R', 'p2', 'two')`,
+			follow.ErrSubscription,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, _ := opened(t, stmt.sql)
+			got, err := New(s).Load(t.Context())
+			if !got.Empty() || !errors.Is(err, stmt.want) {
+				t.Errorf("Load() = %+v, %v; want %v", got, err, stmt.want)
 			}
 		})
 	}

@@ -79,12 +79,13 @@ func read(
 		return storage.Kept{}, err
 	}
 	k, err := storage.Read(ctx, s)
-	for _, f := range now {
-		k.Following = append(k.Following, storage.Followed{
-			Repository: f.Repository.String(),
-			Project:    f.Project,
-			Name:       f.Name,
-		})
+	for _, sub := range now.Subscriptions() {
+		repo := sub.Repository().String()
+		for _, p := range sub.Projects() {
+			k.Following = append(k.Following, storage.Followed{
+				Repository: repo, Project: p.ID(), Name: p.Name(),
+			})
+		}
 	}
 	k.Projects = now.Projects()
 	repos := now.Repositories()

@@ -63,11 +63,17 @@ func (f Flow) Add(
 	}
 	projects := make([]follow.Project, 0, len(added.Following))
 	for _, item := range added.Following {
-		projects = append(projects, follow.Project{
-			ID: item.Project, Name: item.Name,
-		})
+		project, err := follow.NewProject(item.Project, item.Name)
+		if err != nil {
+			return Added{}, err
+		}
+		projects = append(projects, project)
 	}
-	return added, f.followed.Follow(ctx, repo, projects)
+	sub, err := follow.NewSubscription(repo, projects)
+	if err != nil {
+		return Added{}, err
+	}
+	return added, f.followed.Follow(ctx, sub)
 }
 
 // Remove ends following the repository of folder, and returns the repository.
@@ -100,12 +106,7 @@ func repositoryOf(
 	if err != nil {
 		return sharedkernel.Repository{}, err
 	}
-	repo, err := sharedkernel.ParseRepository(raw)
-	if err != nil {
-		return sharedkernel.Repository{},
-			fmt.Errorf("followed repository %q: %w", raw, err)
-	}
-	return repo, nil
+	return follow.ParseRepository(raw)
 }
 
 // choose returns the projects that zk is to follow with repo.

@@ -55,10 +55,7 @@ var ErrNothingAdded = errors.New(
 // Watchlist reads and changes what zk follows.
 type Watchlist interface {
 	Now(ctx context.Context) (follow.List, error)
-	Follow(
-		ctx context.Context, repository sharedkernel.Repository,
-		projects []follow.Project,
-	) error
+	Follow(ctx context.Context, subscription follow.Subscription) error
 	Unfollow(ctx context.Context, repository sharedkernel.Repository) error
 }
 
@@ -152,7 +149,7 @@ func (f Flow) Show(ctx context.Context) (view View, err error) {
 	if err != nil {
 		return View{}, err
 	}
-	if len(followed) == 0 {
+	if followed.Empty() {
 		return View{}, ErrNothingAdded
 	}
 	if err := f.serve(ctx, s); err != nil {
@@ -259,12 +256,13 @@ func (f Flow) shown(ctx context.Context, s store.Store) (View, error) {
 		)
 	})
 	var viewFollowing []Followed
-	for _, entry := range followed {
-		viewFollowing = append(viewFollowing, Followed{
-			Repository: entry.Repository.String(),
-			Project:    entry.Project,
-			Name:       entry.Name,
-		})
+	for _, sub := range followed.Subscriptions() {
+		repo := sub.Repository().String()
+		for _, p := range sub.Projects() {
+			viewFollowing = append(viewFollowing, Followed{
+				Repository: repo, Project: p.ID(), Name: p.Name(),
+			})
+		}
 	}
 	return View{
 		State: state, Following: viewFollowing, Issues: issues,

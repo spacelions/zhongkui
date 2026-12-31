@@ -420,12 +420,13 @@ func TestAddAsksForProjectsOnly(t *testing.T) {
 	want := []Followed{{Repository: "o/r", Project: "p", Name: "one"}}
 	list, readErr := fileWatchlist{home: home}.Now(t.Context())
 	var followed []Followed
-	for _, e := range list {
-		followed = append(followed, Followed{
-			Repository: e.Repository.String(),
-			Project:    e.Project,
-			Name:       e.Name,
-		})
+	for _, sub := range list.Subscriptions() {
+		repo := sub.Repository().String()
+		for _, p := range sub.Projects() {
+			followed = append(followed, Followed{
+				Repository: repo, Project: p.ID(), Name: p.Name(),
+			})
+		}
 	}
 	if err != nil || readErr != nil ||
 		!slices.Equal(added.Following, want) ||

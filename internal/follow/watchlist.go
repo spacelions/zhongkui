@@ -2,30 +2,24 @@ package follow
 
 import (
 	"context"
+	"errors"
+	"fmt"
 
 	"github.com/spacelions/zhongkui/internal/sharedkernel"
 )
 
-// Record is one unvalidated row read from storage before Watchlist.Now
-// validates its repository name.
-type Record struct {
-	Repository string
-	Project    string
-	Name       string
-}
+// ErrUnconfigured reports that Watchlist was used without a Store.
+var ErrUnconfigured = errors.New("follow watchlist has no store")
 
-// Store persists followed repository records for Watchlist.
+// Store persists validated followed subscriptions for Watchlist.
 type Store interface {
-	Load(ctx context.Context) ([]Record, error)
-	Replace(
-		ctx context.Context, repository sharedkernel.Repository,
-		projects []Project,
-	) error
+	Load(ctx context.Context) (List, error)
+	Save(ctx context.Context, subscription Subscription) error
 	Delete(ctx context.Context, repository sharedkernel.Repository) error
 }
 
-// Watchlist reads and updates what zk follows, enforcing repository validation
-// outside the persistence adapter. Use New; the zero value can do nothing.
+// Watchlist reads and updates what zk follows, failing closed when unconfigured
+// or handed zero-value domain inputs. Use New; the zero value fails closed.
 type Watchlist struct{ store Store }
 
 // New returns a Watchlist backed by s.
@@ -33,44 +27,39 @@ func New(s Store) Watchlist {
 	return Watchlist{store: s}
 }
 
-// Now returns all followed entries in the order Load provides. Any load or
-// repository validation error fails closed with nil, err.
+// Now returns all followed subscriptions in canonical order. An unconfigured
+// Watchlist or load error fails closed with an empty List and error.
 func (w Watchlist) Now(ctx context.Context) (List, error) {
-	records, err := w.store.Load(ctx)
-	if err != nil {
-		return nil, err
+	if w.store == nil {
+		return List{}, ErrUnconfigured
 	}
-	var list List
-	for _, r := range records {
-		entry, err := NewEntry(r.Repository, r.Project, r.Name)
-		if err != nil {
-			return nil, err
-		}
-		list = append(list, entry)
-	}
-	return list, nil
+	return w.store.Load(ctx)
 }
 
-// Follow replaces repository's projects. A zero-value repository fails closed
-// before calling Replace.
+// Follow replaces a repository's projects with subscription. An unconfigured
+// Watchlist or zero subscription fails closed before calling Save.
 func (w Watchlist) Follow(
-	ctx context.Context, repository sharedkernel.Repository,
-	projects []Project,
+	ctx context.Context, subscription Subscription,
 ) error {
-	if repository.String() == "" {
-		_, err := parseRepository("")
-		return err
+	if w.store == nil {
+		return ErrUnconfigured
 	}
-	return w.store.Replace(ctx, repository, projects)
+	if subscription.IsZero() {
+		return fmt.Errorf("%w: empty subscription", ErrSubscription)
+	}
+	return w.store.Save(ctx, subscription)
 }
 
-// Unfollow deletes repository's rows. A zero-value repository fails closed
-// before calling Delete.
+// Unfollow deletes repository's subscription. An unconfigured Watchlist or
+// zero-value repository fails closed before calling Delete.
 func (w Watchlist) Unfollow(
 	ctx context.Context, repository sharedkernel.Repository,
 ) error {
+	if w.store == nil {
+		return ErrUnconfigured
+	}
 	if repository.String() == "" {
-		_, err := parseRepository("")
+		_, err := ParseRepository("")
 		return err
 	}
 	return w.store.Delete(ctx, repository)

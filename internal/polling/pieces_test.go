@@ -40,18 +40,30 @@ type fakeFollowed struct {
 
 func (f fakeFollowed) Now(context.Context) (follow.List, error) {
 	if f.err != nil {
-		return nil, f.err
+		return follow.List{}, f.err
 	}
-	return slices.Clone(f.list), nil
+	return f.list, nil
 }
 
 func defaultFollowed(t *testing.T) fakeFollowed {
 	t.Helper()
-	entry, err := follow.NewEntry("o/r", "p", "one")
+	repo, err := follow.ParseRepository("o/r")
 	if err != nil {
 		t.Fatal(err)
 	}
-	return fakeFollowed{list: follow.List{entry}}
+	project, err := follow.NewProject("p", "one")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sub, err := follow.NewSubscription(repo, []follow.Project{project})
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, err := follow.NewList([]follow.Subscription{sub})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return fakeFollowed{list: list}
 }
 
 const noIssues = `{"data":{"list":{"pageInfo":{},"nodes":[]}}}`

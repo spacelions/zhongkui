@@ -141,14 +141,14 @@ type fakeFollowed struct {
 
 func (f fakeFollowed) Now(context.Context) (follow.List, error) {
 	if f.err != nil {
-		return nil, f.err
+		return follow.List{}, f.err
 	}
-	return slices.Clone(f.list), nil
+	return f.list, nil
 }
 
 func defaultFollowed(t *testing.T) fakeFollowed {
 	t.Helper()
-	return fakeFollowed{list: follow.List{mustEntry(t, "o/r", "p1", "one")}}
+	return fakeFollowed{list: mustList(t, "o/r", "p1", "one")}
 }
 
 // keepRecord keeps r as the record in the row name of the database in home,

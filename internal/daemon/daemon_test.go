@@ -101,39 +101,49 @@ func TestMain(m *testing.M) {
 }
 
 type fakeFollowed struct {
-	mu      sync.Mutex
-	entries follow.List
-	err     error
+	mu   sync.Mutex
+	subs []follow.Subscription
+	err  error
 }
 
 func (f *fakeFollowed) Now(context.Context) (follow.List, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.err != nil {
-		return nil, f.err
+		return follow.List{}, f.err
 	}
-	return slices.Clone(f.entries), nil
+	return follow.NewList(f.subs)
 }
 
-func (f *fakeFollowed) add(entry follow.Entry) {
+func (f *fakeFollowed) add(sub follow.Subscription) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.entries = append(f.entries, entry)
+	f.subs = append(f.subs, sub)
 }
 
-func mustEntry(t *testing.T, repository, project, name string) follow.Entry {
+func mustSubscription(
+	t *testing.T, repository, project, name string,
+) follow.Subscription {
 	t.Helper()
-	entry, err := follow.NewEntry(repository, project, name)
+	repo, err := follow.ParseRepository(repository)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return entry
+	p, err := follow.NewProject(project, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sub, err := follow.NewSubscription(repo, []follow.Project{p})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sub
 }
 
 func defaultFollowed(t *testing.T) *fakeFollowed {
 	t.Helper()
 	return &fakeFollowed{
-		entries: follow.List{mustEntry(t, "o/r", "p", "one")},
+		subs: []follow.Subscription{mustSubscription(t, "o/r", "p", "one")},
 	}
 }
 
@@ -645,7 +655,7 @@ func TestToldToWait(t *testing.T) {
 		from := time.Now()
 		r := start(t, f)
 		until(10 * time.Minute)
-		followed.add(mustEntry(t, "o/s", "q", "two"))
+		followed.add(mustSubscription(t, "o/s", "q", "two"))
 		until(10 * time.Second)
 		poll := recordOf(t, home, "linear")
 		if len(poll.Following) != 2 || !poll.Asked.IsZero() ||

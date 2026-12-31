@@ -41,43 +41,67 @@ type fileWatchlist struct{ home string }
 func (w fileWatchlist) Now(context.Context) (follow.List, error) {
 	raw, err := os.ReadFile(filepath.Join(w.home, followedFile))
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
+		return follow.List{}, nil
 	}
 	if err != nil {
-		return nil, err
+		return follow.List{}, err
 	}
 	var rows []Followed
 	if err := json.Unmarshal(raw, &rows); err != nil {
-		return nil, err
+		return follow.List{}, err
 	}
-	var list follow.List
+	return listFromFollowed(rows)
+}
+
+func listFromFollowed(rows []Followed) (follow.List, error) {
+	type group struct {
+		repo     sharedkernel.Repository
+		projects []follow.Project
+	}
+	groups := map[string]*group{}
 	for _, r := range rows {
-		entry, err := follow.NewEntry(r.Repository, r.Project, r.Name)
+		repo, err := follow.ParseRepository(r.Repository)
 		if err != nil {
-			return nil, err
+			return follow.List{}, err
 		}
-		list = append(list, entry)
+		project, err := follow.NewProject(r.Project, r.Name)
+		if err != nil {
+			return follow.List{}, err
+		}
+		key := repo.Key()
+		if g, ok := groups[key]; ok {
+			g.projects = append(g.projects, project)
+			continue
+		}
+		groups[key] = &group{repo: repo, projects: []follow.Project{project}}
 	}
-	return list, nil
+	subs := make([]follow.Subscription, 0, len(groups))
+	for _, g := range groups {
+		sub, err := follow.NewSubscription(g.repo, g.projects)
+		if err != nil {
+			return follow.List{}, err
+		}
+		subs = append(subs, sub)
+	}
+	return follow.NewList(subs)
 }
 
 func (w fileWatchlist) Follow(
-	ctx context.Context, repository sharedkernel.Repository,
-	projects []follow.Project,
+	ctx context.Context, sub follow.Subscription,
 ) error {
 	cur, err := w.Now(ctx)
 	if err != nil {
 		return err
 	}
-	next := slices.DeleteFunc(cur, func(e follow.Entry) bool {
-		return e.Repository.Equal(repository)
+	next := slices.DeleteFunc(cur.Subscriptions(), func(s follow.Subscription) bool {
+		return s.Repository().Equal(sub.Repository())
 	})
-	for _, p := range projects {
-		next = append(next, follow.Entry{
-			Repository: repository, Project: p.ID, Name: p.Name,
-		})
+	next = append(next, sub)
+	list, err := follow.NewList(next)
+	if err != nil {
+		return err
 	}
-	return writeFollowed(w.home, next)
+	return writeFollowed(w.home, list)
 }
 
 func (w fileWatchlist) Unfollow(
@@ -87,20 +111,25 @@ func (w fileWatchlist) Unfollow(
 	if err != nil {
 		return err
 	}
-	next := slices.DeleteFunc(cur, func(e follow.Entry) bool {
-		return e.Repository.Equal(repository)
+	next := slices.DeleteFunc(cur.Subscriptions(), func(s follow.Subscription) bool {
+		return s.Repository().Equal(repository)
 	})
-	return writeFollowed(w.home, next)
+	list, err := follow.NewList(next)
+	if err != nil {
+		return err
+	}
+	return writeFollowed(w.home, list)
 }
 
 func writeFollowed(home string, list follow.List) error {
 	var rows []Followed
-	for _, e := range list {
-		rows = append(rows, Followed{
-			Repository: e.Repository.String(),
-			Project:    e.Project,
-			Name:       e.Name,
-		})
+	for _, sub := range list.Subscriptions() {
+		repo := sub.Repository().String()
+		for _, p := range sub.Projects() {
+			rows = append(rows, Followed{
+				Repository: repo, Project: p.ID(), Name: p.Name(),
+			})
+		}
 	}
 	data, err := json.Marshal(rows)
 	if err != nil {
@@ -124,11 +153,11 @@ func writeFollowed(home string, list follow.List) error {
 type failingWatchlist struct{ err error }
 
 func (f failingWatchlist) Now(context.Context) (follow.List, error) {
-	return nil, f.err
+	return follow.List{}, f.err
 }
 
 func (f failingWatchlist) Follow(
-	context.Context, sharedkernel.Repository, []follow.Project,
+	context.Context, follow.Subscription,
 ) error {
 	return f.err
 }
@@ -214,12 +243,13 @@ type recordFollowed struct {
 // recorded is all of followed, as a record keeps it.
 func recorded(followed follow.List) []recordFollowed {
 	var all []recordFollowed
-	for _, f := range followed {
-		all = append(all, recordFollowed{
-			Repository: f.Repository.String(),
-			Project:    f.Project,
-			Name:       f.Name,
-		})
+	for _, sub := range followed.Subscriptions() {
+		repo := sub.Repository().String()
+		for _, p := range sub.Projects() {
+			all = append(all, recordFollowed{
+				Repository: repo, Project: p.ID(), Name: p.Name(),
+			})
+		}
 	}
 	return all
 }
