@@ -30,10 +30,6 @@ const Service = client.Service
 // cmd/zk hands each piece the one that its user gets the key with.
 type Key func(context.Context) (string, error)
 
-// ErrRefused means that the service refused the key as unauthorized; the
-// service names itself in its text.
-var ErrRefused = client.ErrRefused
-
 // Failure is why a poll of the service got no response, in zk's words.
 type Failure struct {
 	// Reason is the failure's text.
@@ -46,12 +42,6 @@ type Failure struct {
 	// Redirected is whether the service sent zk elsewhere, which zk does not
 	// follow.
 	Redirected bool
-}
-
-// User is the user that a key belongs to. It holds the name only: zk auth
-// login's output goes on public pull requests.
-type User struct {
-	Name string
 }
 
 // Project is a project of the service.

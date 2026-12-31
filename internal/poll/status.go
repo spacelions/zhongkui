@@ -20,9 +20,9 @@ type Progress struct {
 
 // Outage is an outside service whose last poll got no response.
 type Outage struct {
-	// Service is what people call it, and Reason why it gave no response.
+	// Service is what people call it, and Failure why it gave no response.
 	Service string
-	Reason  string
+	Failure string
 	// Forge is whether it is the forge rather than the tracker.
 	Forge bool
 	// Responded is when it last responded, or zero when it never did.
@@ -53,21 +53,21 @@ type Standings struct {
 // Status derives poll progress and per-service standings from live followed
 // state and stored poll history. Use NewStatus; the zero value fails closed.
 type Status struct {
-	followed       FollowingStore
-	history        History
+	followed       LoadFollowing
+	history        LoadHistory
 	trackerService string
 	forgeService   string
 }
 
-// NewStatus returns a Status reading from followed and history, labeling the
-// tracker and forge with trackerService and forgeService.
+// NewStatus returns a Status reading from loadFollowing and loadHistory,
+// labeling the tracker and forge with trackerService and forgeService.
 func NewStatus(
-	followed FollowingStore, history History,
+	loadFollowing LoadFollowing, loadHistory LoadHistory,
 	trackerService, forgeService string,
 ) Status {
 	return Status{
-		followed:       followed,
-		history:        history,
+		followed:       loadFollowing,
+		history:        loadHistory,
 		trackerService: trackerService,
 		forgeService:   forgeService,
 	}
@@ -93,7 +93,7 @@ func (s Status) Progress(ctx context.Context) (Progress, error) {
 			progress.Outages = append(progress.Outages, Outage{
 				Service:    entry.service,
 				Forge:      entry.forge,
-				Reason:     entry.record.Failure,
+				Failure:    entry.record.Failure,
 				Responded:  entry.record.Responded,
 				Redirected: entry.record.Redirected,
 			})

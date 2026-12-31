@@ -19,7 +19,7 @@ type fakeFollowingStore struct {
 	err  error
 }
 
-func (f fakeFollowingStore) Load(context.Context) (follow.List, error) {
+func (f *fakeFollowingStore) Load(context.Context) (follow.List, error) {
 	if f.err != nil {
 		return follow.List{}, f.err
 	}
@@ -118,7 +118,7 @@ func TestAskTrackerAndForgeTranslateAllFields(t *testing.T) {
 		changedSince: followedAt,
 		asked:        askedAt,
 	}
-	gotFail, err := askTracker(tr)(t.Context(), a)
+	gotFail, err := askTracker(tr.Run)(t.Context(), a)
 	if err != nil || gotFail == nil ||
 		gotFail.reason != "limited" || !gotFail.until.Equal(until) ||
 		!gotFail.backOff || !gotFail.redirected {
@@ -141,7 +141,7 @@ func TestAskTrackerAndForgeTranslateAllFields(t *testing.T) {
 		changedSince: followedAt,
 		asked:        askedAt,
 	}
-	gotForgeFail, err := askForge(fg)(t.Context(), fa)
+	gotForgeFail, err := askForge(fg.Run)(t.Context(), fa)
 	if err != nil || gotForgeFail == nil ||
 		gotForgeFail.reason != "moved" || !gotForgeFail.until.Equal(until) ||
 		gotForgeFail.backOff || !gotForgeFail.redirected {
@@ -160,20 +160,20 @@ func TestAskTrackerAndForgeTranslateAllFields(t *testing.T) {
 	// Nil failure and transport/store error propagate unchanged.
 	wantErr := errors.New("boom")
 	tr.failure, tr.err = nil, nil
-	if f, err := askTracker(tr)(t.Context(), a); f != nil || err != nil {
+	if f, err := askTracker(tr.Run)(t.Context(), a); f != nil || err != nil {
 		t.Errorf("askTracker nil = %+v, %v", f, err)
 	}
 	tr.err = wantErr
-	if f, err := askTracker(tr)(t.Context(), a); f != nil ||
+	if f, err := askTracker(tr.Run)(t.Context(), a); f != nil ||
 		!errors.Is(err, wantErr) {
 		t.Errorf("askTracker err = %+v, %v", f, err)
 	}
 	fg.failure, fg.err = nil, nil
-	if f, err := askForge(fg)(t.Context(), fa); f != nil || err != nil {
+	if f, err := askForge(fg.Run)(t.Context(), fa); f != nil || err != nil {
 		t.Errorf("askForge nil = %+v, %v", f, err)
 	}
 	fg.err = wantErr
-	if f, err := askForge(fg)(t.Context(), fa); f != nil ||
+	if f, err := askForge(fg.Run)(t.Context(), fa); f != nil ||
 		!errors.Is(err, wantErr) {
 		t.Errorf("askForge err = %+v, %v", f, err)
 	}
@@ -187,7 +187,7 @@ func TestAskTrackerAndForgeTranslateAllFields(t *testing.T) {
 // Run with an error rather than panicking.
 func TestLoopUnconfiguredFailsClosed(t *testing.T) {
 	ctx := t.Context()
-	followed := fakeFollowingStore{list: defaultList(t)}
+	followed := &fakeFollowingStore{list: defaultList(t)}
 	st := &memStore{}
 	tr := &fakeTracker{}
 	fg := &fakeForge{}
@@ -195,12 +195,12 @@ func TestLoopUnconfiguredFailsClosed(t *testing.T) {
 	var zero Loop
 	cases := map[string]Loop{
 		"zero":             zero,
-		"nil tracker":      NewTrackerLoop(nil, followed, st, "Issues"),
-		"nil forge":        NewForgeLoop(nil, followed, st, "Code"),
-		"nil followed":     NewTrackerLoop(tr, nil, st, "Issues"),
-		"nil store":        NewForgeLoop(fg, followed, nil, "Code"),
-		"empty service":    NewTrackerLoop(tr, followed, st, ""),
-		"empty forge name": NewForgeLoop(fg, followed, st, ""),
+		"nil tracker":      NewTrackerLoop(nil, followed.Load, st, "Issues"),
+		"nil forge":        NewForgeLoop(nil, followed.Load, st, "Code"),
+		"nil followed":     NewTrackerLoop(tr.Run, nil, st, "Issues"),
+		"nil store":        NewForgeLoop(fg.Run, followed.Load, nil, "Code"),
+		"empty service":    NewTrackerLoop(tr.Run, followed.Load, st, ""),
+		"empty forge name": NewForgeLoop(fg.Run, followed.Load, st, ""),
 	}
 	for name, loop := range cases {
 		if err := loop.Run(ctx, time.Now(), nil, nil); err == nil {
@@ -209,10 +209,10 @@ func TestLoopUnconfiguredFailsClosed(t *testing.T) {
 	}
 }
 
-// TestLoopCallsClientBeforeSaveAndHandlesNilLog checks that each loop polls
-// before saving, preserves Responded on save failure, accepts a nil logger,
-// and replays from the overlap window on the next turn.
-func TestLoopCallsClientBeforeSaveAndHandlesNilLog(t *testing.T) {
+// TestLoopCallsClientBeforeSaveAndReplays checks that each loop polls before
+// saving, preserves Responded on save failure, accepts a nil logger, wakes on
+// success, exits cleanly on cancel, and replays from the overlap window.
+func TestLoopCallsClientBeforeSaveAndReplays(t *testing.T) {
 	responded := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	saveErr := errors.New("save refused")
 
@@ -233,7 +233,7 @@ func TestLoopCallsClientBeforeSaveAndHandlesNilLog(t *testing.T) {
 				saveErr: saveErr,
 				onSave:  func() { order = append(order, "save") },
 			}
-			followed := fakeFollowingStore{list: defaultList(t)}
+			followed := &fakeFollowingStore{list: defaultList(t)}
 			var loop Loop
 			var trackerClient *fakeTracker
 			var forgeClient *fakeForge
@@ -241,12 +241,12 @@ func TestLoopCallsClientBeforeSaveAndHandlesNilLog(t *testing.T) {
 				trackerClient = &fakeTracker{
 					onRun: func() { order = append(order, "client") },
 				}
-				loop = NewTrackerLoop(trackerClient, followed, st, "Issues")
+				loop = NewTrackerLoop(trackerClient.Run, followed.Load, st, "Issues")
 			} else {
 				forgeClient = &fakeForge{
 					onRun: func() { order = append(order, "client") },
 				}
-				loop = NewForgeLoop(forgeClient, followed, st, "Code")
+				loop = NewForgeLoop(forgeClient.Run, followed.Load, st, "Code")
 			}
 
 			// First run with nil logger: client runs before save, save error
@@ -327,13 +327,13 @@ func TestRecordIsZero(t *testing.T) {
 func TestReadPropagatesErrors(t *testing.T) {
 	want := errors.New("load failed")
 	if _, err := read(
-		t.Context(), fakeFollowingStore{err: want}, &memStore{},
+		t.Context(), (&fakeFollowingStore{err: want}).Load, (&memStore{}).Load,
 	); !errors.Is(err, want) {
 		t.Errorf("followed err = %v; want %v", err, want)
 	}
 	if _, err := read(
-		t.Context(), fakeFollowingStore{list: defaultList(t)},
-		&memStore{loadErr: want},
+		t.Context(), (&fakeFollowingStore{list: defaultList(t)}).Load,
+		(&memStore{loadErr: want}).Load,
 	); !errors.Is(err, want) {
 		t.Errorf("history err = %v; want %v", err, want)
 	}

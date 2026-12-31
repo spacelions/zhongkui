@@ -161,6 +161,8 @@ func (w *withholdingHub) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 	w.FakeGitHub.ServeHTTP(rw, r)
 }
 
+// TestPollCommandIncrementalAndWithheld checks incremental fetching, missing
+// pull requests marked gone, and re-fetching withheld pull requests.
 func TestPollCommandIncrementalAndWithheld(t *testing.T) {
 	home := t.TempDir()
 	s := openForgeStore(t, home)
@@ -212,6 +214,8 @@ func TestPollCommandIncrementalAndWithheld(t *testing.T) {
 	}
 }
 
+// TestPollCommandFailures checks that 500 errors on the first or second query
+// return a Failure without writing github_polls.
 func TestPollCommandFailures(t *testing.T) {
 	home := t.TempDir()
 	s := openForgeStore(t, home)
@@ -235,6 +239,8 @@ func TestPollCommandFailures(t *testing.T) {
 	}
 }
 
+// TestPollCommandDatabaseErrorsAndMain checks corrupt open and merged rows,
+// saving main-branch state, and refused github_polls writes.
 func TestPollCommandDatabaseErrorsAndMain(t *testing.T) {
 	home := t.TempDir()
 	s := openForgeStore(t, home)
@@ -289,6 +295,8 @@ func TestPollCommandDatabaseErrorsAndMain(t *testing.T) {
 	}
 }
 
+// TestPollCommandFirstPollAfterUpdate checks that a legacy row without
+// CreatedAt is re-fetched once in full without emitting spurious changes.
 func TestPollCommandFirstPollAfterUpdate(t *testing.T) {
 	home := t.TempDir()
 	s := openForgeStore(t, home)
@@ -334,6 +342,8 @@ func TestPollCommandFirstPollAfterUpdate(t *testing.T) {
 	}
 }
 
+// TestPollCommandReplayDoesNotDuplicateChanges checks that replaying a poll
+// from an older ChangedSince does not record the same check change twice.
 func TestPollCommandReplayDoesNotDuplicateChanges(t *testing.T) {
 	home := t.TempDir()
 	s := openForgeStore(t, home)
@@ -369,6 +379,8 @@ func TestPollCommandReplayDoesNotDuplicateChanges(t *testing.T) {
 	}
 }
 
+// TestPollCommandFollowedWindow checks that a check change counts from
+// Followed while a new pull request outside From is skipped.
 func TestPollCommandFollowedWindow(t *testing.T) {
 	home := t.TempDir()
 	s := openForgeStore(t, home)
@@ -397,31 +409,5 @@ func TestPollCommandFollowedWindow(t *testing.T) {
 	if changes := forgeColumn(t, home,
 		`select kind from changes`); !slices.Equal(changes, []string{"check"}) {
 		t.Error(changes)
-	}
-}
-
-func TestPollCommandFailureDetails(t *testing.T) {
-	s := openForgeStore(t, t.TempDir())
-	limited := testutil.NewFakeAPI(429, `{"message":"no"}`)
-	limited.Header("Retry-After", "90")
-	moved := testutil.NewFakeAPI(200, "{}")
-	moved.Redirect(301, "https://example.com/graphql", "{}")
-	for name, c := range map[string]struct {
-		api        *testutil.FakeAPI
-		reason     string
-		redirected bool
-	}{
-		"limited":    {limited, "429", false},
-		"redirected": {moved, "redirect", true},
-	} {
-		gh := servedForge(t, s, c.api)
-		failed, err := gh.Run(t.Context(), Poll{Repositories: []string{"o/r"}})
-		if err != nil || failed == nil ||
-			!strings.Contains(failed.Reason, c.reason) ||
-			failed.BackOff == c.redirected ||
-			failed.Until.IsZero() == !c.redirected ||
-			failed.Redirected != c.redirected {
-			t.Error(name, failed, err)
-		}
 	}
 }

@@ -74,7 +74,9 @@ func TestSidesUseFollowKeysAndStoreMethods(t *testing.T) {
 		[3]string{"O/R", "p", "one"},
 		[3]string{"a/b", "q", "two"},
 	)
-	snap, err := read(t.Context(), fakeFollowingStore{list: list}, &memStore{})
+	snap, err := read(
+		t.Context(), (&fakeFollowingStore{list: list}).Load, (&memStore{}).Load,
+	)
 	if err != nil {
 		t.Fatal(err)
 	}

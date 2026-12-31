@@ -1,6 +1,6 @@
 // Package daemon is the thin background service shell behind zk dashboard run:
 // daemon.go and log.go hold the service lock and manage the service log, and
-// run poll's Loops for the tracker and the forge (internal/poll)
+// run the tracker and forge poll loops (internal/poll)
 // alongside the pull request review worker (internal/runner/pullrequest)
 // against zk's database, internal/store. It only reads from outside APIs,
 // and it does not start or stop itself: zk dashboard does, through launchd.

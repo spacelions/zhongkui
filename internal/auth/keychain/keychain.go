@@ -1,12 +1,12 @@
-// Package keychain keeps, reads and removes keys in the default keychain, the
-// login keychain on macOS unless the user changed it, through macOS's own
-// security command. It decides nothing.
+// Package keychain is package auth's adapter for the default keychain, the
+// login keychain on macOS unless the user changed it: it keeps, reads and
+// removes keys by service name through macOS's own security command. It
+// decides nothing, and knows no service.
 //
-// An entry is a generic password with the service name zk:<service>, such as
-// zk:linear, and the account name zk, so that
-// security find-generic-password -a zk -s zk:linear finds it from any shell.
-// Key gives the key that zk uses: the one in the service's environment
-// variable, which the caller hands it, before the kept one.
+// An entry is a generic password with the service name zk:<service> and the
+// account name zk, so that
+// security find-generic-password -a zk -s zk:<service> finds it from any
+// shell. A missing entry gives auth.ErrNotKept.
 //
 // security runs by name, from PATH. A key is written through security -i,
 // which reads the command from standard input, so it is never on a command
@@ -25,10 +25,9 @@ import (
 	"os/exec"
 	"strings"
 	"time"
-)
 
-// Linear is the service name of Linear's key.
-const Linear = "linear"
+	"github.com/spacelions/zhongkui/internal/auth"
+)
 
 const (
 	// account is the account name of every entry.
@@ -42,9 +41,6 @@ const (
 	noEntry = 44
 )
 
-// ErrNotFound means that the keychain holds no entry for the service.
-var ErrNotFound = errors.New("the keychain holds no such entry")
-
 var (
 	errService = errors.New("security cannot take this service name")
 	errKey     = errors.New("security cannot take this key: it must be " +
@@ -52,11 +48,11 @@ var (
 		"with -, and be at most 1024 characters")
 )
 
-// Keychain is the default keychain.
-type Keychain struct{}
+// Store is the default keychain. Its zero value is ready to use.
+type Store struct{}
 
 // Set keeps key as the key of service, in place of any that is kept.
-func (Keychain) Set(ctx context.Context, service, key string) error {
+func (Store) Set(ctx context.Context, service, key string) error {
 	if !isWord(service) {
 		return errService
 	}
@@ -70,7 +66,7 @@ func (Keychain) Set(ctx context.Context, service, key string) error {
 }
 
 // Get returns the key of service.
-func (Keychain) Get(ctx context.Context, service string) (string, error) {
+func (Store) Get(ctx context.Context, service string) (string, error) {
 	if service == "" {
 		return "", errService
 	}
@@ -86,56 +82,8 @@ func (Keychain) Get(ctx context.Context, service string) (string, error) {
 	return key, nil
 }
 
-// Key returns the key that zk uses for service: envKey, the value of its
-// environment variable, when that is more than blanks, and otherwise the kept
-// one. It also reports whether the key is envKey. The blanks around envKey are
-// dropped, since HTTP drops those around a header's value: an answer that
-// repeats the key holds it without them, and masking must look for that. The
-// keychain is read only when envKey gives no key.
-func (k Keychain) Key(
-	ctx context.Context, service, envKey string,
-) (string, bool, error) {
-	if key := strings.TrimSpace(envKey); key != "" {
-		return key, true, nil
-	}
-	key, err := k.Get(ctx, service)
-	return key, false, err
-}
-
-// LinearKey returns the Linear key that zk uses, which Key chooses with
-// envKey, the value of LINEAR_API_KEY. Its error says why there is none.
-func (k Keychain) LinearKey(
-	ctx context.Context, envKey string,
-) (string, error) {
-	return k.linearKey(ctx, envKey, "LINEAR_API_KEY is not set, and ")
-}
-
-// KeptLinearKey is LinearKey for zk's background service, which has no
-// LINEAR_API_KEY: its error names the keychain alone.
-func (k Keychain) KeptLinearKey(ctx context.Context) (string, error) {
-	return k.linearKey(ctx, "", "")
-}
-
-// linearKey is LinearKey, whose error for a missing key says unset before what
-// the keychain holds.
-func (k Keychain) linearKey(
-	ctx context.Context, envKey, unset string,
-) (string, error) {
-	key, _, err := k.Key(ctx, Linear, envKey)
-	if errors.Is(err, ErrNotFound) {
-		return "", errors.New("no Linear key: " + unset +
-			"the keychain holds none; see zk auth login --help")
-	}
-	if err != nil {
-		return "", fmt.Errorf(
-			"reading the Linear key from the keychain: %w", err,
-		)
-	}
-	return key, nil
-}
-
 // Delete removes the key of service.
-func (Keychain) Delete(ctx context.Context, service string) error {
+func (Store) Delete(ctx context.Context, service string) error {
 	if service == "" {
 		return errService
 	}
@@ -154,12 +102,12 @@ func isWord(s string) bool {
 	})
 }
 
-// missing returns ErrNotFound in place of the error for security's exit code
-// for a missing entry, and any other err as it is.
+// missing returns auth.ErrNotKept in place of the error for security's exit
+// code for a missing entry, and any other err as it is.
 func missing(err error) error {
 	exit, ok := errors.AsType[*exec.ExitError](err)
 	if ok && exit.ExitCode() == noEntry {
-		return ErrNotFound
+		return auth.ErrNotKept
 	}
 	return err
 }

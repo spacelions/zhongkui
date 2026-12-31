@@ -318,14 +318,17 @@ func served(
 	polls := &memPollStore{store: s}
 	trackerPoll := tracker.NewPollCommand(lin.URL, unitKey, s)
 	return New(Options{
-		Tracker: poll.NewTrackerLoop(trackerPoll, followed, polls, tracker.Service).Run,
+		Tracker: poll.NewTrackerLoop(
+			trackerPoll.Run, followed.Load, polls, tracker.Service,
+		).Run,
 		Forge: poll.NewForgeLoop(
-			forge.NewPollCommand(hub.URL, s), followed, polls, forge.Service,
+			forge.NewPollCommand(hub.URL, s).Run,
+			followed.Load, polls, forge.Service,
 		).Run,
 		Issues:       tracker.NewIssuesQuery(s),
 		PullRequests: forge.NewPullRequestsQuery(s),
 		Standings: poll.NewStatus(
-			followed, polls, tracker.Service, forge.Service,
+			followed.Load, polls.Load, tracker.Service, forge.Service,
 		).Standings,
 		Followed: followed,
 		Store:    s, Version: "v1", Home: home,
@@ -522,17 +525,17 @@ func simulated(t *testing.T, w web) (Flow, *memPollStore, *fakeFollowingStore) {
 	followed := defaultFollowed(t)
 	return New(Options{
 		Tracker: poll.NewTrackerLoop(
-			tracker.NewPollCommand("http://"+linHost, unitKey, s),
-			followed, polls, tracker.Service,
+			tracker.NewPollCommand("http://"+linHost, unitKey, s).Run,
+			followed.Load, polls, tracker.Service,
 		).Run,
 		Forge: poll.NewForgeLoop(
-			forge.NewPollCommand("http://"+hubHost, s),
-			followed, polls, forge.Service,
+			forge.NewPollCommand("http://"+hubHost, s).Run,
+			followed.Load, polls, forge.Service,
 		).Run,
 		Issues:       tracker.NewIssuesQuery(s),
 		PullRequests: forge.NewPullRequestsQuery(s),
 		Standings: poll.NewStatus(
-			followed, polls, tracker.Service, forge.Service,
+			followed.Load, polls.Load, tracker.Service, forge.Service,
 		).Standings,
 		Followed: followed,
 		Store:    s,

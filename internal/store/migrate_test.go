@@ -101,7 +101,7 @@ union all select name || value from state`
 const bunTables = `select name from sqlite_schema where name like 'bun%'`
 
 // checkKept checks that the data of listSchema is still in s, and reads well,
-// with what zk follows and the record of a poll, which following and polling
+// with what zk follows and the record of a poll, which follow and poll
 // keep, as they were written.
 func checkKept(t *testing.T, s Store) {
 	t.Helper()

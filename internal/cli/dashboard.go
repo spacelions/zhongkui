@@ -222,7 +222,7 @@ func screenOf(view dashboard.View) screen {
 	kinds := map[bool]string{false: "issues", true: "pull requests"}
 	for _, o := range view.Outages {
 		s.Failures = append(s.Failures, failureScreen{
-			o.Service, line(o.Reason), kinds[o.Forge], at(o.Responded),
+			o.Service, line(o.Failure), kinds[o.Forge], at(o.Responded),
 		})
 	}
 	for _, i := range view.Issues {

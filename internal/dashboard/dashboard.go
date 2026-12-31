@@ -167,7 +167,7 @@ func (f Flow) Show(ctx context.Context) (view View, err error) {
 func redirected(outages []Outage) error {
 	for _, o := range outages {
 		if o.Redirected {
-			return errors.New(o.Reason)
+			return errors.New(o.Failure)
 		}
 	}
 	return nil
