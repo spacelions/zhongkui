@@ -283,11 +283,11 @@ func TestLoadRefusesCorruptRows(t *testing.T) {
 	}{
 		"blank_project_id": {
 			[]string{`insert into following values ('o/r', '  ', 'one')`},
-			follow.ErrProject, `"o/r"`,
+			follow.ErrProject, `followed repository "o/r", project "  "`,
 		},
 		"blank_project_name": {
 			[]string{`insert into following values ('o/r', 'p1', '  ')`},
-			follow.ErrProject, `"o/r"`,
+			follow.ErrProject, `followed repository "o/r", project "p1"`,
 		},
 		"case_conflict": {
 			[]string{`insert into following values ('o/r', 'p1', 'one'), ('O/R', 'p2', 'two')`},
