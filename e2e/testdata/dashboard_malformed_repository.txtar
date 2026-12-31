@@ -22,7 +22,7 @@ stdout '^SPA-1 '
 ! stderr .
 
 # Plant a malformed repository row while the background service runs. Its 1s
-# polling loop fails through follow.Watchlist after sqlite.Adapter.Load, logs
+# polling loop fails through follow.Watchlist inside sqlite.Store.Load, logs
 # the error safely naming "bad name", exits with "zk: followed repository ...",
 # and fails again on restart while the row remains.
 sql plant.sql

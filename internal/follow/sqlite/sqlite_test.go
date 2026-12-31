@@ -208,10 +208,28 @@ func TestValidationAndDatabaseFailures(t *testing.T) {
 	) {
 		t.Errorf("delete zero repo = %v; want ErrRepository", err)
 	}
+
+	intact, _ := opened(t, `insert into following values ('o/r', 'p', 'one')`)
+	intactStore := New(intact)
 	canceled, cancel := context.WithCancel(t.Context())
 	cancel()
-	if err := st.Delete(canceled, mustRepo(t, "o/r")); err == nil {
-		t.Error("deleted with canceled context")
+	if _, err := intactStore.Load(canceled); !errors.Is(err, context.Canceled) {
+		t.Errorf("canceled Load err = %v; want context.Canceled", err)
+	}
+	if err := intactStore.Save(
+		canceled, mustSub(t, "o/r", mustProject(t, "q", "two")),
+	); !errors.Is(err, context.Canceled) {
+		t.Errorf("canceled Save err = %v; want context.Canceled", err)
+	}
+	if err := intactStore.Delete(
+		canceled, mustRepo(t, "o/r"),
+	); !errors.Is(err, context.Canceled) {
+		t.Errorf("canceled Delete err = %v; want context.Canceled", err)
+	}
+	got, err := intactStore.Load(t.Context())
+	if err != nil || !slices.Equal(flatten(got), []string{"o/r|p|one"}) {
+		t.Errorf("row after canceled ops = %v, %v; want [o/r|p|one]",
+			flatten(got), err)
 	}
 }
 
@@ -258,28 +276,43 @@ func TestLoadRefusesCorruptRows(t *testing.T) {
 		})
 	}
 
-	for name, stmt := range map[string]struct {
-		sql  string
-		want error
+	for name, tc := range map[string]struct {
+		stmts       []string
+		wantErr     error
+		wantContain string
 	}{
 		"blank_project_id": {
-			`insert into following values ('o/r', '  ', 'one')`,
-			follow.ErrProject,
+			[]string{`insert into following values ('o/r', '  ', 'one')`},
+			follow.ErrProject, `"o/r"`,
 		},
 		"blank_project_name": {
-			`insert into following values ('o/r', 'p1', '  ')`,
-			follow.ErrProject,
+			[]string{`insert into following values ('o/r', 'p1', '  ')`},
+			follow.ErrProject, `"o/r"`,
 		},
 		"case_conflict": {
-			`insert into following values ('o/r', 'p1', 'one'), ('O/R', 'p2', 'two')`,
-			follow.ErrSubscription,
+			[]string{`insert into following values ('o/r', 'p1', 'one'), ('O/R', 'p2', 'two')`},
+			follow.ErrSubscription, `"O/R"`,
+		},
+		"duplicate_project_without_pk": {
+			[]string{
+				`drop table following`,
+				`create table following (
+					repository text not null,
+					project text not null,
+					name text not null
+				) strict`,
+				`insert into following values ('o/r', 'p1', 'one'), ('o/r', 'p1', 'dup')`,
+			},
+			follow.ErrSubscription, `"p1"`,
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			s, _ := opened(t, stmt.sql)
+			s, _ := opened(t, tc.stmts...)
 			got, err := New(s).Load(t.Context())
-			if !got.Empty() || !errors.Is(err, stmt.want) {
-				t.Errorf("Load() = %+v, %v; want %v", got, err, stmt.want)
+			if !got.Empty() || !errors.Is(err, tc.wantErr) ||
+				!strings.Contains(err.Error(), tc.wantContain) {
+				t.Errorf("Load() = %+v, %v; want %v containing %s",
+					got, err, tc.wantErr, tc.wantContain)
 			}
 		})
 	}

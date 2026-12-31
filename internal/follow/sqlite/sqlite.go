@@ -33,11 +33,6 @@ type row struct {
 	Name       string
 }
 
-type group struct {
-	repo     sharedkernel.Repository
-	projects []follow.Project
-}
-
 // Load reads table following in one transaction and reconstitutes a validated,
 // canonically ordered follow.List. Corrupt rows fail closed.
 func (s Store) Load(ctx context.Context) (follow.List, error) {
@@ -48,7 +43,8 @@ func (s Store) Load(ctx context.Context) (follow.List, error) {
 	if err != nil {
 		return follow.List{}, err
 	}
-	groups := map[string]*group{}
+	groups := map[sharedkernel.Repository][]follow.Project{}
+	var order []sharedkernel.Repository
 	for _, r := range rows {
 		repo, err := follow.ParseRepository(r.Repository)
 		if err != nil {
@@ -56,24 +52,17 @@ func (s Store) Load(ctx context.Context) (follow.List, error) {
 		}
 		project, err := follow.NewProject(r.Project, r.Name)
 		if err != nil {
-			return follow.List{}, err
+			return follow.List{},
+				fmt.Errorf("followed repository %q: %w", repo.String(), err)
 		}
-		key := repo.Key()
-		if g, ok := groups[key]; ok {
-			if g.repo.String() != repo.String() {
-				return follow.List{}, fmt.Errorf(
-					"followed repository %q conflicts with %q: %w",
-					repo.String(), g.repo.String(), follow.ErrSubscription,
-				)
-			}
-			g.projects = append(g.projects, project)
-			continue
+		if _, ok := groups[repo]; !ok {
+			order = append(order, repo)
 		}
-		groups[key] = &group{repo: repo, projects: []follow.Project{project}}
+		groups[repo] = append(groups[repo], project)
 	}
-	subs := make([]follow.Subscription, 0, len(groups))
-	for _, g := range groups {
-		sub, err := follow.NewSubscription(g.repo, g.projects)
+	subs := make([]follow.Subscription, 0, len(order))
+	for _, repo := range order {
+		sub, err := follow.NewSubscription(repo, groups[repo])
 		if err != nil {
 			return follow.List{}, err
 		}
