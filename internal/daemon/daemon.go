@@ -1,9 +1,26 @@
-// Package daemon is the thin background service shell behind zk dashboard run:
-// daemon.go and log.go hold the service lock and manage the service log, and
-// run the tracker and forge poll loops (internal/poll)
-// alongside the pull request review worker (internal/runner/pullrequest)
-// against zk's database, internal/store. It only reads from outside APIs,
-// and it does not start or stop itself: zk dashboard does, through launchd.
+// Package daemon is zk's background service. Run is the service itself,
+// behind zk dashboard run: daemon.go and log.go hold the service lock and
+// manage the service log, and run the tracker and forge poll loops
+// (internal/poll) alongside the pull request review worker
+// (internal/runner/pullrequest) against zk's database, internal/store. It
+// only reads from outside APIs. EnsureRunning and Stop, in supervisor.go,
+// start and stop it through the Supervisor that cmd/zk hands it, which on
+// macOS is internal/daemon/launchd.
+//
+// It guarantees:
+//
+//   - at most one service runs: the one that holds the lock;
+//   - the running service is the lock holder that its record in the
+//     database names, and it counts only when it is of this version of zk;
+//   - EnsureRunning starts a service only when none of this version runs,
+//     and replaces one of another version;
+//   - EnsureRunning returns only after that service has polled both the
+//     tracker and the forge for all that zk follows now, or fails after 2
+//     minutes, naming the log;
+//   - Stop returns once the service has ended, and leaves nothing that would
+//     start it again;
+//   - the Supervisor is handed the command and the tools, since it passes on
+//     nothing from the shell.
 package daemon
 
 import (
@@ -44,6 +61,9 @@ type Flow struct {
 	store          store.Store
 	version        string
 	home           string
+	supervisor     Supervisor
+	progress       ReadPollProgress
+	executable     string
 }
 
 // Options is what New makes a Flow of.
@@ -63,6 +83,12 @@ type Options struct {
 	// Version is that of this zk, and Home the value of HOME.
 	Version string
 	Home    string
+	// Supervisor keeps the service running, and stops it.
+	Supervisor Supervisor
+	// Progress reads how far the service's polls have come.
+	Progress ReadPollProgress
+	// Executable is the path of this zk, which the service runs.
+	Executable string
 }
 
 // New returns a flow that asks the tracker and the forge as o says.
@@ -71,7 +97,8 @@ func New(o Options) Flow {
 		tracker: o.Tracker, forge: o.Forge, standings: o.Standings,
 		followed: o.Followed, issues: o.Issues,
 		pullRequests: o.PullRequests, store: o.Store, version: o.Version,
-		home: o.Home,
+		home: o.Home, supervisor: o.Supervisor, progress: o.Progress,
+		executable: o.Executable,
 	}
 }
 

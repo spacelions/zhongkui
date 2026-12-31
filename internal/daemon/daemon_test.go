@@ -62,8 +62,16 @@ var (
 // TestMain puts the fake security, gh and launchctl first on PATH, sets up a
 // shared work folder and token, logs the fake gh in to every host, and
 // installs a single thread-safe host router on http.DefaultTransport so tests
-// can run in parallel.
+// can run in parallel. When the stand-in supervisor runs this test binary as
+// the service, it stands in for it.
 func TestMain(m *testing.M) {
+	if slices.Equal(os.Args[1:], []string{"dashboard", "run"}) {
+		if err := standIn(); err != nil {
+			_, _ = fmt.Fprintln(os.Stderr, err)
+			os.Exit(2)
+		}
+		os.Exit(0)
+	}
 	os.Exit(testutil.WithFakes(func() int {
 		work, err := os.MkdirTemp("", "zk-daemon-work-")
 		if err != nil {

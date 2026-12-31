@@ -13,7 +13,15 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/spacelions/zhongkui/internal/daemon"
 	"github.com/spacelions/zhongkui/internal/testutil"
+)
+
+// agent is the adapter of these tests, ready as its zero value, and tools
+// are the installed tools whose folders they have go on PATH.
+var (
+	agent Agent
+	tools = []string{"gh", "agy", "nix", "git"}
 )
 
 // TestMain puts the fake launchctl first on PATH before any test runs, so none
@@ -84,12 +92,15 @@ func TestStartAndStop(t *testing.T) {
 	zk, noted := program(t, t.TempDir())
 	log := filepath.Join(home, "Library", "Logs", "zk", "service.log")
 	t.Cleanup(func() {
-		if err := Stop(context.Background(), home); err != nil {
+		if err := agent.Stop(context.Background(), home); err != nil {
 			t.Error(err)
 		}
 	})
-	agent := Agent{Home: home, Program: zk, Log: log}
-	if err := Start(t.Context(), agent); err != nil {
+	service := daemon.Program{
+		Path: zk, Args: []string{"dashboard", "run"}, Home: home,
+		Tools: tools, Log: log,
+	}
+	if err := agent.Start(t.Context(), service); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, noted, "dashboard run HOME="+home)
@@ -105,9 +116,9 @@ func TestStartAndStop(t *testing.T) {
 	}
 	checkAgent(t, file, []string{
 		label, zk, "dashboard", "run", home,
-		path(), log,
+		path(tools), log,
 	})
-	if err := Stop(t.Context(), home); err != nil {
+	if err := agent.Stop(t.Context(), home); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(file); !errors.Is(err, os.ErrNotExist) {
@@ -169,7 +180,7 @@ func TestPath(t *testing.T) {
 	want := strings.Join(
 		[]string{ghDir, agyDir, nixDir, gitDir, systemPath}, ":",
 	)
-	if got := path(); got != want {
+	if got := path(tools); got != want {
 		t.Errorf("all tools path() = %q, want %q", got, want)
 	}
 
@@ -182,14 +193,14 @@ func TestPath(t *testing.T) {
 		}
 	}
 	t.Setenv("PATH", shared+":"+systemPath)
-	if got, want := path(), shared+":"+systemPath; got != want {
+	if got, want := path(tools), shared+":"+systemPath; got != want {
 		t.Errorf("dedup path() = %q, want %q", got, want)
 	}
 
 	// Empty PATH or relative "." directory yields systemPath alone.
 	empty := t.TempDir()
 	t.Setenv("PATH", empty)
-	if got := path(); got != systemPath {
+	if got := path(tools); got != systemPath {
 		t.Errorf("without tools: %q", got)
 	}
 	t.Chdir(empty)
@@ -197,7 +208,7 @@ func TestPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", ".")
-	if got := path(); got != systemPath {
+	if got := path(tools); got != systemPath {
 		t.Errorf("with gh in current folder: %q", got)
 	}
 }
@@ -219,7 +230,7 @@ case $(wc -l < "$WORK/launchctl.log") in
 *) exit 3 ;;
 esac
 `)
-	if err := Stop(t.Context(), t.TempDir()); err != nil {
+	if err := agent.Stop(t.Context(), t.TempDir()); err != nil {
 		t.Fatal(err)
 	}
 	if got := calls(t, work); len(got) != 3 {
@@ -231,8 +242,8 @@ esac
 // missing, and for an agent that cannot be written.
 func TestLaunchctlFails(t *testing.T) {
 	home := t.TempDir()
-	agent := Agent{
-		Home: home, Program: "/zk", Log: filepath.Join(home, "l", "log"),
+	service := daemon.Program{
+		Path: "/zk", Home: home, Log: filepath.Join(home, "l", "log"),
 	}
 	refuses := func(t *testing.T, err error, want string) {
 		t.Helper()
@@ -243,11 +254,11 @@ func TestLaunchctlFails(t *testing.T) {
 	launchctlAnswers(t, "echo no such luck >&2\nexit 5\n")
 	const words = "launchctl: exit code 5: no such luck"
 	const stopping = "stopping zk's background service: "
-	refuses(t, Stop(t.Context(), home), stopping+words)
-	refuses(t, Start(t.Context(), agent), stopping+words)
+	refuses(t, agent.Stop(t.Context(), home), stopping+words)
+	refuses(t, agent.Start(t.Context(), service), stopping+words)
 	launchctlAnswers(t, "[ $1 = bootout ] && exit 3\n"+
 		"echo no such luck >&2\nexit 5\n")
-	refuses(t, Start(t.Context(), agent),
+	refuses(t, agent.Start(t.Context(), service),
 		"starting zk's background service: "+words)
 	// No file is left for launchd to load at the next login.
 	_, err := os.Stat(filepath.Join(home,
@@ -256,25 +267,25 @@ func TestLaunchctlFails(t *testing.T) {
 		t.Error("the agent's file is left:", err)
 	}
 	// The log was made before launchd was asked, for its owner only.
-	log, err := os.Stat(agent.Log)
+	log, err := os.Stat(service.Log)
 	if err != nil || log.Mode().Perm() != 0o600 {
 		t.Error("the log:", log, err)
 	}
-	agent.Log = "/dev/null/zk/service.log"
-	err = Start(t.Context(), agent)
+	service.Log = "/dev/null/zk/service.log"
+	err = agent.Start(t.Context(), service)
 	if err == nil || !strings.HasPrefix(err.Error(),
 		"writing the agent of zk's background service: ") {
 		t.Error(err)
 	}
 	const notSet = "HOME is not set"
 	for _, bad := range []string{"", "home"} {
-		err := Stop(t.Context(), bad)
+		err := agent.Stop(t.Context(), bad)
 		if err == nil || !strings.HasPrefix(err.Error(), notSet) {
 			t.Error(bad, err)
 		}
 	}
 	t.Setenv("PATH", t.TempDir())
-	err = Stop(t.Context(), home)
+	err = agent.Stop(t.Context(), home)
 	if err == nil || !strings.Contains(err.Error(), "executable file not") {
 		t.Error("without launchctl:", err)
 	}
@@ -286,7 +297,9 @@ func TestUnwritable(t *testing.T) {
 	workDir(t)
 	launchctlAnswers(t, "[ $1 = bootout ] && exit 3\nexit 0\n")
 	home := t.TempDir()
-	agent := Agent{Home: home, Program: "/zk", Log: filepath.Join(home, "log")}
+	service := daemon.Program{
+		Path: "/zk", Home: home, Log: filepath.Join(home, "log"),
+	}
 	agents := filepath.Join(home, "Library", "LaunchAgents")
 	err := os.Mkdir(filepath.Dir(agents), 0o700)
 	if err == nil {
@@ -295,7 +308,7 @@ func TestUnwritable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := Start(t.Context(), agent); err == nil {
+	if err := agent.Start(t.Context(), service); err == nil {
 		t.Error("wrote into a folder that takes no file")
 	}
 	if err := write(filepath.Join(home, "none"), "x", ""); err == nil {
@@ -310,7 +323,7 @@ func TestUnwritable(t *testing.T) {
 	if err := os.MkdirAll(in, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := Stop(t.Context(), home); err == nil {
+	if err := agent.Stop(t.Context(), home); err == nil {
 		t.Error("removed a folder that is not empty")
 	}
 }
@@ -321,7 +334,7 @@ func TestStopGivesUp(t *testing.T) {
 	launchctlAnswers(t, "exit 36\n")
 	synctest.Test(t, func(t *testing.T) {
 		start := time.Now()
-		err := Stop(t.Context(), home)
+		err := agent.Stop(t.Context(), home)
 		want := "stopping zk's background service: " +
 			"launchd still has it after 30s"
 		if took := time.Since(start); err == nil || err.Error() != want ||

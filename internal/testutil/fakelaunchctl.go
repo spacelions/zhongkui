@@ -2,7 +2,8 @@ package testutil
 
 // FakeLaunchctl stands in for macOS's launchctl, so that no test starts a real
 // agent. It notes its arguments in $WORK/launchctl.log, and takes only the two
-// forms that internal/launchd uses, for an agent of the label in its file.
+// forms that internal/daemon/launchd uses, for an agent of the label in its
+// file.
 //
 // bootstrap gui/<uid> <file> runs the agent's program in the background with
 // only the environment that the file names, and what the fakes need: WORK,

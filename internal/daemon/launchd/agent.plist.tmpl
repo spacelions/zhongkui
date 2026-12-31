@@ -8,8 +8,9 @@
   <key>ProgramArguments</key>
   <array>
     <string>{{xml .Program}}</string>
-    <string>dashboard</string>
-    <string>run</string>
+{{- range .Args}}
+    <string>{{xml .}}</string>
+{{- end}}
   </array>
   <key>EnvironmentVariables</key>
   <dict>

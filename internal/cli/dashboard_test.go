@@ -32,8 +32,8 @@ func TestCleanedError(t *testing.T) {
 		Stdout: io.Discard,
 		Stderr: io.Discard,
 		Dashboard: dashboard.New(dashboard.Options{
-			Projects: tracker.NewProjectsQuery("", unitKey), Home: home,
-			Store: store.New(home),
+			Projects: tracker.NewProjectsQuery("", unitKey),
+			Store:    store.New(home),
 		}),
 	})
 	want := "mkdir " + dir + "/home zk: forged[2J: not a directory"
