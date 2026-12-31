@@ -362,10 +362,16 @@ func TestMigratedFullRowRoundTrip(t *testing.T) {
 	for i := range 12 {
 		id := fmt.Sprintf("c%d", i+1)
 		created := time.Date(2026, 1, 4, 0, i, 0, 0, time.UTC)
+		edited := "0001-01-01T00:00:00Z"
+		var editedAt time.Time
+		if i == 0 {
+			editedAt = time.Date(2026, 1, 5, 0, 0, 0, 0, time.UTC)
+			edited = editedAt.Format(time.RFC3339)
+		}
 		rawComments = append(rawComments, fmt.Sprintf(
 			`{"id":%q,"body":"note %d","createdAt":%q,"url":"https://c/%d",`+
 				`"user":{"name":"%s"},"botActor":{"name":"%s"},"externalUser":{"name":"%s"},`+
-				`"editedAt":"0001-01-01T00:00:00Z","sourceActor":%s%s}`,
+				`"editedAt":%q,"sourceActor":%s%s}`,
 			id, i+1, created.Format(time.RFC3339), i+1,
 			func() string {
 				if i%3 == 0 {
@@ -385,6 +391,7 @@ func TestMigratedFullRowRoundTrip(t *testing.T) {
 				}
 				return ""
 			}(),
+			edited,
 			func() string {
 				if i%2 == 1 {
 					return `{"name":"api"}`
@@ -406,7 +413,7 @@ func TestMigratedFullRowRoundTrip(t *testing.T) {
 		wantComments = append(wantComments, tracker.Comment{
 			ID: id, Parent: parent, Author: author, ThroughProgram: i%2 == 1,
 			Body: fmt.Sprintf("note %d", i+1), URL: fmt.Sprintf("https://c/%d", i+1),
-			CreatedAt: created,
+			CreatedAt: created, EditedAt: editedAt,
 		})
 	}
 	linkCases := []struct {
@@ -449,13 +456,16 @@ func TestMigratedFullRowRoundTrip(t *testing.T) {
 		`"archivedAt":"","state":{"name":"In Progress","type":"started"},` +
 		`"project":{"id":"p","name":"one"},"projectMilestone":{"id":"m","name":"M3"},` +
 		`"stateHistory":{"nodes":[{"startedAt":"2026-01-02T00:00:00Z","endedAt":"2026-01-03T00:00:00Z",` +
-		`"state":{"name":"Todo","type":"unstarted"}}],"pageInfo":{"hasPreviousPage":true}},` +
+		`"state":{"name":"Todo","type":"unstarted"}},` +
+		`{"startedAt":"2026-01-03T00:00:00Z","endedAt":"2026-01-04T00:00:00Z",` +
+		`"state":{"name":"Done","type":"completed"}}],"pageInfo":{"hasPreviousPage":true}},` +
 		`"relations":{"pageInfo":{"hasNextPage":true},"nodes":[{"type":"blocks","relatedIssue":{"identifier":"SPA-8"}}]},` +
-		`"inverseRelations":{"pageInfo":{"hasNextPage":true},"nodes":[{"type":"related","issue":{"identifier":"SPA-6"}}]},` +
+		`"inverseRelations":{"pageInfo":{"hasNextPage":true},"nodes":[{"type":"related","issue":{"identifier":"SPA-6"}},` +
+		`{"type":"blocks","issue":{"identifier":"SPA-5"}}]},` +
 		`"attachments":{"pageInfo":{"hasNextPage":true},"nodes":[` + strings.Join(rawAttachments, ",") + `]},` +
 		`"comments":{"pageInfo":{"hasNextPage":true},"nodes":[` + strings.Join(rawComments, ",") + `]},` +
 		`"createdAt":"2026-01-01T00:00:00Z","addedToProjectAt":"2026-01-01T00:00:00Z","creator":{"name":"Ada"}}`
-	legacyNull := `{"id":"I2","identifier":"SPA-8","title":"Nulls","archivedAt":null,` +
+	legacyNull := `{"id":"I2","identifier":"SPA-8","title":"Nulls","archivedAt":"2026-01-06T00:00:00Z",` +
 		`"project":{"id":"p","name":"one"},"state":{"name":"Done","type":"completed"},` +
 		`"stateHistory":{"nodes":null},"relations":{"nodes":null},` +
 		`"inverseRelations":{"nodes":null},"attachments":{"nodes":null},"comments":{"nodes":null}}`
@@ -484,9 +494,14 @@ func TestMigratedFullRowRoundTrip(t *testing.T) {
 		Creator:   "Ada", CreatedAt: d(1), AddedToProjectAt: d(1),
 		History: []tracker.StateChange{{
 			StartedAt: d(2), EndedAt: d(3), State: tracker.State{Name: "Todo", TypeText: "unstarted"},
+		}, {
+			StartedAt: d(3), EndedAt: d(4), State: tracker.State{Name: "Done", TypeText: "completed", Finished: true},
 		}},
-		Links:       []tracker.Link{{Text: "blocks", Identifier: "SPA-8", Blocks: true}},
-		LinkedFrom:  []tracker.Link{{Text: "related", Identifier: "SPA-6"}},
+		Links: []tracker.Link{{Text: "blocks", Identifier: "SPA-8", Blocks: true}},
+		LinkedFrom: []tracker.Link{
+			{Text: "related", Identifier: "SPA-6"},
+			{Text: "blocks", Identifier: "SPA-5", Blocks: true},
+		},
 		Attachments: wantAttachments, Comments: wantComments,
 		CutShort: []tracker.List{
 			tracker.ListHistory, tracker.ListLinks, tracker.ListLinkedFrom,
@@ -497,7 +512,7 @@ func TestMigratedFullRowRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantNull, err := tracker.NewIssue(tracker.IssueFields{
-		ID: "I2", Identifier: "SPA-8", Title: "Nulls",
+		ID: "I2", Identifier: "SPA-8", Title: "Nulls", ArchivedAt: d(6),
 		Project: tracker.Project{ID: "p", Name: "one"},
 		State:   tracker.State{Name: "Done", TypeText: "completed", Finished: true},
 	})
@@ -510,9 +525,24 @@ func TestMigratedFullRowRoundTrip(t *testing.T) {
 	if !reflect.DeepEqual(got[1], wantNull) {
 		t.Errorf("migrated null-lists row mismatch:\ngot:  %+v\nwant: %+v", got[1], wantNull)
 	}
+	filled(t, "IssueFields",
+		reflect.ValueOf(issueFieldsOf(got[0])), reflect.ValueOf(issueFieldsOf(got[1])))
 	if changed := tracker.Changes(got, []tracker.Issue{wantFull, wantNull}, nil,
 		map[string]time.Time{"p": {}}); len(changed) != 0 {
 		t.Errorf("false changes after migration: %+v", changed)
+	}
+	// Saving both full issues into a fresh store preserves every field.
+	sSaved, _ := opened(t)
+	stSaved := New(sSaved, "tracker")
+	if err := stSaved.Save(t.Context(), []tracker.Issue{wantFull, wantNull}, nil, d(7)); err != nil {
+		t.Fatal(err)
+	}
+	savedGot, err := stSaved.All(t.Context(), []string{"p"})
+	if err != nil || !reflect.DeepEqual(savedGot, []tracker.Issue{wantFull, wantNull}) {
+		t.Errorf("saved round-trip mismatch: got=%+v err=%v", savedGot, err)
+	} else {
+		filled(t, "SavedIssueFields",
+			reflect.ValueOf(issueFieldsOf(savedGot[0])), reflect.ValueOf(issueFieldsOf(savedGot[1])))
 	}
 	// Corrupt non-JSON row stayed untouched and fails closed on read.
 	if _, err := st.All(t.Context(), []string{"q"}); err == nil ||
@@ -536,5 +566,51 @@ func TestMigratedFullRowRoundTrip(t *testing.T) {
 		`insert into issues values ('rawbad', 'SPA-11', 'r', '', 'no JSON')`,
 	); err != nil {
 		t.Errorf("trigger blocked corrupt non-JSON insert: %v", err)
+	}
+}
+
+func issueFieldsOf(i tracker.Issue) tracker.IssueFields {
+	return tracker.IssueFields{
+		ID: i.ID(), Identifier: i.Identifier(), Title: i.Title(), URL: i.URL(),
+		Description: i.Description(), Priority: i.Priority(), State: i.State(),
+		Project: i.Project(), Milestone: i.Milestone(), Creator: i.Creator(),
+		CreatedAt: i.CreatedAt(), AddedToProjectAt: i.AddedToProjectAt(),
+		ArchivedAt: i.ArchivedAt(), History: i.History(), Links: i.Links(),
+		LinkedFrom: i.LinkedFrom(), Attachments: i.Attachments(),
+		Comments: i.Comments(), CutShort: i.CutShort(),
+	}
+}
+
+// filled fails for each field of vs that is zero in all of them, going into
+// every element of each slice, so that a field added to IssueFields or its
+// nested types is read back too.
+func filled(t *testing.T, path string, vs ...reflect.Value) {
+	t.Helper()
+	var flat []reflect.Value
+	for _, v := range vs {
+		if v.Kind() == reflect.Slice {
+			for i := range v.Len() {
+				flat = append(flat, v.Index(i))
+			}
+		} else {
+			flat = append(flat, v)
+		}
+	}
+	if !slices.ContainsFunc(flat, func(v reflect.Value) bool {
+		return !v.IsZero()
+	}) {
+		t.Errorf("%s is not read", path)
+		return
+	}
+	if flat[0].Kind() != reflect.Struct ||
+		flat[0].Type() == reflect.TypeFor[time.Time]() {
+		return
+	}
+	for i := range flat[0].NumField() {
+		fields := make([]reflect.Value, 0, len(flat))
+		for _, v := range flat {
+			fields = append(fields, v.Field(i))
+		}
+		filled(t, path+"."+flat[0].Type().Field(i).Name, fields...)
 	}
 }

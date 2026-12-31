@@ -1,6 +1,7 @@
 package linear
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -69,6 +70,17 @@ func TestTranslateIssue(t *testing.T) {
 		t.Errorf("comments = %+v", comments)
 	}
 
+	// Extreme RFC3339 offset (+24:00) normalizes to UTC so JSON marshaling succeeds.
+	offset, err := translateIssue(response.LinearIssue{ID: "off", ArchivedAt: "2026-01-02T00:00:00+24:00"})
+	if err != nil {
+		t.Fatalf("unexpected error for +24:00 offset: %v", err)
+	}
+	if offset.ArchivedAt().Location() != time.UTC {
+		t.Errorf("archivedAt location = %v, want UTC", offset.ArchivedAt().Location())
+	}
+	if _, err := json.Marshal(offset.ArchivedAt()); err != nil {
+		t.Errorf("json.Marshal(archivedAt) failed: %v", err)
+	}
 	// Invalid archivedAt fails closed.
 	bad := response.LinearIssue{ID: "bad", ArchivedAt: "not-a-timestamp"}
 	if _, err := translateIssue(bad); err == nil || !strings.Contains(err.Error(), "archivedAt") {

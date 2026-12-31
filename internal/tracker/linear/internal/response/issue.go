@@ -1,7 +1,7 @@
-// Package response holds Linear's own structs for projects, issues, status
-// history, comments and the pages of a list, as Linear returns them. Their
-// JSON field names are Linear's, so zk can keep each issue whole, and they
-// have no methods: zk's readings of them are in issue.
+// Package response holds Linear's wire-format structs for projects, issues,
+// status history, comments and the pages of a list, as Linear returns them.
+// Their JSON field names are Linear's, and they have no methods:
+// internal/tracker/linear translates them into tracker domain values.
 package response
 
 import "time"
