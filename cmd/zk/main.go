@@ -115,7 +115,7 @@ func main() {
 			Version:      info.Main.Version,
 			Home:         home,
 		}),
-		Gate: runner.NewGate(aiAdapters),
+		Gate: runner.NewGate(aiAdapters.Reply),
 	})
 	stop()
 	if errors.Is(err, cli.ErrChecksFailed) {

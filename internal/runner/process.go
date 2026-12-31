@@ -1,6 +1,6 @@
 // Run observation and settlement orchestration: inspects a running AI step's
 // process liveness, exit record, AI report, gate policy and handed-in result
-// file through Reporter and internal/runner/process, settles
+// file through ReadReport and internal/runner/process, settles
 // outcomes through ClassifyEnd, and stops verified sessions before settling a
 // run while preserving late outputs.
 
@@ -28,30 +28,28 @@ type Observation struct {
 	Session string
 }
 
-// Reporter reads one finished AI run's output file and translates it into
+// ReadReport reads one finished AI run's output file and translates it into
 // ai.Report.
-type Reporter interface {
-	ReadReport(vendor, outputDir, fileName string) (ai.Report, error)
-}
+type ReadReport func(vendor, outputDir, fileName string) (ai.Report, error)
 
 // ReadObservation inspects process liveness, exit record, AI report, saved
 // gate form spec, and handed-in result file for one run.
 func ReadObservation(
-	reporter Reporter, vendor, runID, outputDir, runDir string,
+	readReport ReadReport, vendor, runID, outputDir, runDir string,
 	id ProcessIdentity,
 ) (Observation, error) {
-	return readObservationWith(reporter, ObserveInput{
+	return readObservationWith(readReport, ObserveInput{
 		Vendor: vendor, RunID: runID, OutputDir: outputDir,
 		RunDir: runDir, Identity: id,
 	}, IsAlive)
 }
 
 func readObservationWith(
-	reporter Reporter, in ObserveInput,
+	readReport ReadReport, in ObserveInput,
 	isAlive func(ProcessIdentity) (bool, error),
 ) (Observation, error) {
-	if reporter == nil {
-		return Observation{}, fmt.Errorf("%w: no AI reporter configured", ai.ErrVendor)
+	if readReport == nil {
+		return Observation{}, fmt.Errorf("%w: no AI report function configured", ai.ErrVendor)
 	}
 	alive, err := isAlive(in.Identity)
 	if err != nil {
@@ -66,7 +64,7 @@ func readObservationWith(
 	} else if eErr != nil {
 		obs.EndedError = eErr.Error()
 	}
-	reportResult, err := readOutputArtifact(reporter, in.Vendor, in.OutputDir, &obs)
+	reportResult, err := readOutputArtifact(readReport, in.Vendor, in.OutputDir, &obs)
 	if err != nil {
 		return Observation{}, err
 	}
@@ -79,9 +77,9 @@ func readObservationWith(
 }
 
 func readOutputArtifact(
-	reporter Reporter, vendor, outputDir string, obs *Observation,
+	readReport ReadReport, vendor, outputDir string, obs *Observation,
 ) ([]byte, error) {
-	rep, rErr := reporter.ReadReport(vendor, outputDir, process.OutFile)
+	rep, rErr := readReport(vendor, outputDir, process.OutFile)
 	if errors.Is(rErr, ai.ErrVendor) {
 		return nil, rErr
 	}
@@ -182,10 +180,10 @@ type ObserveInput struct {
 // verified processes before settling the run, and re-observes on stop so late
 // outputs are preserved.
 func ObserveAndSettle(
-	ctx context.Context, reporter Reporter, in ObserveInput,
+	ctx context.Context, readReport ReadReport, in ObserveInput,
 ) (Observation, EndedDecision, error) {
-	return observeAndSettleWith(ctx, reporter, in, func(
-		r Reporter, oi ObserveInput,
+	return observeAndSettleWith(ctx, readReport, in, func(
+		r ReadReport, oi ObserveInput,
 	) (Observation, error) {
 		return ReadObservation(
 			r, oi.Vendor, oi.RunID, oi.OutputDir, oi.RunDir, oi.Identity,
@@ -194,11 +192,11 @@ func ObserveAndSettle(
 }
 
 func observeAndSettleWith(
-	ctx context.Context, reporter Reporter, in ObserveInput,
-	readObs func(Reporter, ObserveInput) (Observation, error),
+	ctx context.Context, readReport ReadReport, in ObserveInput,
+	readObs func(ReadReport, ObserveInput) (Observation, error),
 	stopFn func(context.Context, ProcessIdentity) (StopResult, error),
 ) (Observation, EndedDecision, error) {
-	obs, err := readObs(reporter, in)
+	obs, err := readObs(readReport, in)
 	if err != nil {
 		return Observation{}, EndedDecision{}, err
 	}
@@ -213,7 +211,7 @@ func observeAndSettleWith(
 			cmp.Or(stopErr, errors.New("run process survived stop"))
 	}
 	if dec.Outcome == EndStop {
-		obs, err = readObs(reporter, in)
+		obs, err = readObs(readReport, in)
 		if err != nil {
 			return Observation{}, EndedDecision{}, err
 		}

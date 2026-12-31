@@ -60,14 +60,14 @@ func TestWorkspaceSetupControlsAndCleanup(t *testing.T) {
 
 	var seen ai.Assignment
 	base := fakeAdapter{name: "alpha", program: fakeBin}
-	preparer := ai.NewRegistry(fakeAdapter{
+	prepare := ai.NewRegistry(fakeAdapter{
 		name:    "alpha",
 		program: fakeBin,
 		progFn: func(a ai.Assignment) (ai.Program, error) {
 			seen = a
 			return base.Prepare(a)
 		},
-	})
+	}).Prepare
 
 	home := t.TempDir()
 	paths, err := SetupWorkspace(home, "run-1")
@@ -86,7 +86,7 @@ func TestWorkspaceSetupControlsAndCleanup(t *testing.T) {
 	spec := form.Spec{
 		Form: form.Review, Version: form.Version, Reviewer: "Alpha", Round: 1,
 	}
-	step, err := PrepareControls(preparer, ControlOptions{
+	step, err := PrepareControls(prepare, ControlOptions{
 		Home: home, Program: fakeZK, Vendor: "alpha",
 		RunID: "run-1", Model: "model-1", Prompt: "Review it",
 		Paths: paths, FormSpec: spec, AgentsMD: []byte("# AGENTS\n"),
@@ -177,7 +177,7 @@ func TestWorkspaceErrorPaths(t *testing.T) {
 		t.Fatal(err)
 	}
 	fa := fakeAdapter{name: "alpha", program: fakeBin}
-	preparer := ai.NewRegistry(fa)
+	prepare := ai.NewRegistry(fa).Prepare
 
 	// SetupWorkspace validation and open/mkdir failures.
 	if _, err := SetupWorkspace("rel", "run-1"); err == nil {
@@ -224,13 +224,13 @@ func TestWorkspaceErrorPaths(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Nil preparer and unknown vendor fail with ai.ErrVendor before touching RunDir.
+	// Nil prepare function and unknown vendor fail with ai.ErrVendor before touching RunDir.
 	if _, err := PrepareControls(nil, ControlOptions{
 		Vendor: "alpha",
 	}); !errors.Is(err, ai.ErrVendor) {
 		t.Errorf("PrepareControls(nil) = %v, want ErrVendor", err)
 	}
-	if _, err := PrepareControls(preparer, ControlOptions{
+	if _, err := PrepareControls(prepare, ControlOptions{
 		Vendor: "beta",
 	}); !errors.Is(err, ai.ErrVendor) {
 		t.Errorf("PrepareControls(beta) = %v, want ErrVendor", err)
@@ -238,7 +238,7 @@ func TestWorkspaceErrorPaths(t *testing.T) {
 	validSpec := form.Spec{
 		Form: form.Review, Version: form.Version, Reviewer: "Alpha", Round: 1,
 	}
-	if _, err := PrepareControls(preparer, ControlOptions{
+	if _, err := PrepareControls(prepare, ControlOptions{
 		Vendor: "beta", Paths: paths, FormSpec: validSpec,
 	}); !errors.Is(err, ai.ErrVendor) {
 		t.Errorf("PrepareControls(beta+paths) = %v, want ErrVendor", err)
@@ -262,7 +262,7 @@ func TestWorkspaceErrorPaths(t *testing.T) {
 				Files: []ai.File{{Path: "gate.json", Data: []byte("{}")}},
 			}, nil
 		},
-	})
+	}).Prepare
 	if _, err := PrepareControls(clashPrep, ControlOptions{
 		Home: home, Program: fakeZK, Vendor: "alpha",
 		RunID: "run-err", Model: "m", Prompt: "p", Paths: paths,
@@ -280,7 +280,7 @@ func TestWorkspaceErrorPaths(t *testing.T) {
 		}
 	}
 	// Missing checkout dir fails sandbox.Prepare.
-	if _, err := PrepareControls(preparer, ControlOptions{
+	if _, err := PrepareControls(prepare, ControlOptions{
 		Home: home, Program: fakeZK, Vendor: "alpha",
 		RunID: "run-err", Model: "m", Prompt: "p", Paths: paths,
 		FormSpec: validSpec,
@@ -291,7 +291,7 @@ func TestWorkspaceErrorPaths(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Bad program path fails copyExecutable.
-	if _, err := PrepareControls(preparer, ControlOptions{
+	if _, err := PrepareControls(prepare, ControlOptions{
 		Home: home, Program: "rel/zk", Vendor: "alpha",
 		RunID: "run-err", Model: "m", Prompt: "p", Paths: paths,
 		FormSpec: validSpec,
@@ -299,7 +299,7 @@ func TestWorkspaceErrorPaths(t *testing.T) {
 		t.Error("PrepareControls relative zk succeeded")
 	}
 	// Invalid form spec fails form.Schema.
-	if _, err := PrepareControls(preparer, ControlOptions{
+	if _, err := PrepareControls(prepare, ControlOptions{
 		Home: home, Program: fakeZK, Vendor: "alpha",
 		RunID: "run-err", Model: "m", Prompt: "p", Paths: paths,
 		FormSpec: form.Spec{Form: "unknown", Version: 99},
@@ -307,7 +307,7 @@ func TestWorkspaceErrorPaths(t *testing.T) {
 		t.Error("PrepareControls invalid schema succeeded")
 	}
 	// Invalid gate policy (bad Home) fails validateGatePolicy.
-	if _, err := PrepareControls(preparer, ControlOptions{
+	if _, err := PrepareControls(prepare, ControlOptions{
 		Home: "rel/home", Program: fakeZK, Vendor: "alpha",
 		RunID: "run-err", Model: "m", Prompt: "p", Paths: paths,
 		FormSpec: validSpec,
@@ -317,7 +317,7 @@ func TestWorkspaceErrorPaths(t *testing.T) {
 	// Failing Prepare propagates cleanly.
 	badPrep := ai.NewRegistry(fakeAdapter{
 		name: "alpha", program: fakeBin, progErr: errors.New("bad program"),
-	})
+	}).Prepare
 	if _, err := PrepareControls(badPrep, ControlOptions{
 		Home: home, Program: fakeZK, Vendor: "alpha",
 		RunID: "run-err", Model: "m", Prompt: "p", Paths: paths,
@@ -334,7 +334,7 @@ func TestWorkspaceErrorPaths(t *testing.T) {
 	); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := PrepareControls(preparer, ControlOptions{
+	if _, err := PrepareControls(prepare, ControlOptions{
 		Home: home, Program: fakeZK, Vendor: "alpha",
 		RunID: "run-err", Model: "m", Prompt: "p", Paths: paths,
 		FormSpec: validSpec,

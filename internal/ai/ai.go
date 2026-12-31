@@ -3,10 +3,6 @@
 // package, and translate their CLI, hook wire format, and output envelope into
 // zk's types; this package never imports any adapter or names any concrete AI
 // vendor.
-//
-// ai.go defines ErrVendor, the Adapter contract that vendor packages
-// implement, and Registry, which routes calls by vendor name without importing
-// any concrete adapter.
 package ai
 
 import (

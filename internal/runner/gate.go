@@ -7,7 +7,7 @@
 // reviewer's hook calls on every tool request. It loads the run's fixed policy
 // file from outside the checkout, reads one bounded request from standard
 // input, checks any file paths on disk, asks the check rules for a decision,
-// and writes the vendor's reply to standard output through Responder
+// and writes the vendor's reply to standard output through ReplyHook
 // without opening the database.
 package runner
 
@@ -41,24 +41,22 @@ type GatePolicy struct {
 	Form        form.Spec `json:"form"`
 }
 
-// Responder translates one incoming vendor tool request into ai.ToolUse,
+// ReplyHook translates one incoming vendor tool request into ai.ToolUse,
 // invokes decide, and encodes the resulting ai.Decision in the vendor's wire
 // format.
-type Responder interface {
-	Reply(
-		vendor, home string, raw []byte, decide func(ai.ToolUse) ai.Decision,
-	) ([]byte, error)
-}
+type ReplyHook func(
+	vendor, home string, raw []byte, decide func(ai.ToolUse) ai.Decision,
+) ([]byte, error)
 
 // Gate evaluates AI reviewer tool requests against a fixed run policy using
-// Responder.
+// ReplyHook.
 type Gate struct {
-	responder Responder
+	reply ReplyHook
 }
 
-// NewGate returns a Gate backed by responder.
-func NewGate(responder Responder) Gate {
-	return Gate{responder: responder}
+// NewGate returns a Gate backed by reply.
+func NewGate(reply ReplyHook) Gate {
+	return Gate{reply: reply}
 }
 
 // gateCommand returns the hidden gate command handed to the AI adapter so
@@ -78,8 +76,8 @@ func (g Gate) Evaluate(
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if g.responder == nil {
-		return fmt.Errorf("%w: no AI responder configured", ai.ErrVendor)
+	if g.reply == nil {
+		return fmt.Errorf("%w: no AI hook reply configured", ai.ErrVendor)
 	}
 	policy, err := loadGatePolicy(policyPath)
 	if err != nil {
@@ -89,7 +87,7 @@ func (g Gate) Evaluate(
 	if err != nil {
 		return err
 	}
-	resp, err := g.responder.Reply(
+	resp, err := g.reply(
 		policy.Vendor, policy.Home, raw,
 		func(use ai.ToolUse) ai.Decision {
 			scope, tool := buildGateRequest(policy, use)
