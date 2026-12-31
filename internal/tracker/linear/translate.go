@@ -110,7 +110,7 @@ func parseArchivedAt(id, raw string) (time.Time, error) {
 	if err != nil {
 		return time.Time{}, fmt.Errorf("issue %q archivedAt: %w", id, err)
 	}
-	return t, nil
+	return t.UTC(), nil
 }
 
 func cutShort(i response.LinearIssue) []tracker.List {

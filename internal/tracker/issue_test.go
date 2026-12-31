@@ -93,3 +93,30 @@ func TestNewIssueValidationAndImmutability(t *testing.T) {
 		t.Errorf("unexpected issue values after mutation: %+v", iss)
 	}
 }
+
+func TestSinceUnordered(t *testing.T) {
+	d1 := time.Date(2026, 12, 24, 8, 0, 0, 0, time.UTC)
+	d2 := time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)
+	d3 := time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)
+	iss, err := NewIssue(IssueFields{
+		ID: "i1",
+		History: []StateChange{
+			{StartedAt: d1},
+			{StartedAt: d2},
+			{StartedAt: d3},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !iss.Since().Equal(d2) {
+		t.Errorf("Since() = %v, want %v", iss.Since(), d2)
+	}
+	empty, err := NewIssue(IssueFields{ID: "i2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !empty.Since().IsZero() {
+		t.Errorf("empty Since() = %v, want zero", empty.Since())
+	}
+}

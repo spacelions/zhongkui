@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/spacelions/zhongkui/internal/testutil"
-	"github.com/spacelions/zhongkui/internal/tracker/linear/internal/issue"
 	"github.com/spacelions/zhongkui/internal/tracker/linear/internal/response"
 )
 
@@ -295,7 +294,8 @@ func TestIssue(t *testing.T) {
 		"https://github.com/o/r/pull/1", "https://github.com/o/r/issues/2",
 		"https://example.com/o/r/pull/3", "Ada", "bot", "guest", "",
 	}
-	if issue.Since(i).Hour() != 10 ||
+	if len(i.StateHistory.Nodes) != 1 ||
+		i.StateHistory.Nodes[0].StartedAt.Hour() != 10 ||
 		!slices.Equal(holds, want) {
 		t.Errorf("issue: %+v, holds %q", i, holds)
 	}
@@ -331,11 +331,12 @@ func TestStateHistoryOrderAndTruncation(t *testing.T) {
 	i := got[0]
 	if !i.StateHistory.PageInfo.HasPreviousPage ||
 		len(i.StateHistory.Nodes) != 3 ||
-		!issue.Since(i).Equal(time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)) ||
+		!i.StateHistory.Nodes[0].StartedAt.Equal(time.Date(2026, 12, 24, 8, 0, 0, 0, time.UTC)) ||
+		!i.StateHistory.Nodes[1].StartedAt.Equal(time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)) ||
+		!i.StateHistory.Nodes[2].StartedAt.Equal(time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)) ||
 		i.StateHistory.Nodes[0].State.Name != "Backlog" ||
 		i.StateHistory.Nodes[0].EndedAt.IsZero() {
-		t.Errorf("stateHistory = %+v, since = %v", i.StateHistory,
-			issue.Since(i))
+		t.Errorf("stateHistory = %+v", i.StateHistory)
 	}
 	if requests := api.Take(); len(requests) != 2 ||
 		!strings.Contains(requests[1].String(), `"each": 250`) {
@@ -398,7 +399,7 @@ func TestLongCommentThread(t *testing.T) {
 	}
 	reply := comments.Nodes[250]
 	if reply.Parent == nil || reply.Parent.ID != "c1" ||
-		issue.Author(reply) != "Bob" || reply.EditedAt.IsZero() {
+		reply.User.Name != "Bob" || reply.EditedAt.IsZero() {
 		t.Errorf("reply = %+v", reply)
 	}
 	requests := api.Take()
