@@ -290,16 +290,15 @@ linters:
           list-mode: lax
           files:
             - "${base-path}/internal/report/**"
-            - "${base-path}/internal/config/**"
           deny:
             - pkg: "github.com/spacelions/zhongkui/internal/check"
-              desc: report and config sit at the bottom of judging
+              desc: report sits at the bottom of judging
             - pkg: "github.com/spacelions/zhongkui/internal/lang"
-              desc: report and config sit at the bottom of judging
+              desc: report sits at the bottom of judging
             - pkg: "github.com/spacelions/zhongkui/internal/workflow"
-              desc: report and config sit at the bottom of judging
+              desc: report sits at the bottom of judging
             - pkg: "github.com/spacelions/zhongkui/internal/assemble"
-              desc: report and config sit at the bottom of judging
+              desc: report sits at the bottom of judging
         # The settings stand alone, tests included: every part of zk may read
         # them, so they take nothing from any part of zk.
         config-alone:
