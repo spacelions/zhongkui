@@ -11,10 +11,10 @@ import (
 	"github.com/spacelions/zhongkui/internal/auth"
 )
 
-// Keys is zk's keys as zk auth sees them: it logs in with a key, says
+// Auth is what zk auth runs of zk's keys: it logs in with a key, says
 // whether Linear accepts the key that zk would use, and logs out. Nothing in
 // it returns a key. cmd/zk hands in auth.Keys.
-type Keys interface {
+type Auth interface {
 	// Login keeps key once Linear accepted it, and returns the name of its
 	// user.
 	Login(ctx context.Context, key string) (string, error)
@@ -43,7 +43,7 @@ const authHelp = "zk auth keeps the keys for outside services. Linear is " +
 // newAuth builds zk auth and its commands, which run keys and read the key
 // from stdin. No usage error under it repeats what was typed, since a key can
 // be typed in the wrong place.
-func newAuth(keys Keys, stdin io.Reader) *cobra.Command {
+func newAuth(keys Auth, stdin io.Reader) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "auth",
 		Short: "Keep the keys for outside services",
@@ -89,7 +89,7 @@ func checkService(name string) error {
 }
 
 // newLogin builds zk auth login.
-func newLogin(keys Keys, stdin io.Reader) *cobra.Command {
+func newLogin(keys Auth, stdin io.Reader) *cobra.Command {
 	var withToken bool
 	cmd := &cobra.Command{
 		Use:   "login linear --with-token",
@@ -160,7 +160,7 @@ func readKey(ctx context.Context, stdin io.Reader) (string, error) {
 }
 
 // newStatus builds zk auth status.
-func newStatus(keys Keys) *cobra.Command {
+func newStatus(keys Auth) *cobra.Command {
 	return &cobra.Command{
 		Use:   "status",
 		Short: "Say whether the services accept their keys",
@@ -203,7 +203,7 @@ func statusLine(status auth.Status) string {
 }
 
 // newLogout builds zk auth logout.
-func newLogout(keys Keys) *cobra.Command {
+func newLogout(keys Auth) *cobra.Command {
 	return &cobra.Command{
 		Use:   "logout linear",
 		Short: "Remove a key from the keychain",

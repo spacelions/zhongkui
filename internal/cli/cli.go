@@ -72,8 +72,8 @@ type Options struct {
 	Verify verify.Flow
 	// Verdict is the flow behind zk verdict.
 	Verdict verdict.Flow
-	// Auth is zk's keys, which zk auth runs.
-	Auth Keys
+	// Auth is what zk auth runs of zk's keys.
+	Auth Auth
 	// Dashboard is the flow behind zk dashboard.
 	Dashboard dashboard.Flow
 	// Daemon runs the background service, behind zk dashboard run, until ctx
