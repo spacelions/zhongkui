@@ -134,6 +134,40 @@ func TestStartAndStop(t *testing.T) {
 	}
 }
 
+// TestStartEscapesArguments checks that the program's arguments are escaped in
+// the agent's file, as every other value is.
+func TestStartEscapesArguments(t *testing.T) {
+	launchctlAnswers(t, "[ $1 = bootout ] && exit 3\nexit 0\n")
+	home := t.TempDir()
+	service := daemon.Program{
+		Path: "/zk", Args: []string{"<run>", "a & b", `"q" 'x'`}, Home: home,
+		Tools: tools, Log: filepath.Join(home, "log"),
+	}
+	if err := agent.Start(t.Context(), service); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(home, "Library", "LaunchAgents", label+".plist")
+	checkAgent(t, file, []string{
+		label, "/zk", "<run>", "a & b", `"q" 'x'`, home, path(tools),
+		service.Log,
+	})
+	data, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, escaped := range []string{
+		"<string>&lt;run&gt;</string>", "<string>a &amp; b</string>",
+		"<string>&#34;q&#34; &#39;x&#39;</string>",
+	} {
+		if !strings.Contains(string(data), escaped) {
+			t.Errorf("the agent's file has no %s:\n%s", escaped, data)
+		}
+	}
+	if err := agent.Stop(t.Context(), home); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // checkAgent checks that file is XML whose strings are want, and that it keeps
 // the program running and its files private.
 func checkAgent(t *testing.T, file string, want []string) {

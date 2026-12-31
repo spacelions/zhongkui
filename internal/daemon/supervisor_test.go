@@ -120,13 +120,20 @@ func TestEnsureRunningHandsProgram(t *testing.T) {
 func TestEnsureRunningGivesUp(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
-	f, _, _ := supervised(t, home)
-	// A program that ends at once takes no lock, so none of its own starts.
-	f.executable = "/usr/bin/true"
 	// The store is opened inside the bubble, so that its clock is simulated.
-	f.store = store.New(home)
+	s := store.New(home)
+	f := New(Options{
+		Store: s, Version: testVersion, Home: home,
+		Supervisor: &standInSupervisor{},
+		Progress: (&standInProgress{
+			progress: poll.Progress{Polled: true},
+		}).Progress,
+		// A program that ends at once takes no lock, so none of its own
+		// starts.
+		Executable: "/usr/bin/true",
+	})
 	synctest.Test(t, func(t *testing.T) {
-		if err := f.store.Open(t.Context()); err != nil {
+		if err := s.Open(t.Context()); err != nil {
 			t.Fatal(err)
 		}
 		before := time.Now()
@@ -137,7 +144,7 @@ func TestEnsureRunningGivesUp(t *testing.T) {
 			took != firstPolls {
 			t.Error(err, "after", took)
 		}
-		if err := errors.Join(f.Stop(t.Context()), f.store.Close()); err != nil {
+		if err := errors.Join(f.Stop(t.Context()), s.Close()); err != nil {
 			t.Error(err)
 		}
 	})
