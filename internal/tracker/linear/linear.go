@@ -21,6 +21,9 @@ import (
 // Name is what people call Linear in text that reports what it handed over.
 const Name = client.Service
 
+// ChangeService tags Linear rows stored in the shared changes table.
+const ChangeService = "linear"
+
 // Key is how a piece gets Linear's API key when a question needs it.
 type Key func(context.Context) (string, error)
 

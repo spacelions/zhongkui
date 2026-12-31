@@ -266,6 +266,53 @@ func TestMigrateGitHubPolls(t *testing.T) {
 	}
 }
 
+// TestMigrateIssuesDomainFormat checks that legacy valid JSON rows convert to
+// format 1 after taking a mode-0600 backup, already-converted and non-JSON
+// rows stay untouched, and the trigger blocks legacy valid JSON writes.
+func TestMigrateIssuesDomainFormat(t *testing.T) {
+	home := t.TempDir()
+	path := databaseFile(t, home)
+	s := opened(t, home)
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	db := raw(t, path,
+		`drop trigger issues_require_domain_format`,
+		`delete from bun_migrations where name = '20261231000001'`,
+		`insert into issues values ('legacy', 'SPA-1', 'p', '', '{"title":"Old"}')`,
+		`insert into issues values ('kept', 'SPA-2', 'p', '', '{"format":1,"id":"kept","title":"New"}')`,
+		`insert into issues values ('bad', 'SPA-3', 'p', '', 'no JSON')`,
+	)
+	opened(t, home)
+	copied := "before-20261231000001_issues_domain_format"
+	if got := copies(t, path); !slices.Equal(got, []string{copied}) {
+		t.Fatal("copies:", got)
+	}
+	info, err := os.Stat(path + "." + copied)
+	if err != nil || info.Mode().Perm() != 0o600 {
+		t.Error("backup mode:", info.Mode(), err)
+	}
+	legacy := column(t, db,
+		`select json_extract(issue, '$.format') || '|' || json_extract(issue, '$.id') from issues where id = 'legacy'`)
+	kept := column(t, db, `select issue from issues where id = 'kept'`)
+	bad := column(t, db, `select issue from issues where id = 'bad'`)
+	if !slices.Equal(legacy, []string{"1|legacy"}) ||
+		!slices.Equal(kept, []string{`{"format":1,"id":"kept","title":"New"}`}) ||
+		!slices.Equal(bad, []string{"no JSON"}) {
+		t.Errorf("rows: legacy=%v kept=%v bad=%v", legacy, kept, bad)
+	}
+	if _, err := db.DB.ExecContext(t.Context(),
+		`insert into issues values ('x', 'SPA-9', 'p', '', '{"id":"x"}')`,
+	); err == nil {
+		t.Error("trigger allowed legacy valid JSON insert")
+	}
+	if _, err := db.DB.ExecContext(t.Context(),
+		`insert into issues values ('bad2', 'SPA-10', 'p', '', 'not JSON')`,
+	); err != nil {
+		t.Errorf("trigger blocked corrupt non-JSON insert: %v", err)
+	}
+}
+
 // TestNewerRefused checks that a database that records a migration that zk
 // does not know is refused with a message to update zk, and that nothing is
 // written: only the mode of a file that others could read is set.

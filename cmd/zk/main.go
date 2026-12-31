@@ -53,6 +53,7 @@ import (
 	"github.com/spacelions/zhongkui/internal/runner"
 	"github.com/spacelions/zhongkui/internal/store"
 	"github.com/spacelions/zhongkui/internal/tracker/linear"
+	trackersqlite "github.com/spacelions/zhongkui/internal/tracker/sqlite"
 	"github.com/spacelions/zhongkui/internal/verdict"
 	"github.com/spacelions/zhongkui/internal/verify"
 )
@@ -82,12 +83,13 @@ func main() {
 	pollStatus := poll.NewStatus(
 		followed.Load, pollStore.Load, linear.Name, forge.Service,
 	)
+	issues := trackersqlite.New(database, linear.ChangeService)
 	aiAdapters := ai.NewRegistry(agy.New())
 	service := daemon.New(daemon.Options{
 		// The service has no LINEAR_API_KEY: launchd passes on nothing.
 		Tracker: poll.NewTrackerLoop(
 			linear.NewPoll(linearURL,
-				keys.KeptLinearKey, database).Run,
+				keys.KeptLinearKey, issues).Run,
 			followed.Load, pollStore, linear.Name,
 		).Run,
 		Forge: poll.NewForgeLoop(
@@ -96,7 +98,7 @@ func main() {
 		).Run,
 		Standings:    pollStatus.Standings,
 		Followed:     followed.Load,
-		Issues:       linear.NewIssues(database).All,
+		Issues:       issues.All,
 		PullRequests: forge.NewPullRequestsQuery(database),
 		Store:        database,
 		Version:      info.Main.Version,
@@ -118,7 +120,7 @@ func main() {
 		Auth: keys,
 		Dashboard: dashboard.New(dashboard.Options{
 			Projects:       linear.NewProjects(linearURL, keys.LinearKey),
-			Issues:         linear.NewIssues(database).Open,
+			Issues:         issues.Open,
 			TrackerService: linear.Name,
 			PullRequests:   forge.NewPullRequestsQuery(database),
 			Progress:       pollStatus.Progress,

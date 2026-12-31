@@ -3,9 +3,23 @@
 // projects, and poll requests and failures.
 //
 // Each Issue is identified by its non-blank ID for stored rows, while IssueKey
-// matches human-facing identifiers without regard to letter case. Consumers
-// declare narrow function values or interfaces for the operations they need,
-// and cmd/zk/main.go wires concrete adapters.
+// matches human-facing identifiers without regard to letter case. Package
+// internal/tracker/sqlite enforces these guarantees against the real issues
+// and changes table schemas, proved by its tests:
+//
+//   - Open, All, and ByID perform exact, case-sensitive matches on id, project,
+//     and closed, and return nil without querying on empty input slices;
+//   - Save keeps issues and changes atomically in one transaction, leaving
+//     unchanged issue rows untouched;
+//   - Save refuses zero-value Issue inputs and blank service tags;
+//   - reading corrupt JSON, an unsupported format, or a mismatched ID fails
+//     closed with an error naming the row's id and identifier and containing
+//     "a stored JSON text";
+//   - the issues_require_domain_format trigger refuses legacy valid JSON writes
+//     that omit format.
+//
+// Consumers declare narrow function values or interfaces for the operations
+// they need, and cmd/zk/main.go wires concrete adapters.
 package tracker
 
 import (

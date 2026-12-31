@@ -112,6 +112,14 @@ func TestWriteAllOrNothing(t *testing.T) {
 	ctx := t.Context()
 	s := opened(t, t.TempDir())
 	good := IssueWrite([]Issue{{ID: "a", Identifier: "SPA-1"}})
+	// Confirm good succeeds on its own under the domain-format trigger before
+	// testing batch rollback.
+	if err := s.Keep(ctx, good); err != nil {
+		t.Fatal("good write alone:", err)
+	}
+	if _, err := s.db.ExecContext(ctx, `delete from issues`); err != nil {
+		t.Fatal(err)
+	}
 	raw := func(query string, args ...any) Write {
 		return tables.Does(tables.Queries().NewRaw(query, args...))
 	}

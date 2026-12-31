@@ -138,3 +138,25 @@ func TestTranslateFinishedStatesAndHistory(t *testing.T) {
 		t.Errorf("translated history = %+v", got)
 	}
 }
+
+// TestAuthor checks that a comment's author is its user, else its bot, else
+// the external user who wrote it, and "" when Linear names nobody.
+func TestAuthor(t *testing.T) {
+	for want, c := range map[string]response.LinearComment{
+		"Ada": {
+			User:         response.LinearNamed{Name: "Ada"},
+			BotActor:     response.LinearNamed{Name: "bot"},
+			ExternalUser: response.LinearNamed{Name: "Eve"},
+		},
+		"bot": {
+			BotActor:     response.LinearNamed{Name: "bot"},
+			ExternalUser: response.LinearNamed{Name: "Eve"},
+		},
+		"Eve": {ExternalUser: response.LinearNamed{Name: "Eve"}},
+		"":    {},
+	} {
+		if author := translateComment(c).Author; author != want {
+			t.Errorf("got %q, want %q", author, want)
+		}
+	}
+}

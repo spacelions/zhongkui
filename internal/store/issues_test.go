@@ -42,12 +42,28 @@ func IssueWrite(issues []Issue) Write {
 	for _, i := range issues {
 		row := issueRow{
 			ID: i.ID, Identifier: i.Identifier, Project: i.Project,
-			Closed: i.Closed, Issue: document{i.Answer},
+			Closed: i.Closed, Issue: document{formatAnswer(i.Answer)},
 		}
 		statements = append(statements, tables.Queries().NewInsert().
 			Model(&row).On("CONFLICT (id) DO UPDATE"))
 	}
 	return tables.Does(statements...)
+}
+
+func formatAnswer(v any) any {
+	if v == nil {
+		return map[string]any{"format": 1}
+	}
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return v
+	}
+	var obj map[string]any
+	if err := json.Unmarshal(raw, &obj); err != nil || obj == nil {
+		return v
+	}
+	obj["format"] = 1
+	return obj
 }
 
 // issuesOf reads the issues of projects that where takes, by ID.

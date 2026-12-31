@@ -1,6 +1,7 @@
 package linear
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -20,32 +21,26 @@ func pollIssues(each ...[3]string) string {
 		strings.Join(nodes, ",") + `]}}}`
 }
 
-// TestPollWriteError verifies that a refused SQLite write returns an error
+// TestPollWriteError verifies that a refused IssueStore.Save returns an error
 // rather than a tracker service failure.
 func TestPollWriteError(t *testing.T) {
-	s, home := opened(t)
-	if _, err := database(t, home).ExecContext(t.Context(),
-		`create trigger refuse_issues before insert on issues `+
-			`begin select raise(abort, 'no'); end`,
-	); err != nil {
-		t.Fatal(err)
-	}
+	storeErr := errors.New("save refused")
+	s := &memIssueStore{saveErr: storeErr}
 	linKeep := served(t,
 		testutil.NewFakeAPI(200, pollIssues([3]string{"a", "SPA-1"})), s)
 	failed, err := linKeep.Run(t.Context(), following)
-	if err == nil || failed != nil {
+	if !errors.Is(err, storeErr) || failed != nil {
 		t.Error(failed, err)
 	}
 }
 
 // TestPollReplayDoesNotDuplicateChanges verifies that replaying a poll from
-// an older ChangedSince (as happens if saving the poll record failed) does not
-// record the same comment change twice.
+// an older ChangedSince passes the stored issue to tracker.Changes so the same
+// comment change is not recorded twice.
 func TestPollReplayDoesNotDuplicateChanges(t *testing.T) {
-	s, home := opened(t, [5]string{
-		"a", "SPA-1", "p", "",
-		`{"id":"a","identifier":"SPA-1","project":{"id":"p"}}`,
-	})
+	s := newMemIssueStore(mustTestIssue(t, tracker.IssueFields{
+		ID: "a", Identifier: "SPA-1", Project: tracker.Project{ID: "p"},
+	}))
 	api := testutil.NewFakeAPI(200, pollIssues([3]string{
 		"a", "SPA-1",
 		`,"comments":{"nodes":[{"id":"c","createdAt":"2099-01-01T00:00:00Z"}]}`,
@@ -60,11 +55,14 @@ func TestPollReplayDoesNotDuplicateChanges(t *testing.T) {
 	for range 2 {
 		polled(t, lin, p)
 		requests := api.Take()
-		changes := column(t, home, `select kind from changes`)
+		var kinds []string
+		for _, c := range s.changes {
+			kinds = append(kinds, c.Kind)
+		}
 		if len(requests) == 0 ||
 			!strings.Contains(requests[0].String(), "2026-01-02T02:04:05Z") ||
-			!slices.Equal(changes, []string{"comment"}) {
-			t.Error(changes, requests)
+			!slices.Equal(kinds, []string{"comment"}) {
+			t.Error(kinds, requests)
 		}
 	}
 }
