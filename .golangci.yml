@@ -131,6 +131,12 @@ linters:
         - pattern: '^store\..+$'
           pkg: '^github\.com/spacelions/zhongkui/internal/store$'
           msg: a front door only holds the store and hands it to its storage room
+        - pattern: '^auth\.Keys(\..+)?$'
+          pkg: '^github\.com/spacelions/zhongkui/internal/auth$'
+          msg: cli takes only what it uses of zk's keys
+        - pattern: '^daemon\.Flow(\..+)?$'
+          pkg: '^github\.com/spacelions/zhongkui/internal/daemon$'
+          msg: cli takes only what it uses of the background service
     nolintlint:
       require-explanation: true
       require-specific: true
@@ -1141,7 +1147,9 @@ linters:
         #   into exit codes. internal/cli holds the commands, the flags and
         #   the output for people, and reaches the store, judging and the
         #   outside world only through a flow, except the hidden gate command
-        #   calling internal/runner (never runner subpackages).
+        #   calling internal/runner (never runner subpackages). It takes only
+        #   what each command uses of zk's keys and of the background
+        #   service, never auth.Keys or daemon.Flow (forbidigo).
         # - Flow: one package per command, such as internal/verify and
         #   internal/verdict. Flows never import each other: code that two
         #   commands both need moves down a layer. verify and verdict
@@ -1404,6 +1412,16 @@ linters:
         path: '_test\.go$'
       - linters: [forbidigo]
         text: '^use of `store\.Store` forbidden because "a front door only holds the store'
+      # cli's product code takes only what each command uses of zk's keys
+      # and of the background service: never auth.Keys or daemon.Flow, nor a
+      # method of either (SPA-326). cmd/zk builds both and hands cli the
+      # narrow pieces. cli's tests may build them, as they build real flows.
+      - linters: [forbidigo]
+        text: 'forbidden because "cli takes only what it uses of [^"]*"$'
+        path-except: '^internal/cli/'
+      - linters: [forbidigo]
+        text: 'forbidden because "cli takes only what it uses of [^"]*"$'
+        path: '_test\.go$'
       # The entry point and the outside-world packages that read the
       # environment may use it.
       - linters: [forbidigo]
