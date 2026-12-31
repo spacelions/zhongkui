@@ -349,7 +349,7 @@ linters:
             - pkg: "github.com/spacelions/zhongkui/"
               desc: workflow is generic and imports only the standard library
 
-        # Outside world: forge, tracker, git, nix, launchd, ai, sandbox. A
+        # Outside world: forge, tracker, git, nix, ai, sandbox. A
         # package for an outside service may keep its own tables
         # through the store; so far only internal/forge and internal/tracker do.
         # In every allowlist, testutil-only-in-tests keeps testutil to the tests.
@@ -440,19 +440,6 @@ linters:
           allow:
             - "github.com/spacelions/zhongkui/internal/nix$"
             - "github.com/spacelions/zhongkui/internal/nix/"
-            - "github.com/spacelions/zhongkui/internal/testutil$"
-            - "github.com/spacelions/zhongkui/internal/testutil/"
-          deny:
-            - pkg: "github.com/spacelions/zhongkui$"
-              desc: outside-world packages never import each other, judging or higher layers
-            - pkg: "github.com/spacelions/zhongkui/"
-              desc: outside-world packages never import each other, judging or higher layers
-        launchd-alone:
-          list-mode: lax
-          files: ["${base-path}/internal/launchd/**"]
-          allow:
-            - "github.com/spacelions/zhongkui/internal/launchd$"
-            - "github.com/spacelions/zhongkui/internal/launchd/"
             - "github.com/spacelions/zhongkui/internal/testutil$"
             - "github.com/spacelions/zhongkui/internal/testutil/"
           deny:
@@ -567,7 +554,6 @@ linters:
             - "!${base-path}/internal/git/**"
             - "!${base-path}/internal/nix/**"
             - "!${base-path}/internal/auth/keychain/**"
-            - "!${base-path}/internal/launchd/**"
             - "!${base-path}/internal/daemon/launchd/**"
             - "!${base-path}/internal/ai/**"
             - "!${base-path}/internal/sandbox/**"
@@ -767,8 +753,6 @@ linters:
             - "github.com/spacelions/zhongkui/internal/sharedkernel$"
             - "github.com/spacelions/zhongkui/internal/git$"
             - "github.com/spacelions/zhongkui/internal/git/"
-            - "github.com/spacelions/zhongkui/internal/launchd$"
-            - "github.com/spacelions/zhongkui/internal/launchd/"
             - "github.com/spacelions/zhongkui/internal/testutil$"
             - "github.com/spacelions/zhongkui/internal/testutil/"
           deny:
@@ -1164,12 +1148,16 @@ linters:
         #   internal/verdict. Flows never import each other: code that two
         #   commands both need moves down a layer. verify and verdict
         #   never import runner, ai or sandbox; dashboard uses only the
-        #   generic runner root; daemon stays a thin service shell that runs
-        #   polling's PollCommands and the review runner.
+        #   generic runner root, and imports no daemon: cmd/zk hands it
+        #   daemon as the piece that starts and stops the service. daemon is
+        #   zk's background service: a thin shell that runs the polls and
+        #   the review runner, and starts and stops the service through
+        #   internal/daemon/launchd, its adapter for macOS's launchd, which
+        #   imports only internal/daemon and which only cmd/zk wires.
         # - Runner: internal/runner, AI step execution shared by flows (daemon,
         #   dashboard) and the gate command in cli. It sits below flows and
         #   above polling, follow, the store, judging and the outside world,
-        #   and never imports flows, cli, keychain or launchd. The runner root
+        #   and never imports flows, cli or keychain. The runner root
         #   stays generic, independent of the forge, the tracker, polling,
         #   follow, assemble and domain runner subpackages; it uses only the
         #   internal/ai root (never its concrete adapter subpackages), and
@@ -1282,7 +1270,6 @@ linters:
             - "!${base-path}/internal/nix/**"
             - "!${base-path}/internal/httpapi/**"
             - "!${base-path}/internal/sharedkernel/**"
-            - "!${base-path}/internal/launchd/**"
             - "!${base-path}/internal/ai/**"
             - "!${base-path}/internal/sandbox/**"
             - "!${base-path}/internal/auth/**"
@@ -1349,8 +1336,6 @@ linters:
             - "github.com/spacelions/zhongkui/internal/httpapi$"
             - "github.com/spacelions/zhongkui/internal/httpapi/"
             - "github.com/spacelions/zhongkui/internal/sharedkernel$"
-            - "github.com/spacelions/zhongkui/internal/launchd$"
-            - "github.com/spacelions/zhongkui/internal/launchd/"
             - "github.com/spacelions/zhongkui/internal/ai$"
             - "github.com/spacelions/zhongkui/internal/ai/"
             - "github.com/spacelions/zhongkui/internal/sandbox$"
@@ -1441,7 +1426,7 @@ linters:
       # packages; G204 would flag every call.
       - linters: [gosec]
         text: "G204"
-        path: "^internal/(git|auth/keychain|launchd|daemon/launchd|nix|sandbox|runner/process)/"
+        path: "^internal/(git|auth/keychain|daemon/launchd|nix|sandbox|runner/process)/"
       # Flow, outside-world and test-helper packages read files at paths
       # they are given.
       - linters: [gosec]
