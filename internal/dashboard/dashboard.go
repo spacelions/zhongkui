@@ -52,8 +52,8 @@ var ErrNothingAdded = errors.New(
 	"no projects added: type zk dashboard add in a repository's folder",
 )
 
-// Following loads, saves and deletes what zk follows.
-type Following interface {
+// FollowingStore loads, saves and deletes what zk follows.
+type FollowingStore interface {
 	Load(ctx context.Context) (follow.List, error)
 	Save(ctx context.Context, item follow.Followed) error
 	Delete(ctx context.Context, repository sharedkernel.Repository) error
@@ -65,7 +65,7 @@ type Flow struct {
 	issues       tracker.IssuesQuery
 	pullRequests forge.PullRequestsQuery
 	progress     polling.ProgressQuery
-	followed     Following
+	followed     FollowingStore
 	store        store.Store
 	// home is the value of HOME.
 	home    string
@@ -90,7 +90,7 @@ type Options struct {
 	// Progress reads how far the background service's polls have come.
 	Progress polling.ProgressQuery
 	// Followed loads, saves and deletes what zk follows.
-	Followed Following
+	Followed FollowingStore
 	// Store is zk's database, which Show, Add and Remove open and close.
 	Store store.Store
 }
@@ -236,7 +236,7 @@ func (f Flow) shown(ctx context.Context, s store.Store) (View, error) {
 	followed, followedErr := f.followed.Load(ctx)
 	state, err := store.ReadState(ctx, s)
 	progress, progressErr := f.progress.Now(ctx)
-	issues, issuesErr := f.issues.Open(ctx, followed.Projects())
+	issues, issuesErr := f.issues.Open(ctx, followed.ProjectIDs())
 	pullRequests, pullErr := f.pullRequests.Open(
 		ctx, repositoryNames(followed.Repositories()),
 	)

@@ -100,13 +100,13 @@ func TestMain(m *testing.M) {
 	}))
 }
 
-type fakeFollowed struct {
+type fakeFollowingStore struct {
 	mu    sync.Mutex
 	items []follow.Followed
 	err   error
 }
 
-func (f *fakeFollowed) Load(context.Context) (follow.List, error) {
+func (f *fakeFollowingStore) Load(context.Context) (follow.List, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.err != nil {
@@ -115,7 +115,7 @@ func (f *fakeFollowed) Load(context.Context) (follow.List, error) {
 	return follow.NewList(f.items)
 }
 
-func (f *fakeFollowed) add(item follow.Followed) {
+func (f *fakeFollowingStore) add(item follow.Followed) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.items = append(f.items, item)
@@ -140,9 +140,9 @@ func mustFollowed(
 	return item
 }
 
-func defaultFollowed(t *testing.T) *fakeFollowed {
+func defaultFollowed(t *testing.T) *fakeFollowingStore {
 	t.Helper()
-	return &fakeFollowed{
+	return &fakeFollowingStore{
 		items: []follow.Followed{mustFollowed(t, "o/r", "p", "one")},
 	}
 }
@@ -258,13 +258,13 @@ func kept(t *testing.T, s store.Store, home, list string, r record) {
 
 // titles returns the title of each issue of the followed projects that s
 // keeps, as the Linear part's IssuesQuery reads them.
-func titles(t *testing.T, s store.Store, f *fakeFollowed) []string {
+func titles(t *testing.T, s store.Store, f *fakeFollowingStore) []string {
 	t.Helper()
 	followed, err := f.Load(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
-	issues, err := tracker.NewIssuesQuery(s).All(t.Context(), followed.Projects())
+	issues, err := tracker.NewIssuesQuery(s).All(t.Context(), followed.ProjectIDs())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -287,7 +287,7 @@ func onHome(home string) Flow {
 
 // served returns a flow on home whose Linear and GitHub are these handlers.
 func served(
-	t *testing.T, home string, followed *fakeFollowed,
+	t *testing.T, home string, followed *fakeFollowingStore,
 	onLinear, onGitHub http.Handler,
 ) Flow {
 	t.Helper()
@@ -388,7 +388,7 @@ func TestDatabaseFails(t *testing.T) {
 			}
 			followed := defaultFollowed(t)
 			if c.followedErr != nil {
-				followed = &fakeFollowed{err: c.followedErr}
+				followed = &fakeFollowingStore{err: c.followedErr}
 			}
 			f := served(t, home, followed, http.HandlerFunc(
 				func(w http.ResponseWriter, _ *http.Request) {
@@ -480,7 +480,7 @@ type web struct {
 
 // simulated returns a flow on a new home that follows one project, whose
 // requests go to w through unique hosts on the shared router.
-func simulated(t *testing.T, w web) (Flow, string, *fakeFollowed) {
+func simulated(t *testing.T, w web) (Flow, string, *fakeFollowingStore) {
 	t.Helper()
 	id := strconv.FormatUint(hostSeq.Add(1), 10)
 	linHost := "linear-" + id + ".test"

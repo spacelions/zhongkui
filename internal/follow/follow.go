@@ -3,8 +3,9 @@
 // with its projects of the tracker.
 //
 // Each Followed entry is identified by its repository, compared without
-// regard to letter case while preserving its display spelling. Any store
-// backing this domain must enforce these guarantees, proved by its tests:
+// regard to letter case while preserving its display spelling. Package
+// internal/follow/sqlite enforces these guarantees against the real table
+// schema, proved by its tests:
 //
 //   - zk follows each repository at most once, ignoring letter case;
 //   - saving a Followed entry atomically replaces the whole set of projects
@@ -94,8 +95,9 @@ func NewFollowed(
 	repository sharedkernel.Repository, projects []Project,
 ) (Followed, error) {
 	if repository.String() == "" {
-		_, err := ParseRepository("")
-		return Followed{}, err
+		return Followed{},
+			fmt.Errorf("followed repository %q: %w", "",
+				sharedkernel.ErrRepository)
 	}
 	if len(projects) == 0 {
 		return Followed{},
@@ -171,8 +173,8 @@ func (l List) All() []Followed {
 	return slices.Clone(l.items)
 }
 
-// Projects returns the IDs of all followed projects, each once, sorted.
-func (l List) Projects() []string {
+// ProjectIDs returns the IDs of all followed projects, each once, sorted.
+func (l List) ProjectIDs() []string {
 	if l.Empty() {
 		return nil
 	}

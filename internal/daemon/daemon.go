@@ -32,7 +32,7 @@ const (
 type Flow struct {
 	tracker, forge polling.PollCommand
 	standings      polling.StandingsQuery
-	followed       pullrequest.Following
+	followed       pullrequest.FollowingStore
 	issues         tracker.IssuesQuery
 	pullRequests   forge.PullRequestsQuery
 	store          store.Store
@@ -47,7 +47,7 @@ type Options struct {
 	// Standings reads how what zk knows from each service stands, and
 	// Followed what zk follows, for the review runner.
 	Standings polling.StandingsQuery
-	Followed  pullrequest.Following
+	Followed  pullrequest.FollowingStore
 	// Issues and PullRequests read what was kept of the tracker and of the
 	// forge.
 	Issues       tracker.IssuesQuery

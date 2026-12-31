@@ -134,21 +134,21 @@ type recordFollowed struct {
 // keeps it.
 var followedOR = []recordFollowed{{Repository: "o/r", Project: "p1", Name: "one"}}
 
-type fakeFollowed struct {
+type fakeFollowingStore struct {
 	list follow.List
 	err  error
 }
 
-func (f fakeFollowed) Load(context.Context) (follow.List, error) {
+func (f fakeFollowingStore) Load(context.Context) (follow.List, error) {
 	if f.err != nil {
 		return follow.List{}, f.err
 	}
 	return f.list, nil
 }
 
-func defaultFollowed(t *testing.T) fakeFollowed {
+func defaultFollowed(t *testing.T) fakeFollowingStore {
 	t.Helper()
-	return fakeFollowed{list: mustList(t, "o/r", "p1", "one")}
+	return fakeFollowingStore{list: mustList(t, "o/r", "p1", "one")}
 }
 
 // keepRecord keeps r as the record in the row name of the database in home,
@@ -711,7 +711,7 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 
 	// What zk follows that cannot be read fails the sweep too.
 	followErr := errors.New("followed read failed")
-	w2.followed = fakeFollowed{err: followErr}
+	w2.followed = fakeFollowingStore{err: followErr}
 	if _, err := w2.sweep(t.Context()); !errors.Is(err, followErr) {
 		t.Error("expected an error reading what zk follows:", err)
 	}

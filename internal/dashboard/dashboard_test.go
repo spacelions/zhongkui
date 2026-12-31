@@ -39,7 +39,7 @@ func TestMain(m *testing.M) {
 }
 
 // seedFollowed writes followed entries to followed.json in home for the
-// fake Following shared with the stand-in service.
+// fake FollowingStore shared with the stand-in service.
 func seedFollowed(t *testing.T, home string, entries ...FollowedRow) {
 	t.Helper()
 	data, err := json.Marshal(entries)
@@ -138,7 +138,7 @@ func flow(t *testing.T, home string) (Flow, string) {
 		t.Fatal(err)
 	}
 	s := store.New(home)
-	followed := fileFollowing{home: home}
+	followed := fileFollowingStore{home: home}
 	f := New(Options{
 		Projects: tracker.NewProjectsQuery("http://127.0.0.1:9", unitKey),
 		Home:     home, Version: testVersion, Program: program,
@@ -274,7 +274,7 @@ func TestShowEarlierPolls(t *testing.T) {
 	// The stand-in writes no poll of its own.
 	write(t, home, looksFile, "")
 	_ = opened(t, home)
-	followed, err := fileFollowing{home: home}.Load(t.Context())
+	followed, err := fileFollowingStore{home: home}.Load(t.Context())
 	for _, name := range []string{"linear", "github"} {
 		if err == nil {
 			err = keepRecord(t.Context(), home, name, record{
@@ -329,7 +329,7 @@ func TestShowErrors(t *testing.T) {
 	run(t, f.home, `insert into state values ('service', 'not JSON')`)
 	fails(f, "a stored JSON text")
 	brokenFollow := f
-	brokenFollow.followed = failingFollowing{err: errors.New("followed read failed")}
+	brokenFollow.followed = failingFollowingStore{err: errors.New("followed read failed")}
 	fails(brokenFollow, "followed read failed")
 }
 
@@ -418,7 +418,7 @@ func TestAddAsksForProjectsOnly(t *testing.T) {
 	f.projects = tracker.NewProjectsQuery(server.URL, unitKey)
 	added, err := f.Add(t.Context(), newRepo(t), []string{"one"})
 	want := []FollowedRow{{Repository: "o/r", Project: "p", Name: "one"}}
-	list, readErr := fileFollowing{home: home}.Load(t.Context())
+	list, readErr := fileFollowingStore{home: home}.Load(t.Context())
 	var followed []FollowedRow
 	for _, item := range list.All() {
 		repo := item.Repository().String()
