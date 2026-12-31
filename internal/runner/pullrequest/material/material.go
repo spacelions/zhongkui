@@ -104,17 +104,17 @@ func executeTemplate(t *template.Template, data any) ([]byte, error) {
 }
 
 func buildIssueView(issue tracker.Issue) issueView {
-	history := slices.Clone(issue.History)
+	history := issue.History()
 	slices.SortFunc(history, func(a, b tracker.StateChange) int {
 		return a.StartedAt.Compare(b.StartedAt)
 	})
 	return issueView{
 		Issue:   issue,
 		History: history,
-		HasLinks: len(issue.Links) > 0 ||
-			len(issue.LinkedFrom) > 0 ||
-			len(issue.Attachments) > 0,
-		Threads: buildThreads(issue.Comments),
+		HasLinks: len(issue.Links()) > 0 ||
+			len(issue.LinkedFrom()) > 0 ||
+			len(issue.Attachments()) > 0,
+		Threads: buildThreads(issue.Comments()),
 	}
 }
 

@@ -75,8 +75,11 @@ func projectReviewLines(
 func indexIssues(issues []tracker.Issue) map[string][]tracker.Issue {
 	byID := make(map[string][]tracker.Issue, len(issues))
 	for _, i := range issues {
-		key := strings.ToUpper(i.Identifier)
-		byID[key] = append(byID[key], i)
+		key, err := tracker.ParseIssueKey(i.Identifier())
+		if err != nil {
+			continue
+		}
+		byID[key.Key()] = append(byID[key.Key()], i)
 	}
 	return byID
 }
@@ -115,11 +118,15 @@ func currentCriteria(
 		return "", true
 	case assemblepullrequest.IssueFound:
 	}
-	matched := issuesByID[strings.ToUpper(ref.Identifier)]
+	key, err := tracker.ParseIssueKey(ref.Identifier)
+	if err != nil {
+		return "", false
+	}
+	matched := issuesByID[key.Key()]
 	if len(matched) != 1 {
 		return "", false
 	}
-	res, err := issue.ExtractCriteria(matched[0].Description)
+	res, err := issue.ExtractCriteria(matched[0].Description())
 	if err != nil {
 		return "", false
 	}

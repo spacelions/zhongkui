@@ -10,7 +10,6 @@ package pullrequest
 import (
 	"cmp"
 	"encoding/json"
-	"strings"
 
 	"github.com/spacelions/zhongkui/internal/assemble"
 	assemblepullrequest "github.com/spacelions/zhongkui/internal/assemble/pullrequest"
@@ -114,9 +113,14 @@ func matchSnapIssues(title string, all []tracker.Issue) []tracker.Issue {
 	if ref.Kind != assemblepullrequest.IssueFound {
 		return nil
 	}
+	want, err := tracker.ParseIssueKey(ref.Identifier)
+	if err != nil {
+		return nil
+	}
 	var matched []tracker.Issue
 	for _, i := range all {
-		if strings.EqualFold(i.Identifier, ref.Identifier) {
+		key, err := tracker.ParseIssueKey(i.Identifier())
+		if err == nil && key.Equal(want) {
 			matched = append(matched, i)
 		}
 	}
@@ -196,8 +200,8 @@ func buildLinkedIssue(
 		return assemblepullrequest.LinkedIssueFact{Presence: assemble.Absent}
 	case 1:
 		return assemblepullrequest.LinkedIssueFact{
-			Presence: assemble.Known, Description: issues[0].Description,
-			TruncatedLists: listNames(issues[0].CutShort),
+			Presence: assemble.Known, Description: issues[0].Description(),
+			TruncatedLists: listNames(issues[0].CutShort()),
 		}
 	default:
 		return assemblepullrequest.LinkedIssueFact{

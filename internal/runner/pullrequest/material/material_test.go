@@ -119,14 +119,14 @@ func TestRenderFullPullRequestIssueAndQuoting(t *testing.T) {
 	day := func(h, m int) time.Time {
 		return time.Date(2026, 12, 27, h, m, 0, 0, time.UTC)
 	}
-	iss := tracker.Issue{
-		Identifier: "SPA-283", Title: "Automated reviews",
+	iss, err := tracker.NewIssue(tracker.IssueFields{
+		ID: "iss-283", Identifier: "SPA-283", Title: "Automated reviews",
 		URL:         "https://linear.app/space-lions/issue/SPA-283",
 		Description: "## Acceptance criteria\n\n- **AC1:** works.",
 		Priority:    "High", CreatedAt: day(8, 0),
 		State:     tracker.State{Name: "In Progress", TypeText: "started"},
 		Project:   tracker.Project{ID: "p1", Name: "zhongkui"},
-		Milestone: "M4", Creator: "Ada",
+		Milestone: tracker.Milestone{ID: "m4", Name: "M4"}, Creator: "Ada",
 		History: []tracker.StateChange{{
 			StartedAt: day(9, 0), EndedAt: day(10, 0),
 			State: tracker.State{Name: "In Progress", TypeText: "started"},
@@ -148,6 +148,9 @@ func TestRenderFullPullRequestIssueAndQuoting(t *testing.T) {
 			ID: "lc2", Parent: "lc1", Author: "Bob", Body: "Reply note",
 			URL: "https://lc/2", CreatedAt: day(8, 40),
 		}},
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 
 	files, err := Render(Input{
@@ -230,7 +233,12 @@ func TestRenderFullPullRequestIssueAndQuoting(t *testing.T) {
 	}
 
 	// Empty issue history, relations, and comments.
-	emptyIss := tracker.Issue{Identifier: "SPA-1", CreatedAt: t0}
+	emptyIss, err := tracker.NewIssue(tracker.IssueFields{
+		ID: "iss-1", Identifier: "SPA-1", CreatedAt: t0,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	emptyFiles, err := Render(Input{PullRequest: pull, Issue: &emptyIss})
 	if err != nil {
 		t.Fatalf("Render(empty issue): %v", err)

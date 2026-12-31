@@ -7,7 +7,7 @@ import (
 	"cmp"
 	"time"
 
-	"github.com/spacelions/zhongkui/internal/tracker/internal/response"
+	"github.com/spacelions/zhongkui/internal/tracker/linear/internal/response"
 )
 
 // Closed says why i is not an open issue any more, or "".

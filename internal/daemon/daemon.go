@@ -36,7 +36,6 @@ import (
 	"github.com/spacelions/zhongkui/internal/poll"
 	"github.com/spacelions/zhongkui/internal/runner/pullrequest"
 	"github.com/spacelions/zhongkui/internal/store"
-	"github.com/spacelions/zhongkui/internal/tracker"
 )
 
 // How often the service asks each outside service.
@@ -56,7 +55,7 @@ type Flow struct {
 	tracker, forge RunPoll
 	standings      pullrequest.ReadPollStandings
 	followed       pullrequest.LoadFollowing
-	issues         tracker.IssuesQuery
+	issues         pullrequest.LoadIssues
 	pullRequests   forge.PullRequestsQuery
 	store          store.Store
 	version        string
@@ -76,7 +75,7 @@ type Options struct {
 	Followed  pullrequest.LoadFollowing
 	// Issues and PullRequests read what was kept of the tracker and of the
 	// forge.
-	Issues       tracker.IssuesQuery
+	Issues       pullrequest.LoadIssues
 	PullRequests forge.PullRequestsQuery
 	// Store is zk's database, which Run opens and closes.
 	Store store.Store

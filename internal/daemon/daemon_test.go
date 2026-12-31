@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -156,17 +157,12 @@ func defaultFollowed(t *testing.T) *fakeFollowingStore {
 
 // The answers of a Linear and a GitHub that have nothing.
 const (
-	noIssues = `{"data":{"list":{"pageInfo":{},"nodes":[]}}}`
-	noMarks  = `{"data":{"repository":{` +
+	trackerService = "Linear"
+	noIssues       = `{"data":{"list":{"pageInfo":{},"nodes":[]}}}`
+	noMarks        = `{"data":{"repository":{` +
 		`"open":{"pageInfo":{},"nodes":[]},` +
 		`"recent":{"pageInfo":{},"nodes":[]}}}}`
 )
-
-// issue is an answer with one issue, whose ID is id.
-func issue(id string) string {
-	return `{"data":{"list":{"pageInfo":{},"nodes":[{"id":"` + id +
-		`","identifier":"SPA-1","project":{"id":"p","name":"one"}}]}}}`
-}
 
 // opened returns the store in home.
 func opened(t *testing.T, home string) store.Store {
@@ -264,46 +260,132 @@ func (m *memPollStore) seedTracker(r poll.Record) {
 	m.tracker = r
 }
 
-// kept polls a Linear that answers with list, as the background service
-// polls project p for the first time, through the Linear part's PollCommand,
-// and keeps what it brought in s.
-func kept(t *testing.T, s store.Store, list string) {
-	t.Helper()
-	server := httptest.NewServer(testutil.NewFakeAPI(200, list))
-	t.Cleanup(server.Close)
-	failure, err := tracker.NewPollCommand(server.URL, unitKey, s).Run(
-		t.Context(), tracker.Poll{Projects: []string{"p"}},
-	)
-	if err == nil && failure != nil {
-		err = errors.New(failure.Reason)
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
+type fakeTracker struct {
+	url     string
+	mu      sync.Mutex
+	issues  []tracker.Issue
+	changes []string
+	pollErr error
+	loadErr error
 }
 
-// titles returns the title of each issue of the followed projects that s
-// keeps, as the Linear part's IssuesQuery reads them.
-func titles(t *testing.T, s store.Store, f *fakeFollowingStore) []string {
-	t.Helper()
-	followed, err := f.Load(t.Context())
+func (f *fakeTracker) post(ctx context.Context, body string) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(
+		ctx, http.MethodPost, f.url+"/graphql", strings.NewReader(body),
+	)
 	if err != nil {
-		t.Fatal(err)
+		return nil, err
 	}
-	issues, err := tracker.NewIssuesQuery(s).All(t.Context(), followed.ProjectIDs())
+	return http.DefaultClient.Do(req)
+}
+
+func (f *fakeTracker) run(
+	ctx context.Context, _ tracker.Poll,
+) (*tracker.Failure, error) {
+	f.mu.Lock()
+	runErr := f.pollErr
+	f.mu.Unlock()
+	if runErr != nil {
+		return nil, runErr
+	}
+	resp, err := f.post(ctx, `{"query":"issues("}`)
 	if err != nil {
-		t.Fatal(err)
+		return &tracker.Failure{Reason: err.Error()}, nil
 	}
+	defer func() { _ = resp.Body.Close() }()
+	data, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return &tracker.Failure{Reason: err.Error()}, nil
+	}
+	if resp.StatusCode != http.StatusOK {
+		var reply struct {
+			Errors []struct {
+				Message string `json:"message"`
+			} `json:"errors"`
+		}
+		_ = json.Unmarshal(data, &reply)
+		reason := resp.Status
+		if len(reply.Errors) > 0 {
+			reason = reply.Errors[0].Message
+		}
+		var until time.Time
+		if secs, err := strconv.Atoi(resp.Header.Get("Retry-After")); err == nil {
+			until = time.Now().Add(time.Duration(secs) * time.Second)
+		}
+		return &tracker.Failure{
+			Reason: reason, Until: until,
+			BackOff: resp.StatusCode == http.StatusTooManyRequests ||
+				resp.StatusCode >= http.StatusInternalServerError,
+		}, nil
+	}
+	var reply struct {
+		Data struct {
+			List struct {
+				Nodes []struct {
+					ID    string `json:"id"`
+					Title string `json:"title"`
+				} `json:"nodes"`
+			} `json:"list"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(data, &reply); err != nil {
+		return &tracker.Failure{Reason: err.Error()}, nil
+	}
+	if len(reply.Data.List.Nodes) == 0 {
+		return nil, nil
+	}
+	hresp, err := f.post(ctx, `{"query":"history("}`)
+	if err != nil {
+		return &tracker.Failure{Reason: err.Error()}, nil
+	}
+	defer func() { _ = hresp.Body.Close() }()
+	if _, err := io.ReadAll(hresp.Body); err != nil {
+		return &tracker.Failure{Reason: err.Error()}, nil
+	}
+	if hresp.StatusCode != http.StatusOK {
+		return &tracker.Failure{Reason: hresp.Status}, nil
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, n := range reply.Data.List.Nodes {
+		changed := len(f.issues) > 0 && f.issues[0].Title() != n.Title
+		iss, err := tracker.NewIssue(tracker.IssueFields{ID: n.ID, Title: n.Title})
+		if err != nil {
+			return nil, err
+		}
+		f.issues = []tracker.Issue{iss}
+		if changed {
+			f.changes = append(f.changes, "title "+n.Title)
+		}
+	}
+	return nil, nil
+}
+
+func (f *fakeTracker) loadIssues(
+	context.Context, []string,
+) ([]tracker.Issue, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.loadErr != nil {
+		return nil, f.loadErr
+	}
+	return slices.Clone(f.issues), nil
+}
+
+func (f *fakeTracker) titles() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	var all []string
-	for _, i := range issues {
-		all = append(all, i.Title)
+	for _, i := range f.issues {
+		all = append(all, i.Title())
 	}
 	return all
 }
 
-// unitKey is the Linear key of these tests.
-func unitKey(context.Context) (string, error) {
-	return "lin_api_fake_unit", nil
+func (f *fakeTracker) recordedChanges() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.changes)
 }
 
 // onHome returns a flow on home that asks nothing.
@@ -312,11 +394,11 @@ func onHome(home string) Flow {
 }
 
 // served returns a flow on home whose Linear and GitHub are these handlers,
-// together with its fake poll store.
+// together with its fake poll store and fake tracker.
 func served(
 	t *testing.T, home string, followed *fakeFollowingStore,
 	onLinear, onGitHub http.Handler,
-) (Flow, *memPollStore) {
+) (Flow, *memPollStore, *fakeTracker) {
 	t.Helper()
 	lin := httptest.NewServer(onLinear)
 	t.Cleanup(lin.Close)
@@ -324,23 +406,23 @@ func served(
 	t.Cleanup(hub.Close)
 	s := store.New(home)
 	polls := &memPollStore{store: s}
-	trackerPoll := tracker.NewPollCommand(lin.URL, unitKey, s)
+	ft := &fakeTracker{url: lin.URL}
 	return New(Options{
 		Tracker: poll.NewTrackerLoop(
-			trackerPoll.Run, followed.Load, polls, tracker.Service,
+			ft.run, followed.Load, polls, trackerService,
 		).Run,
 		Forge: poll.NewForgeLoop(
 			forge.NewPollCommand(hub.URL, s).Run,
 			followed.Load, polls, forge.Service,
 		).Run,
-		Issues:       tracker.NewIssuesQuery(s),
+		Issues:       ft.loadIssues,
 		PullRequests: forge.NewPullRequestsQuery(s),
 		Standings: poll.NewStatus(
-			followed.Load, polls.Load, tracker.Service, forge.Service,
+			followed.Load, polls.Load, trackerService, forge.Service,
 		).Standings,
 		Followed: followed.Load,
 		Store:    s, Version: "v1", Home: home,
-	}), polls
+	}), polls, ft
 }
 
 // ran is a service that a test runs.
@@ -378,38 +460,31 @@ func (r *ran) fails(t *testing.T) error {
 }
 
 // TestDatabaseFails checks that a database that fails ends the service, with a
-// line in its log, whether it is broken when the service reads it or once an
-// outside service has answered, and that nothing of an answer that cannot be
-// written is.
+// line in its log, whether it is broken when the service reads it or when a
+// poll or issue load reports a database error.
 func TestDatabaseFails(t *testing.T) {
 	t.Parallel()
-	stored := `insert into issues values ('a', 'SPA-1', 'p', '', '{"id":"a"}')`
 	for name, c := range map[string]struct {
-		before, meanwhile string
-		answer            string
-		followedErr       error
-		pollLoadErr       error
+		before         string
+		followedErr    error
+		pollLoadErr    error
+		trackerPollErr error
+		trackerLoadErr error
 	}{
 		"a broken followed list": {
 			followedErr: errors.New(`zk.db: followed repository "bad name"`),
 		},
+		"a write that is refused": {
+			trackerPollErr: errors.New("zk.db: read-only database"),
+		},
 		"a broken issue": {
-			before: `insert into issues values ('b', 'SPA-2', 'p', '', 'no JSON')`,
+			trackerLoadErr: errors.New("zk.db: a stored JSON text"),
 		},
 		"a broken pull request": {
 			before: `insert into pull_requests values ('o/r', 1, '', 'no JSON')`,
 		},
 		"a broken state": {
 			pollLoadErr: errors.New("zk.db: a stored JSON text: invalid"),
-		},
-		"no table to write": {
-			before: stored, meanwhile: `drop table issues`, answer: issue("a"),
-		},
-		// The reads work, and the write of the answer does not.
-		"a write that is refused": {
-			before: stored, meanwhile: `create trigger if not exists broken
-				before update on issues begin select raise(abort, 'no'); end`,
-			answer: issue("a"),
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -424,15 +499,12 @@ func TestDatabaseFails(t *testing.T) {
 			if c.followedErr != nil {
 				followed = &fakeFollowingStore{err: c.followedErr}
 			}
-			f, polls := served(t, home, followed, http.HandlerFunc(
-				func(w http.ResponseWriter, _ *http.Request) {
-					if c.meanwhile != "" {
-						apply(t, home, c.meanwhile)
-					}
-					_, _ = io.WriteString(w, c.answer)
-				},
-			), testutil.NewFakeAPI(200, noMarks))
+			f, polls, ft := served(t, home, followed,
+				testutil.NewFakeAPI(200, noIssues),
+				testutil.NewFakeAPI(200, noMarks))
 			polls.loadErr = c.pollLoadErr
+			ft.pollErr = c.trackerPollErr
+			ft.loadErr = c.trackerLoadErr
 			r := start(t, f)
 			err := r.fails(t)
 			if err == nil || !strings.Contains(err.Error(), "zk.db") ||
@@ -492,7 +564,7 @@ func TestRunStopped(t *testing.T) {
 		}
 		<-r.Context().Done()
 	})
-	f, polls := served(t, home, defaultFollowed(t), hang, hang)
+	f, polls, _ := served(t, home, defaultFollowed(t), hang, hang)
 	r := start(t, f)
 	<-asked
 	if err := r.ends(); err != nil || r.log.Len() != 0 {
@@ -531,19 +603,19 @@ func simulated(t *testing.T, w web) (Flow, *memPollStore, *fakeFollowingStore) {
 	s := store.New(home)
 	polls := &memPollStore{store: s}
 	followed := defaultFollowed(t)
+	ft := &fakeTracker{url: "http://" + linHost}
 	return New(Options{
 		Tracker: poll.NewTrackerLoop(
-			tracker.NewPollCommand("http://"+linHost, unitKey, s).Run,
-			followed.Load, polls, tracker.Service,
+			ft.run, followed.Load, polls, trackerService,
 		).Run,
 		Forge: poll.NewForgeLoop(
 			forge.NewPollCommand("http://"+hubHost, s).Run,
 			followed.Load, polls, forge.Service,
 		).Run,
-		Issues:       tracker.NewIssuesQuery(s),
+		Issues:       ft.loadIssues,
 		PullRequests: forge.NewPullRequestsQuery(s),
 		Standings: poll.NewStatus(
-			followed.Load, polls.Load, tracker.Service, forge.Service,
+			followed.Load, polls.Load, trackerService, forge.Service,
 		).Standings,
 		Followed: followed.Load,
 		Store:    s,
@@ -782,11 +854,10 @@ func TestStoppedAtHistory(t *testing.T) {
 	)
 	home := t.TempDir()
 	apply(t, home)
-	s := opened(t, home)
-	// Linear has a, titled old, which a first poll kept; the changes of p
-	// count since the start of 2026.
-	kept(t, s, `{"data":{"list":{"pageInfo":{},"nodes":[{"id":"a",`+
-		`"identifier":"SPA-1","title":"old","project":{"id":"p"}}]}}}`)
+	oldIss, err := tracker.NewIssue(tracker.IssueFields{ID: "a", Title: "old"})
+	if err != nil {
+		t.Fatal(err)
+	}
 	asked := make(chan struct{}, 1)
 	var hang atomic.Bool
 	hang.Store(true)
@@ -805,15 +876,16 @@ func TestStoppedAtHistory(t *testing.T) {
 		}
 	})
 	followed := defaultFollowed(t)
-	f, polls := served(t, home, followed, lin, testutil.NewFakeAPI(200, noMarks))
+	f, polls, ft := served(t, home, followed, lin, testutil.NewFakeAPI(200, noMarks))
+	ft.issues = []tracker.Issue{oldIss}
 	polls.seedTracker(poll.Record{FollowedSince: map[string]time.Time{
 		"p": time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
 	}})
 	r := start(t, f)
 	<-asked
-	err := r.ends()
-	if got := column(t, home, `select kind from changes`); err != nil ||
-		len(got) != 0 || !slices.Equal(titles(t, s, followed), []string{"old"}) {
+	err = r.ends()
+	if got := ft.recordedChanges(); err != nil ||
+		len(got) != 0 || !slices.Equal(ft.titles(), []string{"old"}) {
 		t.Fatal("written:", got, err)
 	}
 	hang.Store(false)
@@ -834,8 +906,7 @@ func TestStoppedAtHistory(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	got := column(t, home, `select kind || ' ' || new_value from changes`)
-	if !slices.Equal(got, []string{"title new"}) {
+	if got := ft.recordedChanges(); !slices.Equal(got, []string{"title new"}) {
 		t.Error(got)
 	}
 }

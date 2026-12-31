@@ -30,11 +30,16 @@ type LoadFollowing func(ctx context.Context) (follow.List, error)
 // ReadPollStandings reads how what zk knows from each outside service stands.
 type ReadPollStandings func(ctx context.Context) (poll.Standings, error)
 
+// LoadIssues reads the kept tracker issues of projects.
+type LoadIssues func(
+	ctx context.Context, projects []string,
+) ([]tracker.Issue, error)
+
 // Worker evaluates open pull requests and saves their review decisions.
 type Worker struct {
 	store        store.Store
 	pullRequests forge.PullRequestsQuery
-	issues       tracker.IssuesQuery
+	issues       LoadIssues
 	standings    ReadPollStandings
 	followed     LoadFollowing
 	log          *slog.Logger
@@ -48,7 +53,7 @@ type Reads struct {
 	// Standings how what zk knows from each outside service stands, and
 	// Followed what zk follows.
 	PullRequests forge.PullRequestsQuery
-	Issues       tracker.IssuesQuery
+	Issues       LoadIssues
 	Standings    ReadPollStandings
 	Followed     LoadFollowing
 }

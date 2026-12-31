@@ -43,6 +43,15 @@ func mustList(
 	return list
 }
 
+func mustIssue(t *testing.T, f tracker.IssueFields) tracker.Issue {
+	t.Helper()
+	iss, err := tracker.NewIssue(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return iss
+}
+
 func TestBuildFactsAllStates(t *testing.T) {
 	t0 := time.Date(2026, 12, 27, 10, 0, 0, 0, time.UTC)
 	followed := mustList(t, "o/r", "p1", "one")
@@ -78,10 +87,10 @@ func TestBuildFactsAllStates(t *testing.T) {
 				Forge:   poll.Standing{Current: true},
 			},
 			PullRequest: pullRequest, Found: true,
-			Issues: []tracker.Issue{{
-				Identifier:  "SPA-10",
+			Issues: []tracker.Issue{mustIssue(t, tracker.IssueFields{
+				ID: "i1", Identifier: "SPA-10",
 				Description: "## Acceptance criteria\n- AC1: ok",
-			}},
+			})},
 		}
 	}
 
@@ -243,7 +252,10 @@ func TestBuildFactsSettingsRulesAndIssues(t *testing.T) {
 	}
 	if got := buildLinkedIssue(
 		"feat[SPA-9]: dup",
-		[]tracker.Issue{{Identifier: "SPA-9"}, {Identifier: "spa-9"}},
+		[]tracker.Issue{
+			mustIssue(t, tracker.IssueFields{ID: "i1", Identifier: "SPA-9"}),
+			mustIssue(t, tracker.IssueFields{ID: "i2", Identifier: "spa-9"}),
+		},
 	); !got.Ambiguous {
 		t.Errorf("ambiguous = %+v", got)
 	}
@@ -253,20 +265,23 @@ func TestBuildFactsSettingsRulesAndIssues(t *testing.T) {
 		"attachments", "comments",
 	}
 	got := buildLinkedIssue("feat[SPA-9]: cut",
-		[]tracker.Issue{{CutShort: []tracker.List{
-			tracker.ListHistory, tracker.ListLinks, tracker.ListLinkedFrom,
-			tracker.ListAttachments, tracker.ListComments,
-		}}})
+		[]tracker.Issue{mustIssue(t, tracker.IssueFields{
+			ID: "i1",
+			CutShort: []tracker.List{
+				tracker.ListHistory, tracker.ListLinks, tracker.ListLinkedFrom,
+				tracker.ListAttachments, tracker.ListComments,
+			},
+		})})
 	if !slices.Equal(got.TruncatedLists, wantCut) {
 		t.Errorf("truncated = %v, want %v", got.TruncatedLists, wantCut)
 	}
 	// matchSnapIssues matches case-insensitively and ignores [SPA-0].
 	allIssues := []tracker.Issue{
-		{Identifier: "SPA-9"},
-		{Identifier: "SPA-10"},
+		mustIssue(t, tracker.IssueFields{ID: "i1", Identifier: "SPA-9"}),
+		mustIssue(t, tracker.IssueFields{ID: "i2", Identifier: "SPA-10"}),
 	}
 	if m := matchSnapIssues("feat[spa-9]: ok", allIssues); len(m) != 1 ||
-		m[0].Identifier != "SPA-9" {
+		m[0].Identifier() != "SPA-9" {
 		t.Errorf("matchSnapIssues(spa-9) = %+v", m)
 	}
 	if m := matchSnapIssues("feat[SPA-0]: none", allIssues); m != nil {

@@ -1,4 +1,4 @@
-package tracker
+package linear
 
 import (
 	"slices"
@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/spacelions/zhongkui/internal/testutil"
+	"github.com/spacelions/zhongkui/internal/tracker"
 )
 
 func pollIssues(each ...[3]string) string {
@@ -19,9 +20,9 @@ func pollIssues(each ...[3]string) string {
 		strings.Join(nodes, ",") + `]}}}`
 }
 
-// TestPollCommandWriteError verifies that a refused SQLite write returns an
-// error rather than a tracker service failure.
-func TestPollCommandWriteError(t *testing.T) {
+// TestPollWriteError verifies that a refused SQLite write returns an error
+// rather than a tracker service failure.
+func TestPollWriteError(t *testing.T) {
 	s, home := opened(t)
 	if _, err := database(t, home).ExecContext(t.Context(),
 		`create trigger refuse_issues before insert on issues `+
@@ -37,10 +38,10 @@ func TestPollCommandWriteError(t *testing.T) {
 	}
 }
 
-// TestPollCommandReplayDoesNotDuplicateChanges verifies that replaying a poll
-// from an older ChangedSince (as happens if saving the poll record failed)
-// does not record the same comment change twice.
-func TestPollCommandReplayDoesNotDuplicateChanges(t *testing.T) {
+// TestPollReplayDoesNotDuplicateChanges verifies that replaying a poll from
+// an older ChangedSince (as happens if saving the poll record failed) does not
+// record the same comment change twice.
+func TestPollReplayDoesNotDuplicateChanges(t *testing.T) {
 	s, home := opened(t, [5]string{
 		"a", "SPA-1", "p", "",
 		`{"id":"a","identifier":"SPA-1","project":{"id":"p"}}`,
@@ -51,7 +52,7 @@ func TestPollCommandReplayDoesNotDuplicateChanges(t *testing.T) {
 	}))
 	lin := served(t, api, s)
 	responded := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
-	p := Poll{
+	p := tracker.Poll{
 		Projects:     []string{"p"},
 		From:         map[string]time.Time{"p": responded},
 		ChangedSince: responded.Add(-time.Hour),

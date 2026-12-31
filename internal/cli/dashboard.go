@@ -227,8 +227,8 @@ func screenOf(view dashboard.View) screen {
 	}
 	for _, i := range view.Issues {
 		s.Rows = append(s.Rows, strings.Join([]string{
-			line(i.Identifier), line(i.Project.Name), line(i.State.Name),
-			at(i.Since()), line(i.Title),
+			line(i.Identifier()), line(i.Project().Name), line(i.State().Name),
+			at(i.Since()), line(i.Title()),
 		}, "\t"))
 	}
 	shared := shortNames(view.Following)
@@ -260,7 +260,8 @@ func cleaned(err error) error {
 		names = append(names, line(name))
 	}
 	return &dashboard.ProjectError{
-		Reason: line(refused.Reason), Projects: names,
+		Service: line(refused.Service),
+		Reason:  line(refused.Reason), Projects: names,
 	}
 }
 

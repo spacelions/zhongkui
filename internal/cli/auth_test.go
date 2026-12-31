@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"io"
-	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
@@ -14,7 +13,6 @@ import (
 
 	"github.com/spacelions/zhongkui/internal/auth"
 	"github.com/spacelions/zhongkui/internal/testutil"
-	"github.com/spacelions/zhongkui/internal/tracker"
 )
 
 // TestMain puts the fake security, gh and launchctl first on PATH before any
@@ -56,25 +54,30 @@ func (m memoryStore) Delete(_ context.Context, service string) error {
 	return nil
 }
 
+type fakeUsers struct{ status int }
+
+func (f fakeUsers) Of(context.Context, string) (string, bool, error) {
+	if f.status == 401 {
+		return "", true, nil
+	}
+	return "Ada", false, nil
+}
+
 // execute runs zk auth with args, stdin and stdout, keeping keys in store,
-// against a fake Linear that answers status, and returns standard error and
-// the command's error.
+// against a fake Users answering status, and returns standard error and the
+// command's error.
 func execute(
 	t *testing.T, store memoryStore, status int, stdin io.Reader,
 	stdout io.Writer, args ...string,
 ) (string, error) {
 	t.Helper()
-	server := httptest.NewServer(testutil.NewFakeAPI(
-		status, `{"data":{"viewer":{"name":"Ada"}}}`,
-	))
-	t.Cleanup(server.Close)
 	var stderr bytes.Buffer
 	err := Execute(t.Context(), Options{
 		Args:   append([]string{"auth"}, args...),
 		Stdin:  stdin,
 		Stdout: stdout,
 		Stderr: &stderr,
-		Auth:   auth.New(store, tracker.NewUserQuery(server.URL), ""),
+		Auth:   auth.New(store, fakeUsers{status: status}, ""),
 	})
 	return stderr.String(), err
 }

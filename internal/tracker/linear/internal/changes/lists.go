@@ -5,8 +5,8 @@ import (
 	"regexp"
 	"slices"
 
-	"github.com/spacelions/zhongkui/internal/tracker/internal/issue"
-	"github.com/spacelions/zhongkui/internal/tracker/internal/response"
+	"github.com/spacelions/zhongkui/internal/tracker/linear/internal/issue"
+	"github.com/spacelions/zhongkui/internal/tracker/linear/internal/response"
 )
 
 // The changes of an issue's lists: its links, its relations and its comments.

@@ -6,7 +6,6 @@ import (
 	"database/sql"
 	"errors"
 	"log/slog"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -546,22 +545,11 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 		1, "feat[SPA-42]: linked closed issue", headC, nowU, false,
 	)
 	seedRepo(t, sU, mainC, closedPull)
-	// Linear has SPA-42 of p1 finished, which a poll keeps.
-	linAPI := testutil.NewFakeAPI(200, `{"data":{"list":{"pageInfo":{},`+
-		`"nodes":[{"id":"iss-42","identifier":"SPA-42",`+
-		`"description":"## Acceptance criteria\n- AC1: works",`+
-		`"state":{"type":"completed"},"project":{"id":"p1"}}]}}}`)
-	linServer := httptest.NewServer(linAPI)
-	t.Cleanup(linServer.Close)
-	failure, err := tracker.NewPollCommand(linServer.URL,
-		func(context.Context) (string, error) { return "a-key", nil }, sU,
-	).Run(t.Context(), tracker.Poll{Projects: []string{"p1"}, Asked: nowU})
-	if err == nil && failure != nil {
-		err = errors.New(failure.Reason)
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
+	closedIssue := mustIssue(t, tracker.IssueFields{
+		ID: "iss-42", Identifier: "SPA-42",
+		Description: "## Acceptance criteria\n- AC1: works",
+		Project:     tracker.Project{ID: "p1"},
+	})
 	if _, err := store.ReserveRun(
 		t.Context(), sU, func(store.Snapshot) (store.Run, bool, error) {
 			return store.Run{
@@ -576,7 +564,7 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 		t.Fatal(err)
 	}
 	wU := NewWorker(
-		sU, reads(t, sU),
+		sU, reads(t, sU, closedIssue),
 		homeU,
 		slog.New(slog.NewTextHandler(&logBuf, nil)), wake,
 	)
@@ -738,12 +726,14 @@ func testDecisionWaitSince(t *testing.T, now time.Time) {
 
 // reads are the reads of a worker on s, as the background service hands
 // them.
-func reads(t *testing.T, s store.Store) Reads {
+func reads(t *testing.T, s store.Store, issues ...tracker.Issue) Reads {
 	t.Helper()
 	followed := defaultFollowed(t)
 	return Reads{
 		PullRequests: forge.NewPullRequestsQuery(s),
-		Issues:       tracker.NewIssuesQuery(s),
+		Issues: func(context.Context, []string) ([]tracker.Issue, error) {
+			return issues, nil
+		},
 		Standings: fakePollStandings{
 			standings: poll.Standings{
 				Tracker: poll.Standing{Service: "Linear", Current: true},
