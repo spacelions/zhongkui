@@ -371,7 +371,7 @@ linters:
               desc: outside-world packages never import each other, judging or higher layers
             - pkg: "github.com/spacelions/zhongkui/"
               desc: outside-world packages never import each other, judging or higher layers
-        # Only cmd/zk and the four caller test packages may import the GitHub
+        # Only cmd/zk and the three caller test packages may import the GitHub
         # adapter (SPA-311).
         forge-github-only-in-wiring-and-caller-tests:
           list-mode: lax
@@ -379,7 +379,6 @@ linters:
             - "$all"
             - "!${base-path}/cmd/zk/*.go"
             - "!${base-path}/internal/forge/github/**"
-            - "!${base-path}/internal/polling/*_test.go"
             - "!${base-path}/internal/dashboard/*_test.go"
             - "!${base-path}/internal/daemon/*_test.go"
             - "!${base-path}/internal/runner/pullrequest/*_test.go"
@@ -404,7 +403,7 @@ linters:
               desc: outside-world packages never import each other, judging or higher layers
             - pkg: "github.com/spacelions/zhongkui/"
               desc: outside-world packages never import each other, judging or higher layers
-        # Only cmd/zk and the five caller test packages may import the Linear
+        # Only cmd/zk and the four caller test packages may import the Linear
         # adapter (SPA-312).
         tracker-linear-only-in-wiring:
           list-mode: lax
@@ -415,7 +414,6 @@ linters:
             - "!${base-path}/internal/cli/*_test.go"
             - "!${base-path}/internal/daemon/*_test.go"
             - "!${base-path}/internal/dashboard/*_test.go"
-            - "!${base-path}/internal/polling/*_test.go"
             - "!${base-path}/internal/runner/pullrequest/*_test.go"
           deny:
             - pkg: "github.com/spacelions/zhongkui/internal/tracker/linear"
@@ -583,7 +581,7 @@ linters:
               desc: only the outside-world packages make HTTP calls
 
         # Only the store and the storage rooms of the outside services, of
-        # polling and of follow use the database library, bun, and the
+        # poll and of follow use the database library, bun, and the
         # store's way into it, store/tables;
         # every other package, its tests too, sees the store in zk's words,
         # and its tests put in and read rows with database/sql (SPA-295).
@@ -596,7 +594,6 @@ linters:
             - "!${base-path}/internal/forge/github/internal/storage/**"
             - "!${base-path}/internal/tracker/internal/storage/**"
             - "!${base-path}/internal/tracker/linear/internal/storage/**"
-            - "!${base-path}/internal/polling/internal/storage/**"
             - "!${base-path}/internal/poll/sqlite/**"
             - "!${base-path}/internal/follow/sqlite/**"
           deny:
@@ -613,12 +610,10 @@ linters:
             - "${base-path}/internal/forge/github/internal/**"
             - "${base-path}/internal/tracker/internal/**"
             - "${base-path}/internal/tracker/linear/internal/**"
-            - "${base-path}/internal/polling/internal/**"
             - "!${base-path}/internal/forge/internal/storage/**"
             - "!${base-path}/internal/forge/github/internal/storage/**"
             - "!${base-path}/internal/tracker/internal/storage/**"
             - "!${base-path}/internal/tracker/linear/internal/storage/**"
-            - "!${base-path}/internal/polling/internal/storage/**"
           deny:
             - pkg: "github.com/spacelions/zhongkui/internal/store"
               desc: behind a front door, only its storage room uses the store
@@ -744,8 +739,6 @@ linters:
             - "github.com/spacelions/zhongkui/internal/dashboard$"
             - "github.com/spacelions/zhongkui/internal/dashboard/"
             - "github.com/spacelions/zhongkui/internal/runner$"
-            - "github.com/spacelions/zhongkui/internal/polling$"
-            - "github.com/spacelions/zhongkui/internal/polling/"
             - "github.com/spacelions/zhongkui/internal/poll$"
             - "github.com/spacelions/zhongkui/internal/follow$"
             - "github.com/spacelions/zhongkui/internal/store$"
@@ -785,8 +778,6 @@ linters:
             - "github.com/spacelions/zhongkui/internal/daemon$"
             - "github.com/spacelions/zhongkui/internal/runner$"
             - "github.com/spacelions/zhongkui/internal/runner/"
-            - "github.com/spacelions/zhongkui/internal/polling$"
-            - "github.com/spacelions/zhongkui/internal/polling/"
             - "github.com/spacelions/zhongkui/internal/poll$"
             - "github.com/spacelions/zhongkui/internal/follow$"
             - "github.com/spacelions/zhongkui/internal/store$"
@@ -832,31 +823,6 @@ linters:
           deny:
             - pkg: "github.com/spacelions/zhongkui/internal/daemon/launchd"
               desc: only cmd/zk/main.go wires internal/daemon/launchd
-
-        # Polling: internal/polling, below the runner and above the store,
-        # judging and the outside world. It imports no flow, cli, runner,
-        # keychain or other work. httpapi-only-in-clients and
-        # processes-and-http-stay-outside keep HTTP and processes out of it.
-        polling-alone:
-          list-mode: lax
-          files: ["${base-path}/internal/polling/**"]
-          allow:
-            - "github.com/spacelions/zhongkui/internal/polling$"
-            - "github.com/spacelions/zhongkui/internal/polling/"
-            - "github.com/spacelions/zhongkui/internal/follow$"
-            - "github.com/spacelions/zhongkui/internal/store$"
-            - "github.com/spacelions/zhongkui/internal/store/"
-            - "github.com/spacelions/zhongkui/internal/forge$"
-            - "github.com/spacelions/zhongkui/internal/forge/github$"
-            - "github.com/spacelions/zhongkui/internal/tracker$"
-            - "github.com/spacelions/zhongkui/internal/tracker/linear$"
-            - "github.com/spacelions/zhongkui/internal/testutil$"
-            - "github.com/spacelions/zhongkui/internal/testutil/"
-          deny:
-            - pkg: "github.com/spacelions/zhongkui$"
-              desc: polling only polls and keeps its record; other work belongs in the runner or judging
-            - pkg: "github.com/spacelions/zhongkui/"
-              desc: polling only polls and keeps its record; other work belongs in the runner or judging
 
         # Poll: internal/poll, below the runner and above follow and the
         # outside world. Pure scheduling/status domain with zero store, bun,
@@ -910,7 +876,7 @@ linters:
             - pkg: "github.com/spacelions/zhongkui/internal/poll/sqlite"
               desc: only cmd/zk/main.go wires internal/poll/sqlite
 
-        # Follow: internal/follow, what zk follows, below polling and above
+        # Follow: internal/follow, what zk follows, below poll and above
         # the shared kernel. Pure domain model; zero
         # store/bun/sql imports (SPA-314).
         follow-alone:
@@ -968,8 +934,6 @@ linters:
           allow:
             - "github.com/spacelions/zhongkui/internal/runner$"
             - "github.com/spacelions/zhongkui/internal/runner/"
-            - "github.com/spacelions/zhongkui/internal/polling$"
-            - "github.com/spacelions/zhongkui/internal/polling/"
             - "github.com/spacelions/zhongkui/internal/poll$"
             - "github.com/spacelions/zhongkui/internal/follow$"
             - "github.com/spacelions/zhongkui/internal/store$"
@@ -1035,9 +999,9 @@ linters:
             - "github.com/spacelions/zhongkui/internal/testutil/"
           deny:
             - pkg: "github.com/spacelions/zhongkui$"
-              desc: the generic runner root knows no forge, tracker, polling, follow, assemble or domain runner subpackage (only internal/runner/process)
+              desc: the generic runner root knows no forge, tracker, poll, follow, assemble or domain runner subpackage (only internal/runner/process)
             - pkg: "github.com/spacelions/zhongkui/"
-              desc: the generic runner root knows no forge, tracker, polling, follow, assemble or domain runner subpackage (only internal/runner/process)
+              desc: the generic runner root knows no forge, tracker, poll, follow, assemble or domain runner subpackage (only internal/runner/process)
         runner-subpackages-no-ai:
           list-mode: lax
           # Subpackage tests may import the internal/ai root;
@@ -1153,7 +1117,7 @@ linters:
         # the clone lives.
         #
         # The layers, and where new code goes. Imports only point down: entry,
-        # then flow, then runner, then polling, then follow, then the store,
+        # then flow, then runner, then poll, then follow, then the store,
         # judging and the outside world.
         # - Entry: cmd/zk builds the clients and the flows, and turns errors
         #   into exit codes. internal/cli holds the commands, the flags and
@@ -1165,12 +1129,12 @@ linters:
         #   commands both need moves down a layer. verify and verdict
         #   never import runner, ai or sandbox; dashboard uses only the
         #   generic runner root; daemon stays a thin service shell that runs
-        #   polling's PollCommands and the review runner.
+        #   poll's loops and the review runner.
         # - Runner: internal/runner, AI step execution shared by flows (daemon,
         #   dashboard) and the gate command in cli. It sits below flows and
-        #   above polling, follow, the store, judging and the outside world,
+        #   above poll, follow, the store, judging and the outside world,
         #   and never imports flows, cli, keychain or launchd. The runner root
-        #   stays generic, independent of the forge, the tracker, polling,
+        #   stays generic, independent of the forge, the tracker, poll,
         #   follow, assemble and domain runner subpackages; it uses only the
         #   internal/ai root (never its concrete adapter subpackages), and
         #   domain runner subpackages reach AI only through internal/runner
@@ -1178,27 +1142,19 @@ linters:
         #   internal/runner/process, used only by the generic runner
         #   root, may start independent OS sessions (os/exec, gosec G204); it
         #   imports nothing else of zk and no net/http.
-        # - Poll: internal/poll (replacing internal/polling in SPA-315), below
-        #   the runner and above follow and the outside world. It holds pure
-        #   scheduling/status logic and consumer interfaces with zero store or
-        #   database imports; internal/poll/sqlite keeps poll records in table
-        #   state and is wired only in cmd/zk/main.go. Only cmd/zk, the daemon,
-        #   zk dashboard and the review runner's subpackages import
-        #   internal/poll.
-        # - Polling: internal/polling, below the runner and above follow,
-        #   the store, judging and the outside world. It owns the record of
-        #   each poll, when to poll again, how long to wait after a failure,
-        #   and whether what zk knows from a service still counts. It polls through the
-        #   outside doors' PollCommands and knows nothing of their issues or
-        #   pull requests. Like a front door, only its constructors take the
-        #   store, and only its storage room uses it. Only cmd/zk, the daemon,
-        #   zk dashboard and the review runner's subpackages import it.
+        # - Poll: internal/poll, below the runner and above follow and the
+        #   outside world. It holds pure scheduling/status logic and its
+        #   dependency contracts (single-operation function types and a narrow
+        #   store interface) with zero store or database imports;
+        #   internal/poll/sqlite keeps poll records in table state and is wired
+        #   only in cmd/zk/main.go. Only cmd/zk, the daemon, zk dashboard and
+        #   the review runner's subpackages import internal/poll.
         # - Follow: internal/follow, what zk follows: each repository with its
-        #   projects of the tracker. Below polling and the runner and above the
+        #   projects of the tracker. Below poll and the runner and above the
         #   shared kernel, it holds the pure domain model with zero
         #   store or database imports; internal/follow/sqlite keeps table
         #   following and is wired only in cmd/zk/main.go. Only cmd/zk, the
-        #   daemon, zk dashboard, polling and the review runner's subpackages
+        #   daemon, zk dashboard, poll and the review runner's subpackages
         #   import internal/follow.
         # - Store: internal/store, zk's own database, which the flows share. It
         #   only saves and reads what they hand it, and imports nothing else of
@@ -1206,10 +1162,10 @@ linters:
         #   outside service may keep its own tables through it (so far only
         #   internal/forge and internal/tracker): the store runs the
         #   connection, the transactions and every table's upgrades, and that
-        #   package writes and reads its own rows; polling keeps its own rows
-        #   of the table state, and internal/follow/sqlite keeps table
-        #   following, the same way. bun stays inside the store and each part's
-        #   storage room, and a front door gets the store only from its
+        #   package writes and reads its own rows; internal/poll/sqlite keeps
+        #   its own rows of the table state, and internal/follow/sqlite keeps
+        #   table following, the same way. bun stays inside the store and each
+        #   part's storage room, and a front door gets the store only from its
         #   constructors, and only hands it to its storage room.
         # - Judging: internal/assemble, workflow, check, report, config and
         #   lang/<language>. It decides from what it is handed, and imports
@@ -1289,7 +1245,6 @@ linters:
             - "!${base-path}/internal/dashboard/**"
             - "!${base-path}/internal/daemon/**"
             - "!${base-path}/internal/runner/**"
-            - "!${base-path}/internal/polling/**"
             - "!${base-path}/internal/poll/**"
             - "!${base-path}/internal/follow/**"
             - "!${base-path}/internal/store/**"
@@ -1363,8 +1318,6 @@ linters:
             - "github.com/spacelions/zhongkui/internal/daemon/launchd$"
             - "github.com/spacelions/zhongkui/internal/runner$"
             - "github.com/spacelions/zhongkui/internal/runner/"
-            - "github.com/spacelions/zhongkui/internal/polling$"
-            - "github.com/spacelions/zhongkui/internal/polling/"
             - "github.com/spacelions/zhongkui/internal/poll$"
             - "github.com/spacelions/zhongkui/internal/poll/sqlite$"
             - "github.com/spacelions/zhongkui/internal/follow$"
@@ -1426,7 +1379,7 @@ linters:
       # (SPA-295). It may name the type, to take it in a constructor.
       - linters: [forbidigo]
         text: 'forbidden because "a front door only holds the store[^"]*"$'
-        path-except: '^internal/(forge|forge/github|tracker|tracker/linear|polling)/[^/]+\.go$'
+        path-except: '^internal/(forge|forge/github|tracker|tracker/linear)/[^/]+\.go$'
       - linters: [forbidigo]
         text: 'forbidden because "a front door only holds the store[^"]*"$'
         path: '_test\.go$'
