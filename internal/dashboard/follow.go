@@ -19,7 +19,7 @@ import (
 // Added is what Add made zk follow.
 type Added struct {
 	// Following is the repository with each of its projects.
-	Following []Followed
+	Following []FollowedRow
 	// When zk found the project itself, Linking is how many issues link a
 	// pull request of the repository, and InProject how many of them are in
 	// the project. Both are 0 when the projects were named.
@@ -63,11 +63,17 @@ func (f Flow) Add(
 	}
 	projects := make([]follow.Project, 0, len(added.Following))
 	for _, item := range added.Following {
-		projects = append(projects, follow.Project{
-			ID: item.Project, Name: item.Name,
-		})
+		project, err := follow.NewProject(item.Project, item.Name)
+		if err != nil {
+			return Added{}, err
+		}
+		projects = append(projects, project)
 	}
-	return added, f.followed.Follow(ctx, repo, projects)
+	item, err := follow.NewFollowed(repo, projects)
+	if err != nil {
+		return Added{}, err
+	}
+	return added, f.followed.Save(ctx, item)
 }
 
 // Remove ends following the repository of folder, and returns the repository.
@@ -84,7 +90,7 @@ func (f Flow) Remove(
 		return "", err
 	}
 	defer func() { err = errors.Join(err, s.Close()) }()
-	return repo.String(), f.followed.Unfollow(ctx, repo)
+	return repo.String(), f.followed.Delete(ctx, repo)
 }
 
 // repositoryOf returns the validated repository on the forge, as owner/name,
@@ -100,12 +106,7 @@ func repositoryOf(
 	if err != nil {
 		return sharedkernel.Repository{}, err
 	}
-	repo, err := sharedkernel.ParseRepository(raw)
-	if err != nil {
-		return sharedkernel.Repository{},
-			fmt.Errorf("followed repository %q: %w", raw, err)
-	}
-	return repo, nil
+	return follow.ParseRepository(raw)
 }
 
 // choose returns the projects that zk is to follow with repo.
@@ -137,7 +138,7 @@ func (f Flow) named(
 			known = true
 			if !taken[p.ID] {
 				taken[p.ID] = true
-				added.Following = append(added.Following, Followed{
+				added.Following = append(added.Following, FollowedRow{
 					Repository: repo.String(), Project: p.ID, Name: p.Name,
 				})
 			}
@@ -185,7 +186,7 @@ func (f Flow) found(
 			)
 		})
 	return Added{
-		Following: []Followed{{
+		Following: []FollowedRow{{
 			Repository: repository, Project: most.ID, Name: most.Name,
 		}},
 		Linking:   len(linking),

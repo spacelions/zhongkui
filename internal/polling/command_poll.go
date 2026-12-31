@@ -22,7 +22,7 @@ const (
 // record of each poll. Only the background service gets one of each.
 type PollCommand struct {
 	side     schedule.Side
-	followed Followed
+	followed Following
 	store    store.Store
 }
 
@@ -30,7 +30,7 @@ type PollCommand struct {
 // which keeps what it brought, for what followed tells that zk follows, and
 // keeps the record of each poll in s.
 func NewTracker(
-	command tracker.PollCommand, followed Followed,
+	command tracker.PollCommand, followed Following,
 	s store.Store,
 ) PollCommand {
 	side := schedule.TrackerSide(askTracker(command), tracker.Service)
@@ -41,7 +41,7 @@ func NewTracker(
 // keeps what it brought, for what followed tells that zk follows, and keeps
 // the record of each poll in s.
 func NewForge(
-	command forge.PollCommand, followed Followed,
+	command forge.PollCommand, followed Following,
 	s store.Store,
 ) PollCommand {
 	side := schedule.ForgeSide(askForge(command), forge.Service)
@@ -72,19 +72,20 @@ func (c PollCommand) Run(
 // background service and of each poll, as today's order has it: what is
 // followed is read before what it is compared with.
 func read(
-	ctx context.Context, followed Followed, s store.Store,
+	ctx context.Context, followed Following, s store.Store,
 ) (storage.Kept, error) {
-	now, err := followed.Now(ctx)
+	now, err := followed.Load(ctx)
 	if err != nil {
 		return storage.Kept{}, err
 	}
 	k, err := storage.Read(ctx, s)
-	for _, f := range now {
-		k.Following = append(k.Following, storage.Followed{
-			Repository: f.Repository.String(),
-			Project:    f.Project,
-			Name:       f.Name,
-		})
+	for _, item := range now.All() {
+		repo := item.Repository().String()
+		for _, p := range item.Projects() {
+			k.Following = append(k.Following, storage.Followed{
+				Repository: repo, Project: p.ID(), Name: p.Name(),
+			})
+		}
 	}
 	k.Projects = now.Projects()
 	repos := now.Repositories()

@@ -27,80 +27,104 @@ const (
 	// looksFile names the outside services that it writes a look for, in place
 	// of both.
 	looksFile = "looks"
-	// followedFile holds JSON []Followed shared with the child stand-in.
+	// followedFile holds JSON []FollowedRow shared with the child stand-in.
 	followedFile = "followed.json"
 )
 
 // testVersion is the version of the flows that these tests make.
 const testVersion = "v1"
 
-// fileWatchlist is a Watchlist backed by followed.json in home so parent
+// fileFollowing is a Following backed by followed.json in home so parent
 // tests and the stand-in OS process share state without touching SQLite.
-type fileWatchlist struct{ home string }
+type fileFollowing struct{ home string }
 
-func (w fileWatchlist) Now(context.Context) (follow.List, error) {
+func (w fileFollowing) Load(context.Context) (follow.List, error) {
 	raw, err := os.ReadFile(filepath.Join(w.home, followedFile))
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
+		return follow.List{}, nil
 	}
 	if err != nil {
-		return nil, err
+		return follow.List{}, err
 	}
-	var rows []Followed
+	var rows []FollowedRow
 	if err := json.Unmarshal(raw, &rows); err != nil {
-		return nil, err
+		return follow.List{}, err
 	}
-	var list follow.List
+	return listFromFollowed(rows)
+}
+
+func listFromFollowed(rows []FollowedRow) (follow.List, error) {
+	groups := map[sharedkernel.Repository][]follow.Project{}
+	var order []sharedkernel.Repository
 	for _, r := range rows {
-		entry, err := follow.NewEntry(r.Repository, r.Project, r.Name)
+		repo, err := follow.ParseRepository(r.Repository)
 		if err != nil {
-			return nil, err
+			return follow.List{}, err
 		}
-		list = append(list, entry)
+		project, err := follow.NewProject(r.Project, r.Name)
+		if err != nil {
+			return follow.List{}, err
+		}
+		if _, ok := groups[repo]; !ok {
+			order = append(order, repo)
+		}
+		groups[repo] = append(groups[repo], project)
 	}
-	return list, nil
+	items := make([]follow.Followed, 0, len(order))
+	for _, repo := range order {
+		item, err := follow.NewFollowed(repo, groups[repo])
+		if err != nil {
+			return follow.List{}, err
+		}
+		items = append(items, item)
+	}
+	return follow.NewList(items)
 }
 
-func (w fileWatchlist) Follow(
-	ctx context.Context, repository sharedkernel.Repository,
-	projects []follow.Project,
+func (w fileFollowing) Save(
+	ctx context.Context, item follow.Followed,
 ) error {
-	cur, err := w.Now(ctx)
+	cur, err := w.Load(ctx)
 	if err != nil {
 		return err
 	}
-	next := slices.DeleteFunc(cur, func(e follow.Entry) bool {
-		return e.Repository.Equal(repository)
+	next := slices.DeleteFunc(cur.All(), func(f follow.Followed) bool {
+		return f.Repository().Equal(item.Repository())
 	})
-	for _, p := range projects {
-		next = append(next, follow.Entry{
-			Repository: repository, Project: p.ID, Name: p.Name,
-		})
-	}
-	return writeFollowed(w.home, next)
-}
-
-func (w fileWatchlist) Unfollow(
-	ctx context.Context, repository sharedkernel.Repository,
-) error {
-	cur, err := w.Now(ctx)
+	next = append(next, item)
+	list, err := follow.NewList(next)
 	if err != nil {
 		return err
 	}
-	next := slices.DeleteFunc(cur, func(e follow.Entry) bool {
-		return e.Repository.Equal(repository)
+	return writeFollowed(w.home, list)
+}
+
+func (w fileFollowing) Delete(
+	ctx context.Context, repository sharedkernel.Repository,
+) error {
+	cur, err := w.Load(ctx)
+	if err != nil {
+		return err
+	}
+	next := slices.DeleteFunc(cur.All(), func(f follow.Followed) bool {
+		return f.Repository().Equal(repository)
 	})
-	return writeFollowed(w.home, next)
+	list, err := follow.NewList(next)
+	if err != nil {
+		return err
+	}
+	return writeFollowed(w.home, list)
 }
 
 func writeFollowed(home string, list follow.List) error {
-	var rows []Followed
-	for _, e := range list {
-		rows = append(rows, Followed{
-			Repository: e.Repository.String(),
-			Project:    e.Project,
-			Name:       e.Name,
-		})
+	var rows []FollowedRow
+	for _, item := range list.All() {
+		repo := item.Repository().String()
+		for _, p := range item.Projects() {
+			rows = append(rows, FollowedRow{
+				Repository: repo, Project: p.ID(), Name: p.Name(),
+			})
+		}
 	}
 	data, err := json.Marshal(rows)
 	if err != nil {
@@ -120,20 +144,20 @@ func writeFollowed(home string, list follow.List) error {
 	return os.Rename(tmpName, filepath.Join(home, followedFile))
 }
 
-// failingWatchlist returns err from every Watchlist method.
-type failingWatchlist struct{ err error }
+// failingFollowing returns err from every Following method.
+type failingFollowing struct{ err error }
 
-func (f failingWatchlist) Now(context.Context) (follow.List, error) {
-	return nil, f.err
+func (f failingFollowing) Load(context.Context) (follow.List, error) {
+	return follow.List{}, f.err
 }
 
-func (f failingWatchlist) Follow(
-	context.Context, sharedkernel.Repository, []follow.Project,
+func (f failingFollowing) Save(
+	context.Context, follow.Followed,
 ) error {
 	return f.err
 }
 
-func (f failingWatchlist) Unfollow(
+func (f failingFollowing) Delete(
 	context.Context, sharedkernel.Repository,
 ) error {
 	return f.err
@@ -167,9 +191,9 @@ func standIn() error {
 	err = s.Started(ctx, store.Service{
 		PID: os.Getpid(), Version: version, Started: started,
 	})
-	wl := fileWatchlist{home: home}
+	followed := fileFollowing{home: home}
 	for err == nil && ctx.Err() == nil {
-		err = look(ctx, wl, strings.Fields(looks), started)
+		err = look(ctx, followed, strings.Fields(looks), started)
 		select {
 		case <-ctx.Done():
 		case <-time.After(20 * time.Millisecond):
@@ -181,9 +205,9 @@ func standIn() error {
 // look writes a poll of each of the outside services that names has, as
 // polling keeps it.
 func look(
-	ctx context.Context, wl Watchlist, names []string, started time.Time,
+	ctx context.Context, following Following, names []string, started time.Time,
 ) error {
-	followed, err := wl.Now(ctx)
+	followed, err := following.Load(ctx)
 	for _, name := range names {
 		if err == nil {
 			err = keepRecord(ctx, os.Getenv("HOME"), name, record{
@@ -214,12 +238,13 @@ type recordFollowed struct {
 // recorded is all of followed, as a record keeps it.
 func recorded(followed follow.List) []recordFollowed {
 	var all []recordFollowed
-	for _, f := range followed {
-		all = append(all, recordFollowed{
-			Repository: f.Repository.String(),
-			Project:    f.Project,
-			Name:       f.Name,
-		})
+	for _, item := range followed.All() {
+		repo := item.Repository().String()
+		for _, p := range item.Projects() {
+			all = append(all, recordFollowed{
+				Repository: repo, Project: p.ID(), Name: p.Name(),
+			})
+		}
 	}
 	return all
 }

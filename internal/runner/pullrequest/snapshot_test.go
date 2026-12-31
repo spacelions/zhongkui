@@ -20,18 +20,32 @@ import (
 	"github.com/spacelions/zhongkui/internal/tracker"
 )
 
-func mustEntry(t *testing.T, repository, project, name string) follow.Entry {
+func mustList(
+	t *testing.T, repository, project, name string,
+) follow.List {
 	t.Helper()
-	entry, err := follow.NewEntry(repository, project, name)
+	repo, err := follow.ParseRepository(repository)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return entry
+	p, err := follow.NewProject(project, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	item, err := follow.NewFollowed(repo, []follow.Project{p})
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, err := follow.NewList([]follow.Followed{item})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return list
 }
 
 func TestBuildFactsAllStates(t *testing.T) {
 	t0 := time.Date(2026, 12, 27, 10, 0, 0, 0, time.UTC)
-	followed := follow.List{mustEntry(t, "o/r", "p1", "one")}
+	followed := mustList(t, "o/r", "p1", "one")
 	// Main metadata as the GitHub part hands it over.
 	good := forge.MainBranches{"o/r": {
 		SHA:          strings.Repeat("a", 40),
@@ -174,7 +188,7 @@ func TestBuildFactsAllStates(t *testing.T) {
 }
 
 func TestBuildFactsSettingsRulesAndIssues(t *testing.T) {
-	followed := follow.List{mustEntry(t, "o/r", "p1", "one")}
+	followed := mustList(t, "o/r", "p1", "one")
 	sha := strings.Repeat("a", 40)
 
 	for _, tc := range []struct {
@@ -417,7 +431,7 @@ func TestDiffCacheLookupAcquireAndBackoff(t *testing.T) {
 // TestBuildFactsFollowed checks that a pull request's repository counts as
 // followed whatever its case, and not when zk follows another repository.
 func TestBuildFactsFollowed(t *testing.T) {
-	followed := follow.List{mustEntry(t, "o/r", "p1", "one")}
+	followed := mustList(t, "o/r", "p1", "one")
 	for repository, want := range map[string]bool{"O/R": true, "o/s": false} {
 		snap := pullRequestSnapshot{
 			Following: followed, Found: true,

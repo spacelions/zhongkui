@@ -39,8 +39,8 @@ func TestMain(m *testing.M) {
 }
 
 // seedFollowed writes followed entries to followed.json in home for the
-// fake Watchlist shared with the stand-in service.
-func seedFollowed(t *testing.T, home string, entries ...Followed) {
+// fake Following shared with the stand-in service.
+func seedFollowed(t *testing.T, home string, entries ...FollowedRow) {
 	t.Helper()
 	data, err := json.Marshal(entries)
 	if err != nil {
@@ -53,7 +53,7 @@ func seedFollowed(t *testing.T, home string, entries ...Followed) {
 	}
 }
 
-var defaultFollow = Followed{Repository: "o/r", Project: "p", Name: "one"}
+var defaultFollow = FollowedRow{Repository: "o/r", Project: "p", Name: "one"}
 
 // broken is a stored issue of project whose text is not JSON.
 func broken(project string) string {
@@ -138,14 +138,14 @@ func flow(t *testing.T, home string) (Flow, string) {
 		t.Fatal(err)
 	}
 	s := store.New(home)
-	wl := fileWatchlist{home: home}
+	followed := fileFollowing{home: home}
 	f := New(Options{
 		Projects: tracker.NewProjectsQuery("http://127.0.0.1:9", unitKey),
 		Home:     home, Version: testVersion, Program: program,
 		Issues:       tracker.NewIssuesQuery(s),
 		PullRequests: forge.NewPullRequestsQuery(s),
-		Progress:     polling.NewProgressQuery(wl, s),
-		Followed:     wl,
+		Progress:     polling.NewProgressQuery(followed, s),
+		Followed:     followed,
 		Store:        s,
 	})
 	t.Cleanup(func() {
@@ -274,7 +274,7 @@ func TestShowEarlierPolls(t *testing.T) {
 	// The stand-in writes no poll of its own.
 	write(t, home, looksFile, "")
 	_ = opened(t, home)
-	followed, err := fileWatchlist{home: home}.Now(t.Context())
+	followed, err := fileFollowing{home: home}.Load(t.Context())
 	for _, name := range []string{"linear", "github"} {
 		if err == nil {
 			err = keepRecord(t.Context(), home, name, record{
@@ -329,7 +329,7 @@ func TestShowErrors(t *testing.T) {
 	run(t, f.home, `insert into state values ('service', 'not JSON')`)
 	fails(f, "a stored JSON text")
 	brokenFollow := f
-	brokenFollow.followed = failingWatchlist{err: errors.New("followed read failed")}
+	brokenFollow.followed = failingFollowing{err: errors.New("followed read failed")}
 	fails(brokenFollow, "followed read failed")
 }
 
@@ -417,15 +417,16 @@ func TestAddAsksForProjectsOnly(t *testing.T) {
 	f, _ := flow(t, home)
 	f.projects = tracker.NewProjectsQuery(server.URL, unitKey)
 	added, err := f.Add(t.Context(), newRepo(t), []string{"one"})
-	want := []Followed{{Repository: "o/r", Project: "p", Name: "one"}}
-	list, readErr := fileWatchlist{home: home}.Now(t.Context())
-	var followed []Followed
-	for _, e := range list {
-		followed = append(followed, Followed{
-			Repository: e.Repository.String(),
-			Project:    e.Project,
-			Name:       e.Name,
-		})
+	want := []FollowedRow{{Repository: "o/r", Project: "p", Name: "one"}}
+	list, readErr := fileFollowing{home: home}.Load(t.Context())
+	var followed []FollowedRow
+	for _, item := range list.All() {
+		repo := item.Repository().String()
+		for _, p := range item.Projects() {
+			followed = append(followed, FollowedRow{
+				Repository: repo, Project: p.ID(), Name: p.Name(),
+			})
+		}
 	}
 	if err != nil || readErr != nil ||
 		!slices.Equal(added.Following, want) ||

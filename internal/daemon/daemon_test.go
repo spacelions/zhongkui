@@ -101,39 +101,49 @@ func TestMain(m *testing.M) {
 }
 
 type fakeFollowed struct {
-	mu      sync.Mutex
-	entries follow.List
-	err     error
+	mu    sync.Mutex
+	items []follow.Followed
+	err   error
 }
 
-func (f *fakeFollowed) Now(context.Context) (follow.List, error) {
+func (f *fakeFollowed) Load(context.Context) (follow.List, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.err != nil {
-		return nil, f.err
+		return follow.List{}, f.err
 	}
-	return slices.Clone(f.entries), nil
+	return follow.NewList(f.items)
 }
 
-func (f *fakeFollowed) add(entry follow.Entry) {
+func (f *fakeFollowed) add(item follow.Followed) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.entries = append(f.entries, entry)
+	f.items = append(f.items, item)
 }
 
-func mustEntry(t *testing.T, repository, project, name string) follow.Entry {
+func mustFollowed(
+	t *testing.T, repository, project, name string,
+) follow.Followed {
 	t.Helper()
-	entry, err := follow.NewEntry(repository, project, name)
+	repo, err := follow.ParseRepository(repository)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return entry
+	p, err := follow.NewProject(project, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	item, err := follow.NewFollowed(repo, []follow.Project{p})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return item
 }
 
 func defaultFollowed(t *testing.T) *fakeFollowed {
 	t.Helper()
 	return &fakeFollowed{
-		entries: follow.List{mustEntry(t, "o/r", "p", "one")},
+		items: []follow.Followed{mustFollowed(t, "o/r", "p", "one")},
 	}
 }
 
@@ -250,7 +260,7 @@ func kept(t *testing.T, s store.Store, home, list string, r record) {
 // keeps, as the Linear part's IssuesQuery reads them.
 func titles(t *testing.T, s store.Store, f *fakeFollowed) []string {
 	t.Helper()
-	followed, err := f.Now(t.Context())
+	followed, err := f.Load(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -645,7 +655,7 @@ func TestToldToWait(t *testing.T) {
 		from := time.Now()
 		r := start(t, f)
 		until(10 * time.Minute)
-		followed.add(mustEntry(t, "o/s", "q", "two"))
+		followed.add(mustFollowed(t, "o/s", "q", "two"))
 		until(10 * time.Second)
 		poll := recordOf(t, home, "linear")
 		if len(poll.Following) != 2 || !poll.Asked.IsZero() ||
