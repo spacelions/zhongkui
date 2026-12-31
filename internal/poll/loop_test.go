@@ -70,7 +70,7 @@ func turned(
 	}, "Issues")
 	r := &loopRun{
 		side:     s,
-		followed: followed,
+		followed: followed.Load,
 		store:    st,
 		started:  started,
 		log:      slog.New(slog.NewTextHandler(&log, nil)),
@@ -264,9 +264,9 @@ func TestLoopNotifiesWorker(t *testing.T) {
 	woken("on empty-following commit")
 }
 
-// TestLoopNoRequestKeepErrorAndCanceledTurn checks that read/save errors
-// propagate without waking and canceled polls write or log nothing.
-func TestLoopNoRequestKeepErrorAndCanceledTurn(t *testing.T) {
+// TestLoopErrorsAndCanceledTurn checks that read/save errors propagate without
+// waking and canceled polls write or log nothing.
+func TestLoopErrorsAndCanceledTurn(t *testing.T) {
 	no := errors.New("no")
 	for name, nothing := range map[string]bool{
 		"nothing followed": true, "after a poll": false,

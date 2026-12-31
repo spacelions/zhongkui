@@ -79,9 +79,9 @@ func TestCurrent(t *testing.T) {
 // and error propagation from followed and history reads.
 func TestStatusProgressAndStandings(t *testing.T) {
 	ctx := t.Context()
-	followed := fakeFollowingStore{list: defaultList(t)}
+	followed := &fakeFollowingStore{list: defaultList(t)}
 	st := &memStore{}
-	status := NewStatus(followed, st, "Issues", "Code")
+	status := NewStatus(followed.Load, st.Load, "Issues", "Code")
 
 	if got, err := status.Progress(ctx); err != nil || got.Polled ||
 		got.Outages != nil {
@@ -103,8 +103,8 @@ func TestStatusProgressAndStandings(t *testing.T) {
 	}
 	gotProg, err := status.Progress(ctx)
 	wantProg := Progress{Polled: true, Outages: []Outage{
-		{Service: "Issues", Reason: "slow down", Responded: started},
-		{Service: "Code", Forge: true, Reason: "moved", Redirected: true},
+		{Service: "Issues", Failure: "slow down", Responded: started},
+		{Service: "Code", Forge: true, Failure: "moved", Redirected: true},
 	}}
 	if err != nil || !reflect.DeepEqual(gotProg, wantProg) {
 		t.Errorf("Progress = %+v, %v; want %+v", gotProg, err, wantProg)
@@ -141,7 +141,7 @@ func TestStatusProgressAndStandings(t *testing.T) {
 	st.loadErr = nil
 	followErr := errors.New("followed read failed")
 	badFollow := NewStatus(
-		fakeFollowingStore{err: followErr}, st, "Issues", "Code",
+		(&fakeFollowingStore{err: followErr}).Load, st.Load, "Issues", "Code",
 	)
 	if _, err := badFollow.Progress(ctx); !errors.Is(err, followErr) {
 		t.Errorf("Progress followErr = %v; want %v", err, followErr)
@@ -152,15 +152,15 @@ func TestStatusProgressAndStandings(t *testing.T) {
 // values return errors from Progress and Standings.
 func TestStatusUnconfiguredFailsClosed(t *testing.T) {
 	ctx := t.Context()
-	followed := fakeFollowingStore{list: defaultList(t)}
+	followed := &fakeFollowingStore{list: defaultList(t)}
 	st := &memStore{}
 	var zero Status
 	cases := map[string]Status{
 		"zero":                zero,
-		"nil followed":        NewStatus(nil, st, "Issues", "Code"),
-		"nil history":         NewStatus(followed, nil, "Issues", "Code"),
-		"empty tracker label": NewStatus(followed, st, "", "Code"),
-		"empty forge label":   NewStatus(followed, st, "Issues", ""),
+		"nil followed":        NewStatus(nil, st.Load, "Issues", "Code"),
+		"nil history":         NewStatus(followed.Load, nil, "Issues", "Code"),
+		"empty tracker label": NewStatus(followed.Load, st.Load, "", "Code"),
+		"empty forge label":   NewStatus(followed.Load, st.Load, "Issues", ""),
 	}
 	for name, s := range cases {
 		if _, err := s.Progress(ctx); err == nil {

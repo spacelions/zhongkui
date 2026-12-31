@@ -2,8 +2,8 @@
 // services: when to poll again, how long to wait after a poll without a
 // response, from when changes in each followed thing count, and how poll
 // progress and standings are derived. It polls the tracker and the forge
-// through narrow consumer-side interfaces and translates their failures into
-// poll's own internal failure value.
+// through single-operation function types and a narrow store interface, and
+// translates their failures into poll's own internal failure value.
 //
 // Persistence guarantees enforced by internal/poll/sqlite against the real
 // database schema:
@@ -20,8 +20,8 @@
 //   - an unreadable stored record fails closed, naming which service's record
 //     failed.
 //
-// Callers declare their own narrow interfaces or single-operation function
-// types for what they need, and cmd/zk/main.go wires internal/poll/sqlite
+// Callers take single-operation function types (or narrow interfaces for
+// multiple operations), and cmd/zk/main.go wires internal/poll/sqlite
 // directly into internal/poll.
 package poll
 
@@ -38,30 +38,24 @@ import (
 // ErrRecord reports an invalid poll record.
 var ErrRecord = errors.New("invalid poll record")
 
-// FollowingStore loads what zk follows now.
-type FollowingStore interface {
-	Load(ctx context.Context) (follow.List, error)
-}
+// LoadFollowing loads what zk follows now.
+type LoadFollowing func(ctx context.Context) (follow.List, error)
 
-// Tracker polls the tracker and keeps what it brought.
-type Tracker interface {
-	Run(ctx context.Context, p tracker.Poll) (*tracker.Failure, error)
-}
+// AskTracker polls the tracker and keeps what it brought.
+type AskTracker func(
+	ctx context.Context, p tracker.Poll,
+) (*tracker.Failure, error)
 
-// Forge polls the forge and keeps what it brought.
-type Forge interface {
-	Run(ctx context.Context, p forge.Poll) (*forge.Failure, error)
-}
+// AskForge polls the forge and keeps what it brought.
+type AskForge func(ctx context.Context, p forge.Poll) (*forge.Failure, error)
 
-// History loads the background service's start time and the last poll record
-// of each outside service.
-type History interface {
-	Load(ctx context.Context) (Records, error)
-}
+// LoadHistory loads the background service's start time and the last poll
+// record of each outside service.
+type LoadHistory func(ctx context.Context) (Records, error)
 
 // Store loads poll history and persists each outside service's poll record.
 type Store interface {
-	History
+	Load(ctx context.Context) (Records, error)
 	SaveTracker(ctx context.Context, r Record) error
 	SaveForge(ctx context.Context, r Record) error
 }
@@ -131,21 +125,23 @@ type snapshot struct {
 // read loads what zk follows before loading poll history, so live followed
 // entries are never newer than the poll records they are compared against.
 func read(
-	ctx context.Context, followed FollowingStore, history History,
+	ctx context.Context, loadFollowing LoadFollowing, loadHistory LoadHistory,
 ) (snapshot, error) {
-	now, err := followed.Load(ctx)
+	now, err := loadFollowing(ctx)
 	if err != nil {
 		return snapshot{}, err
 	}
-	records, err := history.Load(ctx)
+	records, err := loadHistory(ctx)
 	if err != nil {
 		return snapshot{}, err
 	}
 	all := now.All()
 	var entries []Entry
+	var repoNames []string
 	var repoKeys []string
 	for _, item := range all {
 		repo := item.Repository().String()
+		repoNames = append(repoNames, repo)
 		repoKeys = append(repoKeys, item.Repository().Key())
 		for _, p := range item.Projects() {
 			entries = append(entries, Entry{
@@ -153,14 +149,6 @@ func read(
 				Project:    p.ID(),
 				Name:       p.Name(),
 			})
-		}
-	}
-	repos := now.Repositories()
-	var repoNames []string
-	if len(repos) > 0 {
-		repoNames = make([]string, 0, len(repos))
-		for _, repo := range repos {
-			repoNames = append(repoNames, repo.String())
 		}
 	}
 	return snapshot{

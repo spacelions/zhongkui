@@ -19,32 +19,32 @@ const pause = time.Second
 // called.
 type Loop struct {
 	side     side
-	followed FollowingStore
+	followed LoadFollowing
 	store    Store
 }
 
-// NewTrackerLoop returns a Loop that polls the tracker through client for what
-// followed reports, saves poll records in store, and labels outages with
+// NewTrackerLoop returns a Loop that polls the tracker through ask for what
+// loadFollowing reports, saves poll records in store, and labels outages with
 // service.
 func NewTrackerLoop(
-	client Tracker, followed FollowingStore, store Store, service string,
+	ask AskTracker, loadFollowing LoadFollowing, store Store, service string,
 ) Loop {
 	return Loop{
-		side:     trackerSide(askTracker(client), service),
-		followed: followed,
+		side:     trackerSide(askTracker(ask), service),
+		followed: loadFollowing,
 		store:    store,
 	}
 }
 
-// NewForgeLoop returns a Loop that polls the forge through client for what
-// followed reports, saves poll records in store, and labels outages with
+// NewForgeLoop returns a Loop that polls the forge through ask for what
+// loadFollowing reports, saves poll records in store, and labels outages with
 // service.
 func NewForgeLoop(
-	client Forge, followed FollowingStore, store Store, service string,
+	ask AskForge, loadFollowing LoadFollowing, store Store, service string,
 ) Loop {
 	return Loop{
-		side:     forgeSide(askForge(client), service),
-		followed: followed,
+		side:     forgeSide(askForge(ask), service),
+		followed: loadFollowing,
 		store:    store,
 	}
 }
@@ -111,7 +111,7 @@ func (r *loopRun) notify() {
 
 // turn checks what is to be done and does it.
 func (r *loopRun) turn(ctx context.Context) error {
-	kept, err := read(ctx, r.followed, r.store)
+	kept, err := read(ctx, r.followed, r.store.Load)
 	if err != nil {
 		return err
 	}
@@ -199,12 +199,12 @@ func (r *loopRun) poll(
 	return nil
 }
 
-func askTracker(client Tracker) ask {
-	if client == nil {
+func askTracker(poll AskTracker) ask {
+	if poll == nil {
 		return nil
 	}
 	return func(ctx context.Context, a asking) (*failure, error) {
-		failed, err := client.Run(ctx, tracker.Poll{
+		failed, err := poll(ctx, tracker.Poll{
 			Projects:     a.names,
 			From:         a.from,
 			ChangedSince: a.changedSince,
@@ -222,8 +222,8 @@ func askTracker(client Tracker) ask {
 	}
 }
 
-func askForge(client Forge) ask {
-	if client == nil {
+func askForge(poll AskForge) ask {
+	if poll == nil {
 		return nil
 	}
 	return func(ctx context.Context, a asking) (*failure, error) {
@@ -234,7 +234,7 @@ func askForge(client Forge) ask {
 				From:     from,
 			}
 		}
-		failed, err := client.Run(ctx, forge.Poll{
+		failed, err := poll(ctx, forge.Poll{
 			Repositories: a.names,
 			Watched:      watched,
 			ChangedSince: a.changedSince,

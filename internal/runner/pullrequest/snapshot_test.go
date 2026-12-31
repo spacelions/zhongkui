@@ -14,7 +14,7 @@ import (
 	assemblepullrequest "github.com/spacelions/zhongkui/internal/assemble/pullrequest"
 	"github.com/spacelions/zhongkui/internal/follow"
 	"github.com/spacelions/zhongkui/internal/forge"
-	"github.com/spacelions/zhongkui/internal/polling"
+	"github.com/spacelions/zhongkui/internal/poll"
 	"github.com/spacelions/zhongkui/internal/store"
 	"github.com/spacelions/zhongkui/internal/testutil"
 	"github.com/spacelions/zhongkui/internal/tracker"
@@ -73,9 +73,9 @@ func TestBuildFactsAllStates(t *testing.T) {
 		}
 		return pullRequestSnapshot{
 			Following: followed,
-			Standings: polling.Standings{
-				Tracker: polling.Standing{Current: true},
-				Forge:   polling.Standing{Current: true},
+			Standings: poll.Standings{
+				Tracker: poll.Standing{Current: true},
+				Forge:   poll.Standing{Current: true},
 			},
 			PullRequest: pullRequest, Found: true,
 			Issues: []tracker.Issue{{
@@ -132,13 +132,13 @@ func TestBuildFactsAllStates(t *testing.T) {
 		t.Fatalf("happy facts judged = %+v", ev)
 	}
 
-	// What polling says of each service is what judging gets; whether a
-	// poll from an earlier service run counts is tested with polling.
+	// What poll says of each service is what judging gets; whether a
+	// poll from an earlier service run counts is tested with poll.
 	waiting := baseSnap()
 	until := t0.Add(time.Minute)
-	waiting.Standings = polling.Standings{
-		Tracker: polling.Standing{Service: "Linear", Failure: "no key"},
-		Forge: polling.Standing{
+	waiting.Standings = poll.Standings{
+		Tracker: poll.Standing{Service: "Linear", Failure: "no key"},
+		Forge: poll.Standing{
 			Service: "GitHub", Failure: "slow down", Until: until,
 		},
 	}
@@ -214,7 +214,7 @@ func TestBuildFactsSettingsRulesAndIssues(t *testing.T) {
 	} {
 		snap := pullRequestSnapshot{
 			Following: followed,
-			Standings: polling.Standings{Forge: polling.Standing{Current: true}},
+			Standings: poll.Standings{Forge: poll.Standing{Current: true}},
 			Found:     true,
 			PullRequest: forge.PullRequest{
 				Number: 1, State: forge.PullRequestOpen, Origin: forge.OriginSame,

@@ -56,7 +56,7 @@ func TestBrokenState(t *testing.T) {
 }
 
 // TestUnknownStateRowIgnored checks that a row in the state table that is
-// not the store's own, such as one that polling keeps or one that a later zk
+// not the store's own, such as one that poll keeps or one that a later zk
 // writes, is ignored without error.
 func TestUnknownStateRowIgnored(t *testing.T) {
 	ctx := t.Context()
