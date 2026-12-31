@@ -9,14 +9,11 @@
 // tracker's IssuesQuery.Open reads them. A pull request is open when its
 // state is open and its repository is followed.
 //
-// Show first sees that a service of this version of zk runs, and has
-// internal/launchd start one when none does: the one that runs is the one that
-// the service's lock and its row in the database both name. It then waits until
-// that service has polled both the tracker and the forge for all that zk
-// follows now, whether they responded or not. When one gave no response, Show
-// hands back what is stored and why. A redirect is different: the clients
-// follow none, and Show returns it as an error. With nothing to follow it
-// starts nothing.
+// Show first asks its Daemon to see that a service of this version of zk runs
+// and has polled both the tracker and the forge for all that zk follows now,
+// whether they responded or not. When one gave no response, Show hands back
+// what is stored and why. A redirect is different: the clients follow none,
+// and Show returns it as an error. With nothing to follow it starts nothing.
 //
 // Only Add asks an outside service, the tracker, for the projects to follow,
 // through the ProjectsQuery it is handed, which gets the key itself; the key
@@ -27,24 +24,15 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"fmt"
 	"slices"
 	"time"
 
 	"github.com/spacelions/zhongkui/internal/follow"
 	"github.com/spacelions/zhongkui/internal/forge"
-	"github.com/spacelions/zhongkui/internal/launchd"
 	"github.com/spacelions/zhongkui/internal/poll"
 	"github.com/spacelions/zhongkui/internal/sharedkernel"
 	"github.com/spacelions/zhongkui/internal/store"
 	"github.com/spacelions/zhongkui/internal/tracker"
-)
-
-const (
-	// firstPolls is how long Show waits for the service's first polls.
-	firstPolls = 2 * time.Minute
-	// readInterval is how often it reads the database meanwhile.
-	readInterval = 50 * time.Millisecond
 )
 
 // ErrNothingAdded means that zk follows no project.
@@ -62,6 +50,15 @@ type FollowingStore interface {
 // ReadPollProgress reads how far the background service's polls have come.
 type ReadPollProgress func(ctx context.Context) (poll.Progress, error)
 
+// Daemon sees that zk's background service runs, and stops it.
+type Daemon interface {
+	// EnsureRunning sees that a service of this version of zk runs and has
+	// polled what zk follows, and returns its version.
+	EnsureRunning(ctx context.Context) (version string, err error)
+	// Stop stops the service, so that it stays stopped.
+	Stop(ctx context.Context) error
+}
+
 // Flow runs zk dashboard. Use New; the zero value can do nothing.
 type Flow struct {
 	projects     tracker.ProjectsQuery
@@ -70,22 +67,13 @@ type Flow struct {
 	progress     ReadPollProgress
 	followed     FollowingStore
 	store        store.Store
-	// home is the value of HOME.
-	home    string
-	version string
-	program string
+	daemon       Daemon
 }
 
 // Options is what New makes a Flow of.
 type Options struct {
 	// Projects asks the tracker for the projects to follow.
 	Projects tracker.ProjectsQuery
-	// Home is the value of HOME, below which the database is.
-	Home string
-	// Version is that of this zk, which the service must have too, and
-	// Program the path of the zk to run it, which must not be empty.
-	Version string
-	Program string
 	// Issues reads the issues that the tracker keeps, and PullRequests the
 	// pull requests that the forge keeps.
 	Issues       tracker.IssuesQuery
@@ -96,6 +84,8 @@ type Options struct {
 	Followed FollowingStore
 	// Store is zk's database, which Show, Add and Remove open and close.
 	Store store.Store
+	// Daemon sees that the background service runs, and stops it.
+	Daemon Daemon
 }
 
 // New returns a flow that works as o says.
@@ -103,7 +93,7 @@ func New(o Options) Flow {
 	return Flow{
 		projects: o.Projects, issues: o.Issues, pullRequests: o.PullRequests,
 		progress: o.Progress, followed: o.Followed,
-		store: o.Store, home: o.Home, version: o.Version, program: o.Program,
+		store: o.Store, daemon: o.Daemon,
 	}
 }
 
@@ -124,7 +114,8 @@ type Outage = poll.Outage
 // View is what zk dashboard shows. Its issues come with the latest status
 // change first, and its pull requests with the latest update first.
 type View struct {
-	store.State
+	// Version is that of the background service that runs.
+	Version string
 	// Following is all that zk follows, in the order of the repositories.
 	Following []FollowedRow
 	// Issues are the open ones of the followed projects.
@@ -155,10 +146,12 @@ func (f Flow) Show(ctx context.Context) (view View, err error) {
 	if followed.Empty() {
 		return View{}, ErrNothingAdded
 	}
-	if err := f.serve(ctx, s); err != nil {
+	version, err := f.daemon.EnsureRunning(ctx)
+	if err != nil {
 		return View{}, err
 	}
 	view, err = f.shown(ctx, s)
+	view.Version = version
 	return view, cmp.Or(err, redirected(view.Outages))
 }
 
@@ -175,62 +168,7 @@ func redirected(outages []Outage) error {
 
 // Stop stops the service, so that it stays stopped.
 func (f Flow) Stop(ctx context.Context) error {
-	return launchd.Stop(ctx, f.home)
-}
-
-// serve starts the service when none of this version runs, and waits until the
-// one that runs has polled what zk follows.
-func (f Flow) serve(ctx context.Context, s store.Store) error {
-	running, _, err := f.service(ctx, s)
-	if err == nil && !running {
-		err = f.start(ctx)
-	}
-	if err != nil {
-		return err
-	}
-	deadline := time.Now().Add(firstPolls)
-	for {
-		running, polled, err := f.service(ctx, s)
-		if err != nil || running && polled {
-			return err
-		}
-		if !time.Now().Before(deadline) {
-			return fmt.Errorf("zk's background service gave no first response "+
-				"within %v; see %s", firstPolls, store.LogFile(f.home))
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(readInterval):
-		}
-	}
-}
-
-// start has launchd run this zk as the service.
-func (f Flow) start(ctx context.Context) error {
-	if f.program == "" {
-		return errors.New("cannot start zk's background service: the path " +
-			"of the zk to run is empty")
-	}
-	return launchd.Start(ctx, launchd.Agent{
-		Home: f.home, Program: f.program, Log: store.LogFile(f.home),
-	})
-}
-
-// service reports whether a service of this version runs, and whether it has
-// polled both outside services for all that zk follows. It reads the
-// service and its lock before the polls, so a newer service is never paired
-// with an older one's polls.
-func (f Flow) service(
-	ctx context.Context, s store.Store,
-) (running, polled bool, err error) {
-	state, stateErr := store.ReadState(ctx, s)
-	holder, holderErr := store.ServiceHolder(f.home)
-	running = holder != 0 && holder == state.Service.PID &&
-		state.Service.Version == f.version
-	progress, progressErr := f.progress(ctx)
-	return running, progress.Polled,
-		errors.Join(stateErr, holderErr, progressErr)
+	return f.daemon.Stop(ctx)
 }
 
 // shown reads what Show returns: what zk follows, then the state from s,
@@ -268,7 +206,7 @@ func (f Flow) shown(ctx context.Context, s store.Store) (View, error) {
 		}
 	}
 	return View{
-		State: state, Following: viewFollowing, Issues: issues,
+		Following: viewFollowing, Issues: issues,
 		PullRequests: pullRequests,
 		ReviewLines: projectReviewLines(
 			time.Now().UTC().Round(0), state.Reviews, pullRequests, issues,

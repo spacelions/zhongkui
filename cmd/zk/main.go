@@ -12,8 +12,9 @@
 // internal/auth/keychain and checked with Linear at LINEAR_API_URL, Linear's
 // own address when that is not set, and the key in LINEAR_API_KEY comes
 // before the kept one. zk dashboard's flow asks the same Linear with the key
-// that zk's keys give it, keeps its database below HOME, and has this zk run
-// as the background service. That service, zk dashboard run, asks the same
+// that zk's keys give it, keeps its database below HOME, and has the
+// background service's flow, daemon, see that this zk runs as the service,
+// which launchd keeps running. That service, zk dashboard run, asks the same
 // Linear and the same GitHub as zk verdict; launchd passes it neither address
 // nor LINEAR_API_KEY, so it uses their own addresses and the kept key. When
 // a command returns
@@ -41,6 +42,7 @@ import (
 	"github.com/spacelions/zhongkui/internal/auth/keychain"
 	"github.com/spacelions/zhongkui/internal/cli"
 	"github.com/spacelions/zhongkui/internal/daemon"
+	"github.com/spacelions/zhongkui/internal/daemon/launchd"
 	"github.com/spacelions/zhongkui/internal/dashboard"
 	followsqlite "github.com/spacelions/zhongkui/internal/follow/sqlite"
 	"github.com/spacelions/zhongkui/internal/forge"
@@ -56,7 +58,7 @@ import (
 )
 
 func main() {
-	// zk dashboard has this zk run as the background service.
+	// daemon has launchd run this zk as the background service.
 	program, err := os.Executable()
 	if err != nil {
 		fail(fmt.Errorf("finding zk's own path: %w", err))
@@ -81,6 +83,28 @@ func main() {
 		followed.Load, pollStore.Load, tracker.Service, forge.Service,
 	)
 	aiAdapters := ai.NewRegistry(agy.New())
+	service := daemon.New(daemon.Options{
+		// The service has no LINEAR_API_KEY: launchd passes on nothing.
+		Tracker: poll.NewTrackerLoop(
+			tracker.NewPollCommand(linearURL,
+				keys.KeptLinearKey, database).Run,
+			followed.Load, pollStore, tracker.Service,
+		).Run,
+		Forge: poll.NewForgeLoop(
+			forge.NewPollCommand(githubURL, database).Run,
+			followed.Load, pollStore, forge.Service,
+		).Run,
+		Standings:    pollStatus.Standings,
+		Followed:     followed,
+		Issues:       tracker.NewIssuesQuery(database),
+		PullRequests: forge.NewPullRequestsQuery(database),
+		Store:        database,
+		Version:      info.Main.Version,
+		Home:         home,
+		Supervisor:   launchd.Agent{},
+		Progress:     pollStatus.Progress,
+		Executable:   program,
+	})
 	err = cli.Execute(ctx, cli.Options{
 		Version: info.Main.Version,
 		Args:    os.Args[1:],
@@ -94,35 +118,15 @@ func main() {
 		Auth: keys,
 		Dashboard: dashboard.New(dashboard.Options{
 			Projects:     tracker.NewProjectsQuery(linearURL, keys.LinearKey),
-			Home:         home,
-			Version:      info.Main.Version,
-			Program:      program,
 			Issues:       tracker.NewIssuesQuery(database),
 			PullRequests: forge.NewPullRequestsQuery(database),
 			Progress:     pollStatus.Progress,
 			Followed:     followed,
 			Store:        database,
+			Daemon:       service,
 		}),
-		Daemon: daemon.New(daemon.Options{
-			// The service has no LINEAR_API_KEY: launchd passes on nothing.
-			Tracker: poll.NewTrackerLoop(
-				tracker.NewPollCommand(linearURL,
-					keys.KeptLinearKey, database).Run,
-				followed.Load, pollStore, tracker.Service,
-			).Run,
-			Forge: poll.NewForgeLoop(
-				forge.NewPollCommand(githubURL, database).Run,
-				followed.Load, pollStore, forge.Service,
-			).Run,
-			Standings:    pollStatus.Standings,
-			Followed:     followed,
-			Issues:       tracker.NewIssuesQuery(database),
-			PullRequests: forge.NewPullRequestsQuery(database),
-			Store:        database,
-			Version:      info.Main.Version,
-			Home:         home,
-		}),
-		Gate: runner.NewGate(aiAdapters.Reply),
+		Daemon: service,
+		Gate:   runner.NewGate(aiAdapters.Reply),
 	})
 	stop()
 	if errors.Is(err, cli.ErrChecksFailed) {

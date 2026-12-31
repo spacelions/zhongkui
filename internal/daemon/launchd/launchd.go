@@ -1,13 +1,14 @@
-// Package launchd starts and stops zk's background service through macOS's
-// launchd, which keeps it running, starting it again when it ends, until it is
-// told to stop. It writes the agent's file and calls launchctl, and decides
-// nothing about when to.
+// Package launchd is internal/daemon's adapter for macOS's launchd, which
+// keeps zk's background service running, starting it again when it ends,
+// until it is told to stop. It writes the agent's file and calls launchctl
+// with the daemon.Program it is handed, and decides nothing about when to,
+// what the service runs or which tools it needs.
 //
-// The agent runs zk dashboard run with HOME and a PATH of the system's folders
-// after the folders of installed tools (gh, agy, nix, git), since launchd
-// passes on nothing from the shell. Both are written down when the agent is
-// started, so after one of those tools or zk moves it has to be stopped and
-// started again.
+// The agent runs the program with its arguments, with HOME and a PATH of the
+// system's folders after the folders of the installed tools it is handed,
+// since launchd passes on nothing from the shell. Both are written down when
+// the agent is started, so after one of those tools or the program moves it
+// has to be stopped and started again.
 package launchd
 
 import (
@@ -25,6 +26,8 @@ import (
 	"strings"
 	"text/template"
 	"time"
+
+	"github.com/spacelions/zhongkui/internal/daemon"
 )
 
 // label is the agent's name, which its file and launchctl know it by.
@@ -43,19 +46,9 @@ const (
 // systemPath is where macOS's own programs are.
 const systemPath = "/usr/bin:/bin:/usr/sbin:/sbin"
 
-// serviceTools are the installed tools whose folders the launchd job needs on
-// PATH when present.
-var serviceTools = [...]string{"gh", "agy", "nix", "git"}
-
-// Agent is the service that launchd is to run.
-type Agent struct {
-	// Home is the user's home folder, the service's HOME.
-	Home string
-	// Program is the path of the zk to run.
-	Program string
-	// Log is the file that the service's standard error goes to.
-	Log string
-}
+// Agent keeps zk's background service running through launchd, and stops it.
+// It is ready as its zero value.
+type Agent struct{}
 
 // templates holds the template of the agent's file.
 //
@@ -74,13 +67,13 @@ func escaped(text string) (string, error) {
 	return b.String(), err
 }
 
-// path returns the service's PATH: the deduplicated folders of installed gh,
-// agy, nix and git executables (when found at absolute paths outside
-// systemPath), followed by the system folders.
-func path() string {
+// path returns the service's PATH: the deduplicated folders of the installed
+// tools (when found at absolute paths outside systemPath), in their order,
+// followed by the system folders.
+func path(tools []string) string {
 	system := strings.Split(systemPath, ":")
 	var dirs []string
-	for _, tool := range serviceTools {
+	for _, tool := range tools {
 		found, err := exec.LookPath(tool)
 		if err != nil || !filepath.IsAbs(found) {
 			continue
@@ -109,26 +102,31 @@ func ownerOnly(path string) error {
 	return err
 }
 
-// Start stops the agent that runs, if one does, and starts agent. When launchd
-// does not take it, its file is taken away again.
-func Start(ctx context.Context, agent Agent) error {
-	if err := Stop(ctx, agent.Home); err != nil {
+// Start stops the agent that runs, if one does, and starts one that runs
+// program. When launchd does not take it, its file is taken away again.
+func (a Agent) Start(ctx context.Context, program daemon.Program) error {
+	if err := a.Stop(ctx, program.Home); err != nil {
 		return err
 	}
 	var text strings.Builder
 	err := plist.Execute(&text, struct {
-		Agent
-		Label, Path string
-	}{agent, label, path()})
+		Label, Program string
+		Args           []string
+		Home, Path     string
+		Log            string
+	}{
+		label, program.Path, program.Args,
+		program.Home, path(program.Tools), program.Log,
+	})
 	if err == nil {
-		err = os.MkdirAll(filepath.Dir(agent.Log), 0o700)
+		err = os.MkdirAll(filepath.Dir(program.Log), 0o700)
 	}
 	if err == nil {
-		// launchd opens the log before zk runs: it makes a missing one with
-		// mode 0644, and keeps the mode of one that is there.
-		err = ownerOnly(agent.Log)
+		// launchd opens the log before the program runs: it makes a missing
+		// one with mode 0644, and keeps the mode of one that is there.
+		err = ownerOnly(program.Log)
 	}
-	agents := agentsFolder(agent.Home)
+	agents := agentsFolder(program.Home)
 	if err == nil {
 		err = os.MkdirAll(agents, 0o700)
 	}
@@ -154,7 +152,7 @@ func Start(ctx context.Context, agent Agent) error {
 
 // Stop stops the agent of the user whose home folder home is, and returns once
 // it has ended. It takes the agent's file away, so it stays stopped.
-func Stop(ctx context.Context, home string) error {
+func (Agent) Stop(ctx context.Context, home string) error {
 	if !filepath.IsAbs(home) {
 		return errors.New("HOME is not set to an absolute path: zk keeps " +
 			"its background service's agent in the user's Library")

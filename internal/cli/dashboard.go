@@ -214,7 +214,7 @@ func show(cmd *cobra.Command, name string, data any) error {
 // screenOf lays out view.
 func screenOf(view dashboard.View) screen {
 	s := screen{
-		Version:         line(view.Service.Version),
+		Version:         line(view.Version),
 		TrackerInterval: daemon.TrackerInterval,
 		ForgeInterval:   daemon.ForgeInterval,
 		Following:       cleanedFollowing(view.Following),

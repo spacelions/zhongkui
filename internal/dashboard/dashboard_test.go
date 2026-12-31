@@ -5,16 +5,13 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
-	"testing/synctest"
 	"time"
 
 	"github.com/spacelions/zhongkui/internal/forge"
@@ -26,21 +23,12 @@ import (
 
 // TestMain puts the fake security, gh and launchctl first on PATH before any
 // test runs, so none can read the machine's own keys or start a real agent.
-// When the fake launchctl runs this test binary as the service, it stands in
-// for it.
 func TestMain(m *testing.M) {
-	if slices.Equal(os.Args[1:], []string{"dashboard", "run"}) {
-		if err := standIn(); err != nil {
-			_, _ = fmt.Fprintln(os.Stderr, err)
-			os.Exit(2)
-		}
-		os.Exit(0)
-	}
 	os.Exit(testutil.RunWithFakes(m))
 }
 
 // seedFollowed writes followed entries to followed.json in home for the
-// fake FollowingStore shared with the stand-in service.
+// fake FollowingStore.
 func seedFollowed(t *testing.T, home string, entries ...FollowedRow) {
 	t.Helper()
 	data, err := json.Marshal(entries)
@@ -113,181 +101,86 @@ func keptIssues(t *testing.T, s store.Store, list string) {
 	}
 }
 
-// write writes text to the file name in home.
-func write(t *testing.T, home, name, text string) {
-	t.Helper()
-	err := os.WriteFile(filepath.Join(home, name), []byte(text), 0o600)
-	if err != nil {
-		t.Fatal(err)
-	}
-}
-
 // unitKey is the Linear key of these tests.
 func unitKey(context.Context) (string, error) {
 	return "lin_api_fake_unit", nil
 }
 
-type fakePollProgress struct {
-	mu       sync.Mutex
-	progress poll.Progress
-	err      error
+// polled is the poll progress of a service that has polled both outside
+// services, both of which responded.
+func polled(context.Context) (poll.Progress, error) {
+	return poll.Progress{Polled: true}, nil
 }
 
-func (f *fakePollProgress) Progress(context.Context) (poll.Progress, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.err != nil {
-		return poll.Progress{}, f.err
-	}
-	return f.progress, nil
-}
-
-func (f *fakePollProgress) setErr(err error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.err = err
-}
-
-// flow returns a flow on home, with a WORK of the test's own for the fakes, and
-// stops the service when the test ends.
-func flow(t *testing.T, home string) (Flow, string) {
+// flow returns a flow on home, and its stand-in Daemon, which says that a
+// service of testVersion runs.
+func flow(t *testing.T, home string) (Flow, *standInDaemon) {
 	t.Helper()
-	work := t.TempDir()
-	t.Setenv("WORK", work)
-	// The service is this test binary, which TestMain has stand in for it.
-	program, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
 	s := store.New(home)
-	followed := fileFollowingStore{home: home}
+	daemon := &standInDaemon{version: testVersion}
 	f := New(Options{
-		Projects: tracker.NewProjectsQuery("http://127.0.0.1:9", unitKey),
-		Home:     home, Version: testVersion, Program: program,
+		Projects:     tracker.NewProjectsQuery("http://127.0.0.1:9", unitKey),
 		Issues:       tracker.NewIssuesQuery(s),
 		PullRequests: forge.NewPullRequestsQuery(s),
-		Progress:     (&fakePollProgress{progress: poll.Progress{Polled: true}}).Progress,
-		Followed:     followed,
+		Progress:     polled,
+		Followed:     fileFollowingStore{home: home},
 		Store:        s,
+		Daemon:       daemon,
 	})
-	t.Cleanup(func() {
-		if err := f.Stop(context.Background()); err != nil {
-			t.Error(err)
-		}
-	})
-	return f, work
-}
-
-// starts counts how often the fake launchctl was told to start an agent.
-func starts(t *testing.T, work string) int {
-	t.Helper()
-	data, err := os.ReadFile(filepath.Join(work, "launchctl.log"))
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		t.Fatal(err)
-	}
-	return strings.Count(string(data), "bootstrap ")
+	return f, daemon
 }
 
 // TestShowNothingAdded checks that with nothing to follow, Show says so and
 // starts no service.
 func TestShowNothingAdded(t *testing.T) {
-	f, work := flow(t, t.TempDir())
+	f, daemon := flow(t, t.TempDir())
 	_, err := f.Show(t.Context())
 	want := "no projects added: type zk dashboard add in a repository's folder"
 	if !errors.Is(err, ErrNothingAdded) || err.Error() != want {
 		t.Error(err)
 	}
-	if _, err := os.Stat(filepath.Join(work, "launchctl.log")); err == nil {
-		t.Error("launchctl was called")
+	if daemon.ensured != 0 {
+		t.Error("the daemon was asked to run the service")
 	}
 }
 
-// TestShowStartsOnce checks that Show starts the service when none runs, leaves
-// one of its version running, and replaces one of another version.
-func TestShowStartsOnce(t *testing.T) {
+// TestShowAsksDaemon checks that Show has its Daemon see that the service
+// runs, shows the version that the Daemon names together with what the
+// database holds, and hands back the Daemon's error unchanged.
+func TestShowAsksDaemon(t *testing.T) {
 	home := t.TempDir()
 	seedFollowed(t, home, defaultFollow)
 	// Linear has SPA-1 of p open, which a poll keeps.
 	keptIssues(t, opened(t, home), `{"data":{"list":{"pageInfo":{},`+
 		`"nodes":[{"id":"a","identifier":"SPA-1","project":{"id":"p"}}]}}}`)
-	f, work := flow(t, home)
-	for range 2 {
-		view, err := f.Show(t.Context())
-		if err != nil || len(view.Issues) != 1 ||
-			view.Issues[0].Identifier != "SPA-1" ||
-			view.Service.Version != testVersion {
-			t.Fatal(view, err)
-		}
+	f, daemon := flow(t, home)
+	daemon.version = "v2"
+	view, err := f.Show(t.Context())
+	if err != nil || view.Version != "v2" || len(view.Issues) != 1 ||
+		view.Issues[0].Identifier != "SPA-1" || daemon.ensured != 1 {
+		t.Error(view, err, daemon.ensured)
 	}
-	if n := starts(t, work); n != 1 {
-		t.Error("started", n, "times")
-	}
-	if err := f.Stop(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	if pid, err := store.ServiceHolder(home); pid != 0 || err != nil {
-		t.Error("after Stop it still runs:", pid, err)
-	}
-	// The row still names it, but it holds no lock: it is started again.
-	if _, err := f.Show(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	newer := f
-	newer.version = "v2"
-	write(t, home, versionFile, "v2")
-	view, err := newer.Show(t.Context())
-	if err != nil || view.Service.Version != "v2" || len(view.Issues) != 1 {
-		t.Error(view, err)
-	}
-	if n := starts(t, work); n != 3 {
-		t.Error("started", n, "times")
+	daemon.err = errors.New("zk's background service gave no first response")
+	if _, err := f.Show(t.Context()); !errors.Is(err, daemon.err) {
+		t.Errorf("Show: %v; want %v", err, daemon.err)
 	}
 }
 
-// TestShowWaitsForBoth checks that Show gives up after 2 minutes when no
-// service polls what zk follows.
-func TestShowWaitsForBoth(t *testing.T) {
-	home := t.TempDir()
-	seedFollowed(t, home, defaultFollow)
-	f, _ := flow(t, home)
-	// A program that ends at once takes no lock, so none of its own starts.
-	f.program = "/usr/bin/true"
-	synctest.Test(t, func(t *testing.T) {
-		before := time.Now()
-		_, err := f.Show(t.Context())
-		want := "zk's background service gave no first response within " +
-			"2m0s; see " + store.LogFile(home)
-		if took := time.Since(before); err == nil || err.Error() != want ||
-			took != firstPolls {
-			t.Error(err, "after", took)
-		}
-	})
-}
-
-// TestShowWaitsUntilPolled checks that Show waits until ReadPollProgress
-// reports both outside services polled for the running service.
-func TestShowWaitsUntilPolled(t *testing.T) {
-	home := t.TempDir()
-	seedFollowed(t, home, defaultFollow)
-	f, work := flow(t, home)
-	f.progress = (&fakePollProgress{progress: poll.Progress{Polled: false}}).Progress
-	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
-	defer cancel()
-	_, err := f.Show(ctx)
-	if !errors.Is(err, context.DeadlineExceeded) {
-		t.Error(err)
+// TestStopAsksDaemon checks that Stop has its Daemon stop the service, and
+// hands back its error unchanged.
+func TestStopAsksDaemon(t *testing.T) {
+	f, daemon := flow(t, t.TempDir())
+	if err := f.Stop(t.Context()); err != nil || daemon.stopped != 1 {
+		t.Error(err, daemon.stopped)
 	}
-	if n := starts(t, work); n != 1 {
-		t.Error("started", n, "times")
-	}
-	if err := f.Stop(t.Context()); err != nil {
-		t.Fatal(err)
+	daemon.err = errors.New("stopping zk's background service: no")
+	if err := f.Stop(t.Context()); !errors.Is(err, daemon.err) {
+		t.Errorf("Stop: %v; want %v", err, daemon.err)
 	}
 }
 
-// TestShowErrors checks the errors of a home that is not one, of a database
-// and a lock that cannot be read, of no path of a zk to run, of a launchctl
-// that refuses and of what zk follows that cannot be read.
+// TestShowErrors checks the errors of a home that is not one and of what zk
+// follows that cannot be read.
 func TestShowErrors(t *testing.T) {
 	fails := func(f Flow, want string) {
 		t.Helper()
@@ -298,58 +191,12 @@ func TestShowErrors(t *testing.T) {
 	}
 	f, _ := flow(t, t.TempDir())
 	nowhere := f
-	nowhere.home, nowhere.store = "", store.New("")
+	nowhere.store = store.New("")
 	fails(nowhere, "HOME is not set")
 
-	seedFollowed(t, f.home, defaultFollow)
-	lost := f
-	lost.program = ""
-	fails(lost, "cannot start zk's background service: the path of the zk "+
-		"to run is empty")
-
-	testutil.FakeProgram(t, "launchctl",
-		"#!/bin/sh\n[ $1 = bootout ] && exit 3\necho no >&2\nexit 5\n")
-	fails(f, "starting zk's background service: launchctl: exit code 5: no")
-
-	lockFolder := filepath.Join(f.home,
-		"Library", "Application Support", "zk", "service.lock")
-	if err := os.Mkdir(lockFolder, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	fails(f, "is a directory")
-	run(t, f.home, `insert into state values ('service', 'not JSON')`)
-	fails(f, "a stored JSON text")
 	brokenFollow := f
 	brokenFollow.followed = failingFollowingStore{err: errors.New("followed read failed")}
 	fails(brokenFollow, "followed read failed")
-}
-
-// TestShowStoreBreaks checks that a progress read error while Show waits ends
-// the wait.
-func TestShowStoreBreaks(t *testing.T) {
-	home := t.TempDir()
-	seedFollowed(t, home, defaultFollow)
-	f, work := flow(t, home)
-	progress := &fakePollProgress{}
-	f.progress = progress.Progress
-	shown := make(chan error, 1)
-	go func() {
-		_, err := f.Show(t.Context())
-		shown <- err
-	}()
-	// The progress read fails once Show has had the service started.
-	for starts(t, work) == 0 {
-		select {
-		case err := <-shown:
-			t.Fatal("Show did not wait:", err)
-		case <-time.After(readInterval):
-		}
-	}
-	progress.setErr(errors.New("a stored JSON text"))
-	err := <-shown
-	if err == nil || !strings.Contains(err.Error(), "a stored JSON text") {
-		t.Error(err)
-	}
 }
 
 // TestShowBrokenStore checks that a stored issue that cannot be read stops the
@@ -367,9 +214,6 @@ func TestShowBrokenStore(t *testing.T) {
 		if (err == nil) == (project == "p") ||
 			err != nil && !strings.Contains(err.Error(), "JSON") {
 			t.Errorf("%s: Show: %v", name, err)
-		}
-		if err := f.Stop(t.Context()); err != nil {
-			t.Fatal(err)
 		}
 	}
 }
