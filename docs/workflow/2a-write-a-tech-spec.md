@@ -26,6 +26,14 @@ The design judgments answer five questions, in one or two lines each, with the r
 
 For an issue that changes no code, an item that does not apply says "Not applicable" and why. Your doubts go on the page under "Decisions for the maintainer" as open questions, each with a recommendation; the reviewer gives its view on each.
 
+## Named samples
+
+[Include: the named samples](shared/named-samples.md)
+
+## Domain packages and adapters
+
+[Include: domain packages and adapters](shared/domain-packages-and-adapters.md)
+
 ## The page
 
 [Include: the maintainer's page](shared/the-maintainers-page.md)

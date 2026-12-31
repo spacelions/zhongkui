@@ -27,12 +27,20 @@ When the tech spec changes, drops or adds an acceptance criterion or a behavior,
 ## What to check
 
 1. The files reach every acceptance criterion, and nothing in the plan fails. A file the plan changes that the page leaves out, in its diagrams, file list or file table under "What it goes through", and the line below them, is must change, because the maintainer approves the page.
-2. The five design judgments below are right.
+2. The five design judgments below are right, and the plan follows the named samples and the domain packages and adapters rules below.
 3. The tests it names can prove every acceptance criterion.
 4. The risk call is right, and, for an approach that touches a sensitive area, the design has no security hole within what `AGENTS.md` guards against under "Security". The sensitive areas are listed under "Security" in `AGENTS.md`.
 5. Whether a part of the approach is not needed.
 6. The tech spec stays on the how side of the line: it does not change the what.
 7. No agent changed the acceptance criteria: each change to them since the latest pick must come with a comment from the maintainer, one with no line at the top that says who wrote it, that asks for it or announces it. Any other change is must change. When your tools cannot show the version from the time of the latest pick, say so in the section `Acceptance criteria`, so that the maintainer checks it in Linear.
+
+## Named samples
+
+[Include: the named samples](shared/named-samples.md)
+
+## Domain packages and adapters
+
+[Include: domain packages and adapters](shared/domain-packages-and-adapters.md)
 
 ## The five design judgments
 

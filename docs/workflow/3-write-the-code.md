@@ -29,6 +29,14 @@ Each acceptance criterion is proved by an end-to-end test that runs the real pro
 
 A change to `zk`'s own settings in `.zhongkui/` is checked by a local run before the merge and by trials after it: `zk` reads its settings from main, so the pull request's own CI cannot prove the change.
 
+## Named samples
+
+[Include: the named samples](shared/named-samples.md)
+
+## Domain packages and adapters
+
+[Include: domain packages and adapters](shared/domain-packages-and-adapters.md)
+
 ## A client of an outside service
 
 A client that calls an outside service's API follows the GitHub client behind the forge's door, `internal/forge/internal/client`, and sends its requests through `internal/httpapi`:
