@@ -38,8 +38,11 @@ type Program struct {
 type Supervisor interface {
 	// Start stops the program that runs, if one does, and starts program.
 	Start(ctx context.Context, program Program) error
-	// Stop stops the program of the user whose home folder home is, and
-	// returns once it has ended. It leaves nothing that would start it again.
+	// Stop stops zk's background service of the user that runs zk, and
+	// returns once it has ended. home does not choose which service it
+	// stops: it says only where the file is that would start the service
+	// again, and Stop takes that file away. So a temporary HOME does not
+	// keep the user's real service safe.
 	Stop(ctx context.Context, home string) error
 }
 

@@ -20,7 +20,8 @@ import (
 // validated domain values on read. Use New; the zero value can do nothing.
 type Store struct{ store store.Store }
 
-// New returns a Store backed by s.
+// New returns a Store backed by s, which its caller opens before the Store
+// is used.
 func New(s store.Store) Store {
 	return Store{store: s}
 }
@@ -53,8 +54,10 @@ func (s Store) Load(ctx context.Context) (follow.List, error) {
 		}
 		project, err := follow.NewProject(r.Project, r.Name)
 		if err != nil {
-			return follow.List{},
-				fmt.Errorf("followed repository %q: %w", repo.String(), err)
+			return follow.List{}, fmt.Errorf(
+				"followed repository %q, project %q: %w",
+				repo.String(), r.Project, err,
+			)
 		}
 		if _, ok := groups[repo]; !ok {
 			order = append(order, repo)
@@ -98,6 +101,10 @@ func (s Store) Delete(
 	return s.store.Keep(ctx, deleteByRepository(repository.String()))
 }
 
+// deleteByRepository deletes repository's rows, whatever its letter case.
+// SQLite's NOCASE folds only ASCII letters, which matches
+// sharedkernel.Repository.Key because a repository name holds only ASCII
+// characters.
 func deleteByRepository(repository string) store.Write {
 	return tables.Does(tables.Queries().NewDelete().
 		Model((*row)(nil)).Where("repository = ? COLLATE NOCASE", repository))

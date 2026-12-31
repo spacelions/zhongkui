@@ -44,7 +44,7 @@ type sweepRead struct {
 // poll.
 func (w *Worker) read(ctx context.Context) (sweepRead, error) {
 	standings, standingsErr := w.standings(ctx)
-	followed, err := w.followed.Load(ctx)
+	followed, err := w.followed(ctx)
 	if err != nil {
 		return sweepRead{}, err
 	}

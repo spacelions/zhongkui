@@ -67,8 +67,8 @@ func TestParseRepository(t *testing.T) {
 
 func TestProjectValidationAndOrdering(t *testing.T) {
 	var zero Project
-	if !zero.IsZero() {
-		t.Error("zero Project.IsZero() = false")
+	if !zero.isZero() {
+		t.Error("zero Project.isZero() = false")
 	}
 	for _, bad := range [][2]string{
 		{"", "one"},
@@ -77,7 +77,7 @@ func TestProjectValidationAndOrdering(t *testing.T) {
 		{"p1", " \n "},
 	} {
 		got, err := NewProject(bad[0], bad[1])
-		if err == nil || !errors.Is(err, ErrProject) || !got.IsZero() {
+		if err == nil || !errors.Is(err, ErrProject) || !got.isZero() {
 			t.Errorf("NewProject(%q, %q) = %+v, %v; want ErrProject",
 				bad[0], bad[1], got, err)
 		}
@@ -87,11 +87,11 @@ func TestProjectValidationAndOrdering(t *testing.T) {
 	aCopy := mustProject(t, "p2", "alpha")
 	b := mustProject(t, "p1", "alpha")
 	c := mustProject(t, "p0", "beta")
-	if a.ID() != "p2" || a.Name() != "alpha" || a.IsZero() {
+	if a.ID() != "p2" || a.Name() != "alpha" || a.isZero() {
 		t.Errorf("unexpected project fields: %+v", a)
 	}
-	if b.Compare(a) >= 0 || a.Compare(c) >= 0 || a.Compare(aCopy) != 0 {
-		t.Errorf("unexpected Compare order for %+v, %+v, %+v", a, b, c)
+	if b.compare(a) >= 0 || a.compare(c) >= 0 || a.compare(aCopy) != 0 {
+		t.Errorf("unexpected compare order for %+v, %+v, %+v", a, b, c)
 	}
 }
 
@@ -139,6 +139,22 @@ func TestFollowedValidationAndImmutability(t *testing.T) {
 	got[0] = mustProject(t, "y", "mutated")
 	if !slices.Equal(item.Projects(), want) {
 		t.Error("mutating Projects() return affected Followed")
+	}
+}
+
+// TestProjectIDsKeepTheirCase checks that projects whose IDs differ only in
+// letter case are two projects of one repository.
+func TestProjectIDsKeepTheirCase(t *testing.T) {
+	lower := mustProject(t, "p1", "one")
+	upper := mustProject(t, "P1", "two")
+	item, err := NewFollowed(mustRepo(t, "o/r"), []Project{lower, upper})
+	if err != nil || !slices.Equal(item.Projects(), []Project{lower, upper}) {
+		t.Fatalf("NewFollowed(p1, P1) = %v, %v; want both", item.Projects(), err)
+	}
+	list, err := NewList([]Followed{item})
+	if got := list.ProjectIDs(); err != nil ||
+		!slices.Equal(got, []string{"P1", "p1"}) {
+		t.Errorf("ProjectIDs() = %v, %v; want [P1 p1]", got, err)
 	}
 }
 

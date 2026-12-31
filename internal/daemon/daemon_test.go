@@ -338,7 +338,7 @@ func served(
 		Standings: poll.NewStatus(
 			followed.Load, polls.Load, tracker.Service, forge.Service,
 		).Standings,
-		Followed: followed,
+		Followed: followed.Load,
 		Store:    s, Version: "v1", Home: home,
 	}), polls
 }
@@ -545,7 +545,7 @@ func simulated(t *testing.T, w web) (Flow, *memPollStore, *fakeFollowingStore) {
 		Standings: poll.NewStatus(
 			followed.Load, polls.Load, tracker.Service, forge.Service,
 		).Standings,
-		Followed: followed,
+		Followed: followed.Load,
 		Store:    s,
 		Version:  "v1", Home: home,
 	}), polls, followed

@@ -168,6 +168,24 @@ func TestSaveAndDeleteExplicitCollateNoCase(t *testing.T) {
 	}
 }
 
+// TestProjectIDsKeepTheirCase checks that projects whose IDs differ only in
+// letter case are saved and loaded as two projects of one repository.
+func TestProjectIDsKeepTheirCase(t *testing.T) {
+	ctx := t.Context()
+	s, _ := opened(t)
+	st := New(s)
+	item := mustFollowed(t, "o/r",
+		mustProject(t, "p1", "one"), mustProject(t, "P1", "two"))
+	if err := st.Save(ctx, item); err != nil {
+		t.Fatal(err)
+	}
+	got, err := st.Load(ctx)
+	want := []string{"o/r|p1|one", "o/r|P1|two"}
+	if err != nil || !slices.Equal(flatten(got), want) {
+		t.Errorf("Load() = %v, %v; want %v", flatten(got), err, want)
+	}
+}
+
 func TestSaveAllOrNothing(t *testing.T) {
 	ctx := t.Context()
 	s, _ := opened(t,
@@ -283,11 +301,11 @@ func TestLoadRefusesCorruptRows(t *testing.T) {
 	}{
 		"blank_project_id": {
 			[]string{`insert into following values ('o/r', '  ', 'one')`},
-			follow.ErrProject, `"o/r"`,
+			follow.ErrProject, `followed repository "o/r", project "  "`,
 		},
 		"blank_project_name": {
 			[]string{`insert into following values ('o/r', 'p1', '  ')`},
-			follow.ErrProject, `"o/r"`,
+			follow.ErrProject, `followed repository "o/r", project "p1"`,
 		},
 		"case_conflict": {
 			[]string{`insert into following values ('o/r', 'p1', 'one'), ('O/R', 'p2', 'two')`},

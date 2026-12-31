@@ -35,7 +35,8 @@ import (
 	"github.com/spacelions/zhongkui/internal/tracker"
 )
 
-// ErrRecord reports an invalid poll record.
+// ErrRecord reports a poll record that was not saved because it is empty: a
+// zero Record, which has no fields set.
 var ErrRecord = errors.New("invalid poll record")
 
 // LoadFollowing loads what zk follows now.

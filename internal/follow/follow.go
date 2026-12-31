@@ -1,11 +1,12 @@
 // Package follow defines zk's storage-free domain model for what zk follows:
-// each repository on the forge that zk dashboard add made zk follow, together
-// with its projects of the tracker.
+// each repository on the forge that zk follows, together with its projects of
+// the tracker.
 //
 // Each Followed entry is identified by its repository, compared without
-// regard to letter case while preserving its display spelling. Package
-// internal/follow/sqlite enforces these guarantees against the real table
-// schema, proved by its tests:
+// regard to letter case while preserving its display spelling. Within it, each
+// project is identified by its tracker project ID, compared exactly, letter
+// case included. Package internal/follow/sqlite enforces these guarantees
+// against the real table schema, proved by its tests:
 //
 //   - zk follows each repository at most once, ignoring letter case;
 //   - saving a Followed entry atomically replaces the whole set of projects
@@ -14,11 +15,13 @@
 //   - deleting removes the repository ignoring letter case;
 //   - loading returns the canonical List (repositories ordered by
 //     sharedkernel.Repository.Compare and each repository's projects ordered
-//     by Project.Compare) and fails closed with an error if any stored row
+//     by name, then by ID) and fails closed with an error if any stored row
 //     is malformed or violates these invariants.
 //
-// Consumers declare their own narrow interfaces for the operations they need,
-// and cmd/zk/main.go wires internal/follow/sqlite directly into callers.
+// A caller takes a function value, such as one of type
+// func(context.Context) (List, error), when it needs a single operation, and
+// declares its own narrow interface when it needs two or more; cmd/zk/main.go
+// wires internal/follow/sqlite directly into callers.
 package follow
 
 import (
@@ -73,11 +76,11 @@ func (p Project) ID() string { return p.id }
 // Name returns the project's name.
 func (p Project) Name() string { return p.name }
 
-// IsZero reports whether p is missing its ID or name.
-func (p Project) IsZero() bool { return p.id == "" || p.name == "" }
+// isZero reports whether p is missing its ID or name.
+func (p Project) isZero() bool { return p.id == "" || p.name == "" }
 
-// Compare orders p and other by name, then by ID.
-func (p Project) Compare(other Project) int {
+// compare orders p and other by name, then by ID.
+func (p Project) compare(other Project) int {
 	return cmp.Or(cmp.Compare(p.name, other.name), cmp.Compare(p.id, other.id))
 }
 
@@ -105,7 +108,7 @@ func NewFollowed(
 	}
 	seen := make(map[string]bool, len(projects))
 	for _, p := range projects {
-		if p.IsZero() {
+		if p.isZero() {
 			return Followed{}, fmt.Errorf("%w: empty project", ErrProject)
 		}
 		if seen[p.id] {
@@ -116,7 +119,7 @@ func NewFollowed(
 	}
 	cloned := slices.Clone(projects)
 	slices.SortFunc(cloned, func(a, b Project) int {
-		return a.Compare(b)
+		return a.compare(b)
 	})
 	return Followed{repository: repository, projects: cloned}, nil
 }
