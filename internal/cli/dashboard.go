@@ -75,8 +75,8 @@ type failureScreen struct{ Service, Reason, Kind, Since string }
 // newDashboard builds zk dashboard and its commands, which run flow, and, for
 // the hidden zk dashboard run, the background service with run.
 func newDashboard(
-	flow dashboard.Flow, run RunDaemon, gate runner.Gate,
-	stdin io.Reader,
+	flow dashboard.Flow, run func(context.Context, io.Writer) error,
+	gate runner.Gate, stdin io.Reader,
 ) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "dashboard",
@@ -131,13 +131,9 @@ func newStop(flow dashboard.Flow) *cobra.Command {
 	}
 }
 
-// RunDaemon runs zk's background service until ctx is done, and logs to
-// stderr. It is all that zk dashboard run gets of the service: zk dashboard
-// and zk dashboard stop start and stop it through zk dashboard's flow.
-type RunDaemon func(ctx context.Context, stderr io.Writer) error
-
-// newRun builds zk dashboard run, which launchd runs.
-func newRun(run RunDaemon) *cobra.Command {
+// newRun builds zk dashboard run, which launchd runs: it runs the background
+// service with run.
+func newRun(run func(context.Context, io.Writer) error) *cobra.Command {
 	return &cobra.Command{
 		Use:    "run",
 		Short:  "Run the background service",

@@ -72,12 +72,14 @@ type Options struct {
 	Verify verify.Flow
 	// Verdict is the flow behind zk verdict.
 	Verdict verdict.Flow
-	// Auth is what zk auth runs of zk's keys.
-	Auth Logins
+	// Auth is zk's keys, which zk auth runs.
+	Auth Keys
 	// Dashboard is the flow behind zk dashboard.
 	Dashboard dashboard.Flow
-	// Daemon runs the background service, behind zk dashboard run.
-	Daemon RunDaemon
+	// Daemon runs the background service, behind zk dashboard run, until ctx
+	// is done, and logs to stderr. It cannot start or stop the service: zk
+	// dashboard and zk dashboard stop do that through Dashboard.
+	Daemon func(ctx context.Context, stderr io.Writer) error
 	// Gate evaluates AI reviewer tool requests for the hidden gate command.
 	Gate runner.Gate
 }

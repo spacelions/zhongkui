@@ -33,10 +33,8 @@ import (
 	"strings"
 )
 
-// Linear is the service name of Linear's key. Linear is the only service
-// that zk keeps a key for, and zk auth login and zk auth logout take this
-// name.
-const Linear = "linear"
+// linear is the service name of Linear's key.
+const linear = "linear"
 
 // ErrNotKept means that no key is kept for the service.
 var ErrNotKept = errors.New("no key is kept for the service")
@@ -106,7 +104,7 @@ func (k Keys) Login(ctx context.Context, key string) (string, error) {
 			"the key was refused by Linear, so zk did not keep it",
 		)
 	}
-	if err := k.store.Set(ctx, Linear, key); err != nil {
+	if err := k.store.Set(ctx, linear, key); err != nil {
 		return "", fmt.Errorf("keeping the key in the keychain: %w", err)
 	}
 	return name, nil
@@ -139,7 +137,7 @@ func (k Keys) Status(ctx context.Context) (Status, error) {
 
 // Logout removes the kept key.
 func (k Keys) Logout(ctx context.Context) error {
-	err := k.store.Delete(ctx, Linear)
+	err := k.store.Delete(ctx, linear)
 	if errors.Is(err, ErrNotKept) {
 		return errors.New("the keychain holds no Linear key")
 	}
@@ -190,6 +188,6 @@ func (k Keys) key(ctx context.Context, envKey string) (string, bool, error) {
 	if key := strings.TrimSpace(envKey); key != "" {
 		return key, true, nil
 	}
-	key, err := k.store.Get(ctx, Linear)
+	key, err := k.store.Get(ctx, linear)
 	return key, false, err
 }
