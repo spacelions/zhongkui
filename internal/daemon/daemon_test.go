@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -23,7 +22,7 @@ import (
 
 	"github.com/spacelions/zhongkui/internal/follow"
 	"github.com/spacelions/zhongkui/internal/forge"
-	"github.com/spacelions/zhongkui/internal/polling"
+	"github.com/spacelions/zhongkui/internal/poll"
 	"github.com/spacelions/zhongkui/internal/store"
 	"github.com/spacelions/zhongkui/internal/testutil"
 	"github.com/spacelions/zhongkui/internal/tracker"
@@ -200,42 +199,67 @@ func apply(t *testing.T, home string, statements ...string) {
 	}
 }
 
-// record is the record of a poll, as polling keeps it in the table state.
-type record struct {
-	Service       time.Time            `json:"service"`
-	Following     []recordFollowed     `json:"following"`
-	Asked         time.Time            `json:"asked"`
-	Failure       string               `json:"failure"`
-	Until         time.Time            `json:"until"`
-	FollowedSince map[string]time.Time `json:"followedSince,omitempty"`
+type memPollStore struct {
+	mu      sync.Mutex
+	store   store.Store
+	tracker poll.Record
+	forge   poll.Record
+	loadErr error
 }
 
-// recordFollowed is what a record keeps of each repository and project that
-// zk follows, as polling keeps it.
-type recordFollowed struct {
-	Repository string `json:"repository"`
-	Project    string `json:"project"`
-	Name       string `json:"name"`
-}
-
-// recordOf returns the record in the row name of the database in home, past
-// the store, or a zero one when there is none.
-func recordOf(t *testing.T, home, name string) record {
-	t.Helper()
-	var r record
-	for _, text := range column(t, home,
-		`select value from state where name = '`+name+`'`) {
-		if err := json.Unmarshal([]byte(text), &r); err != nil {
-			t.Fatal(err)
-		}
+func (m *memPollStore) Load(ctx context.Context) (poll.Records, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.loadErr != nil {
+		return poll.Records{}, m.loadErr
 	}
-	return r
+	state, err := store.ReadState(ctx, m.store)
+	if err != nil {
+		return poll.Records{}, err
+	}
+	return poll.Records{
+		Started: state.Service.Started,
+		Tracker: m.tracker,
+		Forge:   m.forge,
+	}, nil
+}
+
+func (m *memPollStore) SaveTracker(_ context.Context, r poll.Record) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.tracker = r
+	return nil
+}
+
+func (m *memPollStore) SaveForge(_ context.Context, r poll.Record) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.forge = r
+	return nil
+}
+
+func (m *memPollStore) trackerRecord() poll.Record {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.tracker
+}
+
+func (m *memPollStore) forgeRecord() poll.Record {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.forge
+}
+
+func (m *memPollStore) seedTracker(r poll.Record) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.tracker = r
 }
 
 // kept polls a Linear that answers with list, as the background service
 // polls project p for the first time, through the Linear part's PollCommand,
-// keeps what it brought in s, and keeps r as Linear's record in home.
-func kept(t *testing.T, s store.Store, home, list string, r record) {
+// and keeps what it brought in s.
+func kept(t *testing.T, s store.Store, list string) {
 	t.Helper()
 	server := httptest.NewServer(testutil.NewFakeAPI(200, list))
 	t.Cleanup(server.Close)
@@ -248,12 +272,6 @@ func kept(t *testing.T, s store.Store, home, list string, r record) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	text, err := json.Marshal(r)
-	if err != nil {
-		t.Fatal(err)
-	}
-	apply(t, home, `insert or replace into state values ('linear', '`+
-		string(text)+`')`)
 }
 
 // titles returns the title of each issue of the followed projects that s
@@ -285,29 +303,33 @@ func onHome(home string) Flow {
 	return New(Options{Home: home, Store: store.New(home)})
 }
 
-// served returns a flow on home whose Linear and GitHub are these handlers.
+// served returns a flow on home whose Linear and GitHub are these handlers,
+// together with its fake poll store.
 func served(
 	t *testing.T, home string, followed *fakeFollowingStore,
 	onLinear, onGitHub http.Handler,
-) Flow {
+) (Flow, *memPollStore) {
 	t.Helper()
 	lin := httptest.NewServer(onLinear)
 	t.Cleanup(lin.Close)
 	hub := httptest.NewServer(onGitHub)
 	t.Cleanup(hub.Close)
 	s := store.New(home)
+	polls := &memPollStore{store: s}
 	trackerPoll := tracker.NewPollCommand(lin.URL, unitKey, s)
 	return New(Options{
-		Tracker: polling.NewTracker(trackerPoll, followed, s),
-		Forge: polling.NewForge(
-			forge.NewPollCommand(hub.URL, s), followed, s,
-		),
+		Tracker: poll.NewTrackerLoop(trackerPoll, followed, polls, tracker.Service).Run,
+		Forge: poll.NewForgeLoop(
+			forge.NewPollCommand(hub.URL, s), followed, polls, forge.Service,
+		).Run,
 		Issues:       tracker.NewIssuesQuery(s),
 		PullRequests: forge.NewPullRequestsQuery(s),
-		Standings:    polling.NewStandingsQuery(followed, s),
-		Followed:     followed,
-		Store:        s, Version: "v1", Home: home,
-	})
+		Standings: poll.NewStatus(
+			followed, polls, tracker.Service, forge.Service,
+		).Standings,
+		Followed: followed,
+		Store:    s, Version: "v1", Home: home,
+	}), polls
 }
 
 // ran is a service that a test runs.
@@ -355,6 +377,7 @@ func TestDatabaseFails(t *testing.T) {
 		before, meanwhile string
 		answer            string
 		followedErr       error
+		pollLoadErr       error
 	}{
 		"a broken followed list": {
 			followedErr: errors.New(`zk.db: followed repository "bad name"`),
@@ -366,7 +389,7 @@ func TestDatabaseFails(t *testing.T) {
 			before: `insert into pull_requests values ('o/r', 1, '', 'no JSON')`,
 		},
 		"a broken state": {
-			before: `insert into state values ('linear', 'not JSON')`,
+			pollLoadErr: errors.New("zk.db: a stored JSON text: invalid"),
 		},
 		"no table to write": {
 			before: stored, meanwhile: `drop table issues`, answer: issue("a"),
@@ -390,7 +413,7 @@ func TestDatabaseFails(t *testing.T) {
 			if c.followedErr != nil {
 				followed = &fakeFollowingStore{err: c.followedErr}
 			}
-			f := served(t, home, followed, http.HandlerFunc(
+			f, polls := served(t, home, followed, http.HandlerFunc(
 				func(w http.ResponseWriter, _ *http.Request) {
 					if c.meanwhile != "" {
 						apply(t, home, c.meanwhile)
@@ -398,6 +421,7 @@ func TestDatabaseFails(t *testing.T) {
 					_, _ = io.WriteString(w, c.answer)
 				},
 			), testutil.NewFakeAPI(200, noMarks))
+			polls.loadErr = c.pollLoadErr
 			r := start(t, f)
 			err := r.fails(t)
 			if err == nil || !strings.Contains(err.Error(), "zk.db") ||
@@ -457,17 +481,17 @@ func TestRunStopped(t *testing.T) {
 		}
 		<-r.Context().Done()
 	})
-	f := served(t, home, defaultFollowed(t), hang, hang)
+	f, polls := served(t, home, defaultFollowed(t), hang, hang)
 	r := start(t, f)
 	<-asked
 	if err := r.ends(); err != nil || r.log.Len() != 0 {
 		t.Error(err, r.log.String())
 	}
 	state, err := store.ReadState(t.Context(), opened(t, home))
-	lin, hub := recordOf(t, home, "linear"), recordOf(t, home, "github")
+	lin, hub := polls.trackerRecord(), polls.forgeRecord()
 	if err != nil || state.Service.PID != os.Getpid() ||
 		state.Service.Version != "v1" || state.Service.Started.IsZero() ||
-		!lin.Service.IsZero() || !hub.Service.IsZero() {
+		!lin.Started.IsZero() || !hub.Started.IsZero() {
 		t.Error(state, lin, hub, err)
 	}
 }
@@ -480,7 +504,7 @@ type web struct {
 
 // simulated returns a flow on a new home that follows one project, whose
 // requests go to w through unique hosts on the shared router.
-func simulated(t *testing.T, w web) (Flow, string, *fakeFollowingStore) {
+func simulated(t *testing.T, w web) (Flow, *memPollStore, *fakeFollowingStore) {
 	t.Helper()
 	id := strconv.FormatUint(hostSeq.Add(1), 10)
 	linHost := "linear-" + id + ".test"
@@ -494,21 +518,26 @@ func simulated(t *testing.T, w web) (Flow, string, *fakeFollowingStore) {
 	home := t.TempDir()
 	apply(t, home)
 	s := store.New(home)
+	polls := &memPollStore{store: s}
 	followed := defaultFollowed(t)
 	return New(Options{
-		Tracker: polling.NewTracker(
-			tracker.NewPollCommand("http://"+linHost, unitKey, s), followed, s,
-		),
-		Forge: polling.NewForge(
-			forge.NewPollCommand("http://"+hubHost, s), followed, s,
-		),
+		Tracker: poll.NewTrackerLoop(
+			tracker.NewPollCommand("http://"+linHost, unitKey, s),
+			followed, polls, tracker.Service,
+		).Run,
+		Forge: poll.NewForgeLoop(
+			forge.NewPollCommand("http://"+hubHost, s),
+			followed, polls, forge.Service,
+		).Run,
 		Issues:       tracker.NewIssuesQuery(s),
 		PullRequests: forge.NewPullRequestsQuery(s),
-		Standings:    polling.NewStandingsQuery(followed, s),
-		Followed:     followed,
-		Store:        s,
-		Version:      "v1", Home: home,
-	}), home, followed
+		Standings: poll.NewStatus(
+			followed, polls, tracker.Service, forge.Service,
+		).Standings,
+		Followed: followed,
+		Store:    s,
+		Version:  "v1", Home: home,
+	}), polls, followed
 }
 
 // runFor runs f for this long on the test's simulated clock, and returns what
@@ -650,18 +679,18 @@ func TestToldToWait(t *testing.T) {
 			api.ServeHTTP(w, r)
 		},
 	)}
-	f, home, followed := simulated(t, web{lin, testutil.NewFakeAPI(200, noMarks)})
+	f, polls, followed := simulated(t, web{lin, testutil.NewFakeAPI(200, noMarks)})
 	synctest.Test(t, func(t *testing.T) {
 		from := time.Now()
 		r := start(t, f)
 		until(10 * time.Minute)
 		followed.add(mustFollowed(t, "o/s", "q", "two"))
 		until(10 * time.Second)
-		poll := recordOf(t, home, "linear")
-		if len(poll.Following) != 2 || !poll.Asked.IsZero() ||
-			!strings.Contains(poll.Failure, "slow down") ||
-			!poll.Until.Equal(from.Add(30*time.Minute)) {
-			t.Error(poll)
+		rec := polls.trackerRecord()
+		if len(rec.Following) != 2 || !rec.Asked.IsZero() ||
+			!strings.Contains(rec.Failure, "slow down") ||
+			!rec.Until.Equal(from.Add(30*time.Minute)) {
+			t.Error(rec)
 		}
 		until(20 * time.Minute)
 		want := []time.Duration{0, 30 * time.Minute}
@@ -745,11 +774,8 @@ func TestStoppedAtHistory(t *testing.T) {
 	s := opened(t, home)
 	// Linear has a, titled old, which a first poll kept; the changes of p
 	// count since the start of 2026.
-	kept(t, s, home, `{"data":{"list":{"pageInfo":{},"nodes":[{"id":"a",`+
-		`"identifier":"SPA-1","title":"old","project":{"id":"p"}}]}}}`,
-		record{FollowedSince: map[string]time.Time{
-			"p": time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
-		}})
+	kept(t, s, `{"data":{"list":{"pageInfo":{},"nodes":[{"id":"a",`+
+		`"identifier":"SPA-1","title":"old","project":{"id":"p"}}]}}}`)
 	asked := make(chan struct{}, 1)
 	var hang atomic.Bool
 	hang.Store(true)
@@ -768,7 +794,10 @@ func TestStoppedAtHistory(t *testing.T) {
 		}
 	})
 	followed := defaultFollowed(t)
-	f := served(t, home, followed, lin, testutil.NewFakeAPI(200, noMarks))
+	f, polls := served(t, home, followed, lin, testutil.NewFakeAPI(200, noMarks))
+	polls.seedTracker(poll.Record{FollowedSince: map[string]time.Time{
+		"p": time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+	}})
 	r := start(t, f)
 	<-asked
 	err := r.ends()
@@ -785,7 +814,7 @@ func TestStoppedAtHistory(t *testing.T) {
 			if time.Now().After(deadline) {
 				t.Fatal("no poll")
 			}
-			if recordOf(t, home, "linear").Service.After(began) {
+			if polls.trackerRecord().Started.After(began) {
 				break
 			}
 			<-time.After(10 * time.Millisecond)

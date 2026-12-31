@@ -19,14 +19,14 @@ import (
 	assemblepullrequest "github.com/spacelions/zhongkui/internal/assemble/pullrequest"
 	"github.com/spacelions/zhongkui/internal/follow"
 	"github.com/spacelions/zhongkui/internal/forge"
-	"github.com/spacelions/zhongkui/internal/polling"
+	"github.com/spacelions/zhongkui/internal/poll"
 	"github.com/spacelions/zhongkui/internal/store"
 	"github.com/spacelions/zhongkui/internal/tracker"
 	"github.com/spacelions/zhongkui/internal/workflow"
 )
 
 // sweepRead is what one sweep reads: the standing of each outside service
-// from polling, what zk follows, zk's own snapshot, then the issues, the open
+// from poll, what zk follows, zk's own snapshot, then the issues, the open
 // pull requests and the main branches from their doors.
 type sweepRead struct {
 	store.Snapshot
@@ -34,7 +34,7 @@ type sweepRead struct {
 	Issues       []tracker.Issue
 	PullRequests []forge.PullRequest
 	Branches     forge.MainBranches
-	Standings    polling.Standings
+	Standings    poll.Standings
 }
 
 // read reads the standings first, then what zk follows, then zk's own
@@ -43,7 +43,7 @@ type sweepRead struct {
 // newer: a service counted current is never paired with rows older than its
 // poll.
 func (w *Worker) read(ctx context.Context) (sweepRead, error) {
-	standings, standingsErr := w.standings.Now(ctx)
+	standings, standingsErr := w.standings(ctx)
 	followed, err := w.followed.Load(ctx)
 	if err != nil {
 		return sweepRead{}, err

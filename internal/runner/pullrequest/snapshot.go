@@ -17,7 +17,7 @@ import (
 	"github.com/spacelions/zhongkui/internal/check/form"
 	"github.com/spacelions/zhongkui/internal/follow"
 	"github.com/spacelions/zhongkui/internal/forge"
-	"github.com/spacelions/zhongkui/internal/polling"
+	"github.com/spacelions/zhongkui/internal/poll"
 	"github.com/spacelions/zhongkui/internal/store"
 	"github.com/spacelions/zhongkui/internal/tracker"
 )
@@ -26,7 +26,7 @@ import (
 // follows and the issues that it names.
 type pullRequestSnapshot struct {
 	Following   follow.List
-	Standings   polling.Standings
+	Standings   poll.Standings
 	PullRequest forge.PullRequest
 	Found       bool
 	Issues      []tracker.Issue
@@ -124,7 +124,7 @@ func matchSnapIssues(title string, all []tracker.Issue) []tracker.Issue {
 }
 
 // pollHealth is the judging part's reading of how s stands.
-func pollHealth(s polling.Standing) assemblepullrequest.PollHealth {
+func pollHealth(s poll.Standing) assemblepullrequest.PollHealth {
 	return assemblepullrequest.PollHealth{
 		Service: s.Service, Current: s.Current, Failure: s.Failure,
 		Until: s.Until,

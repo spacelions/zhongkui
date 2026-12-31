@@ -45,7 +45,8 @@ import (
 	"github.com/spacelions/zhongkui/internal/git"
 	"github.com/spacelions/zhongkui/internal/keychain"
 	"github.com/spacelions/zhongkui/internal/nix"
-	"github.com/spacelions/zhongkui/internal/polling"
+	"github.com/spacelions/zhongkui/internal/poll"
+	pollsqlite "github.com/spacelions/zhongkui/internal/poll/sqlite"
 	"github.com/spacelions/zhongkui/internal/runner"
 	"github.com/spacelions/zhongkui/internal/store"
 	"github.com/spacelions/zhongkui/internal/tracker"
@@ -73,6 +74,10 @@ func main() {
 	// piece that reads or keeps what zk saw gets it when it is made.
 	database := store.New(home)
 	followed := followsqlite.New(database)
+	pollStore := pollsqlite.New(database)
+	pollStatus := poll.NewStatus(
+		followed, pollStore, tracker.Service, forge.Service,
+	)
 	aiAdapters := ai.NewRegistry(agy.New())
 	err = cli.Execute(ctx, cli.Options{
 		Version: info.Main.Version,
@@ -96,18 +101,22 @@ func main() {
 			Program:      program,
 			Issues:       tracker.NewIssuesQuery(database),
 			PullRequests: forge.NewPullRequestsQuery(database),
-			Progress:     polling.NewProgressQuery(followed, database),
+			Progress:     pollStatus.Progress,
 			Followed:     followed,
 			Store:        database,
 		}),
 		Daemon: daemon.New(daemon.Options{
 			// The service has no LINEAR_API_KEY: launchd passes on nothing.
-			Tracker: polling.NewTracker(tracker.NewPollCommand(linearURL,
-				keychain.Keychain{}.KeptLinearKey, database), followed, database),
-			Forge: polling.NewForge(
-				forge.NewPollCommand(githubURL, database), followed, database,
-			),
-			Standings:    polling.NewStandingsQuery(followed, database),
+			Tracker: poll.NewTrackerLoop(
+				tracker.NewPollCommand(linearURL,
+					keychain.Keychain{}.KeptLinearKey, database),
+				followed, pollStore, tracker.Service,
+			).Run,
+			Forge: poll.NewForgeLoop(
+				forge.NewPollCommand(githubURL, database),
+				followed, pollStore, forge.Service,
+			).Run,
+			Standings:    pollStatus.Standings,
 			Followed:     followed,
 			Issues:       tracker.NewIssuesQuery(database),
 			PullRequests: forge.NewPullRequestsQuery(database),

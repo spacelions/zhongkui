@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http/httptest"
@@ -19,7 +18,7 @@ import (
 	assemblepullrequest "github.com/spacelions/zhongkui/internal/assemble/pullrequest"
 	"github.com/spacelions/zhongkui/internal/follow"
 	"github.com/spacelions/zhongkui/internal/forge"
-	"github.com/spacelions/zhongkui/internal/polling"
+	"github.com/spacelions/zhongkui/internal/poll"
 	"github.com/spacelions/zhongkui/internal/store"
 	"github.com/spacelions/zhongkui/internal/testutil"
 	"github.com/spacelions/zhongkui/internal/tracker"
@@ -98,41 +97,23 @@ type gitHub struct {
 	url string
 }
 
-// keep polls g for o/r, as the background service does, keeps what it
-// responded with in s, and r as the record of the poll in home.
-func (g gitHub) keep(
-	ctx context.Context, s store.Store, home string, r record,
-) error {
+// keep polls g for o/r and keeps what it responded with in s.
+func (g gitHub) keep(ctx context.Context, s store.Store, asked time.Time) error {
 	failure, err := forge.NewPollCommand(g.url, s).Run(ctx,
-		forge.Poll{Repositories: []string{"o/r"}, Asked: r.Asked})
+		forge.Poll{Repositories: []string{"o/r"}, Asked: asked})
 	if err == nil && failure != nil {
 		err = errors.New(failure.Reason)
 	}
-	if err != nil {
-		return err
-	}
-	return keepRecord(ctx, home, "github", r)
+	return err
 }
 
-// record is the record of a poll, as polling keeps it in the table state.
-type record struct {
-	Service   time.Time        `json:"service"`
-	Following []recordFollowed `json:"following"`
-	Asked     time.Time        `json:"asked"`
-	Responded time.Time        `json:"answered"`
+type fakePollStandings struct {
+	standings poll.Standings
 }
 
-// recordFollowed is what a record keeps of each repository and project that
-// zk follows, as polling keeps it.
-type recordFollowed struct {
-	Repository string `json:"repository"`
-	Project    string `json:"project"`
-	Name       string `json:"name"`
+func (f fakePollStandings) Standings(context.Context) (poll.Standings, error) {
+	return f.standings, nil
 }
-
-// followedOR is what these tests follow, o/r with project p1, as a record
-// keeps it.
-var followedOR = []recordFollowed{{Repository: "o/r", Project: "p1", Name: "one"}}
 
 type fakeFollowingStore struct {
 	list follow.List
@@ -151,28 +132,11 @@ func defaultFollowed(t *testing.T) fakeFollowingStore {
 	return fakeFollowingStore{list: mustList(t, "o/r", "p1", "one")}
 }
 
-// keepRecord keeps r as the record in the row name of the database in home,
-// past the store, as polling does.
-func keepRecord(ctx context.Context, home, name string, r record) error {
-	text, err := json.Marshal(r)
-	if err != nil {
-		return err
-	}
-	db, err := sql.Open("sqlite", filepath.Join(home, "Library",
-		"Application Support", "zk", "zk.db")+"?_pragma=busy_timeout(5000)")
-	if err != nil {
-		return err
-	}
-	_, err = db.ExecContext(ctx,
-		`insert or replace into state values (?, ?)`, name, string(text))
-	return errors.Join(err, db.Close())
-}
-
-// seedRepo has s follow o/r and keep a poll of a fake GitHub whose o/r has
-// these pull requests and a main at mainSHA, with testConfig as its settings
-// and the Lint check required; it returns that GitHub.
+// seedRepo keeps a poll of a fake GitHub whose o/r has these pull requests and
+// a main at mainSHA, with testConfig as its settings and the Lint check
+// required; it returns that GitHub.
 func seedRepo(
-	t *testing.T, s store.Store, home, mainSHA string,
+	t *testing.T, s store.Store, mainSHA string,
 	pullRequests ...testutil.GitHubPullRequest,
 ) gitHub {
 	t.Helper()
@@ -185,16 +149,9 @@ func seedRepo(
 	fake.Put("o/r", pullRequests...)
 	hub := gitHub{fake, url}
 	now := time.Now().UTC().Round(0)
-	err := errors.Join(
-		s.Started(ctx, store.Service{PID: 1, Version: "v1", Started: now}),
-		keepRecord(ctx, home, "linear", record{
-			Service: now, Following: followedOR, Asked: now, Responded: now,
-		}),
-	)
+	err := s.Started(ctx, store.Service{PID: 1, Version: "v1", Started: now})
 	if err == nil {
-		err = hub.keep(ctx, s, home, record{
-			Service: now, Following: followedOR, Asked: now, Responded: now,
-		})
+		err = hub.keep(ctx, s, now)
 	}
 	if err != nil {
 		t.Fatal(err)
@@ -222,7 +179,7 @@ func TestWorkerOldestFirstAndStableWaitSince(t *testing.T) {
 	legacy := testutil.GitHubPullRequest{
 		Number: 3, Title: "feat[SPA-0]: legacy",
 	}
-	seedRepo(t, s, home, mainSHA, newer, older, legacy)
+	seedRepo(t, s, mainSHA, newer, older, legacy)
 	// Record a fetch failure for closed #99 so failure pruning runs.
 	var logBuf bytes.Buffer
 	wake := make(chan struct{}, 1)
@@ -305,7 +262,7 @@ func TestWorkerPreemptAndRereadDuringFetch(t *testing.T) {
 	second := makePullRequest(
 		2, "feat[SPA-0]: two", head2, t1.Add(time.Minute), false,
 	)
-	hub := seedRepo(t, s, home, mainSHA, first, second)
+	hub := seedRepo(t, s, mainSHA, first, second)
 
 	updated := makePullRequest(1, "feat[SPA-0]: one", head2, t1, false)
 	updateErr := make(chan error, 1)
@@ -313,15 +270,7 @@ func TestWorkerPreemptAndRereadDuringFetch(t *testing.T) {
 		for {
 			if _, err := os.Stat(ready); err == nil {
 				hub.Put("o/r", updated)
-				cur, err := store.ReadState(t.Context(), s)
-				if err == nil {
-					err = hub.keep(t.Context(), s, home, record{
-						Service:   cur.Service.Started,
-						Following: followedOR,
-						Responded: time.Now().UTC().Round(0),
-					})
-				}
-				updateErr <- err
+				updateErr <- hub.keep(t.Context(), s, time.Time{})
 				_ = os.WriteFile(release, []byte("go"), 0o600)
 				return
 			}
@@ -356,16 +305,7 @@ func TestWorkerPreemptAndRereadDuringFetch(t *testing.T) {
 	go func() { done <- w.Run(ctx) }()
 
 	hub.Put("o/r", makePullRequest(1, "feat[SPA-0]: one", head1, t1, false))
-	curState, err := store.ReadState(t.Context(), s)
-	if err != nil {
-		t.Fatal(err)
-	}
-	err = hub.keep(t.Context(), s, home, record{
-		Service:   curState.Service.Started,
-		Following: followedOR,
-		Responded: time.Now().UTC().Round(0),
-	})
-	if err != nil {
+	if err := hub.keep(t.Context(), s, time.Time{}); err != nil {
 		t.Fatal(err)
 	}
 	for range 3 {
@@ -409,7 +349,7 @@ func TestWorkerEarlyBreakOnWakeAfterFetch(t *testing.T) {
 	second := makePullRequest(
 		2, "feat[SPA-0]: two", head2, t1.Add(time.Minute), false,
 	)
-	seedRepo(t, s, home, mainSHA, first, second)
+	seedRepo(t, s, mainSHA, first, second)
 
 	wake := make(chan struct{}, 1)
 	var logBuf bytes.Buffer
@@ -451,7 +391,7 @@ func TestWorkerBackoffRetryWithSynctest(t *testing.T) {
 	goodPull := makePullRequest(
 		2, "feat[SPA-0]: good sibling", head1, t1.Add(time.Minute), false,
 	)
-	seedRepo(t, s, home, mainSHA, badPull, goodPull)
+	seedRepo(t, s, mainSHA, badPull, goodPull)
 
 	// Verify 5-minute backoff for #1 does not block sibling #2.
 	wake := make(chan struct{}, 1)
@@ -557,7 +497,7 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 	hangingPull := makePullRequest(
 		1, "feat[SPA-0]: hang", headC, time.Now(), false,
 	)
-	hubC := seedRepo(t, sC, homeC, mainC, hangingPull)
+	hubC := seedRepo(t, sC, mainC, hangingPull)
 	wC := NewWorker(
 		sC, reads(t, sC),
 		homeC,
@@ -587,10 +527,7 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 	// GitHub now gives o/r's main no commit, so no main branch is kept.
 	hubC.Main("o/r", testutil.GitHubMain{})
 	nowC := time.Now().UTC().Round(0)
-	if err := hubC.keep(t.Context(), sC, homeC, record{
-		Service: nowC, Asked: nowC, Responded: nowC,
-		Following: followedOR,
-	}); err != nil {
+	if err := hubC.keep(t.Context(), sC, nowC); err != nil {
 		t.Fatal(err)
 	}
 	if err := wC.acquireDiff(t.Context(), Candidate{
@@ -608,7 +545,7 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 	closedPull := makePullRequest(
 		1, "feat[SPA-42]: linked closed issue", headC, nowU, false,
 	)
-	seedRepo(t, sU, homeU, mainC, closedPull)
+	seedRepo(t, sU, mainC, closedPull)
 	// Linear has SPA-42 of p1 finished, which a poll keeps.
 	linAPI := testutil.NewFakeAPI(200, `{"data":{"list":{"pageInfo":{},`+
 		`"nodes":[{"id":"iss-42","identifier":"SPA-42",`+
@@ -621,16 +558,6 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 	).Run(t.Context(), tracker.Poll{Projects: []string{"p1"}, Asked: nowU})
 	if err == nil && failure != nil {
 		err = errors.New(failure.Reason)
-	}
-	// The poll is of the service that seedRepo started, so it is current.
-	stateU, stateErr := store.ReadState(t.Context(), sU)
-	err = errors.Join(err, stateErr)
-	if err == nil {
-		err = keepRecord(t.Context(), homeU, "linear", record{
-			Service:   stateU.Service.Started,
-			Following: followedOR,
-			Asked:     nowU, Responded: nowU,
-		})
 	}
 	if err != nil {
 		t.Fatal(err)
@@ -688,7 +615,7 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 	linkedPull := makePullRequest(
 		1, "feat[SPA-10]: linked", strings.Repeat("b", 40), time.Now(), false,
 	)
-	seedRepo(t, s, home, mainSHA, linkedPull)
+	seedRepo(t, s, mainSHA, linkedPull)
 	execSQL(t, home,
 		`insert or replace into state values ('reviews', 'not JSON')`)
 	if err := w.Run(t.Context()); err == nil {
@@ -817,7 +744,12 @@ func reads(t *testing.T, s store.Store) Reads {
 	return Reads{
 		PullRequests: forge.NewPullRequestsQuery(s),
 		Issues:       tracker.NewIssuesQuery(s),
-		Standings:    polling.NewStandingsQuery(followed, s),
-		Followed:     followed,
+		Standings: fakePollStandings{
+			standings: poll.Standings{
+				Tracker: poll.Standing{Service: "Linear", Current: true},
+				Forge:   poll.Standing{Service: "GitHub", Current: true},
+			},
+		}.Standings,
+		Followed: followed,
 	}
 }
