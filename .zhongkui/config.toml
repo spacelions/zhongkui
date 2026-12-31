@@ -84,7 +84,6 @@ exclude = [
 "./internal/auth/..." = 100
 "./internal/check/..." = 100
 "./internal/config/..." = 100
-"./internal/keychain/..." = 100
 "./internal/lang/..." = 100
 "./internal/report/..." = 100
 "./internal/sharedkernel/..." = 100
