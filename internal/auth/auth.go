@@ -5,11 +5,11 @@
 //
 // zk uses the key in LINEAR_API_KEY, which cmd/zk reads, when it is more than
 // blanks, and otherwise the kept one; the background service, which has no
-// LINEAR_API_KEY, uses only the kept one. A key is kept only after Linear
-// accepted it and the store took it, so a refused one leaves the kept one as
-// it was. No error that auth makes holds a key; an error from Users passes
-// through as it is, so it holds none only because the tracker's lookup keeps
-// the key out of its errors.
+// LINEAR_API_KEY, uses only the kept one. A key is kept without the blanks
+// around it, and only after Linear accepted it and the store took it, so a
+// refused one leaves the kept one as it was. No error that auth makes holds a
+// key; an error from Users passes through as it is, so it holds none only
+// because the tracker's lookup keeps the key out of its errors.
 //
 // A kept key is identified by its service's name, such as linear. Package
 // internal/auth/keychain keeps keys in the macOS keychain and keeps these
@@ -33,8 +33,10 @@ import (
 	"strings"
 )
 
-// linear is the service name of Linear's key.
-const linear = "linear"
+// Linear is the service name of Linear's key. Linear is the only service
+// that zk keeps a key for, and zk auth login and zk auth logout take this
+// name.
+const Linear = "linear"
 
 // ErrNotKept means that no key is kept for the service.
 var ErrNotKept = errors.New("no key is kept for the service")
@@ -88,7 +90,10 @@ type Status struct {
 }
 
 // Login keeps key once Linear accepted it, and returns the name of its user.
+// It drops the blanks around key first, as key does for LINEAR_API_KEY, so
+// that Linear is asked about, and the store keeps, the key without them.
 func (k Keys) Login(ctx context.Context, key string) (string, error) {
+	key = strings.TrimSpace(key)
 	if key == "" {
 		return "", errors.New("no key on standard input")
 	}
@@ -101,7 +106,7 @@ func (k Keys) Login(ctx context.Context, key string) (string, error) {
 			"the key was refused by Linear, so zk did not keep it",
 		)
 	}
-	if err := k.store.Set(ctx, linear, key); err != nil {
+	if err := k.store.Set(ctx, Linear, key); err != nil {
 		return "", fmt.Errorf("keeping the key in the keychain: %w", err)
 	}
 	return name, nil
@@ -134,7 +139,7 @@ func (k Keys) Status(ctx context.Context) (Status, error) {
 
 // Logout removes the kept key.
 func (k Keys) Logout(ctx context.Context) error {
-	err := k.store.Delete(ctx, linear)
+	err := k.store.Delete(ctx, Linear)
 	if errors.Is(err, ErrNotKept) {
 		return errors.New("the keychain holds no Linear key")
 	}
@@ -185,6 +190,6 @@ func (k Keys) key(ctx context.Context, envKey string) (string, bool, error) {
 	if key := strings.TrimSpace(envKey); key != "" {
 		return key, true, nil
 	}
-	key, err := k.store.Get(ctx, linear)
+	key, err := k.store.Get(ctx, Linear)
 	return key, false, err
 }

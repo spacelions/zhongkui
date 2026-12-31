@@ -42,8 +42,6 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/spacelions/zhongkui/internal/auth"
-	"github.com/spacelions/zhongkui/internal/daemon"
 	"github.com/spacelions/zhongkui/internal/dashboard"
 	"github.com/spacelions/zhongkui/internal/runner"
 	"github.com/spacelions/zhongkui/internal/verdict"
@@ -74,12 +72,12 @@ type Options struct {
 	Verify verify.Flow
 	// Verdict is the flow behind zk verdict.
 	Verdict verdict.Flow
-	// Auth is zk's keys, which zk auth runs.
-	Auth auth.Keys
+	// Auth is what zk auth runs of zk's keys.
+	Auth Logins
 	// Dashboard is the flow behind zk dashboard.
 	Dashboard dashboard.Flow
-	// Daemon is the flow behind zk dashboard run, the background service.
-	Daemon daemon.Flow
+	// Daemon runs the background service, behind zk dashboard run.
+	Daemon RunDaemon
 	// Gate evaluates AI reviewer tool requests for the hidden gate command.
 	Gate runner.Gate
 }

@@ -6,6 +6,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"io"
 	"os/signal"
@@ -72,9 +73,9 @@ type screen struct {
 type failureScreen struct{ Service, Reason, Kind, Since string }
 
 // newDashboard builds zk dashboard and its commands, which run flow, and, for
-// the hidden zk dashboard run, the background service.
+// the hidden zk dashboard run, the background service with run.
 func newDashboard(
-	flow dashboard.Flow, run daemon.Flow, gate runner.Gate,
+	flow dashboard.Flow, run RunDaemon, gate runner.Gate,
 	stdin io.Reader,
 ) *cobra.Command {
 	cmd := &cobra.Command{
@@ -130,8 +131,13 @@ func newStop(flow dashboard.Flow) *cobra.Command {
 	}
 }
 
+// RunDaemon runs zk's background service until ctx is done, and logs to
+// stderr. It is all that zk dashboard run gets of the service: zk dashboard
+// and zk dashboard stop start and stop it through zk dashboard's flow.
+type RunDaemon func(ctx context.Context, stderr io.Writer) error
+
 // newRun builds zk dashboard run, which launchd runs.
-func newRun(flow daemon.Flow) *cobra.Command {
+func newRun(run RunDaemon) *cobra.Command {
 	return &cobra.Command{
 		Use:    "run",
 		Short:  "Run the background service",
@@ -140,7 +146,7 @@ func newRun(flow daemon.Flow) *cobra.Command {
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			ctx, stop := signal.NotifyContext(cmd.Context(), syscall.SIGTERM)
 			defer stop()
-			if err := flow.Run(ctx, cmd.ErrOrStderr()); err != nil {
+			if err := run(ctx, cmd.ErrOrStderr()); err != nil {
 				return cleaned(err)
 			}
 			return nil

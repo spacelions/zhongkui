@@ -82,7 +82,7 @@ func TestLogin(t *testing.T) {
 	store := newStore(nil)
 	users := &fakeUsers{name: "Ada"}
 	name, err := New(store, users, "").Login(ctx, "new-key")
-	if err != nil || name != "Ada" || store.keys[linear] != "new-key" ||
+	if err != nil || name != "Ada" || store.keys[Linear] != "new-key" ||
 		!slices.Equal(users.asked, []string{"new-key"}) {
 		t.Errorf("Login = %q, %v; kept %v, asked %v", name, err, store.keys,
 			users.asked)
@@ -104,14 +104,14 @@ func TestLogin(t *testing.T) {
 		{name: "Ada", refused: true, err: asking},
 		{name: "Ada", err: asking},
 	} {
-		old := newStore(map[string]string{linear: "old-key"})
+		old := newStore(map[string]string{Linear: "old-key"})
 		want := "the key was refused by Linear, so zk did not keep it"
 		if answer.err != nil {
 			want = answer.err.Error()
 		}
 		_, err := New(old, answer, "").Login(ctx, "new-key")
 		if err == nil || err.Error() != want || len(old.calls) != 0 ||
-			old.keys[linear] != "old-key" {
+			old.keys[Linear] != "old-key" {
 			t.Errorf("Login with %+v: %v, want %q; store %v, kept %v", answer,
 				err, want, old.calls, old.keys)
 		}
@@ -126,11 +126,35 @@ func TestLogin(t *testing.T) {
 	}
 }
 
+// TestLoginWithBlanks checks that Login drops the blanks around the key it is
+// given, so that Linear is asked about the bare key and the store keeps it,
+// and that a key of blanks alone is no key.
+func TestLoginWithBlanks(t *testing.T) {
+	ctx := t.Context()
+	store := newStore(nil)
+	users := &fakeUsers{name: "Ada"}
+	name, err := New(store, users, "").Login(ctx, "  new-key \t\n")
+	if err != nil || name != "Ada" || store.keys[Linear] != "new-key" ||
+		!slices.Equal(users.asked, []string{"new-key"}) {
+		t.Errorf("Login with blanks = %q, %v; kept %q, asked %q", name, err,
+			store.keys, users.asked)
+	}
+
+	store = newStore(nil)
+	users = &fakeUsers{name: "Ada"}
+	_, err = New(store, users, "").Login(ctx, " \n")
+	if err == nil || err.Error() != "no key on standard input" ||
+		len(users.asked) != 0 || len(store.calls) != 0 {
+		t.Errorf("Login with only blanks: %v; asked %q, store %v", err,
+			users.asked, store.calls)
+	}
+}
+
 // TestStatus checks which key status asks Linear about, where it says that
 // key comes from, and that any failure to ask is an error, not a refusal.
 func TestStatus(t *testing.T) {
 	ctx := t.Context()
-	store := newStore(map[string]string{linear: "kept-key"})
+	store := newStore(map[string]string{Linear: "kept-key"})
 	users := &fakeUsers{name: "Ada"}
 	status, err := New(store, users, " env-key \n").Status(ctx)
 	want := Status{Found: true, FromEnv: true, Name: "Ada"}
@@ -186,7 +210,7 @@ func TestStatus(t *testing.T) {
 // errors.
 func TestLogout(t *testing.T) {
 	ctx := t.Context()
-	store := newStore(map[string]string{linear: "kept-key"})
+	store := newStore(map[string]string{Linear: "kept-key"})
 	keys := New(store, &fakeUsers{}, "env-key")
 	if err := keys.Logout(ctx); err != nil || len(store.keys) != 0 {
 		t.Errorf("Logout: %v; kept %v", err, store.keys)
@@ -217,7 +241,7 @@ func TestKey(t *testing.T) {
 	if _, _, err := keys.key(ctx, " "); !errors.Is(err, ErrNotKept) {
 		t.Errorf("key without any: %v, want ErrNotKept", err)
 	}
-	store.keys[linear] = "kept-key"
+	store.keys[Linear] = "kept-key"
 	key, fromEnv, err = keys.key(ctx, "")
 	if err != nil || key != "kept-key" || fromEnv {
 		t.Errorf("key with a kept key = %q, %v, %v", key, fromEnv, err)
@@ -228,7 +252,7 @@ func TestKey(t *testing.T) {
 // key, and the texts of its errors.
 func TestLinearKey(t *testing.T) {
 	ctx := t.Context()
-	store := newStore(map[string]string{linear: "kept-key"})
+	store := newStore(map[string]string{Linear: "kept-key"})
 	key, err := New(store, &fakeUsers{}, " env-key ").LinearKey(ctx)
 	if err != nil || key != "env-key" || len(store.calls) != 0 {
 		t.Errorf("LinearKey with LINEAR_API_KEY = %q, %v; store %v", key, err,
@@ -256,7 +280,7 @@ func TestLinearKey(t *testing.T) {
 // key, even when LINEAR_API_KEY is set, and the texts of its errors.
 func TestKeptLinearKey(t *testing.T) {
 	ctx := t.Context()
-	store := newStore(map[string]string{linear: "kept-key"})
+	store := newStore(map[string]string{Linear: "kept-key"})
 	key, err := New(store, &fakeUsers{}, "env-key").KeptLinearKey(ctx)
 	if err != nil || key != "kept-key" ||
 		!slices.Equal(store.calls, []string{"get linear"}) {
@@ -285,7 +309,7 @@ func TestNoErrorHoldsTheKey(t *testing.T) {
 		store.err = errStore
 		return store
 	}
-	kept := map[string]string{linear: secret}
+	kept := map[string]string{Linear: secret}
 	refused := &fakeUsers{refused: true}
 	for name, run := range map[string]func() error{
 		"Login refused": func() error {

@@ -5,15 +5,24 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"strings"
 
 	"github.com/spf13/cobra"
 
 	"github.com/spacelions/zhongkui/internal/auth"
 )
 
-// onlyService is the service that zk auth keeps a key for.
-const onlyService = "linear"
+// Logins is what zk auth runs of zk's keys: it logs in with a key, says
+// whether Linear accepts the key that zk would use, and logs out. Nothing in
+// it returns a key. cmd/zk hands in auth.Keys.
+type Logins interface {
+	// Login keeps key once Linear accepted it, and returns the name of its
+	// user.
+	Login(ctx context.Context, key string) (string, error)
+	// Status asks Linear about the key that zk would use.
+	Status(ctx context.Context) (auth.Status, error)
+	// Logout removes the kept key.
+	Logout(ctx context.Context) error
+}
 
 // authHelp is the help of zk auth.
 const authHelp = "zk auth keeps the keys for outside services. Linear is " +
@@ -28,10 +37,10 @@ const authHelp = "zk auth keeps the keys for outside services. Linear is " +
 	"nowhere else.\n\n" +
 	"zk never shows a key."
 
-// newAuth builds zk auth and its commands, which run keys and read the key
+// newAuth builds zk auth and its commands, which run logins and read the key
 // from stdin. No usage error under it repeats what was typed, since a key can
 // be typed in the wrong place.
-func newAuth(keys auth.Keys, stdin io.Reader) *cobra.Command {
+func newAuth(logins Logins, stdin io.Reader) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "auth",
 		Short: "Keep the keys for outside services",
@@ -45,7 +54,9 @@ func newAuth(keys auth.Keys, stdin io.Reader) *cobra.Command {
 	cmd.SetFlagErrorFunc(flagError(
 		"zk auth takes only the flags that --help lists, with their values",
 	))
-	cmd.AddCommand(newLogin(keys, stdin), newStatus(keys), newLogout(keys))
+	cmd.AddCommand(
+		newLogin(logins, stdin), newStatus(logins), newLogout(logins),
+	)
 	return cmd
 }
 
@@ -70,14 +81,14 @@ func flagError(message string) func(*cobra.Command, error) error {
 
 // checkService fails for a service that zk auth does not know.
 func checkService(name string) error {
-	if name != onlyService {
-		return errors.New("the only service is " + onlyService)
+	if name != auth.Linear {
+		return errors.New("the only service is " + auth.Linear)
 	}
 	return nil
 }
 
 // newLogin builds zk auth login.
-func newLogin(keys auth.Keys, stdin io.Reader) *cobra.Command {
+func newLogin(logins Logins, stdin io.Reader) *cobra.Command {
 	var withToken bool
 	cmd := &cobra.Command{
 		Use:   "login linear --with-token",
@@ -99,7 +110,7 @@ func newLogin(keys auth.Keys, stdin io.Reader) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			name, err := keys.Login(cmd.Context(), key)
+			name, err := logins.Login(cmd.Context(), key)
 			if err != nil {
 				return err
 			}
@@ -115,8 +126,8 @@ func newLogin(keys auth.Keys, stdin io.Reader) *cobra.Command {
 	return cmd
 }
 
-// readKey reads the key from stdin, to its end, without the spaces and line
-// ends around it. A nil stdin is empty. It gives up when ctx is canceled, as
+// readKey reads the key from stdin, to its end, as it is: auth drops the
+// blanks around it. A nil stdin is empty. It gives up when ctx is canceled, as
 // Ctrl-C does, since a read alone would go on waiting.
 func readKey(ctx context.Context, stdin io.Reader) (string, error) {
 	if stdin == nil {
@@ -143,12 +154,12 @@ func readKey(ctx context.Context, stdin io.Reader) (string, error) {
 				"reading the key from standard input: %w", r.err,
 			)
 		}
-		return strings.TrimSpace(string(r.data)), nil
+		return string(r.data), nil
 	}
 }
 
 // newStatus builds zk auth status.
-func newStatus(keys auth.Keys) *cobra.Command {
+func newStatus(logins Logins) *cobra.Command {
 	return &cobra.Command{
 		Use:   "status",
 		Short: "Say whether the services accept their keys",
@@ -157,7 +168,7 @@ func newStatus(keys auth.Keys) *cobra.Command {
 			"1 when Linear refuses it.",
 		Args: noWords("zk auth status takes no argument"),
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			status, err := keys.Status(cmd.Context())
+			status, err := logins.Status(cmd.Context())
 			if err != nil {
 				return err
 			}
@@ -191,7 +202,7 @@ func statusLine(status auth.Status) string {
 }
 
 // newLogout builds zk auth logout.
-func newLogout(keys auth.Keys) *cobra.Command {
+func newLogout(logins Logins) *cobra.Command {
 	return &cobra.Command{
 		Use:   "logout linear",
 		Short: "Remove a key from the keychain",
@@ -202,7 +213,7 @@ func newLogout(keys auth.Keys) *cobra.Command {
 			if err := checkService(args[0]); err != nil {
 				return err
 			}
-			if err := keys.Logout(cmd.Context()); err != nil {
+			if err := logins.Logout(cmd.Context()); err != nil {
 				return err
 			}
 			return say(cmd, "Removed the Linear key from the keychain.")

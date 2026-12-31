@@ -125,7 +125,7 @@ func main() {
 			Store:        database,
 			Daemon:       service,
 		}),
-		Daemon: service,
+		Daemon: service.Run,
 		Gate:   runner.NewGate(aiAdapters.Reply),
 	})
 	stop()
