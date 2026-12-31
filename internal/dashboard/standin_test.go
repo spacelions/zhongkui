@@ -34,11 +34,11 @@ const (
 // testVersion is the version of the flows that these tests make.
 const testVersion = "v1"
 
-// fileFollowStore is a FollowStore backed by followed.json in home so parent
+// fileFollowing is a Following backed by followed.json in home so parent
 // tests and the stand-in OS process share state without touching SQLite.
-type fileFollowStore struct{ home string }
+type fileFollowing struct{ home string }
 
-func (w fileFollowStore) Load(context.Context) (follow.List, error) {
+func (w fileFollowing) Load(context.Context) (follow.List, error) {
 	raw, err := os.ReadFile(filepath.Join(w.home, followedFile))
 	if errors.Is(err, fs.ErrNotExist) {
 		return follow.List{}, nil
@@ -54,11 +54,8 @@ func (w fileFollowStore) Load(context.Context) (follow.List, error) {
 }
 
 func listFromFollowed(rows []Followed) (follow.List, error) {
-	type group struct {
-		repo     sharedkernel.Repository
-		projects []follow.Project
-	}
-	groups := map[string]*group{}
+	groups := map[sharedkernel.Repository][]follow.Project{}
+	var order []sharedkernel.Repository
 	for _, r := range rows {
 		repo, err := follow.ParseRepository(r.Repository)
 		if err != nil {
@@ -68,16 +65,14 @@ func listFromFollowed(rows []Followed) (follow.List, error) {
 		if err != nil {
 			return follow.List{}, err
 		}
-		key := repo.Key()
-		if g, ok := groups[key]; ok {
-			g.projects = append(g.projects, project)
-			continue
+		if _, ok := groups[repo]; !ok {
+			order = append(order, repo)
 		}
-		groups[key] = &group{repo: repo, projects: []follow.Project{project}}
+		groups[repo] = append(groups[repo], project)
 	}
-	items := make([]follow.Followed, 0, len(groups))
-	for _, g := range groups {
-		item, err := follow.NewFollowed(g.repo, g.projects)
+	items := make([]follow.Followed, 0, len(order))
+	for _, repo := range order {
+		item, err := follow.NewFollowed(repo, groups[repo])
 		if err != nil {
 			return follow.List{}, err
 		}
@@ -86,7 +81,7 @@ func listFromFollowed(rows []Followed) (follow.List, error) {
 	return follow.NewList(items)
 }
 
-func (w fileFollowStore) Save(
+func (w fileFollowing) Save(
 	ctx context.Context, item follow.Followed,
 ) error {
 	cur, err := w.Load(ctx)
@@ -104,7 +99,7 @@ func (w fileFollowStore) Save(
 	return writeFollowed(w.home, list)
 }
 
-func (w fileFollowStore) Delete(
+func (w fileFollowing) Delete(
 	ctx context.Context, repository sharedkernel.Repository,
 ) error {
 	cur, err := w.Load(ctx)
@@ -149,20 +144,20 @@ func writeFollowed(home string, list follow.List) error {
 	return os.Rename(tmpName, filepath.Join(home, followedFile))
 }
 
-// failingFollowStore returns err from every FollowStore method.
-type failingFollowStore struct{ err error }
+// failingFollowing returns err from every Following method.
+type failingFollowing struct{ err error }
 
-func (f failingFollowStore) Load(context.Context) (follow.List, error) {
+func (f failingFollowing) Load(context.Context) (follow.List, error) {
 	return follow.List{}, f.err
 }
 
-func (f failingFollowStore) Save(
+func (f failingFollowing) Save(
 	context.Context, follow.Followed,
 ) error {
 	return f.err
 }
 
-func (f failingFollowStore) Delete(
+func (f failingFollowing) Delete(
 	context.Context, sharedkernel.Repository,
 ) error {
 	return f.err
@@ -196,9 +191,9 @@ func standIn() error {
 	err = s.Started(ctx, store.Service{
 		PID: os.Getpid(), Version: version, Started: started,
 	})
-	wl := fileFollowStore{home: home}
+	followed := fileFollowing{home: home}
 	for err == nil && ctx.Err() == nil {
-		err = look(ctx, wl, strings.Fields(looks), started)
+		err = look(ctx, followed, strings.Fields(looks), started)
 		select {
 		case <-ctx.Done():
 		case <-time.After(20 * time.Millisecond):
@@ -210,9 +205,9 @@ func standIn() error {
 // look writes a poll of each of the outside services that names has, as
 // polling keeps it.
 func look(
-	ctx context.Context, wl FollowStore, names []string, started time.Time,
+	ctx context.Context, following Following, names []string, started time.Time,
 ) error {
-	followed, err := wl.Load(ctx)
+	followed, err := following.Load(ctx)
 	for _, name := range names {
 		if err == nil {
 			err = keepRecord(ctx, os.Getenv("HOME"), name, record{

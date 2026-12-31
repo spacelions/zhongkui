@@ -39,7 +39,7 @@ func TestMain(m *testing.M) {
 }
 
 // seedFollowed writes followed entries to followed.json in home for the
-// fake FollowStore shared with the stand-in service.
+// fake Following shared with the stand-in service.
 func seedFollowed(t *testing.T, home string, entries ...Followed) {
 	t.Helper()
 	data, err := json.Marshal(entries)
@@ -138,14 +138,14 @@ func flow(t *testing.T, home string) (Flow, string) {
 		t.Fatal(err)
 	}
 	s := store.New(home)
-	wl := fileFollowStore{home: home}
+	followed := fileFollowing{home: home}
 	f := New(Options{
 		Projects: tracker.NewProjectsQuery("http://127.0.0.1:9", unitKey),
 		Home:     home, Version: testVersion, Program: program,
 		Issues:       tracker.NewIssuesQuery(s),
 		PullRequests: forge.NewPullRequestsQuery(s),
-		Progress:     polling.NewProgressQuery(wl, s),
-		Followed:     wl,
+		Progress:     polling.NewProgressQuery(followed, s),
+		Followed:     followed,
 		Store:        s,
 	})
 	t.Cleanup(func() {
@@ -274,7 +274,7 @@ func TestShowEarlierPolls(t *testing.T) {
 	// The stand-in writes no poll of its own.
 	write(t, home, looksFile, "")
 	_ = opened(t, home)
-	followed, err := fileFollowStore{home: home}.Load(t.Context())
+	followed, err := fileFollowing{home: home}.Load(t.Context())
 	for _, name := range []string{"linear", "github"} {
 		if err == nil {
 			err = keepRecord(t.Context(), home, name, record{
@@ -329,7 +329,7 @@ func TestShowErrors(t *testing.T) {
 	run(t, f.home, `insert into state values ('service', 'not JSON')`)
 	fails(f, "a stored JSON text")
 	brokenFollow := f
-	brokenFollow.followed = failingFollowStore{err: errors.New("followed read failed")}
+	brokenFollow.followed = failingFollowing{err: errors.New("followed read failed")}
 	fails(brokenFollow, "followed read failed")
 }
 
@@ -418,7 +418,7 @@ func TestAddAsksForProjectsOnly(t *testing.T) {
 	f.projects = tracker.NewProjectsQuery(server.URL, unitKey)
 	added, err := f.Add(t.Context(), newRepo(t), []string{"one"})
 	want := []Followed{{Repository: "o/r", Project: "p", Name: "one"}}
-	list, readErr := fileFollowStore{home: home}.Load(t.Context())
+	list, readErr := fileFollowing{home: home}.Load(t.Context())
 	var followed []Followed
 	for _, item := range list.All() {
 		repo := item.Repository().String()
