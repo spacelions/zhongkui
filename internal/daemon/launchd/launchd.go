@@ -150,8 +150,12 @@ func (a Agent) Start(ctx context.Context, program daemon.Program) error {
 	return nil
 }
 
-// Stop stops the agent of the user whose home folder home is, and returns once
-// it has ended. It takes the agent's file away, so it stays stopped.
+// Stop stops zk's agent, and returns once it has ended. launchd knows the agent
+// by its label, com.spacelions.zk, in the domain of the user that runs zk,
+// gui/<uid>, and not by home: home says only where the agent's file is, in
+// Library/LaunchAgents, which Stop takes away so that the agent stays stopped.
+// So a temporary HOME does not keep the user's real agent safe: only a
+// stand-in launchctl first on PATH does.
 func (Agent) Stop(ctx context.Context, home string) error {
 	if !filepath.IsAbs(home) {
 		return errors.New("HOME is not set to an absolute path: zk keeps " +
