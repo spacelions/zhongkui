@@ -2,7 +2,8 @@
 // "linear" and "github" rows of zk's table state through internal/store.
 // Stored JSON keeps the exact field names (service, following, asked,
 // answered, failure, redirected with omitempty, until, and followedSince with
-// omitempty). Unreadable stored JSON fails closed naming the failing row
+// omitempty), and those of each following entry (repository, project and
+// name). Unreadable stored JSON fails closed naming the failing row
 // (poll record "<name>": a stored JSON text). Only cmd/zk/main.go wires this
 // store into callers.
 package sqlite
@@ -44,7 +45,7 @@ type entryJSON struct {
 }
 
 type recordJSON struct {
-	Service       time.Time            `json:"service"`
+	Started       time.Time            `json:"service"`
 	Following     []entryJSON          `json:"following"`
 	Asked         time.Time            `json:"asked"`
 	Responded     time.Time            `json:"answered"`
@@ -137,7 +138,7 @@ func toRecordJSON(r poll.Record) recordJSON {
 		}
 	}
 	return recordJSON{
-		Service:       r.Started,
+		Started:       r.Started,
 		Following:     following,
 		Asked:         r.Asked,
 		Responded:     r.Responded,
@@ -161,7 +162,7 @@ func fromRecordJSON(j recordJSON) poll.Record {
 		}
 	}
 	return poll.Record{
-		Started:       j.Service,
+		Started:       j.Started,
 		Following:     following,
 		Asked:         j.Asked,
 		Responded:     j.Responded,

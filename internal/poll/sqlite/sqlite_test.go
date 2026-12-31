@@ -46,12 +46,19 @@ func database(t *testing.T, home string) *sql.DB {
 }
 
 // TestKeepOnlyItsRowAndExactJSONShape checks that saves touch only poll rows,
-// omit empty optional fields, and write all 8 exact JSON field names when set.
+// omit empty optional fields, and write all 8 exact JSON field names when set,
+// and the 3 of each following entry.
 func TestKeepOnlyItsRowAndExactJSONShape(t *testing.T) {
-	const branches = `{"o/r":{"sha":"aaaa"}}`
+	const (
+		branches = `{"o/r":{"sha":"aaaa"}}`
+		service  = `{"pid":7,"version":"v1","started":"2026-01-02T03:04:05Z"}`
+		reviews  = `{"o/r#1":{"criteria":"c"}}`
+	)
 	s, home := opened(t,
 		`insert into github_polls values ('seen', '{"a":"b"}')`,
-		`insert into github_polls values ('main_branches', '`+branches+`')`)
+		`insert into github_polls values ('main_branches', '`+branches+`')`,
+		`insert into state values ('service', '`+service+`')`,
+		`insert into state values ('reviews', '`+reviews+`')`)
 	st := New(s)
 	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	err := st.SaveTracker(t.Context(), poll.Record{Failure: "no", Responded: at})
@@ -122,12 +129,45 @@ func TestKeepOnlyItsRowAndExactJSONShape(t *testing.T) {
 		t.Errorf("full stored JSON = %s (keys=%v); want %v",
 			rawForge, fullKeys, wantFullKeys)
 	}
-	// Unrelated github_polls rows remain untouched.
-	rows, err := database(t, home).QueryContext(t.Context(),
+	// Verify the exact JSON field names of each following entry.
+	entries, _ := fullFields["following"].([]any)
+	var entryKeys []string
+	if len(entries) == 1 {
+		entry, _ := entries[0].(map[string]any)
+		for k := range entry {
+			entryKeys = append(entryKeys, k)
+		}
+	}
+	slices.Sort(entryKeys)
+	wantEntryKeys := []string{"name", "project", "repository"}
+	if !slices.Equal(entryKeys, wantEntryKeys) {
+		t.Errorf("stored following = %v (keys=%v); want one entry with %v",
+			fullFields["following"], entryKeys, wantEntryKeys)
+	}
+	// The other rows of table state, and the rows of github_polls, remain
+	// byte for byte as they were.
+	all := lines(t, home, `select name || '=' || value from state
+		where name not in ('linear', 'github') order by name`)
+	want := []string{"reviews=" + reviews, "service=" + service}
+	if !slices.Equal(all, want) {
+		t.Errorf("other rows of state = %q; want %q", all, want)
+	}
+	all = lines(t, home,
 		`select name || '=' || value from github_polls order by name`)
+	want = []string{"main_branches=" + branches, `seen={"a":"b"}`}
+	if !slices.Equal(all, want) {
+		t.Errorf("rows of github_polls = %q; want %q", all, want)
+	}
+}
+
+// lines returns the one text column of each row that query selects.
+func lines(t *testing.T, home, query string) []string {
+	t.Helper()
+	rows, err := database(t, home).QueryContext(t.Context(), query)
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer func() { _ = rows.Close() }()
 	var all []string
 	for rows.Next() {
 		var r string
@@ -136,10 +176,10 @@ func TestKeepOnlyItsRowAndExactJSONShape(t *testing.T) {
 		}
 		all = append(all, r)
 	}
-	want := []string{"main_branches=" + branches, `seen={"a":"b"}`}
-	if rows.Err() != nil || !slices.Equal(all, want) {
-		t.Error(all, rows.Err())
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
 	}
+	return all
 }
 
 // TestReadFails checks that Load returns an error when table state is missing.
@@ -154,7 +194,7 @@ func TestReadFails(t *testing.T) {
 // records alongside service start time round-trips every field.
 func TestRecordComesBack(t *testing.T) {
 	ctx := t.Context()
-	s, _ := opened(t, `insert into following values ('o/r', 'p', 'one')`)
+	s, _ := opened(t)
 	st := New(s)
 	started := time.Date(2026, 1, 2, 3, 4, 5, 6, time.UTC)
 	following := []poll.Entry{{Repository: "o/r", Project: "p", Name: "one"}}
