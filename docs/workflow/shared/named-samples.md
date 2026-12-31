@@ -1,0 +1,5 @@
+- A new check: the protected-files check, `internal/check/protected.go`, `internal/report/protected.go` and `e2e/testdata/protected_*.txtar`.
+- A new command: `zk verify`, `internal/cli/verify.go` and `internal/verify`.
+- A domain package and its storage adapter: `internal/follow/follow.go` and `internal/follow/sqlite/sqlite.go`.
+- A new call to an outside service: `CheckResultCommand` in `internal/forge/command_checkresult.go`, the call behind it in `internal/forge/internal/client/checkrun.go`, its unit test and `e2e/testdata/verdict_*.txtar`.
+- Reading another tool's output: golangci-lint's results, `internal/lang/golang/golangcilint.go`, `internal/report/finding.go` and `e2e/testdata/lint_*.txtar`.

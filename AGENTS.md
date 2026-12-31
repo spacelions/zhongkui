@@ -36,11 +36,7 @@
 20. Everything a person reads is in plain words. Linear and GitHub are in English only.
 21. Linear holds what, why and how. GitHub holds code, checks and reviews.
 22. Nothing may depend on a feature that only one AI vendor has.
-23. New code follows the named samples. Their list stays with this line: a new check, a new command, a new call to an outside service, and reading another tool's output.
-    - A new check: the protected-files check, `internal/check/protected.go`, `internal/report/protected.go` and `e2e/testdata/protected_*.txtar`.
-    - A new command: `zk verify`, `internal/cli/verify.go` and `internal/verify`.
-    - A new call to an outside service: `CheckResultCommand` in `internal/forge/command_checkresult.go`, the call behind it in `internal/forge/internal/client/checkrun.go`, its unit test and `e2e/testdata/verdict_*.txtar`.
-    - Reading another tool's output: golangci-lint's results, `internal/lang/golang/golangcilint.go`, `internal/report/finding.go` and `e2e/testdata/lint_*.txtar`.
+23. New code follows the named samples on the workflow sheets.
 24. No openings in product code just for tests. Normal tests never call a real AI.
 25. Code sits with what it belongs to, not with whichever command happens to call it first. Keep each outside system's formats, answers, and own tables behind its one front door (existing tables move when their own issue puts that system behind one), and hand out only the narrow reading or writing piece each caller needs. Before writing or reviewing a change, ask which modules it makes know things they should not know.
 
