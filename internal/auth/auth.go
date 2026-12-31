@@ -5,11 +5,11 @@
 //
 // zk uses the key in LINEAR_API_KEY, which cmd/zk reads, when it is more than
 // blanks, and otherwise the kept one; the background service, which has no
-// LINEAR_API_KEY, uses only the kept one. A key is kept only after Linear
-// accepted it and the store took it, so a refused one leaves the kept one as
-// it was. No error that auth makes holds a key; an error from Users passes
-// through as it is, so it holds none only because the tracker's lookup keeps
-// the key out of its errors.
+// LINEAR_API_KEY, uses only the kept one. A key is kept without the blanks
+// around it, and only after Linear accepted it and the store took it, so a
+// refused one leaves the kept one as it was. No error that auth makes holds a
+// key; an error from Users passes through as it is, so it holds none only
+// because the tracker's lookup keeps the key out of its errors.
 //
 // A kept key is identified by its service's name, such as linear. Package
 // internal/auth/keychain keeps keys in the macOS keychain and keeps these
@@ -88,7 +88,10 @@ type Status struct {
 }
 
 // Login keeps key once Linear accepted it, and returns the name of its user.
+// It drops the blanks around key first, as key does for LINEAR_API_KEY, so
+// that Linear is asked about, and the store keeps, the key without them.
 func (k Keys) Login(ctx context.Context, key string) (string, error) {
+	key = strings.TrimSpace(key)
 	if key == "" {
 		return "", errors.New("no key on standard input")
 	}

@@ -126,6 +126,30 @@ func TestLogin(t *testing.T) {
 	}
 }
 
+// TestLoginWithBlanks checks that Login drops the blanks around the key it is
+// given, so that Linear is asked about the bare key and the store keeps it,
+// and that a key of blanks alone is no key.
+func TestLoginWithBlanks(t *testing.T) {
+	ctx := t.Context()
+	store := newStore(nil)
+	users := &fakeUsers{name: "Ada"}
+	name, err := New(store, users, "").Login(ctx, "  new-key \t\n")
+	if err != nil || name != "Ada" || store.keys[linear] != "new-key" ||
+		!slices.Equal(users.asked, []string{"new-key"}) {
+		t.Errorf("Login with blanks = %q, %v; kept %q, asked %q", name, err,
+			store.keys, users.asked)
+	}
+
+	store = newStore(nil)
+	users = &fakeUsers{name: "Ada"}
+	_, err = New(store, users, "").Login(ctx, " \n")
+	if err == nil || err.Error() != "no key on standard input" ||
+		len(users.asked) != 0 || len(store.calls) != 0 {
+		t.Errorf("Login with only blanks: %v; asked %q, store %v", err,
+			users.asked, store.calls)
+	}
+}
+
 // TestStatus checks which key status asks Linear about, where it says that
 // key comes from, and that any failure to ask is an error, not a refusal.
 func TestStatus(t *testing.T) {

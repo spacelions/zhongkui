@@ -5,12 +5,24 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"strings"
 
 	"github.com/spf13/cobra"
 
 	"github.com/spacelions/zhongkui/internal/auth"
 )
+
+// Auth is what zk auth runs of zk's keys: it logs in with a key, says
+// whether Linear accepts the key that zk would use, and logs out. Nothing in
+// it returns a key. cmd/zk hands in auth.Keys.
+type Auth interface {
+	// Login keeps key once Linear accepted it, and returns the name of its
+	// user.
+	Login(ctx context.Context, key string) (string, error)
+	// Status asks Linear about the key that zk would use.
+	Status(ctx context.Context) (auth.Status, error)
+	// Logout removes the kept key.
+	Logout(ctx context.Context) error
+}
 
 // onlyService is the service that zk auth keeps a key for.
 const onlyService = "linear"
@@ -31,7 +43,7 @@ const authHelp = "zk auth keeps the keys for outside services. Linear is " +
 // newAuth builds zk auth and its commands, which run keys and read the key
 // from stdin. No usage error under it repeats what was typed, since a key can
 // be typed in the wrong place.
-func newAuth(keys auth.Keys, stdin io.Reader) *cobra.Command {
+func newAuth(keys Auth, stdin io.Reader) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "auth",
 		Short: "Keep the keys for outside services",
@@ -77,7 +89,7 @@ func checkService(name string) error {
 }
 
 // newLogin builds zk auth login.
-func newLogin(keys auth.Keys, stdin io.Reader) *cobra.Command {
+func newLogin(keys Auth, stdin io.Reader) *cobra.Command {
 	var withToken bool
 	cmd := &cobra.Command{
 		Use:   "login linear --with-token",
@@ -115,8 +127,8 @@ func newLogin(keys auth.Keys, stdin io.Reader) *cobra.Command {
 	return cmd
 }
 
-// readKey reads the key from stdin, to its end, without the spaces and line
-// ends around it. A nil stdin is empty. It gives up when ctx is canceled, as
+// readKey reads the key from stdin, to its end, as it is: auth drops the
+// blanks around it. A nil stdin is empty. It gives up when ctx is canceled, as
 // Ctrl-C does, since a read alone would go on waiting.
 func readKey(ctx context.Context, stdin io.Reader) (string, error) {
 	if stdin == nil {
@@ -143,12 +155,12 @@ func readKey(ctx context.Context, stdin io.Reader) (string, error) {
 				"reading the key from standard input: %w", r.err,
 			)
 		}
-		return strings.TrimSpace(string(r.data)), nil
+		return string(r.data), nil
 	}
 }
 
 // newStatus builds zk auth status.
-func newStatus(keys auth.Keys) *cobra.Command {
+func newStatus(keys Auth) *cobra.Command {
 	return &cobra.Command{
 		Use:   "status",
 		Short: "Say whether the services accept their keys",
@@ -191,7 +203,7 @@ func statusLine(status auth.Status) string {
 }
 
 // newLogout builds zk auth logout.
-func newLogout(keys auth.Keys) *cobra.Command {
+func newLogout(keys Auth) *cobra.Command {
 	return &cobra.Command{
 		Use:   "logout linear",
 		Short: "Remove a key from the keychain",
