@@ -858,7 +858,7 @@ linters:
               desc: only cmd/zk/main.go wires internal/poll/sqlite
 
         # Follow: internal/follow, what zk follows, below polling and above
-        # the shared kernel. Pure domain values and Watchlist; zero
+        # the shared kernel. Pure domain model; zero
         # store/bun/sql imports (SPA-314).
         follow-alone:
           list-mode: lax
@@ -1144,7 +1144,7 @@ linters:
         #   zk dashboard and the review runner's subpackages import it.
         # - Follow: internal/follow, what zk follows: each repository with its
         #   projects of the tracker. Below polling and the runner and above the
-        #   shared kernel, it holds pure domain values and Watchlist with zero
+        #   shared kernel, it holds the pure domain model with zero
         #   store or database imports; internal/follow/sqlite keeps table
         #   following and is wired only in cmd/zk/main.go. Only cmd/zk, the
         #   daemon, zk dashboard, polling and the review runner's subpackages
