@@ -4,7 +4,7 @@ package testutil
 // machine's own keychain. It notes its arguments, never its standard input,
 // in $WORK/security.log, and keeps each entry as a file in $WORK/keychain,
 // named after the service. It takes only the three forms that
-// internal/keychain uses: -i with one line on standard input that adds a
+// internal/auth/keychain uses: -i with one line on standard input that adds a
 // generic password and ends with a newline, which it notes with <key> in place
 // of the key; find-generic-password, which prints the key; and
 // delete-generic-password. A missing entry gives security's message and exit
