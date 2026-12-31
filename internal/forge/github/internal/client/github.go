@@ -60,9 +60,6 @@ import (
 	"github.com/spacelions/zhongkui/internal/httpapi"
 )
 
-// Service is what people call the service that this client talks to.
-const Service = "GitHub"
-
 // apiVersion is the REST API version that every request asks for.
 const apiVersion = "2026-03-10"
 

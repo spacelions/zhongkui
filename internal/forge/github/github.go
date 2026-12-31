@@ -7,13 +7,10 @@
 // owns GitHub's tables. Only cmd/zk wires this adapter.
 package github
 
-import (
-	"github.com/spacelions/zhongkui/internal/forge/github/internal/client"
-	"github.com/spacelions/zhongkui/internal/forge/github/internal/repository"
-)
+import "github.com/spacelions/zhongkui/internal/forge/github/internal/repository"
 
 // Name is what people call the service behind this adapter.
-const Name = client.Service
+const Name = "GitHub"
 
 // Remotes extracts GitHub owner/name values from git remote addresses.
 type Remotes struct{}
