@@ -11,14 +11,10 @@
 // they ask. The key goes into the Authorization header and nowhere else.
 package linear
 
-import (
-	"context"
-
-	"github.com/spacelions/zhongkui/internal/tracker/linear/internal/client"
-)
+import "context"
 
 // Name is what people call Linear in text that reports what it handed over.
-const Name = client.Service
+const Name = "Linear"
 
 // Key is how a piece gets the Linear API key when a question needs it: cmd/zk
 // hands each piece the one that its user gets the key with.

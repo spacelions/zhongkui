@@ -31,9 +31,6 @@ import (
 	"github.com/spacelions/zhongkui/internal/httpapi"
 )
 
-// Service is what people call the service that this client talks to.
-const Service = "Linear"
-
 // defaultBaseURL is the address of Linear's public API.
 const defaultBaseURL = "https://api.linear.app"
 
