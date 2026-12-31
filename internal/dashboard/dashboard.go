@@ -6,7 +6,7 @@
 //
 // zk follows a repository on the forge together with projects of the tracker.
 // The issues shown are those of the followed projects that are open as the
-// tracker's IssuesQuery.Open reads them. A pull request is open when its
+// LoadOpenIssues callback reads them. A pull request is open when its
 // state is open and its repository is followed.
 //
 // Show first asks its Daemon to see that a service of this version of zk runs
@@ -16,8 +16,8 @@
 // and Show returns it as an error. With nothing to follow it starts nothing.
 //
 // Only Add asks an outside service, the tracker, for the projects to follow,
-// through the ProjectsQuery it is handed, which gets the key itself; the key
-// is never stored.
+// through the Projects interface it is handed, which gets the key itself; the
+// key is never stored.
 package dashboard
 
 import (
@@ -59,24 +59,38 @@ type Daemon interface {
 	Stop(ctx context.Context) error
 }
 
+// Projects lists tracker projects and finds projects linked to a repository.
+type Projects interface {
+	All(ctx context.Context) ([]tracker.Project, error)
+	Linking(
+		ctx context.Context, repository sharedkernel.Repository,
+	) (map[string]tracker.Project, error)
+}
+
+// LoadOpenIssues reads the open tracker issues of projects.
+type LoadOpenIssues func(
+	ctx context.Context, projects []string,
+) ([]tracker.Issue, error)
+
 // Flow runs zk dashboard. Use New; the zero value can do nothing.
 type Flow struct {
-	projects     tracker.ProjectsQuery
-	issues       tracker.IssuesQuery
-	pullRequests forge.PullRequestsQuery
-	progress     ReadPollProgress
-	followed     FollowingStore
-	store        store.Store
-	daemon       Daemon
+	projects       Projects
+	issues         LoadOpenIssues
+	pullRequests   forge.PullRequestsQuery
+	progress       ReadPollProgress
+	followed       FollowingStore
+	store          store.Store
+	daemon         Daemon
+	trackerService string
 }
 
 // Options is what New makes a Flow of.
 type Options struct {
 	// Projects asks the tracker for the projects to follow.
-	Projects tracker.ProjectsQuery
-	// Issues reads the issues that the tracker keeps, and PullRequests the
+	Projects Projects
+	// Issues reads the open issues kept for the tracker, and PullRequests the
 	// pull requests that the forge keeps.
-	Issues       tracker.IssuesQuery
+	Issues       LoadOpenIssues
 	PullRequests forge.PullRequestsQuery
 	// Progress reads how far the background service's polls have come.
 	Progress ReadPollProgress
@@ -86,6 +100,8 @@ type Options struct {
 	Store store.Store
 	// Daemon sees that the background service runs, and stops it.
 	Daemon Daemon
+	// TrackerService is the tracker's display name for messages.
+	TrackerService string
 }
 
 // New returns a flow that works as o says.
@@ -93,7 +109,7 @@ func New(o Options) Flow {
 	return Flow{
 		projects: o.Projects, issues: o.Issues, pullRequests: o.PullRequests,
 		progress: o.Progress, followed: o.Followed,
-		store: o.Store, daemon: o.Daemon,
+		store: o.Store, daemon: o.Daemon, trackerService: o.TrackerService,
 	}
 }
 
@@ -177,14 +193,14 @@ func (f Flow) shown(ctx context.Context, s store.Store) (View, error) {
 	followed, followedErr := f.followed.Load(ctx)
 	state, err := store.ReadState(ctx, s)
 	progress, progressErr := f.progress(ctx)
-	issues, issuesErr := f.issues.Open(ctx, followed.ProjectIDs())
+	issues, issuesErr := f.issues(ctx, followed.ProjectIDs())
 	pullRequests, pullErr := f.pullRequests.Open(
 		ctx, repositoryNames(followed.Repositories()),
 	)
 	slices.SortFunc(issues, func(a, b tracker.Issue) int {
 		return cmp.Or(
 			b.Since().Compare(a.Since()),
-			cmp.Compare(a.Identifier, b.Identifier),
+			cmp.Compare(a.Identifier(), b.Identifier()),
 		)
 	})
 	slices.SortFunc(pullRequests, func(a, b PullRequest) int {

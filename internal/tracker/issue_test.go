@@ -1,0 +1,82 @@
+package tracker
+
+import (
+	"errors"
+	"slices"
+	"testing"
+	"time"
+)
+
+func TestNewIssueValidationAndImmutability(t *testing.T) {
+	for _, id := range []string{"", " ", "\t\n"} {
+		got, err := NewIssue(IssueFields{ID: id})
+		if !errors.Is(err, ErrIssue) || !got.IsZero() {
+			t.Errorf("NewIssue(%q) = (%+v, %v); want ErrIssue", id, got, err)
+		}
+	}
+	var zero Issue
+	if !zero.IsZero() || zero.ID() != "" || !zero.Since().IsZero() {
+		t.Errorf("zero Issue = %+v", zero)
+	}
+
+	t1 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	t2 := t1.Add(time.Hour)
+	history := []StateChange{{StartedAt: t2}, {StartedAt: t1}}
+	links := []Link{{Text: "blocks", Identifier: "SPA-2"}}
+	linkedFrom := []Link{{Text: "related", Identifier: "SPA-3"}}
+	attachments := []Attachment{{ID: "a1", URL: "https://example.com/1"}}
+	comments := []Comment{{ID: "c1", Body: "hi"}}
+	cut := []List{ListComments}
+
+	iss, err := NewIssue(IssueFields{
+		ID: "i1", Identifier: "SPA-1", Title: "T", URL: "https://example.com/i1",
+		Description: "D", Priority: "High",
+		State:     State{Name: "In Progress", TypeText: "started"},
+		Project:   Project{ID: "p1", Name: "P"},
+		Milestone: Milestone{ID: "m1", Name: "M"},
+		Creator:   "Ada", CreatedAt: t1,
+		History: history, Links: links, LinkedFrom: linkedFrom,
+		Attachments: attachments, Comments: comments, CutShort: cut,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Mutating caller slices must not affect iss.
+	history[0].StartedAt = t1
+	links[0].Identifier = "MUT"
+	linkedFrom[0].Identifier = "MUT"
+	attachments[0].ID = "MUT"
+	comments[0].ID = "MUT"
+	cut[0] = ListHistory
+
+	// Mutating getter results must not affect iss.
+	gotHistory := iss.History()
+	gotHistory[0].StartedAt = t1
+	gotLinks := iss.Links()
+	gotLinks[0].Identifier = "MUT"
+	gotLinkedFrom := iss.LinkedFrom()
+	gotLinkedFrom[0].Identifier = "MUT"
+	gotAttachments := iss.Attachments()
+	gotAttachments[0].ID = "MUT"
+	gotComments := iss.Comments()
+	gotComments[0].ID = "MUT"
+	gotCut := iss.CutShort()
+	gotCut[0] = ListHistory
+
+	if iss.IsZero() || iss.ID() != "i1" || iss.Identifier() != "SPA-1" ||
+		iss.Title() != "T" || iss.URL() != "https://example.com/i1" ||
+		iss.Description() != "D" || iss.Priority() != "High" ||
+		iss.State() != (State{Name: "In Progress", TypeText: "started"}) ||
+		iss.Project() != (Project{ID: "p1", Name: "P"}) ||
+		iss.Milestone() != (Milestone{ID: "m1", Name: "M"}) ||
+		iss.Creator() != "Ada" || !iss.CreatedAt().Equal(t1) ||
+		!iss.Since().Equal(t2) ||
+		!slices.Equal(iss.Links(), []Link{{Text: "blocks", Identifier: "SPA-2"}}) ||
+		!slices.Equal(iss.LinkedFrom(), []Link{{Text: "related", Identifier: "SPA-3"}}) ||
+		!slices.Equal(iss.Attachments(), []Attachment{{ID: "a1", URL: "https://example.com/1"}}) ||
+		!slices.Equal(iss.Comments(), []Comment{{ID: "c1", Body: "hi"}}) ||
+		!slices.Equal(iss.CutShort(), []List{ListComments}) ||
+		!iss.History()[0].StartedAt.Equal(t2) {
+		t.Errorf("unexpected issue values after mutation: %+v", iss)
+	}
+}

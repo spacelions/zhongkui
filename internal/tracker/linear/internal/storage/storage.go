@@ -14,9 +14,9 @@ import (
 
 	"github.com/spacelions/zhongkui/internal/store"
 	"github.com/spacelions/zhongkui/internal/store/tables"
-	"github.com/spacelions/zhongkui/internal/tracker/internal/changes"
-	"github.com/spacelions/zhongkui/internal/tracker/internal/issue"
-	"github.com/spacelions/zhongkui/internal/tracker/internal/response"
+	"github.com/spacelions/zhongkui/internal/tracker/linear/internal/changes"
+	"github.com/spacelions/zhongkui/internal/tracker/linear/internal/issue"
+	"github.com/spacelions/zhongkui/internal/tracker/linear/internal/response"
 )
 
 // service names Linear on the changes that this room keeps.

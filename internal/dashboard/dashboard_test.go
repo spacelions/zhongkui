@@ -2,10 +2,8 @@ package dashboard
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
-	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,6 +14,7 @@ import (
 
 	"github.com/spacelions/zhongkui/internal/forge"
 	"github.com/spacelions/zhongkui/internal/poll"
+	"github.com/spacelions/zhongkui/internal/sharedkernel"
 	"github.com/spacelions/zhongkui/internal/store"
 	"github.com/spacelions/zhongkui/internal/testutil"
 	"github.com/spacelions/zhongkui/internal/tracker"
@@ -44,10 +43,38 @@ func seedFollowed(t *testing.T, home string, entries ...FollowedRow) {
 
 var defaultFollow = FollowedRow{Repository: "o/r", Project: "p", Name: "one"}
 
-// broken is a stored issue of project whose text is not JSON.
-func broken(project string) string {
-	return `insert into issues values ('b', 'SPA-2', '` + project +
-		`', '', 'not JSON')`
+type fakeProjects struct {
+	all     []tracker.Project
+	linking map[string]tracker.Project
+	allGot  int
+	linkGot []sharedkernel.Repository
+}
+
+func (f *fakeProjects) All(context.Context) ([]tracker.Project, error) {
+	f.allGot++
+	return f.all, nil
+}
+
+func (f *fakeProjects) Linking(
+	_ context.Context, repo sharedkernel.Repository,
+) (map[string]tracker.Project, error) {
+	f.linkGot = append(f.linkGot, repo)
+	return f.linking, nil
+}
+
+func mustIssue(t *testing.T, f tracker.IssueFields) tracker.Issue {
+	t.Helper()
+	iss, err := tracker.NewIssue(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return iss
+}
+
+func openIssues(issues ...tracker.Issue) LoadOpenIssues {
+	return func(context.Context, []string) ([]tracker.Issue, error) {
+		return issues, nil
+	}
 }
 
 // opened returns the store in home.
@@ -66,46 +93,6 @@ func opened(t *testing.T, home string) store.Store {
 	return s
 }
 
-// run makes each statement on the database in home, past the store, which lets
-// no flow do what these tests do to it.
-func run(t *testing.T, home string, statements ...string) {
-	t.Helper()
-	opened(t, home) // makes the database and its tables
-	db, err := sql.Open("sqlite", filepath.Join(home, "Library",
-		"Application Support", "zk", "zk.db")+"?_pragma=busy_timeout(5000)")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, statement := range statements {
-		if _, err := db.ExecContext(t.Context(), statement); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// keptIssues polls a Linear that answers with list, as the background
-// service polls project p, through the Linear part's PollCommand, and keeps
-// what it brought in s.
-func keptIssues(t *testing.T, s store.Store, list string) {
-	t.Helper()
-	server := httptest.NewServer(testutil.NewFakeAPI(200, list))
-	t.Cleanup(server.Close)
-	failure, err := tracker.NewPollCommand(server.URL, unitKey, s).Run(
-		t.Context(), tracker.Poll{Projects: []string{"p"}},
-	)
-	if err != nil || failure != nil {
-		t.Fatal(err, failure)
-	}
-}
-
-// unitKey is the Linear key of these tests.
-func unitKey(context.Context) (string, error) {
-	return "lin_api_fake_unit", nil
-}
-
 // polled is the poll progress of a service that has polled both outside
 // services, both of which responded.
 func polled(context.Context) (poll.Progress, error) {
@@ -119,13 +106,14 @@ func flow(t *testing.T, home string) (Flow, *standInDaemon) {
 	s := store.New(home)
 	daemon := &standInDaemon{version: testVersion}
 	f := New(Options{
-		Projects:     tracker.NewProjectsQuery("http://127.0.0.1:9", unitKey),
-		Issues:       tracker.NewIssuesQuery(s),
-		PullRequests: forge.NewPullRequestsQuery(s),
-		Progress:     polled,
-		Followed:     fileFollowingStore{home: home},
-		Store:        s,
-		Daemon:       daemon,
+		Projects:       &fakeProjects{},
+		Issues:         openIssues(),
+		PullRequests:   forge.NewPullRequestsQuery(s),
+		Progress:       polled,
+		Followed:       fileFollowingStore{home: home},
+		Store:          s,
+		Daemon:         daemon,
+		TrackerService: "Linear",
 	})
 	return f, daemon
 }
@@ -150,14 +138,14 @@ func TestShowNothingAdded(t *testing.T) {
 func TestShowAsksDaemon(t *testing.T) {
 	home := t.TempDir()
 	seedFollowed(t, home, defaultFollow)
-	// Linear has SPA-1 of p open, which a poll keeps.
-	keptIssues(t, opened(t, home), `{"data":{"list":{"pageInfo":{},`+
-		`"nodes":[{"id":"a","identifier":"SPA-1","project":{"id":"p"}}]}}}`)
 	f, daemon := flow(t, home)
+	f.issues = openIssues(mustIssue(t, tracker.IssueFields{
+		ID: "a", Identifier: "SPA-1", Project: tracker.Project{ID: "p"},
+	}))
 	daemon.version = "v2"
 	view, err := f.Show(t.Context())
 	if err != nil || view.Version != "v2" || len(view.Issues) != 1 ||
-		view.Issues[0].Identifier != "SPA-1" || daemon.ensured != 1 {
+		view.Issues[0].Identifier() != "SPA-1" || daemon.ensured != 1 {
 		t.Error(view, err, daemon.ensured)
 	}
 	daemon.err = errors.New("zk's background service gave no first response")
@@ -199,8 +187,8 @@ func TestShowErrors(t *testing.T) {
 	fails(brokenFollow, "followed read failed")
 }
 
-// TestShowBrokenStore checks that a stored issue that cannot be read stops the
-// list when its project is followed, and not otherwise.
+// TestShowBrokenStore checks that an issue read error stops the list when the
+// project is followed, and not otherwise.
 func TestShowBrokenStore(t *testing.T) {
 	for name, project := range map[string]string{
 		"followed":     "p",
@@ -208,8 +196,13 @@ func TestShowBrokenStore(t *testing.T) {
 	} {
 		home := t.TempDir()
 		seedFollowed(t, home, defaultFollow)
-		run(t, home, broken(project))
 		f, _ := flow(t, home)
+		f.issues = func(_ context.Context, projects []string) ([]tracker.Issue, error) {
+			if slices.Contains(projects, project) {
+				return nil, errors.New("a stored JSON text")
+			}
+			return nil, nil
+		}
 		_, err := f.Show(t.Context())
 		if (err == nil) == (project == "p") ||
 			err != nil && !strings.Contains(err.Error(), "JSON") {
@@ -239,19 +232,19 @@ func newRepo(t *testing.T) string {
 	return dir
 }
 
-// TestAddAsksForProjectsOnly checks that Add asks Linear for the projects and
-// for nothing else, and writes what zk follows.
+// TestAddAsksForProjectsOnly checks that Add asks for the projects and for
+// nothing else, writes what zk follows, and includes TrackerService in
+// unknown-project errors.
 func TestAddAsksForProjectsOnly(t *testing.T) {
-	api := testutil.NewFakeAPI(200, `{"data":{"list":{"pageInfo":{},`+
-		`"nodes":[{"id":"p","name":"one"}]}}}`)
-	server := httptest.NewServer(api)
-	t.Cleanup(server.Close)
 	home := t.TempDir()
-	// A broken issue of the project is the service's to find.
-	run(t, home, broken("p"))
 	f, _ := flow(t, home)
-	f.projects = tracker.NewProjectsQuery(server.URL, unitKey)
-	added, err := f.Add(t.Context(), newRepo(t), []string{"one"})
+	projects := &fakeProjects{all: []tracker.Project{{ID: "p", Name: "one"}}}
+	f.projects = projects
+	f.issues = func(context.Context, []string) ([]tracker.Issue, error) {
+		return nil, errors.New("issues must not be read by Add")
+	}
+	repoDir := newRepo(t)
+	added, err := f.Add(t.Context(), repoDir, []string{"one"})
 	want := []FollowedRow{{Repository: "o/r", Project: "p", Name: "one"}}
 	list, readErr := fileFollowingStore{home: home}.Load(t.Context())
 	var followed []FollowedRow
@@ -268,8 +261,20 @@ func TestAddAsksForProjectsOnly(t *testing.T) {
 		!slices.Equal(followed, want) {
 		t.Error(added, followed, err, readErr)
 	}
-	if requests := api.Take(); len(requests) != 1 {
-		t.Error("requests:", requests)
+	if projects.allGot != 1 || len(projects.linkGot) != 0 {
+		t.Errorf("projects calls: all=%d link=%v", projects.allGot, projects.linkGot)
+	}
+	_, err = f.Add(t.Context(), repoDir, []string{"missing"})
+	var projErr *ProjectError
+	if !errors.As(err, &projErr) || projErr.Service != "Linear" ||
+		!strings.Contains(projErr.Error(), `Linear has no project named "missing"; Linear's projects are:`) {
+		t.Errorf("unknown named project err = %v", err)
+	}
+	_, err = f.Add(t.Context(), repoDir, nil)
+	if !errors.As(err, &projErr) || projErr.Service != "Linear" ||
+		len(projects.linkGot) != 1 || projects.linkGot[0].String() != "o/r" ||
+		!strings.Contains(projErr.Error(), "Linear's projects are:") {
+		t.Errorf("unknown linked project err = %v, linkGot=%v", err, projects.linkGot)
 	}
 }
 

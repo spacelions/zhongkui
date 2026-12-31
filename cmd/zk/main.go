@@ -52,7 +52,7 @@ import (
 	pollsqlite "github.com/spacelions/zhongkui/internal/poll/sqlite"
 	"github.com/spacelions/zhongkui/internal/runner"
 	"github.com/spacelions/zhongkui/internal/store"
-	"github.com/spacelions/zhongkui/internal/tracker"
+	"github.com/spacelions/zhongkui/internal/tracker/linear"
 	"github.com/spacelions/zhongkui/internal/verdict"
 	"github.com/spacelions/zhongkui/internal/verify"
 )
@@ -69,7 +69,7 @@ func main() {
 	// zk auth, zk dashboard add and the service ask the same Linear, with the
 	// key that keys gives each.
 	linearURL := os.Getenv("LINEAR_API_URL")
-	keys := auth.New(keychain.Store{}, tracker.NewUserQuery(linearURL),
+	keys := auth.New(keychain.Store{}, linear.NewUsers(linearURL),
 		os.Getenv("LINEAR_API_KEY"))
 	// zk verdict posts to the GitHub that zk's background service asks.
 	githubURL := os.Getenv("GITHUB_API_URL")
@@ -80,15 +80,15 @@ func main() {
 	followed := followsqlite.New(database)
 	pollStore := pollsqlite.New(database)
 	pollStatus := poll.NewStatus(
-		followed.Load, pollStore.Load, tracker.Service, forge.Service,
+		followed.Load, pollStore.Load, linear.Service, forge.Service,
 	)
 	aiAdapters := ai.NewRegistry(agy.New())
 	service := daemon.New(daemon.Options{
 		// The service has no LINEAR_API_KEY: launchd passes on nothing.
 		Tracker: poll.NewTrackerLoop(
-			tracker.NewPollCommand(linearURL,
+			linear.NewPoll(linearURL,
 				keys.KeptLinearKey, database).Run,
-			followed.Load, pollStore, tracker.Service,
+			followed.Load, pollStore, linear.Service,
 		).Run,
 		Forge: poll.NewForgeLoop(
 			forge.NewPollCommand(githubURL, database).Run,
@@ -96,7 +96,7 @@ func main() {
 		).Run,
 		Standings:    pollStatus.Standings,
 		Followed:     followed.Load,
-		Issues:       tracker.NewIssuesQuery(database),
+		Issues:       linear.NewIssues(database).All,
 		PullRequests: forge.NewPullRequestsQuery(database),
 		Store:        database,
 		Version:      info.Main.Version,
@@ -117,13 +117,14 @@ func main() {
 			os.Getenv("GITHUB_REPOSITORY")),
 		Auth: keys,
 		Dashboard: dashboard.New(dashboard.Options{
-			Projects:     tracker.NewProjectsQuery(linearURL, keys.LinearKey),
-			Issues:       tracker.NewIssuesQuery(database),
-			PullRequests: forge.NewPullRequestsQuery(database),
-			Progress:     pollStatus.Progress,
-			Followed:     followed,
-			Store:        database,
-			Daemon:       service,
+			Projects:       linear.NewProjects(linearURL, keys.LinearKey),
+			Issues:         linear.NewIssues(database).Open,
+			TrackerService: linear.Service,
+			PullRequests:   forge.NewPullRequestsQuery(database),
+			Progress:       pollStatus.Progress,
+			Followed:       followed,
+			Store:          database,
+			Daemon:         service,
 		}),
 		Daemon: service,
 		Gate:   runner.NewGate(aiAdapters.Reply),

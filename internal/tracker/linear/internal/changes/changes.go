@@ -9,8 +9,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/spacelions/zhongkui/internal/tracker/internal/issue"
-	"github.com/spacelions/zhongkui/internal/tracker/internal/response"
+	"github.com/spacelions/zhongkui/internal/tracker/linear/internal/issue"
+	"github.com/spacelions/zhongkui/internal/tracker/linear/internal/response"
 )
 
 // Change is one change of an issue, as a comparison of what Linear returns

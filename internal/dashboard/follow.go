@@ -30,13 +30,14 @@ type Added struct {
 // ProjectError says why Add could not tell which projects to follow, and
 // lists those there are.
 type ProjectError struct {
+	Service  string
 	Reason   string
 	Projects []string
 }
 
 // Error gives the reason, and then a line for each project.
 func (e *ProjectError) Error() string {
-	return e.Reason + "; " + tracker.Service + "'s projects are:\n  " +
+	return e.Reason + "; " + e.Service + "'s projects are:\n  " +
 		strings.Join(e.Projects, "\n  ")
 }
 
@@ -144,8 +145,8 @@ func (f Flow) named(
 			}
 		}
 		if !known {
-			return Added{}, unknown(
-				fmt.Sprintf("%s has no project named %q", tracker.Service, name),
+			return Added{}, f.unknown(
+				fmt.Sprintf("%s has no project named %q", f.trackerService, name),
 				all,
 			)
 		}
@@ -159,7 +160,7 @@ func (f Flow) found(
 	ctx context.Context, repo sharedkernel.Repository,
 ) (Added, error) {
 	repository := repo.String()
-	linking, err := f.projects.Linking(ctx, repository)
+	linking, err := f.projects.Linking(ctx, repo)
 	if err != nil {
 		return Added{}, err
 	}
@@ -174,7 +175,7 @@ func (f Flow) found(
 		if err != nil {
 			return Added{}, err
 		}
-		return Added{}, unknown("no issue in a project links a pull request "+
+		return Added{}, f.unknown("no issue in a project links a pull request "+
 			"of "+repository+": name the project with --project", all)
 	}
 	most := slices.MaxFunc(slices.Collect(maps.Keys(count)),
@@ -195,11 +196,13 @@ func (f Flow) found(
 }
 
 // unknown is the ProjectError with reason that lists all, by name.
-func unknown(reason string, all []tracker.Project) error {
+func (f Flow) unknown(reason string, all []tracker.Project) error {
 	names := make([]string, 0, len(all))
 	for _, p := range all {
 		names = append(names, p.Name)
 	}
 	slices.Sort(names)
-	return &ProjectError{Reason: reason, Projects: names}
+	return &ProjectError{
+		Service: f.trackerService, Reason: reason, Projects: names,
+	}
 }

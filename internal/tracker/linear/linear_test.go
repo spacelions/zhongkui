@@ -1,4 +1,4 @@
-package tracker
+package linear
 
 import (
 	"context"
@@ -14,8 +14,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/spacelions/zhongkui/internal/sharedkernel"
 	"github.com/spacelions/zhongkui/internal/store"
 	"github.com/spacelions/zhongkui/internal/testutil"
+	"github.com/spacelions/zhongkui/internal/tracker"
 )
 
 // list is a response with a page of nodes, and what follows the list.
@@ -27,14 +29,14 @@ func list(nodes, pageInfo string) string {
 // last is the page info of a list that does not go on.
 const last = `{"hasNextPage":false}`
 
-// TestUserQuery checks that Of sends the key it is handed and returns whose
-// it is, that a refused key gives refused and no error, and that any other
-// failure is an error and not a refusal.
-func TestUserQuery(t *testing.T) {
+// TestUsers checks that Of sends the key it is handed and returns whose it is,
+// that a refused key gives refused and no error, and that any other failure is
+// an error and not a refusal.
+func TestUsers(t *testing.T) {
 	api := testutil.NewFakeAPI(200, `{"data":{"viewer":{"name":"Ada"}}}`)
 	server := httptest.NewServer(api)
 	t.Cleanup(server.Close)
-	query := NewUserQuery(server.URL)
+	query := NewUsers(server.URL)
 	name, refused, err := query.Of(t.Context(), "a-key")
 	requests := api.Take()
 	if err != nil || name != "Ada" || refused || len(requests) != 1 ||
@@ -55,30 +57,41 @@ func TestUserQuery(t *testing.T) {
 	}
 }
 
-// TestProjectsQuery checks that All and Linking each get the key afresh with
-// the function they were made with, send it, ask about the repository they
-// are given, and return Linear's projects.
-func TestProjectsQuery(t *testing.T) {
+// TestProjects checks that All and Linking each get the key afresh with the
+// function they were made with, send it, ask about the repository they are
+// given, reject non-two-segment repositories before reading the key, and
+// return Linear's projects.
+func TestProjects(t *testing.T) {
 	api := testutil.NewFakeAPI(200, "{}")
 	server := httptest.NewServer(api)
 	t.Cleanup(server.Close)
 	gets := 0
-	query := NewProjectsQuery(server.URL,
+	query := NewProjects(server.URL,
 		func(context.Context) (string, error) {
 			gets++
 			return "key-" + strconv.Itoa(gets), nil
 		})
 	api.RespondOnce(200, list(`{"id":"p","name":"n"}`, last))
 	all, err := query.All(t.Context())
-	if err != nil || len(all) != 1 || all[0] != (Project{"p", "n"}) {
+	if err != nil || len(all) != 1 || all[0] != (tracker.Project{ID: "p", Name: "n"}) {
 		t.Errorf("All = %v, %v", all, err)
+	}
+	repo, err := sharedkernel.ParseRepository("o/r")
+	if err != nil {
+		t.Fatal(err)
 	}
 	api.RespondOnce(200, list(
 		`{"issue":{"id":"a","project":{"id":"p","name":"n"}}}`, last,
 	))
-	linking, err := query.Linking(t.Context(), "o/r")
-	if err != nil || len(linking) != 1 || linking["a"] != (Project{"p", "n"}) {
+	linking, err := query.Linking(t.Context(), repo)
+	if err != nil || len(linking) != 1 || linking["a"] != (tracker.Project{ID: "p", Name: "n"}) {
 		t.Errorf("Linking = %v, %v", linking, err)
+	}
+	for _, bad := range []sharedkernel.Repository{{}, mustRepo(t, "o/r/sub")} {
+		if _, err := query.Linking(t.Context(), bad); err == nil ||
+			err.Error() != "asking Linear which issues link the pull requests: invalid repository" {
+			t.Errorf("Linking(%q) = %v", bad.String(), err)
+		}
 	}
 	requests := api.Take()
 	if gets != 2 || len(requests) != 2 {
@@ -95,17 +108,26 @@ func TestProjectsQuery(t *testing.T) {
 	}
 }
 
-// TestProjectsQueryWithoutKey checks that the key function's error is
-// returned as it is and nothing is sent.
-func TestProjectsQueryWithoutKey(t *testing.T) {
+func mustRepo(t *testing.T, raw string) sharedkernel.Repository {
+	t.Helper()
+	repo, err := sharedkernel.ParseRepository(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return repo
+}
+
+// TestProjectsWithoutKey checks that the key function's error is returned as
+// it is and nothing is sent.
+func TestProjectsWithoutKey(t *testing.T) {
 	api := testutil.NewFakeAPI(200, "{}")
 	server := httptest.NewServer(api)
 	t.Cleanup(server.Close)
 	none := errors.New("no Linear key")
-	query := NewProjectsQuery(server.URL,
+	query := NewProjects(server.URL,
 		func(context.Context) (string, error) { return "", none })
 	_, allErr := query.All(t.Context())
-	_, linkingErr := query.Linking(t.Context(), "o/r")
+	_, linkingErr := query.Linking(t.Context(), mustRepo(t, "o/r"))
 	if !errors.Is(allErr, none) || !errors.Is(linkingErr, none) {
 		t.Errorf("All: %v, Linking: %v", allErr, linkingErr)
 	}
@@ -150,19 +172,19 @@ func database(t *testing.T, home string) *sql.DB {
 	return db
 }
 
-// served returns a PollCommand that asks api with the key "a-key", and
-// reads what s keeps.
-func served(t *testing.T, api *testutil.FakeAPI, s store.Store) PollCommand {
+// served returns a Poll that asks api with the key "a-key", and reads what s
+// keeps.
+func served(t *testing.T, api *testutil.FakeAPI, s store.Store) Poll {
 	t.Helper()
 	server := httptest.NewServer(api)
 	t.Cleanup(server.Close)
-	return NewPollCommand(server.URL, func(context.Context) (string, error) {
+	return NewPoll(server.URL, func(context.Context) (string, error) {
 		return "a-key", nil
 	}, s)
 }
 
 // polled runs command with poll, which keeps what it brought.
-func polled(t *testing.T, command PollCommand, poll Poll) {
+func polled(t *testing.T, command Poll, poll tracker.Poll) {
 	t.Helper()
 	failure, err := command.Run(t.Context(), poll)
 	if err != nil || failure != nil {
@@ -193,12 +215,12 @@ func column(t *testing.T, home, query string) []string {
 }
 
 // following is the poll of these tests: project p, followed and counted.
-var following = Poll{Projects: []string{"p"}}
+var following = tracker.Poll{Projects: []string{"p"}}
 
-// TestPollCommand checks what a poll brings: changes since the time it is
-// given, and by ID the kept open issues that are no longer listed, one that
-// Linear does not return counting as deleted, all asked with the key.
-func TestPollCommand(t *testing.T) {
+// TestPoll checks what a poll brings: changes since the time it is given, and
+// by ID the kept open issues that are no longer listed, one that Linear does
+// not return counting as deleted, all asked with the key.
+func TestPoll(t *testing.T) {
 	s, home := opened(t,
 		[5]string{"a", "SPA-1", "p", "", `{"id":"a"}`},
 		[5]string{
@@ -230,9 +252,9 @@ func TestPollCommand(t *testing.T) {
 	}
 }
 
-// TestPollCommandFails checks that without a key, or a response to either
-// question, a poll has its reason and nothing to keep.
-func TestPollCommandFails(t *testing.T) {
+// TestPollFails checks that without a key, or a response to either question,
+// a poll has its reason and nothing to keep.
+func TestPollFails(t *testing.T) {
 	s, home := opened(t, [5]string{"a", "SPA-1", "p", "", `{"id":"a"}`})
 	api := testutil.NewFakeAPI(500, "{}")
 	command := served(t, api, s)
@@ -275,10 +297,9 @@ func TestPollCommandFails(t *testing.T) {
 var titled = list(`{"id":"a","title":"new","project":{"id":"p",`+
 	`"name":"one"}}`, last)
 
-// TestPollCommandHistory checks that a change asks for the history, that a
-// poll without a response to it keeps nothing, and that a comment asks for
-// none.
-func TestPollCommandHistory(t *testing.T) {
+// TestPollHistory checks that a change asks for the history, that a poll
+// without a response to it keeps nothing, and that a comment asks for none.
+func TestPollHistory(t *testing.T) {
 	s, home := opened(t, [5]string{
 		"a", "SPA-1", "p", "",
 		`{"id":"a","title":"old","project":{"id":"p"}}`,
@@ -307,9 +328,9 @@ func TestPollCommandHistory(t *testing.T) {
 	}
 }
 
-// TestPollCommandBrokenRows checks that a kept row that cannot be read, of an
-// open issue or of one that came, open or not, is a failure of the database.
-func TestPollCommandBrokenRows(t *testing.T) {
+// TestPollBrokenRows checks that a kept row that cannot be read, of an open
+// issue or of one that came, open or not, is a failure of the database.
+func TestPollBrokenRows(t *testing.T) {
 	for name, row := range map[string][5]string{
 		"open": {"b", "SPA-2", "p", "", "no JSON"},
 		"came": {"a", "SPA-1", "p", "finished", "no JSON"},
@@ -350,19 +371,20 @@ const keptBefore = `{"id":"I1","identifier":"SPA-7","title":"Title",` +
 	`0:00:00Z","addedToProjectAt":"2026-01-01T00:00:00Z","creator":` +
 	`{"name":"Ada"}}`
 
-// TestIssuesQuery checks that an issue kept by the code from before the front
-// door is read back by each read in zk's words with nothing lost.
-func TestIssuesQuery(t *testing.T) {
+// TestIssues checks that an issue kept by the code from before the front door
+// is read back by each read in zk's words with nothing lost.
+func TestIssues(t *testing.T) {
 	s, _ := opened(t, [5]string{"I1", "SPA-7", "p", "", keptBefore})
-	query := NewIssuesQuery(s)
+	query := NewIssues(s)
 	open, err := query.Open(t.Context(), []string{"p"})
 	all, allErr := query.All(t.Context(), []string{"p"})
 	if err = errors.Join(err, allErr); err != nil || len(open) != 1 {
 		t.Fatal(open, err)
 	}
 	filled(t, "Issue", reflect.ValueOf(open[0]))
-	if !reflect.DeepEqual(open[0], wantIssue()) || !reflect.DeepEqual(all, open) {
-		t.Errorf("got\n%+v\nwant\n%+v", open[0], wantIssue())
+	want := wantIssue(t)
+	if !reflect.DeepEqual(open[0], want) || !reflect.DeepEqual(all, open) {
+		t.Errorf("got\n%+v\nwant\n%+v", open[0], want)
 	}
 	if since := open[0].Since(); !since.Equal(day(2)) {
 		t.Error("since:", since)
@@ -382,33 +404,34 @@ func cutText(goesOn [5]bool) string {
 		goesOn[0], goesOn[1], goesOn[2], goesOn[3], goesOn[4])
 }
 
-// TestIssuesQueryCutShort checks that an issue names exactly the one list
-// that Linear cut short, each in turn, as one of zk's, and none when Linear
-// cut none.
-func TestIssuesQueryCutShort(t *testing.T) {
-	names := []List{
-		ListHistory, ListLinks, ListLinkedFrom, ListAttachments, ListComments,
+// TestIssuesCutShort checks that an issue names exactly the one list that
+// Linear cut short, each in turn, as one of zk's, and none when Linear cut
+// none.
+func TestIssuesCutShort(t *testing.T) {
+	names := []tracker.List{
+		tracker.ListHistory, tracker.ListLinks, tracker.ListLinkedFrom,
+		tracker.ListAttachments, tracker.ListComments,
 	}
 	for i := -1; i < len(names); i++ {
 		var goesOn [5]bool
-		var want []List
+		var want []tracker.List
 		if i >= 0 {
-			goesOn[i], want = true, []List{names[i]}
+			goesOn[i], want = true, []tracker.List{names[i]}
 		}
 		s, _ := opened(t, [5]string{"I1", "SPA-1", "p", "", cutText(goesOn)})
-		issues, err := NewIssuesQuery(s).All(t.Context(), []string{"p"})
+		issues, err := NewIssues(s).All(t.Context(), []string{"p"})
 		if err != nil || len(issues) != 1 ||
-			!slices.Equal(issues[0].CutShort, want) {
+			!slices.Equal(issues[0].CutShort(), want) {
 			t.Errorf("%v: got %v, %v; want %v", goesOn, issues, err, want)
 		}
 	}
 }
 
-// TestIssuesQueryBroken checks that a kept issue that does not decode fails
-// each read, and that a read of no project does not ask the database.
-func TestIssuesQueryBroken(t *testing.T) {
+// TestIssuesBroken checks that a kept issue that does not decode fails each
+// read, and that a read of no project does not ask the database.
+func TestIssuesBroken(t *testing.T) {
 	s, _ := opened(t, [5]string{"b", "SPA-2", "p", "", "no JSON"})
-	query := NewIssuesQuery(s)
+	query := NewIssues(s)
 	_, openErr := query.Open(t.Context(), []string{"p"})
 	_, allErr := query.All(t.Context(), []string{"p"})
 	if openErr == nil || allErr == nil {
@@ -430,34 +453,41 @@ func day(d int) time.Time {
 }
 
 // wantIssue is the kept issue in zk's words.
-func wantIssue() Issue {
-	return Issue{
-		Identifier: "SPA-7", Title: "Title", URL: "https://linear.app/i/SPA-7",
-		Description: "Description", Priority: "High",
-		State:   State{Name: "In Progress", TypeText: "started"},
-		Project: Project{ID: "p", Name: "one"}, Milestone: "M3",
-		Creator: "Ada", CreatedAt: day(1),
-		History: []StateChange{{
+func wantIssue(t *testing.T) tracker.Issue {
+	t.Helper()
+	iss, err := tracker.NewIssue(tracker.IssueFields{
+		ID: "I1", Identifier: "SPA-7", Title: "Title",
+		URL: "https://linear.app/i/SPA-7", Description: "Description",
+		Priority:  "High",
+		State:     tracker.State{Name: "In Progress", TypeText: "started"},
+		Project:   tracker.Project{ID: "p", Name: "one"},
+		Milestone: tracker.Milestone{ID: "m", Name: "M3"},
+		Creator:   "Ada", CreatedAt: day(1),
+		History: []tracker.StateChange{{
 			StartedAt: day(2), EndedAt: day(3),
-			State: State{Name: "Todo", TypeText: "unstarted"},
+			State: tracker.State{Name: "Todo", TypeText: "unstarted"},
 		}},
-		Links:      []Link{{Text: "blocks", Identifier: "SPA-8"}},
-		LinkedFrom: []Link{{Text: "related", Identifier: "SPA-6"}},
-		Attachments: []Attachment{
+		Links:      []tracker.Link{{Text: "blocks", Identifier: "SPA-8"}},
+		LinkedFrom: []tracker.Link{{Text: "related", Identifier: "SPA-6"}},
+		Attachments: []tracker.Attachment{
 			{ID: "a", URL: "https://github.com/o/r/pull/1"},
 		},
-		Comments: []Comment{{
+		Comments: []tracker.Comment{{
 			ID: "c1", Author: "Bob", Body: "Root", URL: "https://c/1",
 			CreatedAt: day(4), EditedAt: day(5),
 		}, {
 			ID: "c2", Parent: "c1", Author: "bot", Body: "Reply",
 			URL: "https://c/2", CreatedAt: day(6),
 		}},
-		CutShort: []List{
+		CutShort: []tracker.List{
 			"state history", "relations", "inverse relations", "attachments",
 			"comments",
 		},
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
+	return iss
 }
 
 // filled fails for each field of vs that is zero in all of them, going
@@ -540,7 +570,7 @@ func TestPollFailure(t *testing.T) {
 	}
 	failure, err := command.Run(t.Context(), following)
 	if err != nil || failure == nil ||
-		*failure != (Failure{Reason: "no Linear key"}) {
+		*failure != (tracker.Failure{Reason: "no Linear key"}) {
 		t.Error("without a key:", failure, err)
 	}
 }

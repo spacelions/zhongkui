@@ -68,17 +68,17 @@ func TestProjectReviewLinesStaleHeadAndCriteria(t *testing.T) {
 			Step: assemblepullrequest.StepReview,
 		}},
 	}
-	issueOld := tracker.Issue{
-		Identifier:  "SPA-10",
+	issueOld := mustIssue(t, tracker.IssueFields{
+		ID: "i1", Identifier: "SPA-10",
 		Description: "## Acceptance criteria\n- AC1: old",
-	}
-	issueNew := tracker.Issue{
-		Identifier:  "SPA-10",
+	})
+	issueNew := mustIssue(t, tracker.IssueFields{
+		ID: "i1", Identifier: "SPA-10",
 		Description: "## Acceptance criteria\n- AC1: new",
-	}
-	issueBad := tracker.Issue{
-		Identifier: "SPA-10", Description: "no criteria section",
-	}
+	})
+	issueBad := mustIssue(t, tracker.IssueFields{
+		ID: "i1", Identifier: "SPA-10", Description: "no criteria section",
+	})
 
 	// Matching head and matching criteria -> shown.
 	pullRequest := makePull(1, "feat[SPA-10]: linked", "h1")
@@ -122,8 +122,11 @@ func TestProjectReviewLinesStaleHeadAndCriteria(t *testing.T) {
 
 	// Missing, ambiguous or unparseable open issue -> cannot resolve, keep shown.
 	for name, issues := range map[string][]tracker.Issue{
-		"missing":     nil,
-		"ambiguous":   {issueOld, {Identifier: "spa-10"}},
+		"missing": nil,
+		"ambiguous": {
+			issueOld,
+			mustIssue(t, tracker.IssueFields{ID: "i2", Identifier: "spa-10"}),
+		},
 		"unparseable": {issueBad},
 	} {
 		got := projectReviewLines(

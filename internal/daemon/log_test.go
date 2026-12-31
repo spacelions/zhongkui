@@ -1,7 +1,6 @@
 package daemon
 
 import (
-	"database/sql"
 	"errors"
 	"io"
 	"os"
@@ -10,38 +9,6 @@ import (
 	"strings"
 	"testing"
 )
-
-// column returns the one column of what query selects from the database in
-// home.
-func column(t *testing.T, home, query string) []string {
-	t.Helper()
-	db, err := sql.Open("sqlite", filepath.Join(home, "Library",
-		"Application Support", "zk", "zk.db")+"?_pragma=busy_timeout(5000)")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		if err := db.Close(); err != nil {
-			t.Error(err)
-		}
-	}()
-	rows, err := db.QueryContext(t.Context(), query)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var all []string
-	for rows.Next() {
-		var value string
-		if err := rows.Scan(&value); err != nil {
-			t.Fatal(err)
-		}
-		all = append(all, value)
-	}
-	if err := rows.Err(); err != nil {
-		t.Fatal(err)
-	}
-	return all
-}
 
 // logged writes a log of size bytes, and returns its path and the file, open
 // for appending as launchd opens standard error.
