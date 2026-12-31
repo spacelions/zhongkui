@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -184,17 +185,44 @@ func TestBrokenRecordAndIgnoredUnknownRow(t *testing.T) {
 	}
 }
 
-func TestSaveFails(t *testing.T) {
+func TestSaveFailsAndRefusesZeroRecord(t *testing.T) {
 	s, _ := opened(t, `create trigger refuse before insert on state
 		begin select raise(abort, 'no'); end`)
 	st := New(s)
-	if err := st.SaveForge(t.Context(), poll.Record{}); err == nil {
+	nonZero := poll.Record{Failure: "down"}
+	if err := st.SaveForge(t.Context(), nonZero); err == nil {
 		t.Error("kept a refused record")
 	}
 	canceled, cancel := context.WithCancel(t.Context())
 	cancel()
-	if err := st.SaveForge(canceled, poll.Record{}); err == nil {
+	if err := st.SaveForge(canceled, nonZero); err == nil {
 		t.Error("kept with a canceled context")
+	}
+
+	okStore, _ := opened(t)
+	ok := New(okStore)
+	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	good := poll.Record{FollowedSince: map[string]time.Time{"o/r": at}}
+	if err := ok.SaveTracker(t.Context(), good); err != nil {
+		t.Fatal(err)
+	}
+	if err := ok.SaveForge(t.Context(), good); err != nil {
+		t.Fatal(err)
+	}
+	if err := ok.SaveTracker(t.Context(), poll.Record{}); !errors.Is(
+		err, poll.ErrRecord,
+	) {
+		t.Errorf("SaveTracker(zero) = %v; want ErrRecord", err)
+	}
+	if err := ok.SaveForge(t.Context(), poll.Record{}); !errors.Is(
+		err, poll.ErrRecord,
+	) {
+		t.Errorf("SaveForge(zero) = %v; want ErrRecord", err)
+	}
+	got, err := ok.Load(t.Context())
+	if err != nil || !reflect.DeepEqual(got.Tracker, good) ||
+		!reflect.DeepEqual(got.Forge, good) {
+		t.Errorf("zero save overwrote good record: %+v, %v", got, err)
 	}
 }
 

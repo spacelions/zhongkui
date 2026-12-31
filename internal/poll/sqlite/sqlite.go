@@ -1,6 +1,8 @@
 // Package sqlite implements package poll's persistence guarantees in the
-// linear and github rows of zk's table state through internal/store. Only
-// cmd/zk/main.go wires this store into callers.
+// "linear" and "github" rows of zk's table state through internal/store.
+// Stored JSON keeps the exact field names (service, following, asked,
+// answered, failure, redirected with omitempty, until, and followedSince with
+// omitempty). Only cmd/zk/main.go wires this store into callers.
 package sqlite
 
 import (
@@ -113,6 +115,9 @@ func (s Store) SaveForge(ctx context.Context, r poll.Record) error {
 }
 
 func (s Store) save(ctx context.Context, name string, r poll.Record) error {
+	if r.IsZero() {
+		return fmt.Errorf("%w: empty record", poll.ErrRecord)
+	}
 	return s.store.Keep(ctx, tables.Does(tables.Queries().NewInsert().
 		Replace().Model(&keptRow{
 		Name: name, Value: encoded{record: toRecordJSON(r)},

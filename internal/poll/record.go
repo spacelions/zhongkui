@@ -8,19 +8,17 @@
 // Package internal/poll/sqlite enforces these persistence guarantees against
 // the real SQLite state table schema, proved by its tests:
 //
-//   - tracker and forge poll records live in the "linear" and "github" rows
-//     of table state with no schema or migration changes;
-//   - stored JSON keeps the exact field names (service, following, asked,
-//     answered, failure, redirected with omitempty, until, and followedSince
-//     with omitempty);
+//   - tracker and forge poll records live in separate rows of table state
+//     with no schema or migration changes;
 //   - historical following entries inside poll records stay plain strings
 //     without failing closed on odd values, while live followed entries come
 //     from internal/follow as validated values;
 //   - rows of table state owned by other packages are left untouched and
 //     unknown rows are ignored;
-//   - a missing row loads as a zero Record;
-//   - unreadable JSON in either poll row fails closed with an error naming
-//     "a stored JSON text".
+//   - a missing record loads as a zero Record;
+//   - saving a zero Record is refused with ErrRecord;
+//   - unreadable stored JSON fails closed with an error naming "a stored JSON
+//     text".
 //
 // Consumers declare their own narrow interfaces for the operations they need,
 // and cmd/zk/main.go wires internal/poll/sqlite directly into internal/poll.
@@ -28,12 +26,16 @@ package poll
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/spacelions/zhongkui/internal/follow"
 	"github.com/spacelions/zhongkui/internal/forge"
 	"github.com/spacelions/zhongkui/internal/tracker"
 )
+
+// ErrRecord reports an invalid poll record.
+var ErrRecord = errors.New("invalid poll record")
 
 // FollowingStore loads what zk follows now.
 type FollowingStore interface {
@@ -90,6 +92,13 @@ type Record struct {
 	// FollowedSince is when zk began writing down the changes of each
 	// followed thing, by its key.
 	FollowedSince map[string]time.Time
+}
+
+// IsZero reports whether r has no fields set.
+func (r Record) IsZero() bool {
+	return r.Service.IsZero() && len(r.Following) == 0 && r.Asked.IsZero() &&
+		r.Responded.IsZero() && r.Failure == "" && !r.Redirected &&
+		r.Until.IsZero() && len(r.FollowedSince) == 0
 }
 
 // Records holds the background service's last start time together with the

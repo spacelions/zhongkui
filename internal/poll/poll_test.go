@@ -228,16 +228,18 @@ func TestLoopCallsClientBeforeSaveAndHandlesNilLog(t *testing.T) {
 			}
 			followed := fakeFollowingStore{list: defaultList(t)}
 			var loop Loop
+			var trackerClient *fakeTracker
+			var forgeClient *fakeForge
 			if kind == "tracker" {
-				client := &fakeTracker{
+				trackerClient = &fakeTracker{
 					onRun: func() { order = append(order, "client") },
 				}
-				loop = NewTracker(client, followed, st, "Issues")
+				loop = NewTracker(trackerClient, followed, st, "Issues")
 			} else {
-				client := &fakeForge{
+				forgeClient = &fakeForge{
 					onRun: func() { order = append(order, "client") },
 				}
-				loop = NewForge(client, followed, st, "Code")
+				loop = NewForge(forgeClient, followed, st, "Code")
 			}
 
 			// First run with nil logger: client runs before save, save error
@@ -273,7 +275,41 @@ func TestLoopCallsClientBeforeSaveAndHandlesNilLog(t *testing.T) {
 			if err := <-done; err != nil {
 				t.Fatalf("Run after cancel err = %v", err)
 			}
+			wantSince := responded.Add(-overlap)
+			if kind == "tracker" {
+				if len(trackerClient.got) != 2 ||
+					!trackerClient.got[1].ChangedSince.Equal(wantSince) {
+					t.Errorf("replay ChangedSince = %+v; want %v",
+						trackerClient.got, wantSince)
+				}
+			} else if len(forgeClient.got) != 2 ||
+				!forgeClient.got[1].ChangedSince.Equal(wantSince) {
+				t.Errorf("replay ChangedSince = %+v; want %v",
+					forgeClient.got, wantSince)
+			}
 		})
+	}
+}
+
+func TestRecordIsZero(t *testing.T) {
+	now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	if !(Record{}).IsZero() || !(Record{Following: []Entry{}}).IsZero() ||
+		!(Record{FollowedSince: map[string]time.Time{}}).IsZero() {
+		t.Error("expected empty Record to report IsZero")
+	}
+	for name, r := range map[string]Record{
+		"service":       {Service: now},
+		"following":     {Following: oneEntry},
+		"asked":         {Asked: now},
+		"responded":     {Responded: now},
+		"failure":       {Failure: "no"},
+		"redirected":    {Redirected: true},
+		"until":         {Until: now},
+		"followedSince": {FollowedSince: map[string]time.Time{"p": now}},
+	} {
+		if r.IsZero() {
+			t.Errorf("%s: expected IsZero() == false", name)
+		}
 	}
 }
 
