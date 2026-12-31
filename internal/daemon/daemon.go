@@ -1,6 +1,6 @@
 // Package daemon is the thin background service shell behind zk dashboard run:
 // daemon.go and log.go hold the service lock and manage the service log, and
-// run polling's PollCommands for the tracker and the forge (internal/polling)
+// run poll's Loops for the tracker and the forge (internal/poll)
 // alongside the pull request review worker (internal/runner/pullrequest)
 // against zk's database, internal/store. It only reads from outside APIs,
 // and it does not start or stop itself: zk dashboard does, through launchd.
@@ -16,7 +16,7 @@ import (
 	"time"
 
 	"github.com/spacelions/zhongkui/internal/forge"
-	"github.com/spacelions/zhongkui/internal/polling"
+	"github.com/spacelions/zhongkui/internal/poll"
 	"github.com/spacelions/zhongkui/internal/runner/pullrequest"
 	"github.com/spacelions/zhongkui/internal/store"
 	"github.com/spacelions/zhongkui/internal/tracker"
@@ -24,14 +24,22 @@ import (
 
 // How often the service asks each outside service.
 const (
-	TrackerInterval = polling.TrackerInterval
-	ForgeInterval   = polling.ForgeInterval
+	TrackerInterval = poll.TrackerInterval
+	ForgeInterval   = poll.ForgeInterval
 )
+
+// PollLoop polls one outside service repeatedly until ctx is done.
+type PollLoop interface {
+	Run(
+		ctx context.Context, started time.Time, log *slog.Logger,
+		wake chan<- struct{},
+	) error
+}
 
 // Flow runs the service. Use New; the zero value can do nothing.
 type Flow struct {
-	tracker, forge polling.PollCommand
-	standings      polling.StandingsQuery
+	tracker, forge PollLoop
+	standings      pullrequest.PollStandings
 	followed       pullrequest.FollowingStore
 	issues         tracker.IssuesQuery
 	pullRequests   forge.PullRequestsQuery
@@ -43,10 +51,10 @@ type Flow struct {
 // Options is what New makes a Flow of.
 type Options struct {
 	// Tracker and Forge poll each service and keep the record of each poll.
-	Tracker, Forge polling.PollCommand
+	Tracker, Forge PollLoop
 	// Standings reads how what zk knows from each service stands, and
 	// Followed what zk follows, for the review runner.
-	Standings polling.StandingsQuery
+	Standings pullrequest.PollStandings
 	Followed  pullrequest.FollowingStore
 	// Issues and PullRequests read what was kept of the tracker and of the
 	// forge.
@@ -100,7 +108,7 @@ func (f Flow) Run(ctx context.Context, stderr io.Writer) (err error) {
 	})
 	if err == nil {
 		wake := make(chan struct{}, 1)
-		polls := func(c polling.PollCommand) func(context.Context) error {
+		polls := func(c PollLoop) func(context.Context) error {
 			return func(ctx context.Context) error {
 				return c.Run(ctx, started, log, wake)
 			}

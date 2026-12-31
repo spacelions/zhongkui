@@ -1,8 +1,9 @@
-package storage
+package sqlite
 
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -10,11 +11,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/spacelions/zhongkui/internal/poll"
 	"github.com/spacelions/zhongkui/internal/store"
 )
 
-// opened returns the store in a home of its own after these statements,
-// made on its database past the store, and the home.
 func opened(t *testing.T, statements ...string) (store.Store, string) {
 	t.Helper()
 	home := t.TempDir()
@@ -32,8 +32,6 @@ func opened(t *testing.T, statements ...string) (store.Store, string) {
 	return s, home
 }
 
-// database returns the database in home, past the store, closed when the
-// test ends.
 func database(t *testing.T, home string) *sql.DB {
 	t.Helper()
 	db, err := sql.Open("sqlite", filepath.Join(home, "Library",
@@ -45,25 +43,46 @@ func database(t *testing.T, home string) *sql.DB {
 	return db
 }
 
-// TestKeepOnlyItsRow checks that a kept record reads back as the record of
-// its own service, and that keeping it changes no row of the GitHub part's,
-// such as what was seen and the main branches.
-func TestKeepOnlyItsRow(t *testing.T) {
+func TestKeepOnlyItsRowAndExactJSONShape(t *testing.T) {
 	const branches = `{"o/r":{"sha":"aaaa"}}`
 	s, home := opened(t,
 		`insert into github_polls values ('seen', '{"a":"b"}')`,
 		`insert into github_polls values ('main_branches', '`+branches+`')`)
+	st := New(s)
 	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
-	err := Keep(t.Context(), s, Tracker, Poll{Failure: "no", Responded: at})
+	err := st.SaveTracker(t.Context(), poll.Record{Failure: "no", Responded: at})
 	if err == nil {
-		err = Keep(t.Context(), s, Forge, Poll{Responded: at.Add(time.Hour)})
+		err = st.SaveForge(t.Context(), poll.Record{Responded: at.Add(time.Hour)})
 	}
-	kept, readErr := Read(t.Context(), s)
-	if err != nil || readErr != nil || kept.Tracker.Failure != "no" ||
-		!kept.Tracker.Responded.Equal(at) ||
-		!kept.Forge.Responded.Equal(at.Add(time.Hour)) {
-		t.Error(kept, err, readErr)
+	got, readErr := st.Load(t.Context())
+	if err != nil || readErr != nil || got.Tracker.Failure != "no" ||
+		!got.Tracker.Responded.Equal(at) ||
+		!got.Forge.Responded.Equal(at.Add(time.Hour)) {
+		t.Error(got, err, readErr)
 	}
+	// Verify exact JSON field names and omitempty behavior on table state.
+	var rawTracker string
+	if err := database(t, home).QueryRowContext(t.Context(),
+		`select value from state where name = 'linear'`,
+	).Scan(&rawTracker); err != nil {
+		t.Fatal(err)
+	}
+	var fields map[string]any
+	if err := json.Unmarshal([]byte(rawTracker), &fields); err != nil {
+		t.Fatal(err)
+	}
+	var keys []string
+	for k := range fields {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	wantKeys := []string{
+		"answered", "asked", "failure", "following", "service", "until",
+	}
+	if !slices.Equal(keys, wantKeys) {
+		t.Errorf("stored JSON keys = %v; want %v", keys, wantKeys)
+	}
+	// Unrelated github_polls rows remain untouched.
 	rows, err := database(t, home).QueryContext(t.Context(),
 		`select name || '=' || value from github_polls order by name`)
 	if err != nil {
@@ -71,59 +90,53 @@ func TestKeepOnlyItsRow(t *testing.T) {
 	}
 	var all []string
 	for rows.Next() {
-		var row string
-		if err := rows.Scan(&row); err != nil {
+		var r string
+		if err := rows.Scan(&r); err != nil {
 			t.Fatal(err)
 		}
-		all = append(all, row)
+		all = append(all, r)
 	}
-	if want := []string{
-		"main_branches=" + branches, `seen={"a":"b"}`,
-	}; rows.Err() != nil || !slices.Equal(all, want) {
+	want := []string{"main_branches=" + branches, `seen={"a":"b"}`}
+	if rows.Err() != nil || !slices.Equal(all, want) {
 		t.Error(all, rows.Err())
 	}
 }
 
-// TestReadFails checks that a database that cannot be read fails Read.
 func TestReadFails(t *testing.T) {
 	s, _ := opened(t, `drop table state`)
-	if _, err := Read(t.Context(), s); err == nil {
+	if _, err := New(s).Load(t.Context()); err == nil {
 		t.Error("read without a table state")
 	}
 }
 
-// TestRecordComesBack checks that each record is read again whole, beside
-// when the background service started, and that what zk follows, which the
-// door reads from following, stays empty.
 func TestRecordComesBack(t *testing.T) {
 	ctx := t.Context()
 	s, _ := opened(t, `insert into following values ('o/r', 'p', 'one')`)
+	st := New(s)
 	started := time.Date(2026, 1, 2, 3, 4, 5, 6, time.UTC)
-	following := []Followed{{Repository: "o/r", Project: "p", Name: "one"}}
-	lin := Poll{
+	following := []poll.Entry{{Repository: "o/r", Project: "p", Name: "one"}}
+	lin := poll.Record{
 		Service: started, Following: following, Asked: started,
 		Responded: started, Failure: "no", Redirected: true, Until: started,
 	}
-	hub := Poll{
-		Service: started, FollowedSince: map[string]time.Time{"o/r": started},
+	hub := poll.Record{
+		Service:       started,
+		FollowedSince: map[string]time.Time{"o/r": started},
 	}
 	err := s.Started(ctx, store.Service{PID: 7, Started: started})
 	if err == nil {
-		err = Keep(ctx, s, Tracker, lin)
+		err = st.SaveTracker(ctx, lin)
 	}
 	if err == nil {
-		err = Keep(ctx, s, Forge, hub)
+		err = st.SaveForge(ctx, hub)
 	}
-	got, readErr := Read(ctx, s)
-	want := Kept{Started: started, Tracker: lin, Forge: hub}
+	got, readErr := st.Load(ctx)
+	want := poll.Records{Started: started, Tracker: lin, Forge: hub}
 	if err != nil || readErr != nil || !reflect.DeepEqual(got, want) {
 		t.Error(got, err, readErr)
 	}
 }
 
-// TestPollRowOfMain checks that a GitHub poll row that main at aeaddc1
-// wrote, with the keys seen and main that the GitHub part keeps elsewhere
-// now, is read without them, and written again.
 func TestPollRowOfMain(t *testing.T) {
 	ctx := t.Context()
 	s, _ := opened(t, `insert into state values ('github',
@@ -131,25 +144,24 @@ func TestPollRowOfMain(t *testing.T) {
 		`"asked":"2026-01-02T03:04:05Z","answered":"2026-01-02T03:04:05Z",`+
 		`"failure":"","until":"0001-01-01T00:00:00Z",`+
 		`"seen":{"PR_1":"m1"},"main":{"o/r":{"sha":"abc"}}}')`)
+	st := New(s)
 	responded := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
-	got, err := Read(ctx, s)
+	got, err := st.Load(ctx)
 	if err != nil || !got.Forge.Responded.Equal(responded) {
 		t.Fatal(got.Forge, err)
 	}
-	if err := Keep(ctx, s, Forge, Poll{Failure: "down"}); err != nil {
+	if err := st.SaveForge(ctx, poll.Record{Failure: "down"}); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := Read(ctx, s); err != nil || got.Forge.Failure != "down" {
+	if got, err := st.Load(ctx); err != nil || got.Forge.Failure != "down" {
 		t.Error(got.Forge, err)
 	}
 }
 
-// TestRowsOfAnEarlierZK checks that the rows that zk wrote before it had a
-// service are read, and name no service; a record that is not kept is zero.
 func TestRowsOfAnEarlierZK(t *testing.T) {
 	s, _ := opened(t, `insert into state values
 		('linear', '{"answered":"2026-01-02T03:04:05Z"}')`)
-	got, err := Read(t.Context(), s)
+	got, err := New(s).Load(t.Context())
 	want := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	if err != nil || !got.Tracker.Responded.Equal(want) ||
 		!got.Tracker.Service.IsZero() || !got.Forge.Responded.IsZero() ||
@@ -158,45 +170,45 @@ func TestRowsOfAnEarlierZK(t *testing.T) {
 	}
 }
 
-// TestBrokenRecord checks that a record that cannot be decoded is an error,
-// and that a row of the table state that is not a record is not read.
-func TestBrokenRecord(t *testing.T) {
-	for _, name := range []string{Tracker, Forge} {
+func TestBrokenRecordAndIgnoredUnknownRow(t *testing.T) {
+	for _, name := range []string{trackerRow, forgeRow} {
 		s, _ := opened(t, `insert into state values ('`+name+`', 'not JSON')`)
-		if _, err := Read(t.Context(), s); err == nil ||
+		if _, err := New(s).Load(t.Context()); err == nil ||
 			!strings.Contains(err.Error(), "a stored JSON text") {
 			t.Error("read a broken record", name, err)
 		}
 	}
 	s, _ := opened(t, `insert into state values ('future', 'not JSON')`)
-	if _, err := Read(t.Context(), s); err != nil {
+	if _, err := New(s).Load(t.Context()); err != nil {
 		t.Error("read a row that is no record:", err)
 	}
 }
 
-// TestKeepFails checks that a record that cannot be written is an error.
-func TestKeepFails(t *testing.T) {
+func TestSaveFails(t *testing.T) {
 	s, _ := opened(t, `create trigger refuse before insert on state
 		begin select raise(abort, 'no'); end`)
-	if err := Keep(t.Context(), s, Forge, Poll{}); err == nil {
+	st := New(s)
+	if err := st.SaveForge(t.Context(), poll.Record{}); err == nil {
 		t.Error("kept a refused record")
 	}
 	canceled, cancel := context.WithCancel(t.Context())
 	cancel()
-	if err := Keep(canceled, s, Forge, Poll{}); err == nil {
+	if err := st.SaveForge(canceled, poll.Record{}); err == nil {
 		t.Error("kept with a canceled context")
 	}
 }
 
-// TestOddValues checks that values with quotes, ?, --, ; and a NUL byte are
-// kept in a record, and found whole.
-func TestOddValues(t *testing.T) {
+func TestOddValuesStayPlainStrings(t *testing.T) {
 	const odd = `'?0 ?'); drop table issues; --`
 	s, _ := opened(t)
-	following := []Followed{{Repository: "o/r" + odd, Project: "p" + odd, Name: odd}}
-	err := Keep(t.Context(), s, Tracker,
-		Poll{Following: following, Failure: odd + "\x00"})
-	got, readErr := Read(t.Context(), s)
+	st := New(s)
+	following := []poll.Entry{
+		{Repository: "o/r" + odd, Project: "p" + odd, Name: odd},
+	}
+	err := st.SaveTracker(t.Context(), poll.Record{
+		Following: following, Failure: odd + "\x00",
+	})
+	got, readErr := st.Load(t.Context())
 	if err != nil || readErr != nil ||
 		!slices.Equal(got.Tracker.Following, following) ||
 		got.Tracker.Failure != odd+"\x00" {

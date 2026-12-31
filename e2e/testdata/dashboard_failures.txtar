@@ -130,6 +130,13 @@ stderr '^zk: zk''s database .*/damaged/Library/Application Support/zk/zk\.db: '
 ! stdout .
 env HOME=$WORK/home
 
+# An unreadable poll record fails closed.
+exitcode 0 zk dashboard stop
+sql broken.sql
+exitcode 2 zk dashboard
+stderr 'a stored JSON text'
+! stdout .
+
 -- keychain/zk:linear --
 lin_api_fake_kept
 -- projects.json --
@@ -139,3 +146,5 @@ lin_api_fake_kept
 {"id":"i1","identifier":"SPA-1","title":"First","project":{"id":"p1","name":"zhongkui"},"state":{"name":"Backlog","type":"backlog"}}]}}}
 -- none.json --
 {"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}
+-- broken.sql --
+insert or replace into state values ('linear', 'not JSON');

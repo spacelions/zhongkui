@@ -34,7 +34,7 @@ import (
 	"github.com/spacelions/zhongkui/internal/follow"
 	"github.com/spacelions/zhongkui/internal/forge"
 	"github.com/spacelions/zhongkui/internal/launchd"
-	"github.com/spacelions/zhongkui/internal/polling"
+	"github.com/spacelions/zhongkui/internal/poll"
 	"github.com/spacelions/zhongkui/internal/sharedkernel"
 	"github.com/spacelions/zhongkui/internal/store"
 	"github.com/spacelions/zhongkui/internal/tracker"
@@ -59,12 +59,17 @@ type FollowingStore interface {
 	Delete(ctx context.Context, repository sharedkernel.Repository) error
 }
 
+// PollProgress reads how far the background service's polls have come.
+type PollProgress interface {
+	Progress(ctx context.Context) (poll.Progress, error)
+}
+
 // Flow runs zk dashboard. Use New; the zero value can do nothing.
 type Flow struct {
 	projects     tracker.ProjectsQuery
 	issues       tracker.IssuesQuery
 	pullRequests forge.PullRequestsQuery
-	progress     polling.ProgressQuery
+	progress     PollProgress
 	followed     FollowingStore
 	store        store.Store
 	// home is the value of HOME.
@@ -88,7 +93,7 @@ type Options struct {
 	Issues       tracker.IssuesQuery
 	PullRequests forge.PullRequestsQuery
 	// Progress reads how far the background service's polls have come.
-	Progress polling.ProgressQuery
+	Progress PollProgress
 	// Followed loads, saves and deletes what zk follows.
 	Followed FollowingStore
 	// Store is zk's database, which Show, Add and Remove open and close.
@@ -116,7 +121,7 @@ type FollowedRow struct {
 type PullRequest = forge.PullRequest
 
 // Outage is an outside service whose last poll got no response.
-type Outage = polling.Outage
+type Outage = poll.Outage
 
 // View is what zk dashboard shows. Its issues come with the latest status
 // change first, and its pull requests with the latest update first.
@@ -225,7 +230,7 @@ func (f Flow) service(
 	holder, holderErr := store.ServiceHolder(f.home)
 	running = holder != 0 && holder == state.Service.PID &&
 		state.Service.Version == f.version
-	progress, progressErr := f.progress.Now(ctx)
+	progress, progressErr := f.progress.Progress(ctx)
 	return running, progress.Polled,
 		errors.Join(stateErr, holderErr, progressErr)
 }
@@ -235,7 +240,7 @@ func (f Flow) service(
 func (f Flow) shown(ctx context.Context, s store.Store) (View, error) {
 	followed, followedErr := f.followed.Load(ctx)
 	state, err := store.ReadState(ctx, s)
-	progress, progressErr := f.progress.Now(ctx)
+	progress, progressErr := f.progress.Progress(ctx)
 	issues, issuesErr := f.issues.Open(ctx, followed.ProjectIDs())
 	pullRequests, pullErr := f.pullRequests.Open(
 		ctx, repositoryNames(followed.Repositories()),

@@ -12,12 +12,13 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
 
 	"github.com/spacelions/zhongkui/internal/forge"
-	"github.com/spacelions/zhongkui/internal/polling"
+	"github.com/spacelions/zhongkui/internal/poll"
 	"github.com/spacelions/zhongkui/internal/store"
 	"github.com/spacelions/zhongkui/internal/testutil"
 	"github.com/spacelions/zhongkui/internal/tracker"
@@ -126,6 +127,27 @@ func unitKey(context.Context) (string, error) {
 	return "lin_api_fake_unit", nil
 }
 
+type fakePollProgress struct {
+	mu       sync.Mutex
+	progress poll.Progress
+	err      error
+}
+
+func (f *fakePollProgress) Progress(context.Context) (poll.Progress, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return poll.Progress{}, f.err
+	}
+	return f.progress, nil
+}
+
+func (f *fakePollProgress) setErr(err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.err = err
+}
+
 // flow returns a flow on home, with a WORK of the test's own for the fakes, and
 // stops the service when the test ends.
 func flow(t *testing.T, home string) (Flow, string) {
@@ -144,7 +166,7 @@ func flow(t *testing.T, home string) (Flow, string) {
 		Home:     home, Version: testVersion, Program: program,
 		Issues:       tracker.NewIssuesQuery(s),
 		PullRequests: forge.NewPullRequestsQuery(s),
-		Progress:     polling.NewProgressQuery(followed, s),
+		Progress:     &fakePollProgress{progress: poll.Progress{Polled: true}},
 		Followed:     followed,
 		Store:        s,
 	})
@@ -242,55 +264,24 @@ func TestShowWaitsForBoth(t *testing.T) {
 	})
 }
 
-// TestShowHalfPolled checks that a service that has polled one outside
-// service alone, or at another list of what zk follows, is waited for until
-// the person stops waiting.
-func TestShowHalfPolled(t *testing.T) {
-	for _, polls := range []string{"linear", "github"} {
-		home := t.TempDir()
-		seedFollowed(t, home, defaultFollow)
-		write(t, home, looksFile, polls)
-		f, work := flow(t, home)
-		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
-		defer cancel()
-		_, err := f.Show(ctx)
-		if !errors.Is(err, context.DeadlineExceeded) {
-			t.Error(polls, err)
-		}
-		if n := starts(t, work); n != 1 {
-			t.Error("started", n, "times")
-		}
-		if err := f.Stop(t.Context()); err != nil {
-			t.Fatal(err)
-		}
-	}
-}
-
-// TestShowEarlierPolls checks that the polls of an earlier service are not
-// counted: Show waits for those of the service that runs.
-func TestShowEarlierPolls(t *testing.T) {
+// TestShowWaitsUntilPolled checks that Show waits until PollProgress reports
+// both outside services polled for the running service.
+func TestShowWaitsUntilPolled(t *testing.T) {
 	home := t.TempDir()
 	seedFollowed(t, home, defaultFollow)
-	// The stand-in writes no poll of its own.
-	write(t, home, looksFile, "")
-	_ = opened(t, home)
-	followed, err := fileFollowingStore{home: home}.Load(t.Context())
-	for _, name := range []string{"linear", "github"} {
-		if err == nil {
-			err = keepRecord(t.Context(), home, name, record{
-				Service:   time.Now().Add(-time.Hour).Round(0),
-				Following: recorded(followed),
-			})
-		}
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
-	f, _ := flow(t, home)
+	f, work := flow(t, home)
+	f.progress = &fakePollProgress{progress: poll.Progress{Polled: false}}
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
-	if _, err := f.Show(ctx); !errors.Is(err, context.DeadlineExceeded) {
+	_, err := f.Show(ctx)
+	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Error(err)
+	}
+	if n := starts(t, work); n != 1 {
+		t.Error("started", n, "times")
+	}
+	if err := f.Stop(t.Context()); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -333,20 +324,20 @@ func TestShowErrors(t *testing.T) {
 	fails(brokenFollow, "followed read failed")
 }
 
-// TestShowStoreBreaks checks that a database that breaks while Show waits ends
+// TestShowStoreBreaks checks that a progress read error while Show waits ends
 // the wait.
 func TestShowStoreBreaks(t *testing.T) {
 	home := t.TempDir()
 	seedFollowed(t, home, defaultFollow)
-	// The stand-in writes no poll, so Show goes on waiting.
-	write(t, home, looksFile, "")
 	f, work := flow(t, home)
+	progress := &fakePollProgress{}
+	f.progress = progress
 	shown := make(chan error, 1)
 	go func() {
 		_, err := f.Show(t.Context())
 		shown <- err
 	}()
-	// The database breaks once Show has had the service started.
+	// The progress read fails once Show has had the service started.
 	for starts(t, work) == 0 {
 		select {
 		case err := <-shown:
@@ -354,7 +345,7 @@ func TestShowStoreBreaks(t *testing.T) {
 		case <-time.After(readInterval):
 		}
 	}
-	run(t, home, `insert into state values ('linear', 'not JSON')`)
+	progress.setErr(errors.New("a stored JSON text"))
 	err := <-shown
 	if err == nil || !strings.Contains(err.Error(), "a stored JSON text") {
 		t.Error(err)
@@ -454,10 +445,6 @@ func TestShowProjectsReviewLines(t *testing.T) {
 		forge.Poll{Repositories: []string{"o/r"}, Asked: now})
 	if err == nil && failure != nil {
 		err = errors.New(failure.Reason)
-	}
-	if err == nil {
-		err = keepRecord(t.Context(), home, "github",
-			record{Asked: now, Responded: now})
 	}
 	if err != nil {
 		t.Fatal(err)
