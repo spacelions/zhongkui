@@ -790,7 +790,6 @@ linters:
           allow:
             - "github.com/spacelions/zhongkui/internal/polling$"
             - "github.com/spacelions/zhongkui/internal/polling/"
-            - "github.com/spacelions/zhongkui/internal/poll$"
             - "github.com/spacelions/zhongkui/internal/follow$"
             - "github.com/spacelions/zhongkui/internal/store$"
             - "github.com/spacelions/zhongkui/internal/store/"
