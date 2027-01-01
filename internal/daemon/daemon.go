@@ -1,7 +1,8 @@
 // Package daemon is zk's background service. Run is the service itself,
-// behind zk dashboard run: daemon.go and log.go hold the service lock and
-// manage the service log, and run the tracker and forge poll loops
-// (internal/poll) alongside the pull request review worker
+// behind zk dashboard run: lock.go holds the service lock, log.go manages the
+// service log, and record.go is the service's record, which Run keeps through
+// the RecordStore that cmd/zk hands it. Run runs the tracker and forge poll
+// loops (internal/poll) alongside the pull request review worker
 // (internal/runner/pullrequest) against zk's database, internal/store. It
 // only reads from outside APIs. EnsureRunning and Stop, in supervisor.go,
 // start and stop it through the Supervisor that cmd/zk hands it, which on
@@ -10,8 +11,8 @@
 // It guarantees:
 //
 //   - at most one service runs: the one that holds the lock;
-//   - the running service is the lock holder that its record in the
-//     database names, and it counts only when it is of this version of zk;
+//   - the running service is the lock holder that its record names, and it
+//     counts only when it is of this version of zk;
 //   - EnsureRunning starts a service only when none of this version runs,
 //     and replaces one of another version;
 //   - EnsureRunning returns only after that service has polled both the
@@ -21,6 +22,16 @@
 //     start it again;
 //   - the Supervisor is handed the command and the tools, since it passes on
 //     nothing from the shell.
+//
+// Persistence guarantees enforced by internal/daemon/sqlite against the real
+// database schema:
+//
+//   - zk keeps one record, of the service that runs or ran last, replacing
+//     it each time a service starts;
+//   - a missing record loads as the zero Record;
+//   - saving the zero Record is refused with ErrRecord;
+//   - a record that cannot be read fails closed, naming the record;
+//   - what other parts of zk keep is neither read nor changed.
 package daemon
 
 import (
@@ -62,6 +73,7 @@ type Flow struct {
 	supervisor     Supervisor
 	progress       ReadPollProgress
 	executable     string
+	records        RecordStore
 }
 
 // Options is what New makes a Flow of.
@@ -87,6 +99,9 @@ type Options struct {
 	Progress ReadPollProgress
 	// Executable is the path of this zk, which the service runs.
 	Executable string
+	// Records keeps the service's record: Run saves it, and EnsureRunning
+	// reads it.
+	Records RecordStore
 }
 
 // New returns a flow that asks the tracker and the forge as o says.
@@ -96,7 +111,7 @@ func New(o Options) Flow {
 		followed: o.Followed, issues: o.Issues,
 		pullRequests: o.PullRequests, store: o.Store, version: o.Version,
 		home: o.Home, supervisor: o.Supervisor, progress: o.Progress,
-		executable: o.Executable,
+		executable: o.Executable, records: o.Records,
 	}
 }
 
@@ -109,13 +124,13 @@ func (f Flow) Run(ctx context.Context, stderr io.Writer) (err error) {
 		return err
 	}
 	defer func() { err = errors.Join(err, s.Close()) }()
-	lock, err := store.LockService(f.home)
+	lock, err := lockService(f.home)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, lock.Close()) }()
 	// Only the service that holds the lock touches the log.
-	fresh, err := putAside(stderr, store.LogFile(f.home))
+	fresh, err := putAside(stderr, logFile(f.home))
 	if err != nil {
 		return err
 	}
@@ -126,9 +141,10 @@ func (f Flow) Run(ctx context.Context, stderr io.Writer) (err error) {
 	log := slog.New(slog.NewTextHandler(stderr, nil))
 	// Round drops the reading of the clock that only this process has.
 	started := time.Now().Round(0)
-	err = s.Started(ctx, store.Service{
-		PID: os.Getpid(), Version: f.version, Started: started,
-	})
+	record, err := NewRecord(os.Getpid(), f.version, started)
+	if err == nil {
+		err = f.records.Save(ctx, record)
+	}
 	if err == nil {
 		wake := make(chan struct{}, 1)
 		polls := func(runPoll RunPoll) func(context.Context) error {

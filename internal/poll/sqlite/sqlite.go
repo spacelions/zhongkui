@@ -62,16 +62,11 @@ type row struct {
 	Value string
 }
 
-// Load reads the background service's start time and then both poll records
-// from table state. A missing poll row loads as a zero Record; unreadable JSON
-// fails closed.
+// Load reads both poll records, and no other row, from table state. A missing
+// poll row loads as a zero Record; unreadable JSON fails closed.
 func (s Store) Load(ctx context.Context) (poll.Records, error) {
-	state, err := store.ReadState(ctx, s.store)
-	if err != nil {
-		return poll.Records{}, err
-	}
-	out := poll.Records{Started: state.Service.Started}
-	err = s.store.Read(ctx, func(ctx context.Context, tx store.Tx) error {
+	var out poll.Records
+	err := s.store.Read(ctx, func(ctx context.Context, tx store.Tx) error {
 		var rows []row
 		readErr := tables.DB(tx).NewSelect().Model(&rows).
 			Where("name IN (?)", bun.List([]string{trackerRow, forgeRow})).

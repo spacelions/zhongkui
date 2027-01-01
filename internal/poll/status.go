@@ -51,22 +51,26 @@ type Standings struct {
 }
 
 // Status derives poll progress and per-service standings from live followed
-// state and stored poll history. Use NewStatus; the zero value fails closed.
+// state, the background service's start time and stored poll history. Use
+// NewStatus; the zero value fails closed.
 type Status struct {
 	followed       LoadFollowing
+	started        LoadStarted
 	history        LoadHistory
 	trackerService string
 	forgeService   string
 }
 
-// NewStatus returns a Status reading from loadFollowing and loadHistory,
-// labeling the tracker and forge with trackerService and forgeService.
+// NewStatus returns a Status reading from loadFollowing, loadStarted and
+// loadHistory, labeling the tracker and forge with trackerService and
+// forgeService.
 func NewStatus(
-	loadFollowing LoadFollowing, loadHistory LoadHistory,
-	trackerService, forgeService string,
+	loadFollowing LoadFollowing, loadStarted LoadStarted,
+	loadHistory LoadHistory, trackerService, forgeService string,
 ) Status {
 	return Status{
 		followed:       loadFollowing,
+		started:        loadStarted,
 		history:        loadHistory,
 		trackerService: trackerService,
 		forgeService:   forgeService,
@@ -123,11 +127,11 @@ func (s Status) Standings(ctx context.Context) (Standings, error) {
 }
 
 func (s Status) snapshot(ctx context.Context) (snapshot, error) {
-	if s.followed == nil || s.history == nil ||
+	if s.followed == nil || s.started == nil || s.history == nil ||
 		s.trackerService == "" || s.forgeService == "" {
 		return snapshot{}, errors.New("poll status is not configured")
 	}
-	return read(ctx, s.followed, s.history)
+	return read(ctx, s.followed, s.started, s.history)
 }
 
 // polled reports whether the background service that started last has polled

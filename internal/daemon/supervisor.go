@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/spacelions/zhongkui/internal/poll"
-	"github.com/spacelions/zhongkui/internal/store"
 )
 
 const (
@@ -52,8 +51,8 @@ type ReadPollProgress func(ctx context.Context) (poll.Progress, error)
 // EnsureRunning sees that a service of this version of zk runs, and has the
 // supervisor start one when none does, and returns that version. It returns
 // once that service has polled both the tracker and the forge for all that zk
-// follows now, whether they responded or not. It reads through the store that
-// its caller opened.
+// follows now, whether they responded or not. It reads the service's record
+// through Records, on the store that its caller opened.
 func (f Flow) EnsureRunning(ctx context.Context) (version string, err error) {
 	running, _, err := f.service(ctx)
 	if err == nil && !running {
@@ -73,7 +72,7 @@ func (f Flow) EnsureRunning(ctx context.Context) (version string, err error) {
 		}
 		if !time.Now().Before(deadline) {
 			return "", fmt.Errorf("zk's background service gave no first "+
-				"response within %v; see %s", firstPolls, store.LogFile(f.home))
+				"response within %v; see %s", firstPolls, logFile(f.home))
 		}
 		select {
 		case <-ctx.Done():
@@ -99,20 +98,20 @@ func (f Flow) start(ctx context.Context) error {
 	return f.supervisor.Start(ctx, Program{
 		Path: f.executable, Args: []string{"dashboard", "run"}, Home: f.home,
 		Tools: []string{"gh", "agy", "nix", "git"},
-		Log:   store.LogFile(f.home),
+		Log:   logFile(f.home),
 	})
 }
 
 // service reports whether a service of this version runs, and whether it has
 // polled both outside services for all that zk follows. It reads the
-// service and its lock before the polls, so a newer service is never paired
-// with an older one's polls.
+// service's record and its lock before the polls, so a newer service is never
+// paired with an older one's polls.
 func (f Flow) service(ctx context.Context) (running, polled bool, err error) {
-	state, stateErr := store.ReadState(ctx, f.store)
-	holder, holderErr := store.ServiceHolder(f.home)
-	running = holder != 0 && holder == state.Service.PID &&
-		state.Service.Version == f.version
+	record, recordErr := f.records.Load(ctx)
+	holder, holderErr := serviceHolder(f.home)
+	running = holder != 0 && holder == record.PID() &&
+		record.Version() == f.version
 	progress, progressErr := f.progress(ctx)
 	return running, progress.Polled,
-		errors.Join(stateErr, holderErr, progressErr)
+		errors.Join(recordErr, holderErr, progressErr)
 }

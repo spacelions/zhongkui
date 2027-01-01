@@ -1,8 +1,7 @@
 // Package store is zk's own database, which the flows share: the issues and
-// pull requests that zk has seen and each change of them, which background
-// service runs and how its last poll of each outside service went. Beside the
-// database lies the lock that the service holds as long as it runs. All of
-// zk's SQL is here.
+// pull requests that zk has seen and each change of them, and how the last
+// poll of each outside service went. Folder says where zk's folder is, which
+// holds the database. All of zk's SQL is here.
 // It asks no service and does not choose what to ask one: a flow
 // does that, and hands what to keep to this package, which imports nothing else
 // of zk.
@@ -103,7 +102,7 @@ func (s Store) Open(ctx context.Context) error {
 		return errors.New("HOME is not set to an absolute path: zk " +
 			"keeps its database in the user's Library")
 	}
-	dir := folder(s.home)
+	dir := Folder(s.home)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
@@ -138,8 +137,8 @@ func (s Store) Open(ctx context.Context) error {
 	return nil
 }
 
-// folder returns zk's own folder below home.
-func folder(home string) string {
+// Folder returns zk's own folder below home, which holds the database.
+func Folder(home string) string {
 	return filepath.Join(home, "Library", "Application Support", "zk")
 }
 

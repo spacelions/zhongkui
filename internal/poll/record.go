@@ -50,8 +50,11 @@ type AskTracker func(
 // AskForge polls the forge and keeps what it brought.
 type AskForge func(ctx context.Context, p forge.Poll) (*forge.Failure, error)
 
-// LoadHistory loads the background service's start time and the last poll
-// record of each outside service.
+// LoadStarted loads when the background service that runs, or ran last,
+// started, or zero when none has.
+type LoadStarted func(ctx context.Context) (time.Time, error)
+
+// LoadHistory loads the last poll record of each outside service.
 type LoadHistory func(ctx context.Context) (Records, error)
 
 // Store loads poll history and persists each outside service's poll record.
@@ -102,12 +105,8 @@ func (r Record) IsZero() bool {
 		len(r.FollowedSince) == 0
 }
 
-// Records holds the background service's last start time together with the
-// stored poll record of each outside service.
+// Records holds the stored poll record of each outside service.
 type Records struct {
-	// Started is when the background service that runs, or ran last,
-	// started, or zero when none has.
-	Started time.Time
 	Tracker Record
 	Forge   Record
 }
@@ -123,12 +122,19 @@ type snapshot struct {
 	forge          Record
 }
 
-// read loads what zk follows before loading poll history, so live followed
-// entries are never newer than the poll records they are compared against.
+// read loads what zk follows, then when the background service started, then
+// poll history, so live followed entries are never newer than the poll
+// records they are compared against, and a service's start is never newer
+// than the polls paired with it.
 func read(
-	ctx context.Context, loadFollowing LoadFollowing, loadHistory LoadHistory,
+	ctx context.Context, loadFollowing LoadFollowing,
+	loadStarted LoadStarted, loadHistory LoadHistory,
 ) (snapshot, error) {
 	now, err := loadFollowing(ctx)
+	if err != nil {
+		return snapshot{}, err
+	}
+	started, err := loadStarted(ctx)
 	if err != nil {
 		return snapshot{}, err
 	}
@@ -157,7 +163,7 @@ func read(
 		projects:       now.ProjectIDs(),
 		repositories:   repoNames,
 		repositoryKeys: repoKeys,
-		started:        records.Started,
+		started:        started,
 		tracker:        records.Tracker,
 		forge:          records.Forge,
 	}, nil

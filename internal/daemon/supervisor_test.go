@@ -15,10 +15,10 @@ import (
 	"github.com/spacelions/zhongkui/internal/store"
 )
 
-// supervised returns a flow on home, reading through a store that the test
-// opened, whose stand-in supervisor runs this test binary as the service, and
-// whose polls are all done until the test says otherwise. The service is
-// stopped when the test ends.
+// supervised returns a flow on home, with a store that the test opened and
+// the stand-in for daemon's storage, whose stand-in supervisor runs this test
+// binary as the service, and whose polls are all done until the test says
+// otherwise. The service is stopped when the test ends.
 func supervised(
 	t *testing.T, home string,
 ) (Flow, *standInSupervisor, *standInProgress) {
@@ -33,7 +33,7 @@ func supervised(
 	f := New(Options{
 		Store: opened(t, home), Version: testVersion, Home: home,
 		Supervisor: supervisor, Progress: progress.Progress,
-		Executable: program,
+		Executable: program, Records: standInRecords{home: home},
 	})
 	t.Cleanup(func() {
 		if err := supervisor.Stop(context.Background(), home); err != nil {
@@ -63,7 +63,7 @@ func TestEnsureRunningStartsOnce(t *testing.T) {
 	if err := f.Stop(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if pid, err := store.ServiceHolder(home); pid != 0 || err != nil {
+	if pid, err := serviceHolder(home); pid != 0 || err != nil {
 		t.Error("after Stop it still runs:", pid, err)
 	}
 	// The record still names it, but it holds no lock: it is started again.
@@ -131,6 +131,7 @@ func TestEnsureRunningGivesUp(t *testing.T) {
 		// A program that ends at once takes no lock, so none of its own
 		// starts.
 		Executable: "/usr/bin/true",
+		Records:    standInRecords{home: home},
 	})
 	synctest.Test(t, func(t *testing.T) {
 		if err := s.Open(t.Context()); err != nil {
@@ -139,7 +140,7 @@ func TestEnsureRunningGivesUp(t *testing.T) {
 		before := time.Now()
 		_, err := f.EnsureRunning(t.Context())
 		want := "zk's background service gave no first response within " +
-			"2m0s; see " + store.LogFile(home)
+			"2m0s; see " + logFile(home)
 		if took := time.Since(before); err == nil || err.Error() != want ||
 			took != firstPolls {
 			t.Error(err, "after", took)
@@ -203,7 +204,7 @@ func TestEnsureRunningErrors(t *testing.T) {
 		t.Fatal(err)
 	}
 	fails(f, "is a directory")
-	apply(t, home, `insert into state values ('service', 'not JSON')`)
+	breakRecord(t, home)
 	fails(f, "a stored JSON text")
 }
 
@@ -217,8 +218,7 @@ func TestEnsureRunningStoreBreaks(t *testing.T) {
 		},
 		"record": func(t *testing.T, home string, _ *standInProgress) {
 			t.Helper()
-			apply(t, home,
-				`update state set value = 'not JSON' where name = 'service'`)
+			breakRecord(t, home)
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -234,12 +234,12 @@ func TestEnsureRunningStoreBreaks(t *testing.T) {
 			// It breaks once the service holds the lock and its record names
 			// it.
 			for {
-				pid, err := store.ServiceHolder(home)
-				state, readErr := store.ReadState(t.Context(), f.store)
+				pid, err := serviceHolder(home)
+				record, readErr := f.records.Load(t.Context())
 				if err := errors.Join(err, readErr); err != nil {
 					t.Fatal(err)
 				}
-				if pid != 0 && pid == state.Service.PID {
+				if pid != 0 && pid == record.PID() {
 					break
 				}
 				select {

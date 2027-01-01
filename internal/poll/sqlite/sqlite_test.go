@@ -191,7 +191,7 @@ func TestReadFails(t *testing.T) {
 }
 
 // TestRecordComesBack checks that saving and loading full tracker and forge
-// records alongside service start time round-trips every field.
+// records round-trips every field.
 func TestRecordComesBack(t *testing.T) {
 	ctx := t.Context()
 	s, _ := opened(t)
@@ -206,15 +206,12 @@ func TestRecordComesBack(t *testing.T) {
 		Started:       started,
 		FollowedSince: map[string]time.Time{"o/r": started},
 	}
-	err := s.Started(ctx, store.Service{PID: 7, Started: started})
-	if err == nil {
-		err = st.SaveTracker(ctx, lin)
-	}
+	err := st.SaveTracker(ctx, lin)
 	if err == nil {
 		err = st.SaveForge(ctx, hub)
 	}
 	got, readErr := st.Load(ctx)
-	want := poll.Records{Started: started, Tracker: lin, Forge: hub}
+	want := poll.Records{Tracker: lin, Forge: hub}
 	if err != nil || readErr != nil || !reflect.DeepEqual(got, want) {
 		t.Error(got, err, readErr)
 	}
@@ -254,8 +251,25 @@ func TestRowsOfAnEarlierZK(t *testing.T) {
 	got, err := New(s).Load(t.Context())
 	want := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	if err != nil || !got.Tracker.Responded.Equal(want) ||
-		!got.Tracker.Started.IsZero() || !got.Forge.Responded.IsZero() ||
-		!got.Started.IsZero() {
+		!got.Tracker.Started.IsZero() || !got.Forge.Responded.IsZero() {
+		t.Error(got, err)
+	}
+}
+
+// TestOthersRowsNotRead checks that Load reads only poll's own rows: broken
+// rows of the service's record and of the review decisions, which other
+// parts of zk keep, do not stop it.
+func TestOthersRowsNotRead(t *testing.T) {
+	s, _ := opened(t,
+		`insert into state values ('service', 'not JSON')`,
+		`insert into state values ('reviews', 'not JSON')`,
+		`insert into state values
+			('linear', '{"answered":"2026-01-02T03:04:05Z"}')`,
+		`insert into state values ('github', '{"failure":"down"}')`)
+	got, err := New(s).Load(t.Context())
+	want := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	if err != nil || !got.Tracker.Responded.Equal(want) ||
+		got.Forge.Failure != "down" {
 		t.Error(got, err)
 	}
 }

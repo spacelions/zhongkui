@@ -11,6 +11,12 @@ import (
 // logLimit is the size past which the log is put aside.
 const logLimit = 10 << 20
 
+// logFile returns the path of the service's log below home, where macOS keeps
+// programs' logs.
+func logFile(home string) string {
+	return filepath.Join(home, "Library", "Logs", "zk", "service.log")
+}
+
 // putAside renames the log at path, when stderr is that file and it has grown
 // past the limit, and returns a new one to log to; otherwise it returns nil.
 func putAside(stderr io.Writer, path string) (*os.File, error) {

@@ -168,16 +168,9 @@ func makeDomainPullRequest(
 }
 
 func seedFakeRepo(
-	t *testing.T, s store.Store, mainSHA string,
-	pullRequests ...forge.PullRequest,
+	t *testing.T, mainSHA string, pullRequests ...forge.PullRequest,
 ) *memPullRequests {
 	t.Helper()
-	now := time.Now().UTC().Round(0)
-	if err := s.Started(
-		t.Context(), store.Service{PID: 1, Version: "v1", Started: now},
-	); err != nil {
-		t.Fatal(err)
-	}
 	m := &memPullRequests{}
 	m.set(mainSHA, pullRequests...)
 	return m
@@ -227,7 +220,7 @@ func TestWorkerOldestFirstAndStableWaitSince(t *testing.T) {
 		Repository: "o/r", Number: 3, Title: "feat[SPA-0]: legacy",
 		State: forge.PullRequestOpen,
 	}
-	prStore := seedFakeRepo(t, s, mainSHA, newer, older, legacy)
+	prStore := seedFakeRepo(t, mainSHA, newer, older, legacy)
 	// Record a fetch failure for closed #99 so failure pruning runs.
 	var logBuf bytes.Buffer
 	wake := make(chan struct{}, 1)
@@ -310,7 +303,7 @@ func TestWorkerPreemptAndRereadDuringFetch(t *testing.T) {
 	second := makeDomainPullRequest(
 		2, "feat[SPA-0]: two", head2, t1.Add(time.Minute), false,
 	)
-	prStore := seedFakeRepo(t, s, mainSHA, first, second)
+	prStore := seedFakeRepo(t, mainSHA, first, second)
 
 	updated := makeDomainPullRequest(1, "feat[SPA-0]: one", head2, t1, false)
 	updateErr := make(chan error, 1)
@@ -397,7 +390,7 @@ func TestWorkerEarlyBreakOnWakeAfterFetch(t *testing.T) {
 	second := makeDomainPullRequest(
 		2, "feat[SPA-0]: two", head2, t1.Add(time.Minute), false,
 	)
-	prStore := seedFakeRepo(t, s, mainSHA, first, second)
+	prStore := seedFakeRepo(t, mainSHA, first, second)
 
 	wake := make(chan struct{}, 1)
 	var logBuf bytes.Buffer
@@ -441,7 +434,7 @@ func TestWorkerBackoffRetryWithSynctest(t *testing.T) {
 	goodPull := makeDomainPullRequest(
 		2, "feat[SPA-0]: good sibling", head1, t1.Add(time.Minute), false,
 	)
-	prStore := seedFakeRepo(t, s, mainSHA, badPull, goodPull)
+	prStore := seedFakeRepo(t, mainSHA, badPull, goodPull)
 
 	// Verify 5-minute backoff for #1 does not block sibling #2.
 	wake := make(chan struct{}, 1)
@@ -547,7 +540,7 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 	hangingPull := makeDomainPullRequest(
 		1, "feat[SPA-0]: hang", headC, time.Now(), false,
 	)
-	prStoreC := seedFakeRepo(t, sC, mainC, hangingPull)
+	prStoreC := seedFakeRepo(t, mainC, hangingPull)
 	wC := NewWorker(
 		sC, reads(t, prStoreC),
 		homeC,
@@ -591,7 +584,7 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 	closedPull := makeDomainPullRequest(
 		1, "feat[SPA-42]: linked closed issue", headC, nowU, false,
 	)
-	prStoreU := seedFakeRepo(t, sU, mainC, closedPull)
+	prStoreU := seedFakeRepo(t, mainC, closedPull)
 	closedIssue := mustIssue(t, tracker.IssueFields{
 		ID: "iss-42", Identifier: "SPA-42",
 		Description: "## Acceptance criteria\n- AC1: works",
@@ -650,7 +643,7 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 	linkedPull := makeDomainPullRequest(
 		1, "feat[SPA-10]: linked", strings.Repeat("b", 40), time.Now(), false,
 	)
-	prStore := seedFakeRepo(t, s, mainSHA, linkedPull)
+	prStore := seedFakeRepo(t, mainSHA, linkedPull)
 	w.pullRequests = prStore
 	execSQL(t, home,
 		`insert or replace into state values ('reviews', 'not JSON')`)

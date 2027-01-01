@@ -322,17 +322,25 @@ func TestRecordIsZero(t *testing.T) {
 	}
 }
 
-// TestReadPropagatesErrors checks that read returns failures from both the
-// followed store and poll history store.
+// TestReadPropagatesErrors checks that read returns failures from the
+// followed store, the start time and the poll history store.
 func TestReadPropagatesErrors(t *testing.T) {
 	want := errors.New("load failed")
+	none := (&fakeStarted{}).Load
 	if _, err := read(
-		t.Context(), (&fakeFollowingStore{err: want}).Load, (&memStore{}).Load,
+		t.Context(), (&fakeFollowingStore{err: want}).Load, none,
+		(&memStore{}).Load,
 	); !errors.Is(err, want) {
 		t.Errorf("followed err = %v; want %v", err, want)
 	}
 	if _, err := read(
 		t.Context(), (&fakeFollowingStore{list: defaultList(t)}).Load,
+		(&fakeStarted{err: want}).Load, (&memStore{}).Load,
+	); !errors.Is(err, want) {
+		t.Errorf("start time err = %v; want %v", err, want)
+	}
+	if _, err := read(
+		t.Context(), (&fakeFollowingStore{list: defaultList(t)}).Load, none,
 		(&memStore{loadErr: want}).Load,
 	); !errors.Is(err, want) {
 		t.Errorf("history err = %v; want %v", err, want)

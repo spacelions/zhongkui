@@ -64,10 +64,19 @@ var (
 // shared work folder and token, logs the fake gh in to every host, and
 // installs a single thread-safe host router on http.DefaultTransport so tests
 // can run in parallel. When the stand-in supervisor runs this test binary as
-// the service, it stands in for it.
+// the service, it stands in for it; when holder runs it, it holds the
+// service's lock. Both come before the fakes, so that a process that is
+// killed leaves none of their folders behind.
 func TestMain(m *testing.M) {
 	if slices.Equal(os.Args[1:], []string{"dashboard", "run"}) {
 		if err := standIn(); err != nil {
+			_, _ = fmt.Fprintln(os.Stderr, err)
+			os.Exit(2)
+		}
+		os.Exit(0)
+	}
+	if home := os.Getenv(holdIn); home != "" {
+		if err := holdLock(home); err != nil {
 			_, _ = fmt.Fprintln(os.Stderr, err)
 			os.Exit(2)
 		}
@@ -205,27 +214,18 @@ func apply(t *testing.T, home string, statements ...string) {
 
 type memPollStore struct {
 	mu      sync.Mutex
-	store   store.Store
 	tracker poll.Record
 	forge   poll.Record
 	loadErr error
 }
 
-func (m *memPollStore) Load(ctx context.Context) (poll.Records, error) {
+func (m *memPollStore) Load(context.Context) (poll.Records, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.loadErr != nil {
 		return poll.Records{}, m.loadErr
 	}
-	state, err := store.ReadState(ctx, m.store)
-	if err != nil {
-		return poll.Records{}, err
-	}
-	return poll.Records{
-		Started: state.Service.Started,
-		Tracker: m.tracker,
-		Forge:   m.forge,
-	}, nil
+	return poll.Records{Tracker: m.tracker, Forge: m.forge}, nil
 }
 
 func (m *memPollStore) SaveTracker(_ context.Context, r poll.Record) error {
@@ -390,7 +390,10 @@ func (f *fakeTracker) recordedChanges() []string {
 
 // onHome returns a flow on home that asks nothing.
 func onHome(home string) Flow {
-	return New(Options{Home: home, Store: store.New(home)})
+	return New(Options{
+		Home: home, Store: store.New(home),
+		Records: standInRecords{home: home},
+	})
 }
 
 type fakeForge struct {
@@ -472,7 +475,8 @@ func served(
 	hub := httptest.NewServer(onGitHub)
 	t.Cleanup(hub.Close)
 	s := store.New(home)
-	polls := &memPollStore{store: s}
+	records := standInRecords{home: home}
+	polls := &memPollStore{}
 	ft := &fakeTracker{url: lin.URL}
 	ff := &fakeForge{url: hub.URL}
 	return New(Options{
@@ -485,10 +489,11 @@ func served(
 		Issues:       ft.loadIssues,
 		PullRequests: emptyPullRequests{},
 		Standings: poll.NewStatus(
-			followed.Load, polls.Load, trackerService, "GitHub",
+			followed.Load, records.started, polls.Load, trackerService,
+			"GitHub",
 		).Standings,
 		Followed: followed.Load,
-		Store:    s, Version: "v1", Home: home,
+		Store:    s, Version: "v1", Home: home, Records: records,
 	}), polls, ft, ff
 }
 
@@ -580,18 +585,25 @@ func TestDatabaseFails(t *testing.T) {
 }
 
 // TestRunCannotStart checks the errors before the service asks anything: a
-// home that is not one, a lock that another holds, and a database that takes
-// no write.
+// home that is not one, a lock that another holds, and a record that is not
+// saved.
 func TestRunCannotStart(t *testing.T) {
 	t.Parallel()
-	err := New(Options{Store: store.New("")}).Run(t.Context(), io.Discard)
+	err := New(Options{
+		Store: store.New(""), Records: standInRecords{},
+	}).Run(t.Context(), io.Discard)
 	if err == nil || !strings.HasPrefix(err.Error(), "HOME is not set") {
 		t.Error(err)
 	}
 	home := t.TempDir()
-	apply(t, home, `drop table state`)
+	apply(t, home)
 	var log bytes.Buffer
-	err = onHome(home).Run(t.Context(), &log)
+	refused := onHome(home)
+	refused.records = standInRecords{
+		home:   home,
+		refuse: errors.New("zk.db: the record is refused"),
+	}
+	err = refused.Run(t.Context(), &log)
 	if err == nil || !strings.Contains(log.String(), "zk's database failed") {
 		t.Error(err, log.String())
 	}
@@ -634,12 +646,12 @@ func TestRunStopped(t *testing.T) {
 	if err := r.ends(); err != nil || r.log.Len() != 0 {
 		t.Error(err, r.log.String())
 	}
-	state, err := store.ReadState(t.Context(), opened(t, home))
+	record, err := standInRecords{home: home}.Load(t.Context())
 	lin, hub := polls.trackerRecord(), polls.forgeRecord()
-	if err != nil || state.Service.PID != os.Getpid() ||
-		state.Service.Version != "v1" || state.Service.Started.IsZero() ||
+	if err != nil || record.PID() != os.Getpid() ||
+		record.Version() != "v1" || record.Started().IsZero() ||
 		!lin.Started.IsZero() || !hub.Started.IsZero() {
-		t.Error(state, lin, hub, err)
+		t.Error(record, lin, hub, err)
 	}
 }
 
@@ -665,7 +677,8 @@ func simulated(t *testing.T, w web) (Flow, *memPollStore, *fakeFollowingStore) {
 	home := t.TempDir()
 	apply(t, home)
 	s := store.New(home)
-	polls := &memPollStore{store: s}
+	records := standInRecords{home: home}
+	polls := &memPollStore{}
 	followed := defaultFollowed(t)
 	ft := &fakeTracker{url: "http://" + linHost}
 	ff := &fakeForge{url: "http://" + hubHost}
@@ -679,11 +692,12 @@ func simulated(t *testing.T, w web) (Flow, *memPollStore, *fakeFollowingStore) {
 		Issues:       ft.loadIssues,
 		PullRequests: emptyPullRequests{},
 		Standings: poll.NewStatus(
-			followed.Load, polls.Load, trackerService, "GitHub",
+			followed.Load, records.started, polls.Load, trackerService,
+			"GitHub",
 		).Standings,
 		Followed: followed.Load,
 		Store:    s,
-		Version:  "v1", Home: home,
+		Version:  "v1", Home: home, Records: records,
 	}), polls, followed
 }
 
