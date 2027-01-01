@@ -224,7 +224,6 @@ linters:
             - "github.com/spacelions/zhongkui/internal/report/"
             - "github.com/spacelions/zhongkui/internal/config$"
             - "github.com/spacelions/zhongkui/internal/config/"
-            - "github.com/spacelions/zhongkui/internal/lang$"
             - "github.com/spacelions/zhongkui/internal/lang/"
             - "github.com/spacelions/zhongkui/internal/workflow$"
             - "github.com/spacelions/zhongkui/internal/workflow/"
@@ -355,9 +354,10 @@ linters:
         # domain root nor github/linear touches the store).
         # In every allowlist, testutil-only-in-tests keeps testutil to the tests.
         # Forge: pure stdlib-only, vendor-neutral domain root (SPA-311).
-        # Uses an exact allowlist because $gostd expands to entries longer
-        # than non-$ deny entries in depguard strict mode and would override
-        # them.
+        # Every pure domain root's product code gets an exact allowlist, as
+        # here: $gostd expands to entries longer than non-$ deny entries in
+        # depguard strict mode and would override them. Its -alone rule keeps
+        # its tests, too, from HTTP, processes and the database.
         forge-root-pure:
           list-mode: strict
           files:
@@ -397,6 +397,8 @@ linters:
               desc: internal/forge root stays pure and never makes HTTP calls
             - pkg: "os"
               desc: internal/forge root stays pure and never imports os
+            - pkg: "golang.org/x/sys/execabs"
+              desc: internal/forge root stays pure and never starts processes
         # GitHub adapter: talks to GitHub over httpapi (and gh auth token via
         # os/exec), translates responses into internal/forge values, and never
         # touches store, bun, sql, or sqlite (SPA-311).
@@ -479,10 +481,8 @@ linters:
           deny:
             - pkg: "github.com/spacelions/zhongkui/internal/forge/sqlite"
               desc: only cmd/zk/main.go wires internal/forge/sqlite
-        # Tracker: pure stdlib-only, vendor-neutral domain root (SPA-312).
-        # Uses an exact allowlist because $gostd expands to entries longer
-        # than non-$ deny entries in depguard strict mode and would override
-        # them.
+        # Tracker: pure stdlib-only, vendor-neutral domain root (SPA-312),
+        # with an exact allowlist for its tests too.
         tracker-root-alone:
           list-mode: strict
           files:
@@ -591,6 +591,10 @@ linters:
               desc: internal/tracker/sqlite never imports internal/tracker/linear
             - pkg: "github.com/spacelions/zhongkui/internal/sharedkernel"
               desc: internal/tracker/sqlite never imports internal/sharedkernel
+            - pkg: "os/exec"
+              desc: internal/tracker/sqlite never starts processes
+            - pkg: "golang.org/x/sys/execabs"
+              desc: internal/tracker/sqlite never starts processes
         # Only cmd/zk/main.go wires internal/tracker/sqlite; no other package,
         # including tests, may import it (SPA-312).
         tracker-sqlite-only-in-cmd:
@@ -658,9 +662,8 @@ linters:
               desc: outside-world packages never import each other, judging or higher layers
 
         # Shared kernel: internal/sharedkernel, pure vendor-neutral value objects
-        # with zero I/O and no imports of other zk packages (SPA-313). Uses an
-        # exact allowlist because $gostd expands to entries longer than non-$
-        # deny entries in depguard strict mode and would override them.
+        # with zero I/O and no imports of other zk packages (SPA-313), with an
+        # exact allowlist as forge-root-pure explains.
         sharedkernel-stdlib-only:
           list-mode: strict
           files: ["${base-path}/internal/sharedkernel/**"]
@@ -679,7 +682,7 @@ linters:
           files:
             - "!${base-path}/internal/sharedkernel/**"
             - "!${base-path}/internal/check/**"
-            - "!${base-path}/internal/ai/**"
+            - "!${base-path}/internal/ai/agy/**"
             - "!${base-path}/internal/runner/*.go"
             - "!${base-path}/internal/runner/process/**"
             - "!${base-path}/internal/git/**"
@@ -720,35 +723,42 @@ linters:
             - pkg: "golang.org/x/sys/execabs"
               desc: the shared request code never starts a process
 
-        # Only the outside world starts processes or makes HTTP calls;
-        # httpapi makes the calls of its API clients. internal/runner/process
-        # starts independent OS sessions for the runner, and
-        # runner-process-alone denies net/http there. internal/auth/keychain
-        # runs security for auth, and auth-keychain-alone denies net/http
-        # there. internal/daemon/launchd runs launchctl for daemon, and
-        # daemon-launchd-alone denies net/http there.
-        processes-and-http-stay-outside:
+        # In product code, only the packages that run an outside program start
+        # processes: git, nix, sandbox, ai's vendor adapter, the GitHub client
+        # (gh auth token), auth's keychain adapter (security), daemon's
+        # launchd adapter (launchctl), and internal/runner/process, which
+        # starts independent OS sessions for the runner.
+        processes-stay-outside:
           list-mode: lax
           files:
             - "!$test"
             - "!${base-path}/internal/forge/github/internal/client/**"
-            - "!${base-path}/internal/tracker/linear/**"
             - "!${base-path}/internal/git/**"
             - "!${base-path}/internal/nix/**"
             - "!${base-path}/internal/auth/keychain/**"
             - "!${base-path}/internal/daemon/launchd/**"
-            - "!${base-path}/internal/ai/**"
+            - "!${base-path}/internal/ai/agy/**"
             - "!${base-path}/internal/sandbox/**"
-            - "!${base-path}/internal/httpapi/**"
             - "!${base-path}/internal/runner/process/**"
             - "!${base-path}/internal/testutil/**"
           deny:
             - pkg: "os/exec"
-              desc: only the outside-world packages start processes
+              desc: only the packages that run an outside program start processes
             - pkg: "golang.org/x/sys/execabs"
-              desc: only the outside-world packages start processes
+              desc: only the packages that run an outside program start processes
+        # In product code, only the API clients make HTTP calls: GitHub's and
+        # Linear's, each in its adapter's internal/client, through httpapi.
+        http-stays-in-api-clients:
+          list-mode: lax
+          files:
+            - "!$test"
+            - "!${base-path}/internal/forge/github/internal/client/**"
+            - "!${base-path}/internal/tracker/linear/internal/client/**"
+            - "!${base-path}/internal/httpapi/**"
+            - "!${base-path}/internal/testutil/**"
+          deny:
             - pkg: "net/http"
-              desc: only the outside-world packages make HTTP calls
+              desc: only the API clients and httpapi make HTTP calls
 
         # Only the store and the storage rooms of the outside services, of
         # daemon, of poll and of follow use the database library, bun, and the
@@ -807,6 +817,26 @@ linters:
               desc: auth imports nothing else of zk; cmd/zk hands it the keychain and the tracker's piece
             - pkg: "github.com/spacelions/zhongkui/"
               desc: auth imports nothing else of zk; cmd/zk hands it the keychain and the tracker's piece
+            - pkg: "net/http"
+              desc: internal/auth root stays pure and never makes HTTP calls
+            - pkg: "os/exec"
+              desc: internal/auth root stays pure and never starts processes
+            - pkg: "golang.org/x/sys/execabs"
+              desc: internal/auth root stays pure and never starts processes
+            - pkg: "database/sql"
+              desc: internal/auth root stays pure and never imports database/sql
+            - pkg: "modernc.org/sqlite"
+              desc: internal/auth root stays pure and never imports SQLite drivers
+        auth-root-pure:
+          list-mode: strict
+          files:
+            - "${base-path}/internal/auth/*.go"
+            - "!$test"
+          allow:
+            - "context$"
+            - "errors$"
+            - "fmt$"
+            - "strings$"
         # internal/auth/keychain is auth's adapter for the macOS keychain: it
         # runs security, and imports only internal/auth, its domain (SPA-321).
         # testutil-only-in-tests keeps testutil to its tests.
@@ -850,7 +880,6 @@ linters:
             - "github.com/spacelions/zhongkui/internal/report/"
             - "github.com/spacelions/zhongkui/internal/config$"
             - "github.com/spacelions/zhongkui/internal/config/"
-            - "github.com/spacelions/zhongkui/internal/lang$"
             - "github.com/spacelions/zhongkui/internal/lang/"
             - "github.com/spacelions/zhongkui/internal/git$"
             - "github.com/spacelions/zhongkui/internal/git/"
@@ -891,21 +920,13 @@ linters:
           allow:
             - "github.com/spacelions/zhongkui/internal/dashboard$"
             - "github.com/spacelions/zhongkui/internal/dashboard/"
-            - "github.com/spacelions/zhongkui/internal/runner$"
             - "github.com/spacelions/zhongkui/internal/poll$"
             - "github.com/spacelions/zhongkui/internal/follow$"
             - "github.com/spacelions/zhongkui/internal/store$"
-            - "github.com/spacelions/zhongkui/internal/store/"
             - "github.com/spacelions/zhongkui/internal/assemble$"
             - "github.com/spacelions/zhongkui/internal/assemble/"
             - "github.com/spacelions/zhongkui/internal/workflow$"
             - "github.com/spacelions/zhongkui/internal/workflow/"
-            - "github.com/spacelions/zhongkui/internal/check$"
-            - "github.com/spacelions/zhongkui/internal/check/"
-            - "github.com/spacelions/zhongkui/internal/report$"
-            - "github.com/spacelions/zhongkui/internal/report/"
-            - "github.com/spacelions/zhongkui/internal/config$"
-            - "github.com/spacelions/zhongkui/internal/config/"
             - "github.com/spacelions/zhongkui/internal/forge$"
             - "github.com/spacelions/zhongkui/internal/tracker$"
             - "github.com/spacelions/zhongkui/internal/sharedkernel$"
@@ -915,9 +936,9 @@ linters:
             - "github.com/spacelions/zhongkui/internal/testutil/"
           deny:
             - pkg: "github.com/spacelions/zhongkui$"
-              desc: dashboard uses only the generic runner root, and no other flow, ai, sandbox or keychain
+              desc: dashboard uses no runner, other flow, ai, sandbox or keychain
             - pkg: "github.com/spacelions/zhongkui/"
-              desc: dashboard uses only the generic runner root, and no other flow, ai, sandbox or keychain
+              desc: dashboard uses no runner, other flow, ai, sandbox or keychain
         daemon-alone:
           list-mode: lax
           files:
@@ -931,7 +952,6 @@ linters:
             - "github.com/spacelions/zhongkui/internal/poll$"
             - "github.com/spacelions/zhongkui/internal/follow$"
             - "github.com/spacelions/zhongkui/internal/store$"
-            - "github.com/spacelions/zhongkui/internal/store/"
             - "github.com/spacelions/zhongkui/internal/forge$"
             - "github.com/spacelions/zhongkui/internal/tracker$"
             - "github.com/spacelions/zhongkui/internal/testutil$"
@@ -990,6 +1010,12 @@ linters:
               desc: internal/daemon/sqlite imports only internal/daemon and store
             - pkg: "github.com/spacelions/zhongkui/"
               desc: internal/daemon/sqlite imports only internal/daemon and store
+            - pkg: "net/http"
+              desc: internal/daemon/sqlite keeps the service's record and never makes HTTP calls
+            - pkg: "os/exec"
+              desc: internal/daemon/sqlite never starts processes
+            - pkg: "golang.org/x/sys/execabs"
+              desc: internal/daemon/sqlite never starts processes
         # Only cmd/zk/main.go wires internal/daemon/sqlite; no other package,
         # including tests, may import it (SPA-327).
         daemon-sqlite-only-in-cmd:
@@ -1027,6 +1053,27 @@ linters:
               desc: internal/poll must not import database/sql or SQLite drivers
             - pkg: "modernc.org/sqlite"
               desc: internal/poll must not import database/sql or SQLite drivers
+            - pkg: "net/http"
+              desc: internal/poll root stays pure and never makes HTTP calls
+            - pkg: "os/exec"
+              desc: internal/poll root stays pure and never starts processes
+            - pkg: "golang.org/x/sys/execabs"
+              desc: internal/poll root stays pure and never starts processes
+        poll-root-pure:
+          list-mode: strict
+          files:
+            - "${base-path}/internal/poll/*.go"
+            - "!$test"
+          allow:
+            - "context$"
+            - "errors$"
+            - "log/slog$"
+            - "maps$"
+            - "slices$"
+            - "time$"
+            - "github.com/spacelions/zhongkui/internal/follow$"
+            - "github.com/spacelions/zhongkui/internal/forge$"
+            - "github.com/spacelions/zhongkui/internal/tracker$"
         poll-sqlite-alone:
           list-mode: lax
           files: ["${base-path}/internal/poll/sqlite/**"]
@@ -1042,6 +1089,12 @@ linters:
               desc: internal/poll/sqlite imports only internal/poll and store
             - pkg: "github.com/spacelions/zhongkui/"
               desc: internal/poll/sqlite imports only internal/poll and store
+            - pkg: "net/http"
+              desc: internal/poll/sqlite keeps poll records and never makes HTTP calls
+            - pkg: "os/exec"
+              desc: internal/poll/sqlite never starts processes
+            - pkg: "golang.org/x/sys/execabs"
+              desc: internal/poll/sqlite never starts processes
         # Only cmd/zk/main.go wires internal/poll/sqlite; no other package,
         # including tests, may import it (SPA-315).
         poll-sqlite-only-in-cmd:
@@ -1076,6 +1129,24 @@ linters:
               desc: internal/follow must not import database/sql or SQLite drivers
             - pkg: "modernc.org/sqlite"
               desc: internal/follow must not import database/sql or SQLite drivers
+            - pkg: "net/http"
+              desc: internal/follow root stays pure and never makes HTTP calls
+            - pkg: "os/exec"
+              desc: internal/follow root stays pure and never starts processes
+            - pkg: "golang.org/x/sys/execabs"
+              desc: internal/follow root stays pure and never starts processes
+        follow-root-pure:
+          list-mode: strict
+          files:
+            - "${base-path}/internal/follow/*.go"
+            - "!$test"
+          allow:
+            - "cmp$"
+            - "errors$"
+            - "fmt$"
+            - "slices$"
+            - "strings$"
+            - "github.com/spacelions/zhongkui/internal/sharedkernel$"
         follow-sqlite-alone:
           list-mode: lax
           files: ["${base-path}/internal/follow/sqlite/**"]
@@ -1092,6 +1163,12 @@ linters:
               desc: internal/follow/sqlite imports only internal/follow, sharedkernel and store
             - pkg: "github.com/spacelions/zhongkui/"
               desc: internal/follow/sqlite imports only internal/follow, sharedkernel and store
+            - pkg: "net/http"
+              desc: internal/follow/sqlite keeps what zk follows and never makes HTTP calls
+            - pkg: "os/exec"
+              desc: internal/follow/sqlite never starts processes
+            - pkg: "golang.org/x/sys/execabs"
+              desc: internal/follow/sqlite never starts processes
         # Only cmd/zk/main.go wires internal/follow/sqlite; no other package,
         # including tests, may import it (SPA-314).
         follow-sqlite-only-in-cmd:
@@ -1115,25 +1192,16 @@ linters:
             - "github.com/spacelions/zhongkui/internal/poll$"
             - "github.com/spacelions/zhongkui/internal/follow$"
             - "github.com/spacelions/zhongkui/internal/store$"
-            - "github.com/spacelions/zhongkui/internal/store/"
             - "github.com/spacelions/zhongkui/internal/assemble$"
             - "github.com/spacelions/zhongkui/internal/assemble/"
             - "github.com/spacelions/zhongkui/internal/workflow$"
             - "github.com/spacelions/zhongkui/internal/workflow/"
             - "github.com/spacelions/zhongkui/internal/check$"
             - "github.com/spacelions/zhongkui/internal/check/"
-            - "github.com/spacelions/zhongkui/internal/report$"
-            - "github.com/spacelions/zhongkui/internal/report/"
-            - "github.com/spacelions/zhongkui/internal/config$"
-            - "github.com/spacelions/zhongkui/internal/config/"
-            - "github.com/spacelions/zhongkui/internal/lang$"
-            - "github.com/spacelions/zhongkui/internal/lang/"
             - "github.com/spacelions/zhongkui/internal/forge$"
             - "github.com/spacelions/zhongkui/internal/tracker$"
             - "github.com/spacelions/zhongkui/internal/git$"
             - "github.com/spacelions/zhongkui/internal/git/"
-            - "github.com/spacelions/zhongkui/internal/nix$"
-            - "github.com/spacelions/zhongkui/internal/nix/"
             - "github.com/spacelions/zhongkui/internal/sandbox$"
             - "github.com/spacelions/zhongkui/internal/sandbox/"
             - "github.com/spacelions/zhongkui/internal/ai$"
@@ -1156,28 +1224,14 @@ linters:
             - "github.com/spacelions/zhongkui/internal/sandbox/"
             - "github.com/spacelions/zhongkui/internal/check$"
             - "github.com/spacelions/zhongkui/internal/check/"
-            - "github.com/spacelions/zhongkui/internal/report$"
-            - "github.com/spacelions/zhongkui/internal/report/"
-            - "github.com/spacelions/zhongkui/internal/config$"
-            - "github.com/spacelions/zhongkui/internal/config/"
-            - "github.com/spacelions/zhongkui/internal/lang$"
-            - "github.com/spacelions/zhongkui/internal/lang/"
-            - "github.com/spacelions/zhongkui/internal/workflow$"
-            - "github.com/spacelions/zhongkui/internal/workflow/"
-            - "github.com/spacelions/zhongkui/internal/store$"
-            - "github.com/spacelions/zhongkui/internal/store/"
-            - "github.com/spacelions/zhongkui/internal/git$"
-            - "github.com/spacelions/zhongkui/internal/git/"
-            - "github.com/spacelions/zhongkui/internal/nix$"
-            - "github.com/spacelions/zhongkui/internal/nix/"
             - "github.com/spacelions/zhongkui/internal/sharedkernel$"
             - "github.com/spacelions/zhongkui/internal/testutil$"
             - "github.com/spacelions/zhongkui/internal/testutil/"
           deny:
             - pkg: "github.com/spacelions/zhongkui$"
-              desc: the generic runner root knows no forge, tracker, poll, follow, assemble or domain runner subpackage (only internal/runner/process)
+              desc: the generic runner root uses only internal/ai, sandbox, check, the shared kernel and internal/runner/process
             - pkg: "github.com/spacelions/zhongkui/"
-              desc: the generic runner root knows no forge, tracker, poll, follow, assemble or domain runner subpackage (only internal/runner/process)
+              desc: the generic runner root uses only internal/ai, sandbox, check, the shared kernel and internal/runner/process
         runner-subpackages-no-ai:
           list-mode: lax
           # Subpackage tests may import the internal/ai root;
@@ -1231,11 +1285,10 @@ linters:
           files: ["${base-path}/analyzers/**"]
           allow:
             - $gostd
-            - golang.org/x/tools
             - github.com/spacelions/zhongkui/analyzers
           deny:
             - pkg: "github.com/spacelions/zhongkui/internal"
-              desc: analyzers import only the standard library and x/tools
+              desc: analyzers import only the standard library
         analyzers-only-in-analyzers:
           list-mode: lax
           files: ["!${base-path}/analyzers/**"]
@@ -1294,114 +1347,47 @@ linters:
         #
         # The layers, and where new code goes. Imports only point down: entry,
         # then flow, then runner, then poll, then follow, then the store,
-        # judging and the outside world.
-        # - Entry: cmd/zk builds the clients and the flows, and turns errors
-        #   into exit codes. internal/cli holds the commands, the flags and
-        #   the output for people, and reaches the store, judging and the
-        #   outside world only through a flow, except the hidden gate command
-        #   calling internal/runner (never runner subpackages). It takes only
-        #   what each command uses of zk's keys and of the background
-        #   service, never auth.Keys or daemon.Flow (forbidigo).
-        # - Flow: one package per command, such as internal/verify and
-        #   internal/verdict. Flows never import each other: code that two
-        #   commands both need moves down a layer. verify and verdict
-        #   never import runner, ai or sandbox; dashboard uses only the
-        #   generic runner root, and imports no daemon: cmd/zk hands it
-        #   daemon as the piece that starts and stops the service. daemon is
-        #   zk's background service: a thin shell that runs poll's loops and
-        #   the review runner, and starts and stops the service through
-        #   internal/daemon/launchd, its adapter for macOS's launchd, which
-        #   imports only internal/daemon and which only cmd/zk wires. It keeps
-        #   the service's record through internal/daemon/sqlite, its storage
-        #   adapter, which imports only internal/daemon and the store and
-        #   which only cmd/zk wires.
-        # - Runner: internal/runner, AI step execution shared by flows (daemon,
-        #   dashboard) and the gate command in cli. It sits below flows and
-        #   above poll, follow, the store, judging and the outside world,
-        #   and never imports flows, cli or keychain. The runner root
-        #   stays generic, independent of the forge, the tracker, poll,
-        #   follow, assemble and domain runner subpackages; it uses only the
-        #   internal/ai root (never its concrete adapter subpackages), and
-        #   domain runner subpackages reach AI only through internal/runner
-        #   (subpackage tests may import internal/ai).
-        #   internal/runner/process, used only by the generic runner
-        #   root, may start independent OS sessions (os/exec, gosec G204); it
-        #   imports nothing else of zk and no net/http.
-        # - Poll: internal/poll, below the runner and above follow and the
-        #   outside world. It holds pure scheduling/status logic and its
-        #   dependency contracts (single-operation function types and a narrow
-        #   store interface) with zero store or database imports;
-        #   internal/poll/sqlite keeps poll records in table state and is wired
-        #   only in cmd/zk/main.go. Only cmd/zk, the daemon, zk dashboard and
-        #   the review runner's subpackages import internal/poll.
+        # judging and the outside world. Each module's own rule above says
+        # what it may import.
+        # - Entry: cmd/zk builds the clients, the adapters and the flows, and
+        #   turns errors into exit codes. internal/cli holds the commands, the
+        #   flags and the output for people, and reaches the store, judging
+        #   and the outside world only through a flow.
+        # - Flow: one package per command, such as internal/verify,
+        #   internal/verdict and internal/dashboard, and internal/daemon, zk's
+        #   background service. Flows never import each other: code that two
+        #   commands both need moves down a layer.
+        # - Runner: internal/runner, AI step execution shared by the daemon
+        #   and the gate command in cli.
+        # - Poll: internal/poll, pure scheduling and status logic for asking
+        #   the outside services.
         # - Follow: internal/follow, what zk follows: each repository with its
-        #   projects of the tracker. Below poll and the runner and above the
-        #   shared kernel, it holds the pure domain model with zero
-        #   store or database imports; internal/follow/sqlite keeps table
-        #   following and is wired only in cmd/zk/main.go. Only cmd/zk, the
-        #   daemon, zk dashboard, poll and the review runner's subpackages
-        #   import internal/follow.
-        # - Store: internal/store, zk's own database, which the flows share. It
-        #   only saves and reads what they hand it, and imports nothing else of
-        #   zk, so it knows no service whose answers it keeps. A storage
-        #   adapter for an outside service keeps its own tables through it
-        #   (internal/forge/sqlite and internal/tracker/sqlite): the store runs
-        #   the connection, the transactions and every table's upgrades, and
-        #   that adapter writes and reads its own rows; internal/daemon/sqlite
-        #   and internal/poll/sqlite keep their own rows of the table state,
-        #   and internal/follow/sqlite keeps table following, the same way.
-        #   bun stays inside the store and each adapter's sqlite package.
+        #   projects of the tracker.
+        # - Store: internal/store, zk's own database. It only saves and reads
+        #   what it is handed, and knows no service whose answers it keeps.
+        #   A module that keeps data does so through its storage adapter, its
+        #   sqlite package: the store runs the connection, the transactions
+        #   and every table's upgrades, and the adapter writes and reads its
+        #   own rows.
         # - Judging: internal/assemble, workflow, check, report, config and
-        #   lang/<language>. It decides from what it is handed, and imports
-        #   no outside world, except that internal/assemble takes the plain
-        #   value types of internal/forge: forbidigo keeps forge's functions
-        #   and helpers out. internal/workflow is generic
-        #   and imports only the standard library; internal/assemble sits
-        #   above workflow and check.
+        #   lang/<language>. It decides from what it is handed, and never asks
+        #   the outside world.
         # - Outside world: one package per outside system, named after it,
         #   such as internal/git, nix and ai, or by its role where another
         #   service of the same kind could stand behind it: internal/forge,
         #   where code is discussed (GitHub), and internal/tracker, where work
-        #   is tracked (Linear).
-        #   It holds what zk knows of that system: how to ask it, and what its
-        #   answers mean, such as what changed between two of them. It decides
-        #   nothing of zk's own work: what to do next, or whether a check
-        #   passes. These never import each other or judging. internal/forge is
-        #   an inverted pure domain package (stdlib-only, vendor-neutral values,
-        #   check rules and change detection); internal/forge/github translates
-        #   GitHub's API responses through internal/httpapi and
-        #   internal/sharedkernel with zero store, bun, sql, or sqlite imports,
-        #   and internal/forge/sqlite keeps translated pull requests and poll
-        #   metadata in SQLite through internal/store; both adapters are wired
-        #   only in cmd/zk/main.go. internal/tracker is an
-        #   inverted pure domain package (stdlib-only, vendor-neutral values
-        #   and change detection); internal/tracker/linear translates Linear's
-        #   API responses through internal/httpapi and internal/sharedkernel
-        #   with zero store, bun, sql, or sqlite imports, and
-        #   internal/tracker/sqlite keeps translated issues in SQLite through
-        #   internal/store; both adapters are wired only in cmd/zk/main.go.
-        #   internal/ai is an inverted anti-corruption layer: its root defines
-        #   zk's types, narrow interfaces, adapter contract, and registry,
-        #   while concrete adapters such as internal/ai/agy import internal/ai
-        #   and are wired in cmd/zk.
-        # - Shared kernel: internal/sharedkernel, pure vendor-neutral value
-        #   objects shared across bounded contexts, with zero I/O and no imports
-        #   of other zk packages. Its depguard rule uses an exact standard
-        #   library allowlist, and sharedkernel-only-in-its-callers restricts
-        #   access to the modules that use those values.
-        # - Keys: internal/auth, zk's keys: which key zk uses for a service,
-        #   keeping one only after the service accepts it, its status, and
-        #   removing it. Only cmd/zk, cli and its adapter import it, and it
-        #   imports nothing else of zk: it declares the narrow interfaces it
-        #   needs, and cmd/zk/main.go hands it the tracker's piece that asks
-        #   whose a key is and internal/auth/keychain, its adapter for the
-        #   macOS keychain. That adapter may start security (os/exec, gosec
-        #   G204), imports only internal/auth and no net/http, and is wired
-        #   only in cmd/zk/main.go.
+        #   is tracked (Linear). It holds what zk knows of that system: how to
+        #   ask it, and what its answers mean, such as what changed between
+        #   two of them. It decides nothing of zk's own work: what to do next,
+        #   or whether a check passes. A role's root holds zk's own values and
+        #   rules; the vendor's adapter, such as internal/forge/github, and the
+        #   storage adapter sit below it, and only cmd/zk wires them.
+        # - Shared kernel: internal/sharedkernel, pure values that several
+        #   modules share.
+        # - Keys: internal/auth, zk's keys, with its adapter for the macOS
+        #   keychain below it.
         # - Shared by the API clients: internal/httpapi, the request code that
-        #   internal/forge/github and internal/tracker/linear share, below the
-        #   outside world.
-        #   Nothing else may import it.
+        #   they share, below the outside world.
         # - Support: internal/testutil for shared test helpers, and e2e/ for
         #   the end-to-end tests.
         # Each module owns its own allowlist rule. A new directory is registered
@@ -1474,7 +1460,6 @@ linters:
             - "github.com/spacelions/zhongkui/internal/verdict/"
             - "github.com/spacelions/zhongkui/internal/check$"
             - "github.com/spacelions/zhongkui/internal/check/"
-            - "github.com/spacelions/zhongkui/internal/lang$"
             - "github.com/spacelions/zhongkui/internal/lang/"
             - "github.com/spacelions/zhongkui/internal/report$"
             - "github.com/spacelions/zhongkui/internal/report/"
@@ -1545,10 +1530,10 @@ linters:
         source: '(^|[\s,{;])_\s*(,[^=(){}"]*)?:?='
       # The size limits apply to non-test code. Tests may be long.
       - linters: [funlen, gocyclo, nestif, dupl, goconst]
-        path: "_test\\.go"
+        path: "_test\\.go$"
       - linters: [revive]
         text: "file-length-limit"
-        path: "_test\\.go"
+        path: "_test\\.go$"
       # Skips and sleeps are banned in test code only; prints and environment
       # reads in product code only.
       - linters: [forbidigo]
@@ -1583,15 +1568,14 @@ linters:
       - linters: [gosec]
         text: "G204"
         path: "^internal/(git|auth/keychain|daemon/launchd|nix|sandbox|runner/process)/"
-      # Flow, outside-world and test-helper packages read files at paths
-      # they are given.
+      # verify reads the coverage files at the paths it is given.
       - linters: [gosec]
         text: "G304|G703"
-        path: "^internal/(verify|verdict|git|nix)/"
+        path: "^internal/verify/"
       # Test code runs fake binaries, uses fake tokens and writes temporary
       # files on purpose; security findings there are noise.
       - linters: [gosec]
-        path: "_test\\.go|^e2e/|^internal/testutil/"
+        path: "_test\\.go$|^e2e/|^internal/testutil/"
 
 formatters:
   enable:
