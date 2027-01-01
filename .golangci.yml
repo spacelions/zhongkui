@@ -731,7 +731,7 @@ linters:
           list-mode: lax
           files:
             - "!$test"
-            - "!${base-path}/internal/forge/github/**"
+            - "!${base-path}/internal/forge/github/internal/client/**"
             - "!${base-path}/internal/tracker/linear/**"
             - "!${base-path}/internal/git/**"
             - "!${base-path}/internal/nix/**"
