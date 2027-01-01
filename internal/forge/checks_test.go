@@ -154,6 +154,26 @@ func TestEvaluateRequiredChecksReruns(t *testing.T) {
 			RequiredCheckOutcome{Name: "Lint", Outcome: CheckUnclear, AllPassed: true, AllPassedOrFailed: true},
 		},
 		{
+			"skipped required check counts as passed", lint,
+			[]Check{run(AttemptSkipped, t1, 0)},
+			RequiredCheckOutcome{Name: "Lint", Outcome: CheckPassed},
+		},
+		{
+			"neutral required check counts as passed", lint,
+			[]Check{run(AttemptNeutral, t1, 0)},
+			RequiredCheckOutcome{Name: "Lint", Outcome: CheckPassed},
+		},
+		{
+			"crossed skipped and neutral all passing", lint,
+			[]Check{run(AttemptSkipped, t1, 200), run(AttemptNeutral, t2, 100)},
+			RequiredCheckOutcome{Name: "Lint", Outcome: CheckUnclear, AllPassed: true, AllPassedOrFailed: true},
+		},
+		{
+			"crossed skipped and failed all passed or failed", lint,
+			[]Check{run(AttemptSkipped, t1, 200), run(AttemptFailed, t2, 100)},
+			RequiredCheckOutcome{Name: "Lint", Outcome: CheckUnclear, AllPassedOrFailed: true},
+		},
+		{
 			"crossed one cancelled", lint,
 			[]Check{run(AttemptCancelled, t1, 200), run(AttemptPassed, t2, 100)},
 			RequiredCheckOutcome{Name: "Lint", Outcome: CheckUnclear},

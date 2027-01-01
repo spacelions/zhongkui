@@ -29,6 +29,15 @@ func TestPullRequestValidateAndHelpers(t *testing.T) {
 	if err := valid.Validate(); err != nil {
 		t.Fatalf("valid PR rejected: %v", err)
 	}
+	for _, attempt := range []AttemptResult{AttemptSkipped, AttemptNeutral} {
+		pr := PullRequest{
+			Repository: "o/r", Number: 1,
+			Commits: []Commit{{Checks: []Check{{Attempt: attempt}}}},
+		}
+		if err := pr.Validate(); err != nil {
+			t.Errorf("valid attempt %q rejected: %v", attempt, err)
+		}
+	}
 	if valid.Key() != "owner/repo#7" || valid.ClosedReason() != "" {
 		t.Fatalf("helpers: key=%q closed=%q", valid.Key(), valid.ClosedReason())
 	}

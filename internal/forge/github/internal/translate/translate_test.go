@@ -49,19 +49,20 @@ func TestCutShort(t *testing.T) {
 
 func TestOurs(t *testing.T) {
 	for _, c := range []struct {
-		state  string
-		viewer bool
-		want   bool
+		state     string
+		viewer    bool
+		want      bool
+		wantState forge.ReviewState
 	}{
-		{"APPROVED", true, true},
-		{"CHANGES_REQUESTED", true, true},
-		{"COMMENTED", true, true},
-		{"DISMISSED", true, true},
-		{"commented", true, true},
-		{"COMMENTED", false, false},
-		{"PENDING", true, false},
-		{"", true, false},
-		{"SOMETHING_NEW", true, false},
+		{"APPROVED", true, true, forge.ReviewApproved},
+		{"CHANGES_REQUESTED", true, true, forge.ReviewChangesRequested},
+		{"COMMENTED", true, true, forge.ReviewCommented},
+		{"DISMISSED", true, true, forge.ReviewDismissed},
+		{"commented", true, true, forge.ReviewCommented},
+		{"COMMENTED", false, false, forge.ReviewCommented},
+		{"PENDING", true, false, forge.ReviewUnknown},
+		{"", true, false, forge.ReviewUnknown},
+		{"SOMETHING_NEW", true, false, forge.ReviewUnknown},
 	} {
 		p := response.GitHubPullRequest{
 			Repository: response.GitHubRepository{NameWithOwner: "o/r"},
@@ -76,8 +77,8 @@ func TestOurs(t *testing.T) {
 		if err != nil || built.Reviews[0].Ours != c.want {
 			t.Errorf("%q viewer=%v: got %v err=%v", c.state, c.viewer, built.Reviews, err)
 		}
-		if got := built.Reviews[0].State; got != reviewState(c.state) {
-			t.Errorf("%q State = %q, want %q", c.state, got, reviewState(c.state))
+		if got := built.Reviews[0].State; got != c.wantState {
+			t.Errorf("%q State = %q, want %q", c.state, got, c.wantState)
 		}
 	}
 	injected := response.GitHubPullRequest{
@@ -255,8 +256,8 @@ func TestCheckRunConclusionsAndOrigin(t *testing.T) {
 		text       string
 	}{
 		{"success", "COMPLETED", "SUCCESS", forge.AttemptPassed, forge.CheckPassed, ""},
-		{"skipped", "COMPLETED", "SKIPPED", forge.AttemptPassed, forge.CheckPassed, ""},
-		{"neutral", "COMPLETED", "NEUTRAL", forge.AttemptPassed, forge.CheckPassed, ""},
+		{"skipped", "COMPLETED", "SKIPPED", forge.AttemptSkipped, forge.CheckPassed, ""},
+		{"neutral", "COMPLETED", "NEUTRAL", forge.AttemptNeutral, forge.CheckPassed, ""},
 		{"failure", "COMPLETED", "FAILURE", forge.AttemptFailed, forge.CheckFailed, ""},
 		{
 			"cancelled", "COMPLETED", "CANCELLED", forge.AttemptCancelled,

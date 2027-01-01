@@ -156,8 +156,8 @@ var statusAttempts = map[string]forge.AttemptResult{
 
 var checkConclusions = map[string]forge.AttemptResult{
 	"SUCCESS":         forge.AttemptPassed,
-	"SKIPPED":         forge.AttemptPassed,
-	"NEUTRAL":         forge.AttemptPassed,
+	"SKIPPED":         forge.AttemptSkipped,
+	"NEUTRAL":         forge.AttemptNeutral,
 	"FAILURE":         forge.AttemptFailed,
 	"CANCELLED":       forge.AttemptCancelled,
 	"TIMED_OUT":       forge.AttemptTimedOut,

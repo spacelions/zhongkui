@@ -148,8 +148,14 @@ func encodeCheck(c forge.Check) checkJSON {
 
 func decodeCheck(k checkJSON) forge.Check {
 	attempt := k.Attempt
-	if attempt == "other" {
+	switch {
+	case attempt == "other":
 		attempt = normalizeLegacyAttempt(k.ResultText)
+	case attempt == forge.AttemptPassed && k.ResultText != "":
+		if norm := normalizeLegacyAttempt(k.ResultText); norm == forge.AttemptSkipped ||
+			norm == forge.AttemptNeutral {
+			attempt = norm
+		}
 	}
 	return forge.Check{
 		ID: k.ID, Name: k.Name, Kind: k.Kind, Attempt: attempt, Who: k.Who,
@@ -163,7 +169,8 @@ func normalizeLegacyAttempt(raw string) forge.AttemptResult {
 		strings.ReplaceAll(strings.ToLower(raw), "_", " "),
 	)
 	switch norm {
-	case forge.AttemptPending, forge.AttemptPassed, forge.AttemptFailed,
+	case forge.AttemptPending, forge.AttemptPassed, forge.AttemptSkipped,
+		forge.AttemptNeutral, forge.AttemptFailed,
 		forge.AttemptCancelled, forge.AttemptTimedOut,
 		forge.AttemptActionRequired, forge.AttemptStale,
 		forge.AttemptStartupFailure, forge.AttemptError, forge.AttemptUnclear:

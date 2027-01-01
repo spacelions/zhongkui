@@ -166,6 +166,24 @@ func TestPullRequestChangesRules(t *testing.T) {
 			[]string{"check||test: cancelled||" + afterStr},
 		},
 		{
+			"skipped run",
+			&PullRequest{CreatedAt: before, State: PullRequestOpen},
+			PullRequest{
+				CreatedAt: before, State: PullRequestOpen,
+				Commits: []Commit{runCheck(AttemptSkipped, after)},
+			},
+			[]string{"check||test: skipped||" + afterStr},
+		},
+		{
+			"neutral run",
+			&PullRequest{CreatedAt: before, State: PullRequestOpen},
+			PullRequest{
+				CreatedAt: before, State: PullRequestOpen,
+				Commits: []Commit{runCheck(AttemptNeutral, after)},
+			},
+			[]string{"check||test: neutral||" + afterStr},
+		},
+		{
 			"timed out status",
 			&PullRequest{CreatedAt: before, State: PullRequestOpen},
 			PullRequest{

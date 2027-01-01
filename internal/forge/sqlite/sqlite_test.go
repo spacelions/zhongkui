@@ -244,7 +244,9 @@ func TestDecodeLegacyV1CheckAndReviewWords(t *testing.T) {
 		`"reported":"STARTUP_FAILURE","resultText":"startup_failure"},` +
 		`{"id":"c9","name":"k9","kind":"status","attempt":"other","reported":"ERROR","resultText":"error"},` +
 		`{"id":"c10","name":"k10","kind":"run","attempt":"other","resultText":"no conclusion"},` +
-		`{"id":"c11","name":"k11","kind":"run","attempt":"other","resultText":"weird_secret"}` +
+		`{"id":"c11","name":"k11","kind":"run","attempt":"other","resultText":"weird_secret"},` +
+		`{"id":"c12","name":"k12","kind":"run","attempt":"passed","reported":"SKIPPED","resultText":"skipped"},` +
+		`{"id":"c13","name":"k13","kind":"run","attempt":"passed","reported":"NEUTRAL","resultText":"neutral"}` +
 		`]}]}`
 	raw(t, s, `insert into pull_requests values ('o/r', 10, '', '`+legacyJSON+`')`)
 	got, found, err := st.One(ctx, "o/r", 10)
@@ -266,6 +268,7 @@ func TestDecodeLegacyV1CheckAndReviewWords(t *testing.T) {
 		forge.AttemptActionRequired, forge.AttemptStale,
 		forge.AttemptStartupFailure, forge.AttemptError,
 		forge.AttemptUnclear, forge.AttemptUnclear,
+		forge.AttemptSkipped, forge.AttemptNeutral,
 	}
 	for i, want := range wantAttempts {
 		if got.Commits[0].Checks[i].Attempt != want {
