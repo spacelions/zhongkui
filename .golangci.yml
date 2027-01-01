@@ -1186,8 +1186,9 @@ linters:
             - pkg: "github.com/spacelions/zhongkui/internal/follow/sqlite"
               desc: only cmd/zk/main.go wires internal/follow/sqlite
 
-        # Runner: AI step execution shared by flows and the gate command in
-        # cli. Sits below flows and above store, judging and the outside world.
+        # Runner: AI step execution used by flows (cmd/zk wires the gate
+        # operation into cli). Sits below flows and above store, judging and
+        # the outside world.
         runner-stays-below-flows:
           list-mode: lax
           files: ["${base-path}/internal/runner/**"]
@@ -1336,7 +1337,6 @@ linters:
             - "github.com/spacelions/zhongkui/internal/dashboard$"
             - "github.com/spacelions/zhongkui/internal/dashboard/"
             - "github.com/spacelions/zhongkui/internal/daemon$"
-            - "github.com/spacelions/zhongkui/internal/runner$"
           deny:
             - pkg: "github.com/spacelions/zhongkui$"
               desc: cli reaches judging, the store and the outside world only through flows
@@ -1362,8 +1362,8 @@ linters:
         #   internal/verdict and internal/dashboard, and internal/daemon, zk's
         #   background service. Flows never import each other: code that two
         #   commands both need moves down a layer.
-        # - Runner: internal/runner, AI step execution shared by the daemon
-        #   and the gate command in cli.
+        # - Runner: internal/runner, AI step execution used by flows (cmd/zk
+        #   wires the gate operation into cli).
         # - Poll: internal/poll, pure scheduling and status logic for asking
         #   the outside services.
         # - Follow: internal/follow, what zk follows: each repository with its
