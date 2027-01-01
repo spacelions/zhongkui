@@ -379,20 +379,58 @@ linters:
               desc: outside-world packages never import each other, judging or higher layers
             - pkg: "github.com/spacelions/zhongkui/"
               desc: outside-world packages never import each other, judging or higher layers
-        # Only cmd/zk and the three caller test packages may import the GitHub
-        # adapter (SPA-311).
-        forge-github-only-in-wiring-and-caller-tests:
+        # Only cmd/zk/main.go wires internal/forge/github; no other package,
+        # including tests, may import it (SPA-311).
+        forge-github-only-in-cmd:
           list-mode: lax
           files:
             - "$all"
-            - "!${base-path}/cmd/zk/*.go"
+            - "!${base-path}/cmd/zk/main.go"
             - "!${base-path}/internal/forge/github/**"
-            - "!${base-path}/internal/dashboard/*_test.go"
-            - "!${base-path}/internal/daemon/*_test.go"
-            - "!${base-path}/internal/runner/pullrequest/*_test.go"
           deny:
             - pkg: "github.com/spacelions/zhongkui/internal/forge/github"
-              desc: only cmd/zk and caller tests may import internal/forge/github
+              desc: only cmd/zk/main.go wires internal/forge/github
+        # internal/forge/sqlite keeps pull requests and polls in SQLite through
+        # store, and imports only internal/forge and store (SPA-311).
+        # testutil-only-in-tests keeps testutil to its tests.
+        forge-sqlite-alone:
+          list-mode: lax
+          files: ["${base-path}/internal/forge/sqlite/**"]
+          allow:
+            - "github.com/spacelions/zhongkui/internal/forge$"
+            - "github.com/spacelions/zhongkui/internal/forge/sqlite$"
+            - "github.com/spacelions/zhongkui/internal/store$"
+            - "github.com/spacelions/zhongkui/internal/store/"
+            - "github.com/spacelions/zhongkui/internal/testutil$"
+            - "github.com/spacelions/zhongkui/internal/testutil/"
+          deny:
+            - pkg: "github.com/spacelions/zhongkui$"
+              desc: internal/forge/sqlite imports only internal/forge and store
+            - pkg: "github.com/spacelions/zhongkui/"
+              desc: internal/forge/sqlite imports only internal/forge and store
+            - pkg: "github.com/spacelions/zhongkui/internal/httpapi"
+              desc: internal/forge/sqlite keeps stored pull requests and never imports httpapi
+            - pkg: "net/http"
+              desc: internal/forge/sqlite keeps stored pull requests and never makes HTTP calls
+            - pkg: "github.com/spacelions/zhongkui/internal/forge/github"
+              desc: internal/forge/sqlite never imports internal/forge/github
+            - pkg: "github.com/spacelions/zhongkui/internal/sharedkernel"
+              desc: internal/forge/sqlite never imports internal/sharedkernel
+            - pkg: "os/exec"
+              desc: internal/forge/sqlite never starts processes
+            - pkg: "golang.org/x/sys/execabs"
+              desc: internal/forge/sqlite never starts processes
+        # Only cmd/zk/main.go wires internal/forge/sqlite; no other package,
+        # including tests, may import it (SPA-311).
+        forge-sqlite-only-in-cmd:
+          list-mode: lax
+          files:
+            - "$all"
+            - "!${base-path}/cmd/zk/main.go"
+            - "!${base-path}/internal/forge/sqlite/**"
+          deny:
+            - pkg: "github.com/spacelions/zhongkui/internal/forge/sqlite"
+              desc: only cmd/zk/main.go wires internal/forge/sqlite
         # Tracker: pure stdlib-only, vendor-neutral domain root (SPA-312).
         # Uses an exact allowlist because $gostd expands to entries longer
         # than non-$ deny entries in depguard strict mode and would override
@@ -676,6 +714,7 @@ linters:
             - "!${base-path}/internal/store/**"
             - "!${base-path}/internal/forge/internal/storage/**"
             - "!${base-path}/internal/forge/github/internal/storage/**"
+            - "!${base-path}/internal/forge/sqlite/**"
             - "!${base-path}/internal/tracker/sqlite/**"
             - "!${base-path}/internal/poll/sqlite/**"
             - "!${base-path}/internal/follow/sqlite/**"
@@ -833,7 +872,6 @@ linters:
             - "github.com/spacelions/zhongkui/internal/config$"
             - "github.com/spacelions/zhongkui/internal/config/"
             - "github.com/spacelions/zhongkui/internal/forge$"
-            - "github.com/spacelions/zhongkui/internal/forge/github$"
             - "github.com/spacelions/zhongkui/internal/tracker$"
             - "github.com/spacelions/zhongkui/internal/sharedkernel$"
             - "github.com/spacelions/zhongkui/internal/git$"
@@ -859,7 +897,6 @@ linters:
             - "github.com/spacelions/zhongkui/internal/store$"
             - "github.com/spacelions/zhongkui/internal/store/"
             - "github.com/spacelions/zhongkui/internal/forge$"
-            - "github.com/spacelions/zhongkui/internal/forge/github$"
             - "github.com/spacelions/zhongkui/internal/tracker$"
             - "github.com/spacelions/zhongkui/internal/testutil$"
             - "github.com/spacelions/zhongkui/internal/testutil/"
@@ -1026,7 +1063,6 @@ linters:
             - "github.com/spacelions/zhongkui/internal/lang$"
             - "github.com/spacelions/zhongkui/internal/lang/"
             - "github.com/spacelions/zhongkui/internal/forge$"
-            - "github.com/spacelions/zhongkui/internal/forge/github$"
             - "github.com/spacelions/zhongkui/internal/tracker$"
             - "github.com/spacelions/zhongkui/internal/git$"
             - "github.com/spacelions/zhongkui/internal/git/"
@@ -1380,6 +1416,7 @@ linters:
             - "github.com/spacelions/zhongkui/internal/assemble/"
             - "github.com/spacelions/zhongkui/internal/forge$"
             - "github.com/spacelions/zhongkui/internal/forge/"
+            - "github.com/spacelions/zhongkui/internal/forge/sqlite$"
             - "github.com/spacelions/zhongkui/internal/tracker$"
             - "github.com/spacelions/zhongkui/internal/tracker/linear$"
             - "github.com/spacelions/zhongkui/internal/tracker/linear/"
@@ -1459,6 +1496,12 @@ linters:
         path-except: "^internal/(check|report|config|lang|workflow|assemble)/"
       - linters: [forbidigo]
         text: '^use of `(\w+|forge\.(PullRequestState|PullRequest(Open|Merged|Closed)|RequiredCheckOutcome|Check(Missing|Running|Passed|Failed|Finished|Unclear)|Review))` forbidden because "judging takes'
+      # Judging unit tests construct forge.Review and
+      # forge.RequiredCheckOutcome values; product code stays read-only
+      # (SPA-311).
+      - linters: [forbidigo]
+        text: '^use of `forge\.(NewReview|ReviewInput|NewRequiredCheckOutcome|CheckOutcome)` forbidden because "judging (takes only the forge''s plain values|never goes online or reads the database)"$'
+        path: '^internal/assemble/.*_test\.go$'
       # A front-door file may only hold the store and hand it to its
       # storage room: no store function or method, in product code
       # (SPA-295). It may name the type, to take it in a constructor.

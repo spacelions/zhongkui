@@ -1,1 +1,0 @@
-Not a package: testdata may stand beside the door.
