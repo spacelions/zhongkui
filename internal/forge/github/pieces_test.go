@@ -325,6 +325,7 @@ var checkedWhole = map[string]bool{
 	"PullRequest.RequiredChecks":            true,
 	"PullRequest.Comments.ID":               true,
 	"PullRequest.Reviews.Comments.ID":       true,
+	"PullRequest.Reviews.CommentOnly":       true,
 	"MainBranch.RequiredChecks":             true,
 	"PullRequest.Commits.Checks.ID":         true,
 	"PullRequest.Commits.Checks.Kind":       true,

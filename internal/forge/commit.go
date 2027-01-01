@@ -1,6 +1,9 @@
 package forge
 
-import "time"
+import (
+	"fmt"
+	"time"
+)
 
 // CheckKind distinguishes a check run from a commit status.
 type CheckKind string
@@ -42,6 +45,35 @@ type Check struct {
 	URL         string
 }
 
+// Validate checks c's invariants.
+func (c Check) Validate() error {
+	switch c.Kind {
+	case CheckKindUnknown, CheckRun, CheckStatus:
+	default:
+		return fmt.Errorf("%w: unknown check kind %q", ErrPullRequest, c.Kind)
+	}
+	switch c.Attempt {
+	case AttemptUnknown, AttemptPending, AttemptPassed, AttemptFailed,
+		AttemptOther:
+	default:
+		return fmt.Errorf(
+			"%w: unknown check attempt %q", ErrPullRequest, c.Attempt,
+		)
+	}
+	if c.SourceID < 0 {
+		return fmt.Errorf(
+			"%w: check source ID %d must not be negative",
+			ErrPullRequest, c.SourceID,
+		)
+	}
+	if c.RunID < 0 {
+		return fmt.Errorf(
+			"%w: check run ID %d must not be negative", ErrPullRequest, c.RunID,
+		)
+	}
+	return nil
+}
+
 // Commit is a commit of a pull request, with its checks.
 type Commit struct {
 	SHA         string
@@ -51,4 +83,14 @@ type Commit struct {
 	AuthorLogin string
 	AuthorName  string
 	Checks      []Check
+}
+
+// Validate checks c's nested checks.
+func (c Commit) Validate() error {
+	for _, chk := range c.Checks {
+		if err := chk.Validate(); err != nil {
+			return err
+		}
+	}
+	return nil
 }

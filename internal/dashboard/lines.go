@@ -12,6 +12,7 @@ import (
 
 	"github.com/spacelions/zhongkui/internal/assemble/issue"
 	assemblepullrequest "github.com/spacelions/zhongkui/internal/assemble/pullrequest"
+	"github.com/spacelions/zhongkui/internal/forge"
 	"github.com/spacelions/zhongkui/internal/store"
 	"github.com/spacelions/zhongkui/internal/tracker"
 	"github.com/spacelions/zhongkui/internal/workflow"
@@ -40,13 +41,37 @@ type ReviewLine struct {
 	RetryAt  time.Time
 }
 
+// PullRequestRow is one open pull request row rendered by the dashboard.
+type PullRequestRow struct {
+	Repository string
+	Number     int
+	Title      string
+	Author     string
+	Draft      bool
+	UpdatedAt  time.Time
+}
+
+func toPullRequestRows(prs []forge.PullRequest) []PullRequestRow {
+	if len(prs) == 0 {
+		return nil
+	}
+	rows := make([]PullRequestRow, len(prs))
+	for i, p := range prs {
+		rows[i] = PullRequestRow{
+			Repository: p.Repository, Number: p.Number, Title: p.Title,
+			Author: p.Author, Draft: p.Draft, UpdatedAt: p.UpdatedAt,
+		}
+	}
+	return rows
+}
+
 // projectReviewLines projects current display lines for open pull requests
 // from stored review decisions, hiding stale lines immediately when a pull
 // request head or unambiguously resolved criteria have changed.
 func projectReviewLines(
 	now time.Time,
 	reviews map[string]store.ReviewDecision,
-	pullRequests []PullRequest,
+	pullRequests []forge.PullRequest,
 	issues []tracker.Issue,
 ) map[string][]ReviewLine {
 	if len(reviews) == 0 || len(pullRequests) == 0 {
@@ -87,7 +112,7 @@ func indexIssues(issues []tracker.Issue) map[string][]tracker.Issue {
 func projectPullRequestLines(
 	now time.Time,
 	dec store.ReviewDecision,
-	pullRequest PullRequest,
+	pullRequest forge.PullRequest,
 	issuesByID map[string][]tracker.Issue,
 ) []ReviewLine {
 	if dec.Skipped {
