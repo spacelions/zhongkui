@@ -1,0 +1,134 @@
+package forge
+
+import (
+	"errors"
+	"testing"
+	"time"
+)
+
+func TestPullRequestValidateAndHelpers(t *testing.T) {
+	if !(PullRequest{}).IsZero() {
+		t.Fatal("zero PullRequest reported non-zero")
+	}
+	zeroLine := 0
+	oneLine := 1
+	valid := PullRequest{
+		RemoteID: "P1", Repository: "Owner/Repo", Number: 7,
+		State: PullRequestOpen, Origin: OriginFork, Mergeable: MergeableClean,
+		Additions: 1, Deletions: 2, ChangedFiles: 3,
+		CutShort: []List{ListChecks, ListReviews, ListReviewComments, ListComments},
+		Comments: []Comment{{ID: "c1", Line: &oneLine}},
+		Reviews:  []Review{{ID: "r1", Comments: []Comment{{ID: "rc1", Line: &oneLine}}}},
+		Commits: []Commit{{
+			SHA:    "head",
+			Checks: []Check{{ID: "k1", Kind: CheckRun, Attempt: AttemptPassed, SourceID: 1, RunID: 2}},
+		}},
+		MergeCommitChecks: []Check{{ID: "m1", Kind: CheckStatus, Attempt: AttemptFailed}},
+		RequiredChecks:    []RequiredCheckOutcome{{Name: "Tests", Outcome: CheckPassed}},
+	}
+	if err := valid.Validate(); err != nil {
+		t.Fatalf("valid PR rejected: %v", err)
+	}
+	if valid.IsZero() || valid.Key() != "owner/repo#7" || valid.ClosedReason() != "" {
+		t.Fatalf("helpers: zero=%v key=%q closed=%q", valid.IsZero(), valid.Key(), valid.ClosedReason())
+	}
+	if emptyState := (PullRequest{Repository: "o/r", Number: 1}); emptyState.Validate() != nil ||
+		emptyState.ClosedReason() != "" {
+		t.Fatalf("empty state failed: err=%v closed=%q", emptyState.Validate(), emptyState.ClosedReason())
+	}
+	gone := valid.AsGone()
+	if gone.State != PullRequestGone || gone.ClosedReason() != "gone" || valid.State != PullRequestOpen {
+		t.Fatalf("AsGone mutated original or wrong reason: gone=%q orig=%q", gone.ClosedReason(), valid.State)
+	}
+	if !(Closure{}).IsZero() || (Closure{Who: "eve"}).IsZero() ||
+		(Closure{At: time.Now()}).IsZero() || (Closure{URL: "https://x"}).IsZero() {
+		t.Error("Closure.IsZero mismatch")
+	}
+
+	for _, c := range []struct {
+		name string
+		pr   PullRequest
+		want error
+	}{
+		{"blank repo", PullRequest{Repository: " ", Number: 1}, ErrRepository},
+		{"NUL repo", PullRequest{Repository: "o/r\x00", Number: 1}, ErrRepository},
+		{"zero number", PullRequest{Repository: "o/r", Number: 0}, ErrPullRequest},
+		{"bad state", PullRequest{Repository: "o/r", Number: 1, State: "BOGUS"}, ErrPullRequest},
+		{"bad origin", PullRequest{Repository: "o/r", Number: 1, Origin: "mars"}, ErrPullRequest},
+		{"bad mergeable", PullRequest{Repository: "o/r", Number: 1, Mergeable: "maybe"}, ErrPullRequest},
+		{"negative additions", PullRequest{Repository: "o/r", Number: 1, Additions: -1}, ErrPullRequest},
+		{"negative deletions", PullRequest{Repository: "o/r", Number: 1, Deletions: -1}, ErrPullRequest},
+		{"negative files", PullRequest{Repository: "o/r", Number: 1, ChangedFiles: -1}, ErrPullRequest},
+		{"bad cut short", PullRequest{Repository: "o/r", Number: 1, CutShort: []List{"x"}}, ErrPullRequest},
+		{"bad comment line", PullRequest{
+			Repository: "o/r", Number: 1, Comments: []Comment{{Line: &zeroLine}},
+		}, ErrPullRequest},
+		{"bad review comment", PullRequest{
+			Repository: "o/r", Number: 1,
+			Reviews: []Review{{Comments: []Comment{{Line: &zeroLine}}}},
+		}, ErrPullRequest},
+		{"bad commit check kind", PullRequest{
+			Repository: "o/r", Number: 1,
+			Commits: []Commit{{Checks: []Check{{Kind: "bad"}}}},
+		}, ErrPullRequest},
+		{"bad commit check attempt", PullRequest{
+			Repository: "o/r", Number: 1,
+			Commits: []Commit{{Checks: []Check{{Attempt: "bad"}}}},
+		}, ErrPullRequest},
+		{"negative check source", PullRequest{
+			Repository: "o/r", Number: 1,
+			Commits: []Commit{{Checks: []Check{{SourceID: -1}}}},
+		}, ErrPullRequest},
+		{"negative check run", PullRequest{
+			Repository: "o/r", Number: 1,
+			Commits: []Commit{{Checks: []Check{{RunID: -1}}}},
+		}, ErrPullRequest},
+		{"bad merge check", PullRequest{
+			Repository: "o/r", Number: 1, MergeCommitChecks: []Check{{Kind: "bad"}},
+		}, ErrPullRequest},
+		{"blank outcome name", PullRequest{
+			Repository: "o/r", Number: 1, RequiredChecks: []RequiredCheckOutcome{{Outcome: CheckPassed}},
+		}, ErrPullRequest},
+		{"bad outcome", PullRequest{
+			Repository: "o/r", Number: 1, RequiredChecks: []RequiredCheckOutcome{{Name: "k", Outcome: "bad"}},
+		}, ErrPullRequest},
+	} {
+		err := c.pr.Validate()
+		if !errors.Is(err, c.want) {
+			t.Errorf("%s: err = %v, want %v", c.name, err, c.want)
+		}
+	}
+}
+
+func TestMainBranchAndMainBranches(t *testing.T) {
+	if !(MainBranch{}).IsZero() {
+		t.Fatal("zero MainBranch reported non-zero")
+	}
+	mb := MainBranch{
+		SHA: "main", Settings: SettingsPresent, SettingsText: "cfg",
+		Rules: RulesKnown, RequiredChecks: []RequiredCheck{{Name: "Tests", SourceID: 15}},
+	}
+	if mb.IsZero() || mb.Validate() != nil {
+		t.Fatalf("valid MainBranch failed: zero=%v err=%v", mb.IsZero(), mb.Validate())
+	}
+	if empty, err := NewMainBranches(nil); err != nil || empty != nil {
+		t.Fatalf("empty NewMainBranches: %v %v", empty, err)
+	}
+	branches, err := NewMainBranches(map[string]MainBranch{"Owner/Repo": mb})
+	if err != nil || branches.Of("owner/repo").SHA != "main" || !branches.Of("other/repo").IsZero() {
+		t.Fatalf("NewMainBranches/Of: %+v %v", branches, err)
+	}
+	for name, entries := range map[string]map[string]MainBranch{
+		"blank key":     {" ": {}},
+		"NUL key":       {"o/r\x00": {}},
+		"duplicate key": {"o/r": {}, "O/R": {}},
+		"bad settings":  {"o/r": {Settings: "bad"}},
+		"bad rules":     {"o/r": {Rules: "bad"}},
+		"blank check":   {"o/r": {RequiredChecks: []RequiredCheck{{Name: " "}}}},
+		"neg source ID": {"o/r": {RequiredChecks: []RequiredCheck{{Name: "k", SourceID: -1}}}},
+	} {
+		if _, err := NewMainBranches(entries); err == nil {
+			t.Errorf("%s: expected error", name)
+		}
+	}
+}

@@ -6,22 +6,24 @@
 // number) — its repository name compared without regard to case, plus its
 // positive number — while preserving the repository's display spelling.
 //
-// Persistence guarantees kept by internal/forge/sqlite (proved against the
-// real table schema in internal/forge/sqlite/sqlite_test.go):
+// Persistence guarantees kept by the SQLite adapter (proved against the real
+// table schema by its tests):
 //
-//   - pull_requests stores at most one row per (repository, number), matching
-//     repository without regard to case (explicit COLLATE NOCASE in SQL);
-//   - re-saving a pull request replaces its row atomically, skipping writes
-//     whose closed reason and encoded payload are unchanged;
-//   - forge_polls stores the latest remote change-detection marks and known
-//     main-branch metadata whole, and KeepPoll writes pull requests, changes,
-//     and forge_polls atomically in one transaction;
-//   - corrupt stored rows fail closed and name the failing pull request or
-//     forge_polls row.
+//   - each pull request is stored at most once per repository and number,
+//     matching repository names without regard to letter case;
+//   - saving a pull request replaces its stored copy, leaving unchanged rows
+//     untouched;
+//   - the latest remote change-detection marks and known main-branch metadata
+//     are replaced whole, and pull requests, changes, and poll metadata are
+//     kept atomically in one transaction;
+//   - reading a damaged or unknown stored record fails closed and names the
+//     failing pull request or poll row.
 package forge
 
 import (
 	"errors"
+	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -114,4 +116,123 @@ type PullRequest struct {
 // Key returns the canonical lower-case key for p, repository#number.
 func (p PullRequest) Key() string {
 	return PullRequestKey(p.Repository, p.Number)
+}
+
+// IsZero reports whether p is the zero value.
+func (p PullRequest) IsZero() bool {
+	return p.textZero() && p.stateZero() && p.listsEmpty()
+}
+
+func (p PullRequest) textZero() bool {
+	return p.RemoteID == "" && p.Repository == "" && p.Number == 0 &&
+		p.Title == "" && p.URL == "" && p.Body == "" && p.Author == "" &&
+		p.Head == ""
+}
+
+func (p PullRequest) stateZero() bool {
+	return p.State == "" && !p.Draft && p.Additions == 0 &&
+		p.Deletions == 0 && p.ChangedFiles == 0 && p.CreatedAt.IsZero() &&
+		p.UpdatedAt.IsZero() && p.Origin == "" && p.Mergeable == "" &&
+		p.Closure == nil
+}
+
+func (p PullRequest) listsEmpty() bool {
+	return len(p.CutShort) == 0 && len(p.Comments) == 0 &&
+		len(p.Reviews) == 0 && len(p.Commits) == 0 &&
+		len(p.MergeCommitChecks) == 0 && len(p.RequiredChecks) == 0
+}
+
+// ClosedReason returns "" for open or unknown-state pull requests, or the
+// state word otherwise.
+func (p PullRequest) ClosedReason() string {
+	if p.State == "" || p.State == PullRequestOpen {
+		return ""
+	}
+	return string(p.State)
+}
+
+// AsGone returns a copy of p marked as PullRequestGone.
+func (p PullRequest) AsGone() PullRequest {
+	p.State = PullRequestGone
+	return p
+}
+
+// Validate checks p's invariants and every nested item. Empty State stays
+// valid so an unknown future remote state does not fail a whole poll.
+func (p PullRequest) Validate() error {
+	if err := validatePullRequestHead(p); err != nil {
+		return err
+	}
+	for _, list := range p.CutShort {
+		switch list {
+		case ListChecks, ListReviews, ListReviewComments, ListComments:
+		default:
+			return fmt.Errorf("%w: unknown cut-short list %q", ErrPullRequest, list)
+		}
+	}
+	return validatePullRequestItems(p)
+}
+
+var (
+	validStates = []PullRequestState{
+		"", PullRequestOpen, PullRequestMerged, PullRequestClosed,
+		PullRequestGone,
+	}
+	validOrigins = []Origin{OriginUnknown, OriginSame, OriginFork}
+	validMerges  = []Mergeable{
+		MergeableUnknown, MergeableClean, MergeableConflicting,
+	}
+)
+
+func validatePullRequestHead(p PullRequest) error {
+	switch {
+	case strings.TrimSpace(p.Repository) == "":
+		return fmt.Errorf("%w: %w: empty repository", ErrPullRequest, ErrRepository)
+	case strings.ContainsRune(p.Repository, 0):
+		return fmt.Errorf(
+			"%w: %w: repository contains NUL byte", ErrPullRequest, ErrRepository,
+		)
+	case p.Number < 1:
+		return fmt.Errorf(
+			"%w: pull request number %d must be positive", ErrPullRequest, p.Number,
+		)
+	case !slices.Contains(validStates, p.State):
+		return fmt.Errorf("%w: unknown state %q", ErrPullRequest, p.State)
+	case !slices.Contains(validOrigins, p.Origin):
+		return fmt.Errorf("%w: unknown origin %q", ErrPullRequest, p.Origin)
+	case !slices.Contains(validMerges, p.Mergeable):
+		return fmt.Errorf("%w: unknown mergeable %q", ErrPullRequest, p.Mergeable)
+	case p.Additions < 0 || p.Deletions < 0 || p.ChangedFiles < 0:
+		return fmt.Errorf("%w: negative diff count", ErrPullRequest)
+	}
+	return nil
+}
+
+func validatePullRequestItems(p PullRequest) error {
+	for _, c := range p.Comments {
+		if err := c.Validate(); err != nil {
+			return err
+		}
+	}
+	for _, r := range p.Reviews {
+		if err := r.Validate(); err != nil {
+			return err
+		}
+	}
+	for _, cm := range p.Commits {
+		if err := cm.Validate(); err != nil {
+			return err
+		}
+	}
+	for _, chk := range p.MergeCommitChecks {
+		if err := chk.Validate(); err != nil {
+			return err
+		}
+	}
+	for _, req := range p.RequiredChecks {
+		if err := req.Validate(); err != nil {
+			return err
+		}
+	}
+	return nil
 }

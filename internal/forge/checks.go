@@ -1,5 +1,10 @@
 package forge
 
+import (
+	"fmt"
+	"strings"
+)
+
 // CheckOutcome is how a check that main requires stands on a pull request's
 // latest commit, as the remote service reports it.
 type CheckOutcome string
@@ -25,6 +30,20 @@ type RequiredCheck struct {
 	SourceID int64
 }
 
+// Validate checks r's invariants.
+func (r RequiredCheck) Validate() error {
+	if strings.TrimSpace(r.Name) == "" {
+		return fmt.Errorf("%w: blank required check name", ErrPullRequest)
+	}
+	if r.SourceID < 0 {
+		return fmt.Errorf(
+			"%w: required check source ID %d must not be negative",
+			ErrPullRequest, r.SourceID,
+		)
+	}
+	return nil
+}
+
 // RequiredCheckOutcome is how one check that main requires stands.
 type RequiredCheckOutcome struct {
 	Name              string
@@ -32,6 +51,24 @@ type RequiredCheckOutcome struct {
 	Text              string
 	AllPassed         bool
 	AllPassedOrFailed bool
+}
+
+// Validate checks r's invariants.
+func (r RequiredCheckOutcome) Validate() error {
+	if strings.TrimSpace(r.Name) == "" {
+		return fmt.Errorf(
+			"%w: blank required check outcome name", ErrPullRequest,
+		)
+	}
+	switch r.Outcome {
+	case CheckMissing, CheckRunning, CheckPassed, CheckFailed, CheckFinished,
+		CheckUnclear:
+	default:
+		return fmt.Errorf(
+			"%w: unknown required check outcome %q", ErrPullRequest, r.Outcome,
+		)
+	}
+	return nil
 }
 
 // CheckResult is how a check on a commit ended, as zk writes it back.

@@ -26,7 +26,7 @@ func shortNames(following []dashboard.FollowedRow) map[string]bool {
 
 // pullRequestID returns the ID that people use for p: repository#number, with
 // the owner when shared has the repository's name.
-func pullRequestID(p dashboard.PullRequest, shared map[string]bool) string {
+func pullRequestID(p dashboard.PullRequestRow, shared map[string]bool) string {
 	name := p.Repository
 	_, short, _ := strings.Cut(name, "/")
 	if !shared[strings.ToLower(short)] {
@@ -36,7 +36,7 @@ func pullRequestID(p dashboard.PullRequest, shared map[string]bool) string {
 }
 
 // pullRequestRow is the line of p in the list, its cells parted by tabs.
-func pullRequestRow(p dashboard.PullRequest, shared map[string]bool) string {
+func pullRequestRow(p dashboard.PullRequestRow, shared map[string]bool) string {
 	status := "Open"
 	if p.Draft {
 		status = "Draft"
