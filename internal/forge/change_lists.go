@@ -21,7 +21,8 @@ func finishedCheckOutcomes(checks []Check) []checkOutcome {
 	var all []checkOutcome
 	for _, c := range checks {
 		d := c.data
-		if d.Attempt == AttemptUnknown || d.Attempt == AttemptPending {
+		if (d.Attempt == AttemptUnknown || d.Attempt == AttemptPending) &&
+			d.Reported == "" {
 			continue
 		}
 		at := d.CreatedAt

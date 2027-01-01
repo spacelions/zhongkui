@@ -70,6 +70,21 @@ func TestPullRequestChangesRules(t *testing.T) {
 		}
 		return cm
 	}
+	statusCommit := func(attempt AttemptResult, reported string) Commit {
+		t.Helper()
+		chk, err := NewCheck(CheckInput{
+			ID: "s", Name: "ci/new", Kind: CheckStatus,
+			Attempt: attempt, Reported: reported, CreatedAt: at,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		cm, err := NewCommit(CommitInput{Checks: []Check{chk}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cm
+	}
 	fixCommit, err := NewCommit(CommitInput{Headline: "fix"})
 	if err != nil {
 		t.Fatal(err)
@@ -208,6 +223,24 @@ func TestPullRequestChangesRules(t *testing.T) {
 				Commits: []Commit{runCheck(AttemptPassed, "SUCCESS", later)},
 			},
 			[]string{"check||test: SUCCESS||" + laterStr},
+		},
+		{
+			"expected status",
+			&PullRequestInput{CreatedAt: before, State: PullRequestOpen},
+			PullRequestInput{
+				CreatedAt: before, State: PullRequestOpen,
+				Commits: []Commit{statusCommit(AttemptPending, "EXPECTED")},
+			},
+			[]string{"check||ci/new: EXPECTED||" + atStr},
+		},
+		{
+			"pending status",
+			&PullRequestInput{CreatedAt: before, State: PullRequestOpen},
+			PullRequestInput{
+				CreatedAt: before, State: PullRequestOpen,
+				Commits: []Commit{statusCommit(AttemptPending, "")},
+			},
+			nil,
 		},
 		{
 			"review just before",

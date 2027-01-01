@@ -178,3 +178,115 @@ func TestFullPullRequestAndMainBranch(t *testing.T) {
 		t.Fatalf("unexpected MainBranch: %+v, %v", mb, err)
 	}
 }
+
+func TestCheckRunConclusionsAndOrigin(t *testing.T) {
+	req, err := forge.NewRequiredCheck("lint", 15)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name       string
+		status     string
+		conclusion string
+		attempt    forge.AttemptResult
+		resultText string
+		outcome    forge.CheckOutcome
+		text       string
+	}{
+		{"success", "COMPLETED", "SUCCESS", forge.AttemptPassed, "success", forge.CheckPassed, ""},
+		{"skipped", "COMPLETED", "SKIPPED", forge.AttemptPassed, "skipped", forge.CheckPassed, ""},
+		{"neutral", "COMPLETED", "NEUTRAL", forge.AttemptPassed, "neutral", forge.CheckPassed, ""},
+		{"failure", "COMPLETED", "FAILURE", forge.AttemptFailed, "failure", forge.CheckFailed, ""},
+		{
+			"cancelled", "COMPLETED", "CANCELLED", forge.AttemptOther,
+			"cancelled", forge.CheckFinished, "cancelled",
+		},
+		{
+			"timed out", "COMPLETED", "TIMED_OUT", forge.AttemptOther,
+			"timed_out", forge.CheckFinished, "timed_out",
+		},
+		{
+			"empty conclusion", "COMPLETED", "", forge.AttemptOther,
+			"no conclusion", forge.CheckFinished, "no conclusion",
+		},
+		{"queued", "QUEUED", "", forge.AttemptPending, "no conclusion", forge.CheckRunning, ""},
+	} {
+		var raw response.GitHubPullRequest
+		payload := `{
+			"repository": {"nameWithOwner": "o/r"}, "number": 1, "headRefOid": "head",
+			"commits": {"nodes": [{"commit": {"oid": "head", "statusCheckRollup": {"contexts": {"nodes": [{
+				"id": "k1", "name": "lint", "status": "` + c.status + `", "conclusion": "` + c.conclusion + `",
+				"checkSuite": {"app": {"slug": "gh-actions", "databaseId": 15}}
+			}]}}}}]}
+		}`
+		if err := json.Unmarshal([]byte(payload), &raw); err != nil {
+			t.Fatalf("%s unmarshal: %v", c.name, err)
+		}
+		pr, err := PullRequest(raw)
+		if err != nil {
+			t.Fatalf("%s translate: %v", c.name, err)
+		}
+		chk := pr.Commits()[0].Checks()[0]
+		if chk.Attempt() != c.attempt || chk.ResultText() != c.resultText {
+			t.Errorf("%s check: attempt=%q text=%q, want %q %q",
+				c.name, chk.Attempt(), chk.ResultText(), c.attempt, c.resultText)
+		}
+		got := forge.EvaluateRequiredChecks(pr, []forge.RequiredCheck{req})
+		if len(got) != 1 || got[0].Outcome() != c.outcome || got[0].Text() != c.text {
+			t.Errorf("%s outcome: got %+v, want %q %q", c.name, got, c.outcome, c.text)
+		}
+	}
+
+	fork, same := true, false
+	for _, c := range []struct {
+		name  string
+		cross *bool
+		want  forge.Origin
+	}{
+		{"missing", nil, forge.OriginUnknown},
+		{"fork", &fork, forge.OriginFork},
+		{"same", &same, forge.OriginSame},
+	} {
+		pr, err := PullRequest(response.GitHubPullRequest{
+			Repository:        response.GitHubRepository{NameWithOwner: "o/r"},
+			Number:            1,
+			IsCrossRepository: c.cross,
+		})
+		if err != nil || pr.Origin() != c.want {
+			t.Errorf("origin %s: got %q err=%v, want %q", c.name, pr.Origin(), err, c.want)
+		}
+	}
+}
+
+func TestExpectedStatusChange(t *testing.T) {
+	at := time.Date(2026, 12, 26, 10, 0, 0, 0, time.UTC)
+	beforeAt := at.Add(-time.Second)
+	var beforeRaw, afterRaw response.GitHubPullRequest
+	if err := json.Unmarshal([]byte(`{
+		"repository": {"nameWithOwner": "o/r"}, "number": 1,
+		"state": "OPEN", "createdAt": "2026-12-26T09:59:59Z"
+	}`), &beforeRaw); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal([]byte(`{
+		"repository": {"nameWithOwner": "o/r"}, "number": 1,
+		"state": "OPEN", "createdAt": "2026-12-26T09:59:59Z",
+		"commits": {"nodes": [{"commit": {"statusCheckRollup": {"contexts": {"nodes": [
+			{"id": "s1", "context": "ci/new", "state": "EXPECTED", "createdAt": "2026-12-26T10:00:00Z"},
+			{"id": "s2", "context": "ci/wait", "state": "PENDING", "createdAt": "2026-12-26T10:00:00Z"}
+		]}}}}]}
+	}`), &afterRaw); err != nil {
+		t.Fatal(err)
+	}
+	before, err := PullRequest(beforeRaw)
+	after, afterErr := PullRequest(afterRaw)
+	if err != nil || afterErr != nil || !before.CreatedAt().Equal(beforeAt) {
+		t.Fatalf("translate: %v %v", err, afterErr)
+	}
+	got := forge.Changes([]forge.PullRequest{before}, []forge.PullRequest{after}, map[string]forge.Watch{
+		"o/r": {Followed: at, From: at},
+	})
+	if len(got) != 1 || got[0].Kind != "check" || got[0].New != "ci/new: EXPECTED" {
+		t.Fatalf("changes = %+v, want one check ci/new: EXPECTED", got)
+	}
+}
