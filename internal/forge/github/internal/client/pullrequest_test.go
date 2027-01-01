@@ -242,7 +242,7 @@ func TestQueryBadSettings(t *testing.T) {
 	}
 	for _, bad := range []Client{New("ftp://user:secret@host"), {}} {
 		_, _, err := bad.pullRequestMarks(t.Context(), "o/r", time.Time{})
-		_, byID := bad.PullRequestsByID(t.Context(), []string{"a"})
+		_, byID := bad.pullRequestsByID(t.Context(), []string{"a"})
 		for _, err := range []error{err, byID} {
 			if err == nil || strings.Contains(err.Error(), "secret") {
 				t.Errorf("a bad client: %v", err)
@@ -344,9 +344,9 @@ func TestPullRequestsByID(t *testing.T) {
 	for i := range 11 {
 		asked = append(asked, fmt.Sprintf("p%d", i))
 	}
-	pullRequests, err := client.PullRequestsByID(t.Context(), asked)
+	pullRequests, err := client.pullRequestsByID(t.Context(), asked)
 	if err != nil || !slices.Equal(ids(pullRequests), []string{"p0"}) {
-		t.Fatalf("PullRequestsByID: %q, %v", ids(pullRequests), err)
+		t.Fatalf("pullRequestsByID: %q, %v", ids(pullRequests), err)
 	}
 	var sizes []int
 	for _, r := range api.Take() {
@@ -382,9 +382,9 @@ func TestPullRequestsByIDNotWhole(t *testing.T) {
 			`"repository":{"nameWithOwner":"o"}}]}}`: unnamed,
 	} {
 		_, client := fakeGitHub(t, http.StatusOK, body)
-		_, err := client.PullRequestsByID(t.Context(), []string{"a"})
+		_, err := client.pullRequestsByID(t.Context(), []string{"a"})
 		if err == nil || err.Error() != want {
-			t.Errorf("PullRequestsByID: %v; want %q", err, want)
+			t.Errorf("pullRequestsByID: %v; want %q", err, want)
 		}
 	}
 }
@@ -737,9 +737,9 @@ func TestPullRequestOriginReviewsChecksAndTruncation(t *testing.T) {
 		`"databaseId":15368}}}]}}}}]}` +
 		`}]}}`
 	_, client := fakeGitHub(t, http.StatusOK, body)
-	pullRequests, err := client.PullRequestsByID(t.Context(), []string{"p1"})
+	pullRequests, err := client.pullRequestsByID(t.Context(), []string{"p1"})
 	if err != nil || len(pullRequests) != 1 {
-		t.Fatalf("PullRequestsByID = %v, %v", pullRequests, err)
+		t.Fatalf("pullRequestsByID = %v, %v", pullRequests, err)
 	}
 	p := pullRequests[0]
 	if p.Origin != forge.OriginFork {

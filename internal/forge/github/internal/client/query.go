@@ -119,7 +119,7 @@ func (c Client) changed(
 	}
 	// With no ID, nothing is asked.
 	ids := slices.Sorted(maps.Keys(ask))
-	all, err := c.PullRequestsByID(ctx, ids)
+	all, err := c.pullRequestsByID(ctx, ids)
 	if err != nil {
 		return nil, err
 	}

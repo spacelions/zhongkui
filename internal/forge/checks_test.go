@@ -218,6 +218,7 @@ func TestEvaluateRequiredChecksOnlyOnLatestHeadCommit(t *testing.T) {
 		"another commit": {Repository: "o/r", Number: 1, Head: "newer", Commits: []Commit{headPass}},
 		"no SHA":         {Repository: "o/r", Number: 1, Head: "h", Commits: []Commit{noSHA}},
 		"no commits":     {Repository: "o/r", Number: 1, Head: "h"},
+		"no head":        {Repository: "o/r", Number: 1, Commits: []Commit{noSHA}},
 	} {
 		if got := EvaluateRequiredChecks(pr, []RequiredCheck{lint}); got[0].Outcome != CheckMissing {
 			t.Errorf("%s: %+v", name, got)

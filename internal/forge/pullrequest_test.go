@@ -179,13 +179,16 @@ func TestHeadCommitIsTheNewestWhenItIsHead(t *testing.T) {
 		SHA: "old", Headline: "first try",
 		Checks: ci(AttemptFailed, "2026-12-26T11:00:00Z"),
 	}
+	// seen was already on the kept head, so it is no change.
+	seen := ci(AttemptSkipped, "2026-12-26T11:30:00Z")
 	newest := Commit{
 		SHA: "new", Headline: "second try",
-		Checks: ci(AttemptPassed, "2026-12-26T12:00:00Z"),
+		Checks: append(ci(AttemptPassed, "2026-12-26T12:00:00Z"), seen...),
 	}
 	kept := PullRequest{
 		Repository: "o/r", Number: 1, State: PullRequestOpen,
 		CreatedAt: followed, Head: "old",
+		Commits: []Commit{{SHA: "base"}, {SHA: "old", Checks: seen}},
 	}
 	watched := Watched{"o/r": {Followed: followed, From: followed}}
 	required := []RequiredCheck{{Name: "ci"}}

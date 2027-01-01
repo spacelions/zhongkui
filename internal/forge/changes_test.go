@@ -40,6 +40,9 @@ func fillPR(in PullRequest) PullRequest {
 	if in.Number == 0 {
 		in.Number = 1
 	}
+	if in.Head == "" {
+		in.Head = "h"
+	}
 	return in
 }
 
@@ -51,13 +54,13 @@ func TestPullRequestChangesRules(t *testing.T) {
 	const atStr, afterStr, laterStr = "2026-12-26T10:00:00Z", "2026-12-26T10:00:01Z", "2026-12-26T11:00:00Z"
 
 	runCheck := func(attempt AttemptResult, completed time.Time) Commit {
-		return Commit{Checks: []Check{{
+		return Commit{SHA: "h", Checks: []Check{{
 			ID: "k", Name: "test", Kind: CheckRun,
 			Attempt: attempt, CompletedAt: completed,
 		}}}
 	}
 	statusCommit := func(attempt AttemptResult) Commit {
-		return Commit{Checks: []Check{{
+		return Commit{SHA: "h", Checks: []Check{{
 			ID: "s", Name: "ci/new", Kind: CheckStatus,
 			Attempt: attempt, CreatedAt: at,
 		}}}

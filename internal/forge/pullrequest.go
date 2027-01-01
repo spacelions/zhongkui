@@ -121,10 +121,10 @@ func (p PullRequest) Key() string {
 }
 
 // headCommit returns p's newest commit when it is p's head, or the zero
-// Commit. The change log and the required checks both read the head's checks
+// Commit, also when p names no head. The change log and the required checks both read the head's checks
 // from it.
 func (p PullRequest) headCommit() Commit {
-	if n := len(p.Commits); n > 0 && p.Commits[n-1].SHA == p.Head {
+	if n := len(p.Commits); p.Head != "" && n > 0 && p.Commits[n-1].SHA == p.Head {
 		return p.Commits[n-1]
 	}
 	return Commit{}
