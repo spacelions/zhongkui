@@ -746,8 +746,9 @@ linters:
               desc: only the packages that run an outside program start processes
             - pkg: "golang.org/x/sys/execabs"
               desc: only the packages that run an outside program start processes
-        # In product code, only the API clients make HTTP calls: GitHub's and
-        # Linear's, each in its adapter's internal/client, through httpapi.
+        # In product code, only the API clients make HTTP calls or open
+        # network connections: GitHub's and Linear's, each in its adapter's
+        # internal/client, through httpapi.
         http-stays-in-api-clients:
           list-mode: lax
           files:
@@ -759,6 +760,10 @@ linters:
           deny:
             - pkg: "net/http"
               desc: only the API clients and httpapi make HTTP calls
+            - pkg: "net$"
+              desc: only the API clients and httpapi open network connections
+            - pkg: "crypto/tls"
+              desc: only the API clients and httpapi open network connections
 
         # Only the store and the storage rooms of the outside services, of
         # daemon, of poll and of follow use the database library, bun, and the
@@ -1568,10 +1573,11 @@ linters:
       - linters: [gosec]
         text: "G204"
         path: "^internal/(git|auth/keychain|daemon/launchd|nix|sandbox|runner/process)/"
-      # verify reads the coverage files at the paths it is given.
+      # Only verify's coverage.go reads files at paths it is given: the
+      # coverage data.
       - linters: [gosec]
         text: "G304|G703"
-        path: "^internal/verify/"
+        path: "^internal/verify/coverage\\.go$"
       # Test code runs fake binaries, uses fake tokens and writes temporary
       # files on purpose; security findings there are noise.
       - linters: [gosec]
