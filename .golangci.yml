@@ -122,15 +122,9 @@ linters:
         - pattern: '^unix\.(Getenv|Environ)$'
           pkg: '^golang\.org/x/sys/unix$'
           msg: only cmd/zk and the outside world read the environment
-        - pattern: '^forge\.(\w+Command|\w+Query|New\w*)(\..+)?$'
-          pkg: '^github\.com/spacelions/zhongkui/internal/forge$'
-          msg: judging never goes online or reads the database
         - pattern: '^forge\.\w+$'
           pkg: '^github\.com/spacelions/zhongkui/internal/forge$'
           msg: judging takes only the forge's plain values
-        - pattern: '^store\..+$'
-          pkg: '^github\.com/spacelions/zhongkui/internal/store$'
-          msg: a front door only holds the store and hands it to its storage room
         - pattern: '^auth\.Keys(\..+)?$'
           pkg: '^github\.com/spacelions/zhongkui/internal/auth$'
           msg: cli takes only what it uses of zk's keys
@@ -278,9 +272,9 @@ linters:
             - pkg: "github.com/spacelions/zhongkui/"
               desc: judging never imports the outside world or higher layers
 
-        # Of judging, only internal/assemble takes the forge's shapes, through
-        # its front door; judging-stays-pure keeps everything behind the door
-        # out, and forbidigo the pieces that go online or read the database.
+        # Of judging, only internal/assemble takes the forge's plain values;
+        # judging-stays-pure keeps forge adapters out, and forbidigo keeps
+        # forge's functions and helpers out.
         only-assemble-reads-the-forge:
           list-mode: lax
           files:
@@ -355,30 +349,84 @@ linters:
             - pkg: "github.com/spacelions/zhongkui/"
               desc: workflow is generic and imports only the standard library
 
-        # Outside world: forge, tracker, git, nix, ai, sandbox. A
-        # package for an outside service may keep its own tables
-        # through the store; so far internal/forge and internal/tracker/sqlite
-        # do (internal/tracker root and internal/tracker/linear never touch
-        # the store).
+        # Outside world: forge, tracker, git, nix, ai, sandbox. A storage
+        # adapter for an outside service keeps its own tables through the
+        # store: internal/forge/sqlite and internal/tracker/sqlite (neither
+        # domain root nor github/linear touches the store).
         # In every allowlist, testutil-only-in-tests keeps testutil to the tests.
-        forge-alone:
+        # Forge: pure stdlib-only, vendor-neutral domain root (SPA-311).
+        # Uses an exact allowlist because $gostd expands to entries longer
+        # than non-$ deny entries in depguard strict mode and would override
+        # them.
+        forge-root-pure:
+          list-mode: strict
+          files:
+            - "${base-path}/internal/forge/*.go"
+            - "!$test"
+          allow:
+            - "cmp$"
+            - "errors$"
+            - "fmt$"
+            - "maps$"
+            - "slices$"
+            - "strconv$"
+            - "strings$"
+            - "time$"
+        forge-root-alone:
           list-mode: lax
-          files: ["${base-path}/internal/forge/**"]
+          files:
+            - "${base-path}/internal/forge/**"
+            - "!${base-path}/internal/forge/github/**"
+            - "!${base-path}/internal/forge/sqlite/**"
           allow:
             - "github.com/spacelions/zhongkui/internal/forge$"
-            - "github.com/spacelions/zhongkui/internal/forge/"
+            - "github.com/spacelions/zhongkui/internal/testutil$"
+            - "github.com/spacelions/zhongkui/internal/testutil/"
+          deny:
+            - pkg: "github.com/spacelions/zhongkui$"
+              desc: internal/forge root imports only the standard library
+            - pkg: "github.com/spacelions/zhongkui/"
+              desc: internal/forge root imports only the standard library
+            - pkg: "database/sql"
+              desc: internal/forge root stays pure and never imports database/sql
+            - pkg: "modernc.org/sqlite"
+              desc: internal/forge root stays pure and never imports SQLite drivers
+            - pkg: "github.com/uptrace/bun"
+              desc: internal/forge root stays pure and never imports bun
+            - pkg: "net/http"
+              desc: internal/forge root stays pure and never makes HTTP calls
+            - pkg: "os"
+              desc: internal/forge root stays pure and never imports os
+        # GitHub adapter: talks to GitHub over httpapi (and gh auth token via
+        # os/exec), translates responses into internal/forge values, and never
+        # touches store, bun, sql, or sqlite (SPA-311).
+        forge-github-alone:
+          list-mode: lax
+          files: ["${base-path}/internal/forge/github/**"]
+          allow:
+            - "github.com/spacelions/zhongkui/internal/forge$"
+            - "github.com/spacelions/zhongkui/internal/forge/github$"
+            - "github.com/spacelions/zhongkui/internal/forge/github/"
             - "github.com/spacelions/zhongkui/internal/httpapi$"
             - "github.com/spacelions/zhongkui/internal/httpapi/"
-            - "github.com/spacelions/zhongkui/internal/store$"
-            - "github.com/spacelions/zhongkui/internal/store/"
             - "github.com/spacelions/zhongkui/internal/sharedkernel$"
             - "github.com/spacelions/zhongkui/internal/testutil$"
             - "github.com/spacelions/zhongkui/internal/testutil/"
           deny:
             - pkg: "github.com/spacelions/zhongkui$"
-              desc: outside-world packages never import each other, judging or higher layers
+              desc: internal/forge/github imports only forge, httpapi, sharedkernel and its own internals
             - pkg: "github.com/spacelions/zhongkui/"
-              desc: outside-world packages never import each other, judging or higher layers
+              desc: internal/forge/github imports only forge, httpapi, sharedkernel and its own internals
+            - pkg: "github.com/spacelions/zhongkui/internal/store"
+              desc: internal/forge/github never touches internal/store
+            - pkg: "github.com/spacelions/zhongkui/internal/forge/sqlite"
+              desc: internal/forge/github never imports internal/forge/sqlite
+            - pkg: "github.com/uptrace/bun"
+              desc: internal/forge/github never imports bun
+            - pkg: "database/sql"
+              desc: internal/forge/github never imports database/sql
+            - pkg: "modernc.org/sqlite"
+              desc: internal/forge/github never imports SQLite drivers
         # Only cmd/zk/main.go wires internal/forge/github; no other package,
         # including tests, may import it (SPA-311).
         forge-github-only-in-cmd:
@@ -635,7 +683,7 @@ linters:
             - "!${base-path}/internal/runner/*.go"
             - "!${base-path}/internal/runner/process/**"
             - "!${base-path}/internal/git/**"
-            - "!${base-path}/internal/forge/**"
+            - "!${base-path}/internal/forge/github/**"
             - "!${base-path}/internal/follow/**"
             - "!${base-path}/internal/tracker/linear/**"
             - "!${base-path}/internal/dashboard/**"
@@ -647,7 +695,7 @@ linters:
         httpapi-only-in-clients:
           list-mode: lax
           files:
-            - "!${base-path}/internal/forge/**"
+            - "!${base-path}/internal/forge/github/**"
             - "!${base-path}/internal/tracker/linear/**"
             - "!${base-path}/internal/httpapi/**"
           deny:
@@ -683,7 +731,7 @@ linters:
           list-mode: lax
           files:
             - "!$test"
-            - "!${base-path}/internal/forge/**"
+            - "!${base-path}/internal/forge/github/internal/client/**"
             - "!${base-path}/internal/tracker/linear/**"
             - "!${base-path}/internal/git/**"
             - "!${base-path}/internal/nix/**"
@@ -712,8 +760,6 @@ linters:
           files:
             - "$all"
             - "!${base-path}/internal/store/**"
-            - "!${base-path}/internal/forge/internal/storage/**"
-            - "!${base-path}/internal/forge/github/internal/storage/**"
             - "!${base-path}/internal/forge/sqlite/**"
             - "!${base-path}/internal/tracker/sqlite/**"
             - "!${base-path}/internal/poll/sqlite/**"
@@ -723,18 +769,6 @@ linters:
               desc: only the store and the storage rooms use bun
             - pkg: "github.com/spacelions/zhongkui/internal/store/tables"
               desc: only the store and the storage rooms use the store's way into bun
-        # Behind a front door, only its storage room uses the store; the
-        # door's other rooms speak only the service's words (SPA-295).
-        rooms-keep-out-of-the-store:
-          list-mode: lax
-          files:
-            - "${base-path}/internal/forge/internal/**"
-            - "${base-path}/internal/forge/github/internal/**"
-            - "!${base-path}/internal/forge/internal/storage/**"
-            - "!${base-path}/internal/forge/github/internal/storage/**"
-          deny:
-            - pkg: "github.com/spacelions/zhongkui/internal/store"
-              desc: behind a front door, only its storage room uses the store
 
         # Store: zk's own database.
         store-alone:
@@ -1274,21 +1308,19 @@ linters:
         #   import internal/follow.
         # - Store: internal/store, zk's own database, which the flows share. It
         #   only saves and reads what they hand it, and imports nothing else of
-        #   zk, so it knows no service whose answers it keeps. A package for an
-        #   outside service may keep its own tables through it (so far
-        #   internal/forge and internal/tracker/sqlite): the store runs the
-        #   connection, the transactions and every table's upgrades, and that
-        #   package writes and reads its own rows; internal/poll/sqlite keeps
-        #   its own rows of the table state, and internal/follow/sqlite keeps
-        #   table following, the same way. bun stays inside the store and each
-        #   part's storage room, and a front door gets the store only from its
-        #   constructors, and only hands it to its storage room.
+        #   zk, so it knows no service whose answers it keeps. A storage
+        #   adapter for an outside service keeps its own tables through it
+        #   (internal/forge/sqlite and internal/tracker/sqlite): the store runs
+        #   the connection, the transactions and every table's upgrades, and
+        #   that adapter writes and reads its own rows; internal/poll/sqlite
+        #   keeps its own rows of the table state, and internal/follow/sqlite
+        #   keeps table following, the same way. bun stays inside the store
+        #   and each adapter's sqlite package.
         # - Judging: internal/assemble, workflow, check, report, config and
         #   lang/<language>. It decides from what it is handed, and imports
-        #   no outside world, except that internal/assemble takes the shapes of
-        #   the forge's front door, internal/forge: it never creates, receives
-        #   or calls the forge's pieces
-        #   that go online or read the database. internal/workflow is generic
+        #   no outside world, except that internal/assemble takes the plain
+        #   value types of internal/forge: forbidigo keeps forge's functions
+        #   and helpers out. internal/workflow is generic
         #   and imports only the standard library; internal/assemble sits
         #   above workflow and check.
         # - Outside world: one package per outside system, named after it,
@@ -1299,11 +1331,14 @@ linters:
         #   It holds what zk knows of that system: how to ask it, and what its
         #   answers mean, such as what changed between two of them. It decides
         #   nothing of zk's own work: what to do next, or whether a check
-        #   passes. These never import each other or judging. internal/forge
-        #   is an anti-corruption layer: behind its front door, its internal/
-        #   speaks only that service's words; the front door's command_ and
-        #   query_ files translate them into zk's, with every shape that
-        #   crosses the door defined once in types.go. internal/tracker is an
+        #   passes. These never import each other or judging. internal/forge is
+        #   an inverted pure domain package (stdlib-only, vendor-neutral values,
+        #   check rules and change detection); internal/forge/github translates
+        #   GitHub's API responses through internal/httpapi and
+        #   internal/sharedkernel with zero store, bun, sql, or sqlite imports,
+        #   and internal/forge/sqlite keeps translated pull requests and poll
+        #   metadata in SQLite through internal/store; both adapters are wired
+        #   only in cmd/zk/main.go. internal/tracker is an
         #   inverted pure domain package (stdlib-only, vendor-neutral values
         #   and change detection); internal/tracker/linear translates Linear's
         #   API responses through internal/httpapi and internal/sharedkernel
@@ -1329,8 +1364,8 @@ linters:
         #   G204), imports only internal/auth and no net/http, and is wired
         #   only in cmd/zk/main.go.
         # - Shared by the API clients: internal/httpapi, the request code that
-        #   internal/forge and internal/tracker/linear share, below the outside
-        #   world.
+        #   internal/forge/github and internal/tracker/linear share, below the
+        #   outside world.
         #   Nothing else may import it.
         # - Support: internal/testutil for shared test helpers, and e2e/ for
         #   the end-to-end tests.
@@ -1415,7 +1450,8 @@ linters:
             - "github.com/spacelions/zhongkui/internal/assemble$"
             - "github.com/spacelions/zhongkui/internal/assemble/"
             - "github.com/spacelions/zhongkui/internal/forge$"
-            - "github.com/spacelions/zhongkui/internal/forge/"
+            - "github.com/spacelions/zhongkui/internal/forge/github$"
+            - "github.com/spacelions/zhongkui/internal/forge/github/"
             - "github.com/spacelions/zhongkui/internal/forge/sqlite$"
             - "github.com/spacelions/zhongkui/internal/tracker$"
             - "github.com/spacelions/zhongkui/internal/tracker/linear$"
@@ -1485,34 +1521,12 @@ linters:
       - linters: [forbidigo]
         text: 'forbidden because "[^"]*(own writer|read the environment)"$'
         path: "_test\\.go$|^e2e/|^internal/testutil/"
-      # The forge's pieces that go online or read the database are banned in
-      # judging only, its tests included.
-      - linters: [forbidigo]
-        text: 'forbidden because "judging never goes online or reads the database"$'
-        path-except: "^internal/(check|report|config|lang|workflow|assemble)/"
       # Judging may reference only the forge's plain values (SPA-311).
       - linters: [forbidigo]
         text: 'forbidden because "judging takes only the forge''s plain values"$'
         path-except: "^internal/(check|report|config|lang|workflow|assemble)/"
       - linters: [forbidigo]
         text: '^use of `(\w+|forge\.(PullRequestState|PullRequest(Open|Merged|Closed)|RequiredCheckOutcome|Check(Missing|Running|Passed|Failed|Finished|Unclear)|Review))` forbidden because "judging takes'
-      # Judging unit tests construct forge.Review and
-      # forge.RequiredCheckOutcome values; product code stays read-only
-      # (SPA-311).
-      - linters: [forbidigo]
-        text: '^use of `forge\.(NewReview|ReviewInput|NewRequiredCheckOutcome|CheckOutcome)` forbidden because "judging (takes only the forge''s plain values|never goes online or reads the database)"$'
-        path: '^internal/assemble/.*_test\.go$'
-      # A front-door file may only hold the store and hand it to its
-      # storage room: no store function or method, in product code
-      # (SPA-295). It may name the type, to take it in a constructor.
-      - linters: [forbidigo]
-        text: 'forbidden because "a front door only holds the store[^"]*"$'
-        path-except: '^internal/(forge|forge/github)/[^/]+\.go$'
-      - linters: [forbidigo]
-        text: 'forbidden because "a front door only holds the store[^"]*"$'
-        path: '_test\.go$'
-      - linters: [forbidigo]
-        text: '^use of `store\.Store` forbidden because "a front door only holds the store'
       # cli's product code takes only what each command uses of zk's keys
       # and of the background service: never auth.Keys or daemon.Flow, nor a
       # method of either (SPA-326). cmd/zk builds both and hands cli the
@@ -1527,7 +1541,7 @@ linters:
       # environment may use it.
       - linters: [forbidigo]
         text: 'forbidden because "[^"]*read the environment"$'
-        path: "^cmd/zk/|^internal/(forge|git)/"
+        path: "^cmd/zk/|^internal/(forge/github/internal/client|git)/"
       # Running external programs with arguments is the job of these
       # packages; G204 would flag every call.
       - linters: [gosec]
