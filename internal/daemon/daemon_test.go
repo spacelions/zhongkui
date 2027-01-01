@@ -393,12 +393,79 @@ func onHome(home string) Flow {
 	return New(Options{Home: home, Store: store.New(home)})
 }
 
+type fakeForge struct {
+	url     string
+	mu      sync.Mutex
+	pollErr error
+}
+
+func (f *fakeForge) run(
+	ctx context.Context, _ forge.Poll,
+) (*forge.Failure, error) {
+	f.mu.Lock()
+	pollErr := f.pollErr
+	f.mu.Unlock()
+	if pollErr != nil {
+		return nil, pollErr
+	}
+	req, err := http.NewRequestWithContext(
+		ctx, http.MethodPost, f.url+"/graphql",
+		strings.NewReader(`{"query":"repository("}`),
+	)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return &forge.Failure{Reason: err.Error()}, nil
+	}
+	defer func() { _ = resp.Body.Close() }()
+	_, err = io.ReadAll(resp.Body)
+	if err != nil {
+		return &forge.Failure{Reason: err.Error()}, nil
+	}
+	if resp.StatusCode != http.StatusOK {
+		var until time.Time
+		if secs, convErr := strconv.Atoi(
+			resp.Header.Get("Retry-After"),
+		); convErr == nil {
+			until = time.Now().Add(time.Duration(secs) * time.Second)
+		}
+		return &forge.Failure{
+			Reason: resp.Status, Until: until,
+			BackOff: resp.StatusCode == http.StatusTooManyRequests ||
+				resp.StatusCode >= http.StatusInternalServerError,
+		}, nil
+	}
+	return nil, nil
+}
+
+type emptyPullRequests struct{}
+
+func (emptyPullRequests) Open(
+	context.Context, []string,
+) ([]forge.PullRequest, error) {
+	return nil, nil
+}
+
+func (emptyPullRequests) One(
+	context.Context, string, int,
+) (forge.PullRequest, bool, error) {
+	return forge.PullRequest{}, false, nil
+}
+
+func (emptyPullRequests) MainBranches(
+	context.Context,
+) (forge.MainBranches, error) {
+	return nil, nil
+}
+
 // served returns a flow on home whose Linear and GitHub are these handlers,
-// together with its fake poll store and fake tracker.
+// together with its fake poll store, fake tracker, and fake forge.
 func served(
 	t *testing.T, home string, followed *fakeFollowingStore,
 	onLinear, onGitHub http.Handler,
-) (Flow, *memPollStore, *fakeTracker) {
+) (Flow, *memPollStore, *fakeTracker, *fakeForge) {
 	t.Helper()
 	lin := httptest.NewServer(onLinear)
 	t.Cleanup(lin.Close)
@@ -407,22 +474,22 @@ func served(
 	s := store.New(home)
 	polls := &memPollStore{store: s}
 	ft := &fakeTracker{url: lin.URL}
+	ff := &fakeForge{url: hub.URL}
 	return New(Options{
 		Tracker: poll.NewTrackerLoop(
 			ft.run, followed.Load, polls, trackerService,
 		).Run,
 		Forge: poll.NewForgeLoop(
-			forge.NewPollCommand(hub.URL, s).Run,
-			followed.Load, polls, forge.Service,
+			ff.run, followed.Load, polls, "GitHub",
 		).Run,
 		Issues:       ft.loadIssues,
-		PullRequests: forge.NewPullRequestsQuery(s),
+		PullRequests: emptyPullRequests{},
 		Standings: poll.NewStatus(
-			followed.Load, polls.Load, trackerService, forge.Service,
+			followed.Load, polls.Load, trackerService, "GitHub",
 		).Standings,
 		Followed: followed.Load,
 		Store:    s, Version: "v1", Home: home,
-	}), polls, ft
+	}), polls, ft, ff
 }
 
 // ran is a service that a test runs.
@@ -465,11 +532,11 @@ func (r *ran) fails(t *testing.T) error {
 func TestDatabaseFails(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {
-		before         string
 		followedErr    error
 		pollLoadErr    error
 		trackerPollErr error
 		trackerLoadErr error
+		forgePollErr   error
 	}{
 		"a broken followed list": {
 			followedErr: errors.New(`zk.db: followed repository "bad name"`),
@@ -481,7 +548,7 @@ func TestDatabaseFails(t *testing.T) {
 			trackerLoadErr: errors.New("zk.db: a stored JSON text"),
 		},
 		"a broken pull request": {
-			before: `insert into pull_requests values ('o/r', 1, '', 'no JSON')`,
+			forgePollErr: errors.New("zk.db: a broken pull request"),
 		},
 		"a broken state": {
 			pollLoadErr: errors.New("zk.db: a stored JSON text: invalid"),
@@ -490,21 +557,18 @@ func TestDatabaseFails(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			home := t.TempDir()
-			if c.before != "" {
-				apply(t, home, c.before)
-			} else {
-				apply(t, home)
-			}
+			apply(t, home)
 			followed := defaultFollowed(t)
 			if c.followedErr != nil {
 				followed = &fakeFollowingStore{err: c.followedErr}
 			}
-			f, polls, ft := served(t, home, followed,
+			f, polls, ft, ff := served(t, home, followed,
 				testutil.NewFakeAPI(200, noIssues),
 				testutil.NewFakeAPI(200, noMarks))
 			polls.loadErr = c.pollLoadErr
 			ft.pollErr = c.trackerPollErr
 			ft.loadErr = c.trackerLoadErr
+			ff.pollErr = c.forgePollErr
 			r := start(t, f)
 			err := r.fails(t)
 			if err == nil || !strings.Contains(err.Error(), "zk.db") ||
@@ -564,7 +628,7 @@ func TestRunStopped(t *testing.T) {
 		}
 		<-r.Context().Done()
 	})
-	f, polls, _ := served(t, home, defaultFollowed(t), hang, hang)
+	f, polls, _, _ := served(t, home, defaultFollowed(t), hang, hang)
 	r := start(t, f)
 	<-asked
 	if err := r.ends(); err != nil || r.log.Len() != 0 {
@@ -604,18 +668,18 @@ func simulated(t *testing.T, w web) (Flow, *memPollStore, *fakeFollowingStore) {
 	polls := &memPollStore{store: s}
 	followed := defaultFollowed(t)
 	ft := &fakeTracker{url: "http://" + linHost}
+	ff := &fakeForge{url: "http://" + hubHost}
 	return New(Options{
 		Tracker: poll.NewTrackerLoop(
 			ft.run, followed.Load, polls, trackerService,
 		).Run,
 		Forge: poll.NewForgeLoop(
-			forge.NewPollCommand("http://"+hubHost, s).Run,
-			followed.Load, polls, forge.Service,
+			ff.run, followed.Load, polls, "GitHub",
 		).Run,
 		Issues:       ft.loadIssues,
-		PullRequests: forge.NewPullRequestsQuery(s),
+		PullRequests: emptyPullRequests{},
 		Standings: poll.NewStatus(
-			followed.Load, polls.Load, trackerService, forge.Service,
+			followed.Load, polls.Load, trackerService, "GitHub",
 		).Standings,
 		Followed: followed.Load,
 		Store:    s,
@@ -876,7 +940,7 @@ func TestStoppedAtHistory(t *testing.T) {
 		}
 	})
 	followed := defaultFollowed(t)
-	f, polls, ft := served(t, home, followed, lin, testutil.NewFakeAPI(200, noMarks))
+	f, polls, ft, _ := served(t, home, followed, lin, testutil.NewFakeAPI(200, noMarks))
 	ft.issues = []tracker.Issue{oldIss}
 	polls.seedTracker(poll.Record{FollowedSince: map[string]time.Time{
 		"p": time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),

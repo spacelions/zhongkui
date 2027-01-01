@@ -10,7 +10,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/spacelions/zhongkui/internal/forge"
 	"github.com/spacelions/zhongkui/internal/poll"
@@ -99,6 +98,19 @@ func polled(context.Context) (poll.Progress, error) {
 	return poll.Progress{Polled: true}, nil
 }
 
+func openPullRequests(prs ...forge.PullRequest) LoadOpenPullRequests {
+	return func(context.Context, []string) ([]forge.PullRequest, error) {
+		return prs, nil
+	}
+}
+
+func parseGitHubRemote(address string) (string, error) {
+	if after, ok := strings.CutPrefix(address, "git@github.com:"); ok {
+		return strings.TrimSuffix(after, ".git"), nil
+	}
+	return "", errors.New("unexpected remote")
+}
+
 // flow returns a flow on home, and its stand-in Daemon, which says that a
 // service of testVersion runs.
 func flow(t *testing.T, home string) (Flow, *standInDaemon) {
@@ -108,7 +120,8 @@ func flow(t *testing.T, home string) (Flow, *standInDaemon) {
 	f := New(Options{
 		Projects:       &fakeProjects{},
 		Issues:         openIssues(),
-		PullRequests:   forge.NewPullRequestsQuery(s),
+		PullRequests:   openPullRequests(),
+		ParseRemote:    parseGitHubRemote,
 		Progress:       polled,
 		Followed:       fileFollowingStore{home: home},
 		Store:          s,
@@ -284,21 +297,7 @@ func TestShowProjectsReviewLines(t *testing.T) {
 	home := t.TempDir()
 	seedFollowed(t, home, defaultFollow)
 	s := opened(t, home)
-	// GitHub has o/r's open #1 at head h1, which a poll keeps.
-	hub, url := testutil.ServeFakeGitHub(t)
-	hub.Put("o/r", testutil.GitHubPullRequest{
-		Number: 1, Title: "feat[SPA-0]: ok", Head: "h1",
-	})
-	now := time.Now().UTC().Round(0)
-	failure, err := forge.NewPollCommand(url, s).Run(t.Context(),
-		forge.Poll{Repositories: []string{"o/r"}, Asked: now})
-	if err == nil && failure != nil {
-		err = errors.New(failure.Reason)
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
-	err = s.KeepReviews(t.Context(), map[string]store.ReviewDecision{
+	err := s.KeepReviews(t.Context(), map[string]store.ReviewDecision{
 		"o/r#1": {
 			HeadSHA: "h1", HasInput: true, Path: "full", Vendor: "gemini",
 			PrimaryRound: 1,
@@ -311,6 +310,10 @@ func TestShowProjectsReviewLines(t *testing.T) {
 		t.Fatal(err)
 	}
 	f, _ := flow(t, home)
+	f.pullRequests = openPullRequests(forge.PullRequest{
+		Repository: "o/r", Number: 1, Title: "feat[SPA-0]: ok",
+		Head: "h1", State: forge.PullRequestOpen,
+	})
 	view, err := f.Show(t.Context())
 	if err != nil || len(view.ReviewLines["o/r#1"]) != 1 ||
 		view.ReviewLines["o/r#1"][0].Reason != "waiting to start" {

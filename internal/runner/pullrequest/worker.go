@@ -35,10 +35,19 @@ type LoadIssues func(
 	ctx context.Context, projects []string,
 ) ([]tracker.Issue, error)
 
+// PullRequests reads kept pull requests and main-branch summaries.
+type PullRequests interface {
+	Open(ctx context.Context, repositories []string) ([]forge.PullRequest, error)
+	One(
+		ctx context.Context, repository string, number int,
+	) (forge.PullRequest, bool, error)
+	MainBranches(ctx context.Context) (forge.MainBranches, error)
+}
+
 // Worker evaluates open pull requests and saves their review decisions.
 type Worker struct {
 	store        store.Store
-	pullRequests forge.PullRequestsQuery
+	pullRequests PullRequests
 	issues       LoadIssues
 	standings    ReadPollStandings
 	followed     LoadFollowing
@@ -52,7 +61,7 @@ type Reads struct {
 	// PullRequests reads the kept pull requests, Issues the kept issues,
 	// Standings how what zk knows from each outside service stands, and
 	// Followed what zk follows.
-	PullRequests forge.PullRequestsQuery
+	PullRequests PullRequests
 	Issues       LoadIssues
 	Standings    ReadPollStandings
 	Followed     LoadFollowing

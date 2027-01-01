@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -19,7 +20,6 @@ import (
 	"github.com/spacelions/zhongkui/internal/forge"
 	"github.com/spacelions/zhongkui/internal/poll"
 	"github.com/spacelions/zhongkui/internal/store"
-	"github.com/spacelions/zhongkui/internal/testutil"
 	"github.com/spacelions/zhongkui/internal/tracker"
 	"github.com/spacelions/zhongkui/internal/workflow"
 )
@@ -73,37 +73,114 @@ func execSQL(t *testing.T, home string, statements ...string) {
 	}
 }
 
-// makePullRequest is an open pull request of o/r on the fake GitHub, from a
-// fork or not, whose latest commit passed the Lint check that main requires.
-func makePullRequest(
-	number int, title, headSHA string, created time.Time, fork bool,
-) testutil.GitHubPullRequest {
-	origin := "same"
-	if fork {
-		origin = "fork"
+// memPullRequests is an in-memory PullRequests fake for worker tests.
+type memPullRequests struct {
+	mu       sync.Mutex
+	prs      []forge.PullRequest
+	branches forge.MainBranches
+	readErr  error
+}
+
+func (m *memPullRequests) set(
+	mainSHA string, prs ...forge.PullRequest,
+) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.prs = slices.Clone(prs)
+	if mainSHA == "" {
+		m.branches = nil
+		return
 	}
-	return testutil.GitHubPullRequest{
-		Number: number, Title: title, Head: headSHA, Created: created,
-		Origin: origin, Checks: []testutil.GitHubCheck{{
-			Name: "Lint", AppID: 15, Conclusion: "SUCCESS", CompletedAt: created,
+	m.branches = forge.MainBranches{
+		"o/r": {
+			SHA: mainSHA, Settings: forge.SettingsPresent,
+			SettingsText: testConfig, Rules: forge.RulesKnown,
+		},
+	}
+}
+
+func (m *memPullRequests) setErr(err error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.readErr = err
+}
+
+func (m *memPullRequests) Open(
+	context.Context, []string,
+) ([]forge.PullRequest, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.readErr != nil {
+		return nil, m.readErr
+	}
+	var open []forge.PullRequest
+	for _, p := range m.prs {
+		if p.State == forge.PullRequestOpen {
+			open = append(open, p)
+		}
+	}
+	return open, nil
+}
+
+func (m *memPullRequests) One(
+	_ context.Context, repo string, number int,
+) (forge.PullRequest, bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.readErr != nil {
+		return forge.PullRequest{}, false, m.readErr
+	}
+	want := forge.PullRequestKey(repo, number)
+	for _, p := range m.prs {
+		if p.Key() == want {
+			return p, true, nil
+		}
+	}
+	return forge.PullRequest{}, false, nil
+}
+
+func (m *memPullRequests) MainBranches(
+	context.Context,
+) (forge.MainBranches, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.readErr != nil {
+		return nil, m.readErr
+	}
+	return m.branches, nil
+}
+
+func makeDomainPullRequest(
+	number int, title, headSHA string, created time.Time, fork bool,
+) forge.PullRequest {
+	origin := forge.OriginSame
+	if fork {
+		origin = forge.OriginFork
+	}
+	return forge.PullRequest{
+		Repository: "o/r", Number: number, Title: title,
+		State: forge.PullRequestOpen, Head: headSHA,
+		CreatedAt: created, Origin: origin,
+		RequiredChecks: []forge.RequiredCheckOutcome{{
+			Name: "Lint", Outcome: forge.CheckPassed,
 		}},
 	}
 }
 
-// gitHub is a fake GitHub behind a local server, which zk polls for o/r.
-type gitHub struct {
-	*testutil.FakeGitHub
-	url string
-}
-
-// keep polls g for o/r and keeps what it responded with in s.
-func (g gitHub) keep(ctx context.Context, s store.Store, asked time.Time) error {
-	failure, err := forge.NewPollCommand(g.url, s).Run(ctx,
-		forge.Poll{Repositories: []string{"o/r"}, Asked: asked})
-	if err == nil && failure != nil {
-		err = errors.New(failure.Reason)
+func seedFakeRepo(
+	t *testing.T, s store.Store, mainSHA string,
+	pullRequests ...forge.PullRequest,
+) *memPullRequests {
+	t.Helper()
+	now := time.Now().UTC().Round(0)
+	if err := s.Started(
+		t.Context(), store.Service{PID: 1, Version: "v1", Started: now},
+	); err != nil {
+		t.Fatal(err)
 	}
-	return err
+	m := &memPullRequests{}
+	m.set(mainSHA, pullRequests...)
+	return m
 }
 
 type fakePollStandings struct {
@@ -131,33 +208,6 @@ func defaultFollowed(t *testing.T) fakeFollowingStore {
 	return fakeFollowingStore{list: mustList(t, "o/r", "p1", "one")}
 }
 
-// seedRepo keeps a poll of a fake GitHub whose o/r has these pull requests and
-// a main at mainSHA, with testConfig as its settings and the Lint check
-// required; it returns that GitHub.
-func seedRepo(
-	t *testing.T, s store.Store, mainSHA string,
-	pullRequests ...testutil.GitHubPullRequest,
-) gitHub {
-	t.Helper()
-	ctx := t.Context()
-	fake, url := testutil.ServeFakeGitHub(t)
-	fake.Main("o/r", testutil.GitHubMain{
-		SHA: mainSHA, Settings: testConfig,
-		Required: []testutil.GitHubRequiredCheck{{Name: "Lint", AppID: 15}},
-	})
-	fake.Put("o/r", pullRequests...)
-	hub := gitHub{fake, url}
-	now := time.Now().UTC().Round(0)
-	err := s.Started(ctx, store.Service{PID: 1, Version: "v1", Started: now})
-	if err == nil {
-		err = hub.keep(ctx, s, now)
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
-	return hub
-}
-
 func TestWorkerOldestFirstAndStableWaitSince(t *testing.T) {
 	orderFile := filepath.Join(t.TempDir(), "order.log")
 	mainSHA, head1, head2, _, hookPath := setupBareRemote(t)
@@ -171,19 +221,18 @@ func TestWorkerOldestFirstAndStableWaitSince(t *testing.T) {
 	t1 := time.Date(2026, 12, 27, 9, 0, 0, 0, time.UTC)
 	t2 := t1.Add(time.Hour)
 	// Insert #2 (newer) and #1 (older) plus a legacy row without fork.
-	older := makePullRequest(1, "feat[SPA-0]: older", head1, t1, false)
-	newer := makePullRequest(2, "feat[SPA-0]: newer", head2, t2, false)
-	// GitHub's answer for #3 says neither its head nor whether it comes
-	// from a fork, as answers kept before zk asked for them.
-	legacy := testutil.GitHubPullRequest{
-		Number: 3, Title: "feat[SPA-0]: legacy",
+	older := makeDomainPullRequest(1, "feat[SPA-0]: older", head1, t1, false)
+	newer := makeDomainPullRequest(2, "feat[SPA-0]: newer", head2, t2, false)
+	legacy := forge.PullRequest{
+		Repository: "o/r", Number: 3, Title: "feat[SPA-0]: legacy",
+		State: forge.PullRequestOpen,
 	}
-	seedRepo(t, s, mainSHA, newer, older, legacy)
+	prStore := seedFakeRepo(t, s, mainSHA, newer, older, legacy)
 	// Record a fetch failure for closed #99 so failure pruning runs.
 	var logBuf bytes.Buffer
 	wake := make(chan struct{}, 1)
 	w := NewWorker(
-		s, reads(t, s),
+		s, reads(t, prStore),
 		home,
 		slog.New(slog.NewTextHandler(&logBuf, nil)), wake,
 	)
@@ -228,7 +277,7 @@ func TestWorkerOldestFirstAndStableWaitSince(t *testing.T) {
 	// restart) preserves WaitSince verbatim instead of overwriting it with an
 	// interim "need diff" record.
 	restarted := NewWorker(
-		s, reads(t, s),
+		s, reads(t, prStore),
 		home,
 		slog.New(slog.NewTextHandler(&logBuf, nil)), wake,
 	)
@@ -257,19 +306,19 @@ func TestWorkerPreemptAndRereadDuringFetch(t *testing.T) {
 	}
 	home := t.TempDir()
 	s := openTestStore(t, home)
-	first := makePullRequest(1, "feat[SPA-0]: one", head1, t1, false)
-	second := makePullRequest(
+	first := makeDomainPullRequest(1, "feat[SPA-0]: one", head1, t1, false)
+	second := makeDomainPullRequest(
 		2, "feat[SPA-0]: two", head2, t1.Add(time.Minute), false,
 	)
-	hub := seedRepo(t, s, mainSHA, first, second)
+	prStore := seedFakeRepo(t, s, mainSHA, first, second)
 
-	updated := makePullRequest(1, "feat[SPA-0]: one", head2, t1, false)
+	updated := makeDomainPullRequest(1, "feat[SPA-0]: one", head2, t1, false)
 	updateErr := make(chan error, 1)
 	go func() {
 		for {
 			if _, err := os.Stat(ready); err == nil {
-				hub.Put("o/r", updated)
-				updateErr <- hub.keep(t.Context(), s, time.Time{})
+				prStore.set(mainSHA, updated, second)
+				updateErr <- nil
 				_ = os.WriteFile(release, []byte("go"), 0o600)
 				return
 			}
@@ -280,7 +329,7 @@ func TestWorkerPreemptAndRereadDuringFetch(t *testing.T) {
 	wake := make(chan struct{}, 1)
 	var logBuf bytes.Buffer
 	w := NewWorker(
-		s, reads(t, s),
+		s, reads(t, prStore),
 		home,
 		slog.New(slog.NewTextHandler(&logBuf, nil)), wake,
 	)
@@ -303,10 +352,10 @@ func TestWorkerPreemptAndRereadDuringFetch(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- w.Run(ctx) }()
 
-	hub.Put("o/r", makePullRequest(1, "feat[SPA-0]: one", head1, t1, false))
-	if err := hub.keep(t.Context(), s, time.Time{}); err != nil {
-		t.Fatal(err)
-	}
+	prStore.set(mainSHA,
+		makeDomainPullRequest(1, "feat[SPA-0]: one", head1, t1, false),
+		second,
+	)
 	for range 3 {
 		select {
 		case wake <- struct{}{}:
@@ -344,16 +393,16 @@ func TestWorkerEarlyBreakOnWakeAfterFetch(t *testing.T) {
 	}
 	home := t.TempDir()
 	s := openTestStore(t, home)
-	first := makePullRequest(1, "feat[SPA-0]: one", head1, t1, false)
-	second := makePullRequest(
+	first := makeDomainPullRequest(1, "feat[SPA-0]: one", head1, t1, false)
+	second := makeDomainPullRequest(
 		2, "feat[SPA-0]: two", head2, t1.Add(time.Minute), false,
 	)
-	seedRepo(t, s, mainSHA, first, second)
+	prStore := seedFakeRepo(t, s, mainSHA, first, second)
 
 	wake := make(chan struct{}, 1)
 	var logBuf bytes.Buffer
 	w := NewWorker(
-		s, reads(t, s),
+		s, reads(t, prStore),
 		home,
 		slog.New(slog.NewTextHandler(&logBuf, nil)), wake,
 	)
@@ -386,17 +435,19 @@ func TestWorkerBackoffRetryWithSynctest(t *testing.T) {
 	home := t.TempDir()
 	s := openTestStore(t, home)
 	t1 := time.Date(2026, 12, 27, 9, 0, 0, 0, time.UTC)
-	badPull := makePullRequest(1, "feat[SPA-0]: bad commit", badHead, t1, false)
-	goodPull := makePullRequest(
+	badPull := makeDomainPullRequest(
+		1, "feat[SPA-0]: bad commit", badHead, t1, false,
+	)
+	goodPull := makeDomainPullRequest(
 		2, "feat[SPA-0]: good sibling", head1, t1.Add(time.Minute), false,
 	)
-	seedRepo(t, s, mainSHA, badPull, goodPull)
+	prStore := seedFakeRepo(t, s, mainSHA, badPull, goodPull)
 
 	// Verify 5-minute backoff for #1 does not block sibling #2.
 	wake := make(chan struct{}, 1)
 	var logBuf bytes.Buffer
 	w := NewWorker(
-		s, reads(t, s),
+		s, reads(t, prStore),
 		home,
 		slog.New(slog.NewTextHandler(&logBuf, nil)), wake,
 	)
@@ -459,7 +510,7 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 	var logBuf bytes.Buffer
 	wake := make(chan struct{}, 1)
 	w := NewWorker(
-		s, reads(t, s),
+		s, reads(t, &memPullRequests{}),
 		home,
 		slog.New(slog.NewTextHandler(&logBuf, nil)), wake,
 	)
@@ -493,12 +544,12 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 	}
 	homeC := t.TempDir()
 	sC := openTestStore(t, homeC)
-	hangingPull := makePullRequest(
+	hangingPull := makeDomainPullRequest(
 		1, "feat[SPA-0]: hang", headC, time.Now(), false,
 	)
-	hubC := seedRepo(t, sC, mainC, hangingPull)
+	prStoreC := seedFakeRepo(t, sC, mainC, hangingPull)
 	wC := NewWorker(
-		sC, reads(t, sC),
+		sC, reads(t, prStoreC),
 		homeC,
 		slog.New(slog.NewTextHandler(&logBuf, nil)), wake,
 	)
@@ -523,12 +574,8 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 	}); err != nil {
 		t.Errorf("acquireDiff(missing pull request) = %v", err)
 	}
-	// GitHub now gives o/r's main no commit, so no main branch is kept.
-	hubC.Main("o/r", testutil.GitHubMain{})
-	nowC := time.Now().UTC().Round(0)
-	if err := hubC.keep(t.Context(), sC, nowC); err != nil {
-		t.Fatal(err)
-	}
+	// Main branch has no commit, so no main branch is kept.
+	prStoreC.set("", hangingPull)
 	if err := wC.acquireDiff(t.Context(), Candidate{
 		Repository: "o/r", Number: 1, Key: "o/r#1",
 	}); err != nil {
@@ -541,10 +588,10 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 	homeU := t.TempDir()
 	sU := openTestStore(t, homeU)
 	nowU := time.Now().UTC().Round(0)
-	closedPull := makePullRequest(
+	closedPull := makeDomainPullRequest(
 		1, "feat[SPA-42]: linked closed issue", headC, nowU, false,
 	)
-	seedRepo(t, sU, mainC, closedPull)
+	prStoreU := seedFakeRepo(t, sU, mainC, closedPull)
 	closedIssue := mustIssue(t, tracker.IssueFields{
 		ID: "iss-42", Identifier: "SPA-42",
 		Description: "## Acceptance criteria\n- AC1: works",
@@ -564,7 +611,7 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 		t.Fatal(err)
 	}
 	wU := NewWorker(
-		sU, reads(t, sU, closedIssue),
+		sU, reads(t, prStoreU, closedIssue),
 		homeU,
 		slog.New(slog.NewTextHandler(&logBuf, nil)), wake,
 	)
@@ -600,10 +647,11 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 
 	// Corrupt stored review decisions propagate an error from Run.
 	mainSHA := strings.Repeat("a", 40)
-	linkedPull := makePullRequest(
+	linkedPull := makeDomainPullRequest(
 		1, "feat[SPA-10]: linked", strings.Repeat("b", 40), time.Now(), false,
 	)
-	seedRepo(t, s, mainSHA, linkedPull)
+	prStore := seedFakeRepo(t, s, mainSHA, linkedPull)
+	w.pullRequests = prStore
 	execSQL(t, home,
 		`insert or replace into state values ('reviews', 'not JSON')`)
 	if err := w.Run(t.Context()); err == nil {
@@ -616,7 +664,7 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 	s2 := openTestStore(t, home2)
 	execSQL(t, home2, `drop table runs`)
 	w2 := NewWorker(
-		s2, reads(t, s2),
+		s2, reads(t, &memPullRequests{}),
 		home2,
 		slog.New(slog.NewTextHandler(&logBuf, nil)), wake,
 	)
@@ -631,12 +679,13 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 		t.Error("expected an error reading what zk follows:", err)
 	}
 
-	// A read failure inside acquireDiff (dropped pull requests).
+	// A read failure inside acquireDiff.
 	home3 := t.TempDir()
 	s3 := openTestStore(t, home3)
-	execSQL(t, home3, `drop table pull_requests`)
+	prStore3 := &memPullRequests{}
+	prStore3.setErr(errors.New("pull request read failed"))
 	w3 := NewWorker(
-		s3, reads(t, s3),
+		s3, reads(t, prStore3),
 		home3,
 		slog.New(slog.NewTextHandler(&logBuf, nil)), wake,
 	)
@@ -724,13 +773,15 @@ func testDecisionWaitSince(t *testing.T, now time.Time) {
 	}
 }
 
-// reads are the reads of a worker on s, as the background service hands
+// reads are the reads of a worker on prStore, as the background service hands
 // them.
-func reads(t *testing.T, s store.Store, issues ...tracker.Issue) Reads {
+func reads(
+	t *testing.T, prStore PullRequests, issues ...tracker.Issue,
+) Reads {
 	t.Helper()
 	followed := defaultFollowed(t)
 	return Reads{
-		PullRequests: forge.NewPullRequestsQuery(s),
+		PullRequests: prStore,
 		Issues: func(context.Context, []string) ([]tracker.Issue, error) {
 			return issues, nil
 		},

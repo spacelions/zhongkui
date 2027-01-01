@@ -32,7 +32,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/spacelions/zhongkui/internal/forge"
 	"github.com/spacelions/zhongkui/internal/poll"
 	"github.com/spacelions/zhongkui/internal/runner/pullrequest"
 	"github.com/spacelions/zhongkui/internal/store"
@@ -56,7 +55,7 @@ type Flow struct {
 	standings      pullrequest.ReadPollStandings
 	followed       pullrequest.LoadFollowing
 	issues         pullrequest.LoadIssues
-	pullRequests   forge.PullRequestsQuery
+	pullRequests   pullrequest.PullRequests
 	store          store.Store
 	version        string
 	home           string
@@ -76,7 +75,7 @@ type Options struct {
 	// Issues and PullRequests read what was kept of the tracker and of the
 	// forge.
 	Issues       pullrequest.LoadIssues
-	PullRequests forge.PullRequestsQuery
+	PullRequests pullrequest.PullRequests
 	// Store is zk's database, which Run opens and closes.
 	Store store.Store
 	// Version is that of this zk, and Home the value of HOME.

@@ -8,7 +8,6 @@ package pullrequest
 import (
 	"cmp"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -17,6 +16,7 @@ import (
 	"github.com/spacelions/zhongkui/internal/assemble/issue"
 	assemblepullrequest "github.com/spacelions/zhongkui/internal/assemble/pullrequest"
 	"github.com/spacelions/zhongkui/internal/check/form"
+	"github.com/spacelions/zhongkui/internal/forge"
 	"github.com/spacelions/zhongkui/internal/workflow"
 )
 
@@ -189,11 +189,7 @@ func candidateKey(c Candidate) string {
 	if c.Key != "" {
 		return strings.ToLower(c.Key)
 	}
-	return pullRequestKey(c.Repository, c.Number)
-}
-
-func pullRequestKey(repo string, number int) string {
-	return strings.ToLower(repo) + "#" + strconv.Itoa(number)
+	return forge.PullRequestKey(c.Repository, c.Number)
 }
 
 func filterManualRounds(rounds []int, currentRound int) []int {
