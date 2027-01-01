@@ -29,7 +29,7 @@ None.
 {{if .Checks}}
 #### Checks
 {{range .Checks}}
-- Check {{printf "%q" .Name}}: {{.Text}} created={{formatTime .CreatedAt}} completed={{formatTime .CompletedAt}} url={{.URL}}{{end}}
+- Check {{printf "%q" .Name}}: {{or .Attempt "unclear"}}{{if .Who}} by {{safePath .Who}}{{end}} created={{formatTime .CreatedAt}} completed={{formatTime .CompletedAt}} url={{.URL}}{{end}}
 {{else}}- Checks: none
 {{end}}{{end}}{{end}}
 ## Discussion comments
@@ -44,7 +44,7 @@ None.
 {{if not .PullRequest.Reviews}}
 None.
 {{else}}{{range .PullRequest.Reviews}}
-### Review {{.ID}} by {{or .Author "unknown"}} ({{.StateText}}, commit {{.Commit}}, at {{formatTime .SubmittedAt}}, {{.URL}})
+### Review {{.ID}} by {{or .Author "unknown"}} ({{or .State "unknown"}}, commit {{.Commit}}, at {{formatTime .SubmittedAt}}, {{.URL}})
 
 {{quote .Body}}
 {{range .Comments}}

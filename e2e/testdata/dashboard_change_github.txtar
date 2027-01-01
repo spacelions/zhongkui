@@ -31,15 +31,15 @@ exitcode 0 zk dashboard
 ! stdout 'Looks good'
 store
 stdout '^changes: 1\|github\|spacelions/zhongkui#1\|commit\|\|fix it\|Ada L\|0\|2099-01-02T09:00:00Z\|[0-9TZ:-]+\|https://gh/commit/h2$'
-stdout '^changes: 2\|github\|spacelions/zhongkui#1\|check\|\|test: FAILURE\|github-actions\|0\|2099-01-02T10:00:00Z\|[0-9TZ:-]+\|https://gh/runs/1$'
-stdout '^changes: 3\|github\|spacelions/zhongkui#1\|check\|\|ci/old: SUCCESS\|robot\|0\|2099-01-02T10:30:00Z\|[0-9TZ:-]+\|https://gh/pull/1$'
+stdout '^changes: 2\|github\|spacelions/zhongkui#1\|check\|\|test: failed\|github-actions\|0\|2099-01-02T10:00:00Z\|[0-9TZ:-]+\|https://gh/runs/1$'
+stdout '^changes: 3\|github\|spacelions/zhongkui#1\|check\|\|ci/old: passed\|robot\|0\|2099-01-02T10:30:00Z\|[0-9TZ:-]+\|https://gh/pull/1$'
 # An approval without a text.
-stdout '^changes: 4\|github\|spacelions/zhongkui#1\|review\|\|APPROVED\|bo\|0\|2099-01-02T11:00:00Z\|[0-9TZ:-]+\|https://gh/review/1$'
+stdout '^changes: 4\|github\|spacelions/zhongkui#1\|review\|\|approved\|bo\|0\|2099-01-02T11:00:00Z\|[0-9TZ:-]+\|https://gh/review/1$'
 # A reply on a line of code is wrapped in a review that says nothing.
 stdout '^changes: 5\|github\|spacelions/zhongkui#1\|code comment\|\|Why\?\|cy\|0\|2099-01-02T12:00:00Z\|[0-9TZ:-]+\|https://gh/code/1$'
 stdout '^changes: 6\|github\|spacelions/zhongkui#1\|comment\|\|Looks good\|di\|0\|2099-01-02T13:00:00Z\|[0-9TZ:-]+\|https://gh/comment/1$'
 # Main's checks after the merge.
-stdout '^changes: 7\|github\|spacelions/zhongkui#2\|check after merge\|\|main: SUCCESS\|github-actions\|0\|2099-01-03T01:00:00Z\|[0-9TZ:-]+\|https://gh/runs/2$'
+stdout '^changes: 7\|github\|spacelions/zhongkui#2\|check after merge\|\|main: passed\|github-actions\|0\|2099-01-03T01:00:00Z\|[0-9TZ:-]+\|https://gh/runs/2$'
 stdout '^changes: 8\|github\|spacelions/zhongkui#2\|merged\|\|\|eve\|0\|2099-01-03T00:00:00Z\|[0-9TZ:-]+\|https://gh/event/2$'
 stdout '^changes: 9\|github\|spacelions/zhongkui#3\|comment\|\|Late\|flo\|0\|2099-01-04T00:00:00Z\|[0-9TZ:-]+\|https://gh/comment/3$'
 stdout '^changes: 10\|github\|spacelions/zhongkui#4\|opened\|\|Four\|gil\|0\|2099-01-05T00:00:00Z\|[0-9TZ:-]+\|https://gh/pull/4$'

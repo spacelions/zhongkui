@@ -14,9 +14,9 @@ import (
 	"github.com/spacelions/zhongkui/internal/forge/github/internal/repository"
 )
 
-// markVersion is bumped whenever new fields are added to GitHubPullRequest so
-// the first poll after an upgrade refreshes every kept pull request.
-const markVersion = 2
+// markVersion is bumped whenever stored pull request format or mark fields
+// change so the first poll after an upgrade refreshes every kept pull request.
+const markVersion = 3
 
 // marksQuery asks little about a repository's pull requests and main's pin,
 // settings blob and required checks: the open ones, and all of them by when
@@ -62,7 +62,7 @@ const marksQuery = `query($owner: String!, $name: String!, $open: String,
   }
 }
 fragment mark on PullRequest {
-  id state isDraft updatedAt headRefOid mergeable mergeStateStatus
+  id state isDraft updatedAt headRefOid mergeable
   commits(last: 1) { nodes { commit { statusCheckRollup { ...counts } } } }
 }
 fragment counts on StatusCheckRollup { contexts {
@@ -72,15 +72,14 @@ fragment counts on StatusCheckRollup { contexts {
 
 // mark is what tells whether a pull request or main's rules/settings changed.
 type mark struct {
-	Version          int       `json:"v"`
-	ID               string    `json:"id"`
-	State            string    `json:"state"`
-	IsDraft          bool      `json:"isDraft"`
-	UpdatedAt        time.Time `json:"updatedAt"`
-	HeadRefOID       string    `json:"headRefOid"`
-	Mergeable        string    `json:"mergeable"`
-	MergeStateStatus string    `json:"mergeStateStatus"`
-	Commits          struct {
+	Version    int       `json:"v"`
+	ID         string    `json:"id"`
+	State      string    `json:"state"`
+	IsDraft    bool      `json:"isDraft"`
+	UpdatedAt  time.Time `json:"updatedAt"`
+	HeadRefOID string    `json:"headRefOid"`
+	Mergeable  string    `json:"mergeable"`
+	Commits    struct {
 		Nodes []struct {
 			Commit countedCommit `json:"commit"`
 		} `json:"nodes"`

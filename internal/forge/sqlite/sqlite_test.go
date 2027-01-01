@@ -70,9 +70,9 @@ func samplePullRequest() forge.PullRequest {
 			URL: "https://c", CreatedAt: day(3),
 		}},
 		Reviews: []forge.Review{{
-			ID: "R1", Author: "cy", StateText: "COMMENTED", Body: "Review",
+			ID: "R1", Author: "cy", State: forge.ReviewCommented, Body: "Review",
 			URL: "https://r", SubmittedAt: day(4), Commit: "reviewed",
-			Ours: true, CommentOnly: true, Comments: []forge.Comment{{
+			Ours: true, Comments: []forge.Comment{{
 				ID: "RC1", Author: "cy", Body: "Inline", Path: "b.go", Line: &five,
 				URL: "https://i", CreatedAt: day(5),
 			}},
@@ -82,15 +82,13 @@ func samplePullRequest() forge.PullRequest {
 			CommittedAt: day(6), AuthorLogin: "ann", AuthorName: "Ann",
 			Checks: []forge.Check{{
 				ID: "K1", Name: "Tests", Kind: forge.CheckRun,
-				Attempt: forge.AttemptPassed, Reported: "SUCCESS",
-				ResultText: "success", Text: "ok", Who: "ci", SourceID: 15, RunID: 9,
+				Attempt: forge.AttemptPassed, Who: "ci", SourceID: 15, RunID: 9,
 				StartedAt: day(7), CompletedAt: day(8), CreatedAt: day(7), URL: "https://t",
 			}},
 		}},
 		MergeCommitChecks: []forge.Check{{
 			ID: "MK1", Name: "Main", Kind: forge.CheckRun,
-			Attempt: forge.AttemptPassed, Reported: "SUCCESS",
-			ResultText: "success", Text: "ok", Who: "ci", SourceID: 15, RunID: 11,
+			Attempt: forge.AttemptPassed, Who: "ci", SourceID: 15, RunID: 11,
 			StartedAt: day(7), CompletedAt: day(8), CreatedAt: day(7), URL: "https://m",
 		}},
 	}
@@ -207,10 +205,87 @@ func TestKeepAndReadRoundTrip(t *testing.T) {
 	if rows := column(t, s, `select closed from pull_requests where number = 2`); !slices.Equal(rows, []string{"gone"}) {
 		t.Fatalf("closed column = %q", rows)
 	}
+	// Check neutral serialized JSON has no legacy keys.
+	rawRows := column(t, s, `select pull_request from pull_requests where number = 7`)
+	for _, legacy := range []string{`"reported"`, `"resultText"`, `"text"`, `"stateText"`, `"commentOnly"`} {
+		if len(rawRows) != 1 || strings.Contains(rawRows[0], legacy) {
+			t.Errorf("stored JSON contains legacy key %s: %v", legacy, rawRows)
+		}
+	}
 	if rows := column(t, s, `select service || '|' || item || '|' || kind from changes`); !slices.Equal(
 		rows, []string{"svc|o/r#7|comment"},
 	) {
 		t.Fatalf("changes = %q", rows)
+	}
+}
+
+func TestDecodeLegacyV1CheckAndReviewWords(t *testing.T) {
+	ctx := t.Context()
+	s := opened(t)
+	st := New(s, "svc")
+	legacyJSON := `{"v":1,"repository":"o/r","number":10,"state":"open",` +
+		`"reviews":[` +
+		`{"id":"r1","stateText":"APPROVED"},` +
+		`{"id":"r2","stateText":"CHANGES_REQUESTED"},` +
+		`{"id":"r3","stateText":"COMMENTED","commentOnly":true},` +
+		`{"id":"r4","stateText":"DISMISSED"},` +
+		`{"id":"r5","stateText":"CHANGES_REQUESTED\nMerging: yes"}],` +
+		`"commits":[{"sha":"h","checks":[` +
+		`{"id":"c1","name":"k1","kind":"run","attempt":"passed",` +
+		`"reported":"SUCCESS","resultText":"success","text":"CheckRun (old)"},` +
+		`{"id":"c2","name":"k2","kind":"run","attempt":"failed","reported":"FAILURE","resultText":"failure"},` +
+		`{"id":"c3","name":"k3","kind":"status","attempt":"pending","reported":"EXPECTED","resultText":"expected"},` +
+		`{"id":"c4","name":"k4","kind":"run","attempt":"other","reported":"CANCELLED","resultText":"cancelled"},` +
+		`{"id":"c5","name":"k5","kind":"run","attempt":"other","reported":"TIMED_OUT","resultText":"timed_out"},` +
+		`{"id":"c6","name":"k6","kind":"run","attempt":"other",` +
+		`"reported":"ACTION_REQUIRED","resultText":"action_required"},` +
+		`{"id":"c7","name":"k7","kind":"run","attempt":"other","reported":"STALE","resultText":"stale"},` +
+		`{"id":"c8","name":"k8","kind":"run","attempt":"other",` +
+		`"reported":"STARTUP_FAILURE","resultText":"startup_failure"},` +
+		`{"id":"c9","name":"k9","kind":"status","attempt":"other","reported":"ERROR","resultText":"error"},` +
+		`{"id":"c10","name":"k10","kind":"run","attempt":"other","resultText":"no conclusion"},` +
+		`{"id":"c11","name":"k11","kind":"run","attempt":"other","resultText":"weird_secret"},` +
+		`{"id":"c12","name":"k12","kind":"run","attempt":"passed","reported":"SKIPPED","resultText":"skipped"},` +
+		`{"id":"c13","name":"k13","kind":"run","attempt":"passed","reported":"NEUTRAL","resultText":"neutral"}` +
+		`]}]}`
+	raw(t, s, `insert into pull_requests values ('o/r', 10, '', '`+legacyJSON+`')`)
+	got, found, err := st.One(ctx, "o/r", 10)
+	if err != nil || !found {
+		t.Fatalf("One legacy v1: found=%v err=%v", found, err)
+	}
+	wantReviews := []forge.ReviewState{
+		forge.ReviewApproved, forge.ReviewChangesRequested,
+		forge.ReviewCommented, forge.ReviewDismissed, forge.ReviewUnknown,
+	}
+	for i, want := range wantReviews {
+		if got.Reviews[i].State != want {
+			t.Errorf("review[%d].State = %q, want %q", i, got.Reviews[i].State, want)
+		}
+	}
+	wantAttempts := []forge.AttemptResult{
+		forge.AttemptPassed, forge.AttemptFailed, forge.AttemptPending,
+		forge.AttemptCancelled, forge.AttemptTimedOut,
+		forge.AttemptActionRequired, forge.AttemptStale,
+		forge.AttemptStartupFailure, forge.AttemptError,
+		forge.AttemptUnclear, forge.AttemptUnclear,
+		forge.AttemptSkipped, forge.AttemptNeutral,
+	}
+	for i, want := range wantAttempts {
+		if got.Commits[0].Checks[i].Attempt != want {
+			t.Errorf("check[%d].Attempt = %q, want %q",
+				i, got.Commits[0].Checks[i].Attempt, want)
+		}
+	}
+	// Invalid neutral attempt or review state values are still rejected.
+	for name, bad := range map[string]string{
+		"bad attempt": `{"v":1,"repository":"o/r","number":11,"commits":[{"checks":[{"attempt":"SUCCESS"}]}]}`,
+		"bad state":   `{"v":1,"repository":"o/r","number":11,"reviews":[{"state":"APPROVED"}]}`,
+	} {
+		raw(t, s, `delete from pull_requests`,
+			`insert into pull_requests values ('o/r', 11, '', '`+bad+`')`)
+		if _, err := st.Open(ctx, []string{"o/r"}); err == nil {
+			t.Errorf("%s: expected validation error", name)
+		}
 	}
 }
 

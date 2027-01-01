@@ -63,24 +63,24 @@ func TestDecidePostReconciliationAndPending(t *testing.T) {
 	in.PostSentAt = t0.Add(-time.Minute)
 	in.Reviews = []forge.Review{
 		{
-			StateText: "COMMENTED", Ours: false, Commit: "head-1",
+			State: forge.ReviewCommented, Ours: false, Commit: "head-1",
 			Body: FormatReceiptBody("text", "marker-1"), URL: "https://wrong/1",
 		},
 		{
-			StateText: "PENDING", Ours: false, Commit: "head-1",
+			State: forge.ReviewUnknown, Ours: false, Commit: "head-1",
 			Body: FormatReceiptBody("text", "marker-1"), URL: "https://wrong/2",
 		},
 		{
-			StateText: "COMMENTED", Ours: true, Commit: "head-other",
+			State: forge.ReviewCommented, Ours: true, Commit: "head-other",
 			Body: FormatReceiptBody("text", "marker-1"), URL: "https://wrong/3",
 		},
 		{
-			StateText: "COMMENTED", Ours: true, Commit: "head-1",
+			State: forge.ReviewCommented, Ours: true, Commit: "head-1",
 			Body: FormatReceiptBody("text", "marker-other"),
 			URL:  "https://wrong/4",
 		},
 		{
-			StateText: "COMMENTED", Ours: true, Commit: "head-1",
+			State: forge.ReviewCommented, Ours: true, Commit: "head-1",
 			Body: FormatReceiptBody("text", "marker-1"), URL: "https://ok/5",
 		},
 	}

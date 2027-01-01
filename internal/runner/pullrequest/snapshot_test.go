@@ -71,10 +71,10 @@ func TestBuildFactsAllStates(t *testing.T) {
 			Repository: "o/r",
 			Reviews: []forge.Review{
 				{
-					ID: "r1", StateText: "COMMENTED", Body: "ok",
+					ID: "r1", State: forge.ReviewCommented, Body: "ok",
 					URL: "https://x/1", Commit: head,
 				},
-				{ID: "r2", StateText: "APPROVED", Body: "lgtm", Ours: true},
+				{ID: "r2", State: forge.ReviewApproved, Body: "lgtm", Ours: true},
 			},
 			Commits: []forge.Commit{{
 				SHA: head,

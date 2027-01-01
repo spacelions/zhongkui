@@ -71,7 +71,7 @@ func TestEvaluateRequiredChecksMatchesSource(t *testing.T) {
 	}
 	cancelled := headWithChecks(Check{
 		Name: "Protected files", Kind: CheckRun, SourceID: 6324361,
-		Attempt: AttemptOther, ResultText: "cancelled", CompletedAt: t1,
+		Attempt: AttemptCancelled, CompletedAt: t1,
 	})
 	want := RequiredCheckOutcome{Name: "Protected files", Outcome: CheckFinished, Text: "cancelled"}
 	if got := EvaluateRequiredChecks(cancelled, []RequiredCheck{protected}); got[0] != want {
@@ -92,14 +92,14 @@ func TestEvaluateRequiredChecksReruns(t *testing.T) {
 	t2 := t1.Add(time.Minute)
 	lint := RequiredCheck{Name: "Lint", SourceID: 15368}
 	build := RequiredCheck{Name: "ci/build"}
-	run := func(attempt AttemptResult, finished time.Time, id int64, text string) Check {
+	run := func(attempt AttemptResult, finished time.Time, id int64) Check {
 		return Check{
 			Name: "Lint", Kind: CheckRun, SourceID: 15368, RunID: id,
-			Attempt: attempt, ResultText: text, CompletedAt: finished,
+			Attempt: attempt, CompletedAt: finished,
 		}
 	}
-	status := func(attempt AttemptResult, at time.Time, text string) Check {
-		return Check{Name: "ci/build", Kind: CheckStatus, Attempt: attempt, ResultText: text, CreatedAt: at}
+	status := func(attempt AttemptResult, at time.Time) Check {
+		return Check{Name: "ci/build", Kind: CheckStatus, Attempt: attempt, CreatedAt: at}
 	}
 	for _, c := range []struct {
 		name   string
@@ -109,27 +109,27 @@ func TestEvaluateRequiredChecksReruns(t *testing.T) {
 	}{
 		{
 			"queued rerun", lint,
-			[]Check{run(AttemptPassed, t1, 0, ""), {Name: "Lint", Kind: CheckRun, SourceID: 15368, Attempt: AttemptPending}},
+			[]Check{run(AttemptPassed, t1, 0), {Name: "Lint", Kind: CheckRun, SourceID: 15368, Attempt: AttemptPending}},
 			RequiredCheckOutcome{Name: "Lint", Outcome: CheckRunning},
 		},
 		{
 			"pending status", build,
-			[]Check{status(AttemptPassed, t1, ""), status(AttemptPending, t2, "")},
+			[]Check{status(AttemptPassed, t1), status(AttemptPending, t2)},
 			RequiredCheckOutcome{Name: "ci/build", Outcome: CheckRunning},
 		},
 		{
 			"newer pass", lint,
-			[]Check{run(AttemptFailed, t1, 0, ""), run(AttemptPassed, t2, 0, "")},
+			[]Check{run(AttemptFailed, t1, 0), run(AttemptPassed, t2, 0)},
 			RequiredCheckOutcome{Name: "Lint", Outcome: CheckPassed},
 		},
 		{
 			"newer fail", lint,
-			[]Check{run(AttemptPassed, t1, 0, ""), run(AttemptFailed, t2, 0, "")},
+			[]Check{run(AttemptPassed, t1, 0), run(AttemptFailed, t2, 0)},
 			RequiredCheckOutcome{Name: "Lint", Outcome: CheckFailed},
 		},
 		{
 			"same time by ID", lint,
-			[]Check{run(AttemptFailed, t1, 100, ""), run(AttemptPassed, t1, 101, "")},
+			[]Check{run(AttemptFailed, t1, 100), run(AttemptPassed, t1, 101)},
 			RequiredCheckOutcome{Name: "Lint", Outcome: CheckPassed},
 		},
 		{
@@ -150,32 +150,52 @@ func TestEvaluateRequiredChecksReruns(t *testing.T) {
 		},
 		{
 			"crossed all passing", lint,
-			[]Check{run(AttemptPassed, t1, 200, ""), run(AttemptPassed, t2, 100, "")},
+			[]Check{run(AttemptPassed, t1, 200), run(AttemptPassed, t2, 100)},
 			RequiredCheckOutcome{Name: "Lint", Outcome: CheckUnclear, AllPassed: true, AllPassedOrFailed: true},
 		},
 		{
+			"skipped required check counts as passed", lint,
+			[]Check{run(AttemptSkipped, t1, 0)},
+			RequiredCheckOutcome{Name: "Lint", Outcome: CheckPassed},
+		},
+		{
+			"neutral required check counts as passed", lint,
+			[]Check{run(AttemptNeutral, t1, 0)},
+			RequiredCheckOutcome{Name: "Lint", Outcome: CheckPassed},
+		},
+		{
+			"crossed skipped and neutral all passing", lint,
+			[]Check{run(AttemptSkipped, t1, 200), run(AttemptNeutral, t2, 100)},
+			RequiredCheckOutcome{Name: "Lint", Outcome: CheckUnclear, AllPassed: true, AllPassedOrFailed: true},
+		},
+		{
+			"crossed skipped and failed all passed or failed", lint,
+			[]Check{run(AttemptSkipped, t1, 200), run(AttemptFailed, t2, 100)},
+			RequiredCheckOutcome{Name: "Lint", Outcome: CheckUnclear, AllPassedOrFailed: true},
+		},
+		{
 			"crossed one cancelled", lint,
-			[]Check{run(AttemptOther, t1, 200, "cancelled"), run(AttemptPassed, t2, 100, "")},
+			[]Check{run(AttemptCancelled, t1, 200), run(AttemptPassed, t2, 100)},
 			RequiredCheckOutcome{Name: "Lint", Outcome: CheckUnclear},
 		},
 		{
-			"no conclusion", lint,
-			[]Check{run(AttemptOther, t1, 0, "no conclusion")},
-			RequiredCheckOutcome{Name: "Lint", Outcome: CheckFinished, Text: "no conclusion"},
+			"completed without conclusion stays finished unclear", lint,
+			[]Check{run(AttemptUnclear, t1, 0)},
+			RequiredCheckOutcome{Name: "Lint", Outcome: CheckFinished, Text: "unclear"},
 		},
 		{
 			"error status", build,
-			[]Check{status(AttemptOther, t1, "error")},
+			[]Check{status(AttemptError, t1)},
 			RequiredCheckOutcome{Name: "ci/build", Outcome: CheckFinished, Text: "error"},
 		},
 		{
 			"newer passing status", build,
-			[]Check{status(AttemptFailed, t1, ""), status(AttemptPassed, t2, "")},
+			[]Check{status(AttemptFailed, t1), status(AttemptPassed, t2)},
 			RequiredCheckOutcome{Name: "ci/build", Outcome: CheckPassed},
 		},
 		{
 			"tied status", build,
-			[]Check{status(AttemptFailed, t1, ""), status(AttemptPassed, t1, "")},
+			[]Check{status(AttemptFailed, t1), status(AttemptPassed, t1)},
 			RequiredCheckOutcome{Name: "ci/build", Outcome: CheckUnclear, AllPassedOrFailed: true},
 		},
 	} {

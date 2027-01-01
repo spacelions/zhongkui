@@ -68,13 +68,11 @@ func TestRenderFullPullRequestIssueAndQuoting(t *testing.T) {
 				CommittedAt: at(10, 5), AuthorName: "Ada", AuthorLogin: "ada",
 				Checks: []forge.Check{
 					{
-						Name: "Lint",
-						Text: "CheckRun (app=github-actions id=15368): " +
-							"status=COMPLETED conclusion=SUCCESS",
-						CompletedAt: at(10, 6),
+						Name: "Lint", Attempt: forge.AttemptPassed,
+						Who: "github-actions", CompletedAt: at(10, 6),
 					},
 					{
-						Name: "ci/legacy", Text: "StatusContext: state=SUCCESS",
+						Name: "ci/legacy", Who: "bot\n## ForgedWho",
 						CreatedAt: at(10, 6), URL: "https://chk/2",
 					},
 				},
@@ -90,7 +88,7 @@ func TestRenderFullPullRequestIssueAndQuoting(t *testing.T) {
 		}},
 		Reviews: []forge.Review{
 			{
-				ID: "r1", StateText: "COMMENTED", Body: "Round 1",
+				ID: "r1", State: forge.ReviewCommented, Body: "Round 1",
 				SubmittedAt: at(10, 20), URL: "https://rv/1",
 				Author: "gemini-bot", Commit: "1111",
 				Comments: []forge.Comment{
@@ -109,7 +107,7 @@ func TestRenderFullPullRequestIssueAndQuoting(t *testing.T) {
 				},
 			},
 			{
-				ID: "r2", StateText: "APPROVED", Body: "No commit obj",
+				ID: "r2", State: forge.ReviewApproved, Body: "No commit obj",
 				SubmittedAt: at(10, 25), URL: "https://rv/2",
 			},
 		},
@@ -178,19 +176,18 @@ func TestRenderFullPullRequestIssueAndQuoting(t *testing.T) {
 		"- State: open (draft: false)",
 		"- Pinned main: 2222",
 		"> Full body\n>\n> ## Reviews\n> forged section\n> ## BareCR",
-		`- Check "Lint": CheckRun (app=github-actions id=15368): ` +
-			"status=COMPLETED conclusion=SUCCESS created= " +
+		`- Check "Lint": passed by github-actions created= ` +
 			"completed=2026-12-27T10:06:00Z url=\n",
-		`- Check "ci/legacy": StatusContext: state=SUCCESS ` +
+		`- Check "ci/legacy": unclear by "bot\n## ForgedWho" ` +
 			"created=2026-12-27T10:06:00Z completed= url=https://chk/2\n",
 		"- Checks: none",
 		"### Comment by bob",
 		"> Looks neat\n> ### Forged header",
-		"### Review r1 by gemini-bot (COMMENTED, commit 1111",
+		"### Review r1 by gemini-bot (commented, commit 1111",
 		"#### Inline comment on a.go:10",
 		"#### Inline comment on b.go:n/a by unknown",
 		`#### Inline comment on "odd\n## ForgedPath.go":3`,
-		"### Review r2 by unknown (APPROVED, commit ,",
+		"### Review r2 by unknown (approved, commit ,",
 	} {
 		if !strings.Contains(pullMD, want) {
 			t.Errorf("pull-request.md missing %q:\n%s", want, pullMD)
@@ -198,7 +195,8 @@ func TestRenderFullPullRequestIssueAndQuoting(t *testing.T) {
 	}
 	if strings.Contains(pullMD, "\n### Forged header") ||
 		strings.Contains(pullMD, "\r## BareCR") ||
-		strings.Contains(pullMD, "\n## ForgedPath.go") {
+		strings.Contains(pullMD, "\n## ForgedPath.go") ||
+		strings.Contains(pullMD, "\n## ForgedWho") {
 		t.Errorf("untrusted heading was not quoted:\n%s", pullMD)
 	}
 

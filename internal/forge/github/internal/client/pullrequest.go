@@ -22,13 +22,9 @@ var pullRequestFields = `
 fragment pullRequest on PullRequest {
   id number title url body state isDraft updatedAt headRefOid
   isCrossRepository additions deletions changedFiles
-  mergeable mergeStateStatus reviewDecision
+  mergeable
   repository {
-    nameWithOwner viewerPermission
-    rulesets(first: 5, includeParents: true) { nodes {
-      target enforcement
-      bypassActors(first: 10) { nodes { repositoryRoleName } }
-    } }
+    nameWithOwner
   }
   author { login }
   comments(last: 100) {
@@ -65,7 +61,6 @@ fragment checks on StatusCheckRollup {
         name status conclusion startedAt completedAt databaseId
         checkSuite {
           app { slug databaseId }
-          workflowRun { event workflow { name } }
         }
         id permalink
       }

@@ -16,7 +16,10 @@ func TestPullRequestValidateAndHelpers(t *testing.T) {
 		Additions: 1, Deletions: 2, ChangedFiles: 3,
 		CutShort: []List{ListChecks, ListReviews, ListReviewComments, ListComments},
 		Comments: []Comment{{ID: "c1", Line: &oneLine}},
-		Reviews:  []Review{{ID: "r1", Comments: []Comment{{ID: "rc1", Line: &oneLine}}}},
+		Reviews: []Review{{
+			ID: "r1", State: ReviewApproved,
+			Comments: []Comment{{ID: "rc1", Line: &oneLine}},
+		}},
 		Commits: []Commit{{
 			SHA:    "head",
 			Checks: []Check{{ID: "k1", Kind: CheckRun, Attempt: AttemptPassed, SourceID: 1, RunID: 2}},
@@ -25,6 +28,15 @@ func TestPullRequestValidateAndHelpers(t *testing.T) {
 	}
 	if err := valid.Validate(); err != nil {
 		t.Fatalf("valid PR rejected: %v", err)
+	}
+	for _, attempt := range []AttemptResult{AttemptSkipped, AttemptNeutral} {
+		pr := PullRequest{
+			Repository: "o/r", Number: 1,
+			Commits: []Commit{{Checks: []Check{{Attempt: attempt}}}},
+		}
+		if err := pr.Validate(); err != nil {
+			t.Errorf("valid attempt %q rejected: %v", attempt, err)
+		}
 	}
 	if valid.Key() != "owner/repo#7" || valid.ClosedReason() != "" {
 		t.Fatalf("helpers: key=%q closed=%q", valid.Key(), valid.ClosedReason())
@@ -64,9 +76,25 @@ func TestPullRequestValidateAndHelpers(t *testing.T) {
 			Repository: "o/r", Number: 1,
 			Reviews: []Review{{Comments: []Comment{{Line: &zeroLine}}}},
 		}, ErrPullRequest},
+		{"bad review state", PullRequest{
+			Repository: "o/r", Number: 1,
+			Reviews: []Review{{State: "APPROVED"}},
+		}, ErrPullRequest},
+		{"bad review state word", PullRequest{
+			Repository: "o/r", Number: 1,
+			Reviews: []Review{{State: "bad"}},
+		}, ErrPullRequest},
 		{"bad commit check kind", PullRequest{
 			Repository: "o/r", Number: 1,
 			Commits: []Commit{{Checks: []Check{{Kind: "bad"}}}},
+		}, ErrPullRequest},
+		{"legacy other check attempt", PullRequest{
+			Repository: "o/r", Number: 1,
+			Commits: []Commit{{Checks: []Check{{Attempt: "other"}}}},
+		}, ErrPullRequest},
+		{"github check attempt", PullRequest{
+			Repository: "o/r", Number: 1,
+			Commits: []Commit{{Checks: []Check{{Attempt: "SUCCESS"}}}},
 		}, ErrPullRequest},
 		{"bad commit check attempt", PullRequest{
 			Repository: "o/r", Number: 1,

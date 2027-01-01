@@ -105,6 +105,10 @@ func matchesRequired(req RequiredCheck, c Check) bool {
 		c.Name == req.Name && req.SourceID == 0
 }
 
+func countsAsPassed(a AttemptResult) bool {
+	return a == AttemptPassed || a == AttemptSkipped || a == AttemptNeutral
+}
+
 func requiredOutcome(name string, matched []Check) RequiredCheckOutcome {
 	switch {
 	case len(matched) == 0:
@@ -116,9 +120,9 @@ func requiredOutcome(name string, matched []Check) RequiredCheckOutcome {
 	if !ok {
 		all, allOrFailed := true, true
 		for _, c := range matched {
-			all = all && c.Attempt == AttemptPassed
-			allOrFailed = allOrFailed &&
-				(c.Attempt == AttemptPassed || c.Attempt == AttemptFailed)
+			passed := countsAsPassed(c.Attempt)
+			all = all && passed
+			allOrFailed = allOrFailed && (passed || c.Attempt == AttemptFailed)
 		}
 		return RequiredCheckOutcome{
 			Name: name, Outcome: CheckUnclear,
@@ -126,13 +130,13 @@ func requiredOutcome(name string, matched []Check) RequiredCheckOutcome {
 		}
 	}
 	switch latest.Attempt {
-	case AttemptPassed:
+	case AttemptPassed, AttemptSkipped, AttemptNeutral:
 		return RequiredCheckOutcome{Name: name, Outcome: CheckPassed}
 	case AttemptFailed:
 		return RequiredCheckOutcome{Name: name, Outcome: CheckFailed}
 	default:
 		return RequiredCheckOutcome{
-			Name: name, Outcome: CheckFinished, Text: latest.ResultText,
+			Name: name, Outcome: CheckFinished, Text: string(latest.Attempt),
 		}
 	}
 }

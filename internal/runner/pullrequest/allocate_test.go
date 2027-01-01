@@ -311,7 +311,7 @@ func TestBuildFormSpecForcePushForwardAndBack(t *testing.T) {
 	}
 	// A manual security review with heading Round 1 also exists on GitHub.
 	reviews := []forge.Review{{
-		ID: "manual-1", StateText: "COMMENTED", Ours: true,
+		ID: "manual-1", State: forge.ReviewCommented, Ours: true,
 		Commit: c1.Head,
 		Body:   "**Round 1 security review (Gemini)**\n**Nothing must change**",
 	}}

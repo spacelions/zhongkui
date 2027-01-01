@@ -49,19 +49,20 @@ func TestCutShort(t *testing.T) {
 
 func TestOurs(t *testing.T) {
 	for _, c := range []struct {
-		state  string
-		viewer bool
-		want   bool
+		state     string
+		viewer    bool
+		want      bool
+		wantState forge.ReviewState
 	}{
-		{"APPROVED", true, true},
-		{"CHANGES_REQUESTED", true, true},
-		{"COMMENTED", true, true},
-		{"DISMISSED", true, true},
-		{"commented", true, true},
-		{"COMMENTED", false, false},
-		{"PENDING", true, false},
-		{"", true, false},
-		{"SOMETHING_NEW", true, false},
+		{"APPROVED", true, true, forge.ReviewApproved},
+		{"CHANGES_REQUESTED", true, true, forge.ReviewChangesRequested},
+		{"COMMENTED", true, true, forge.ReviewCommented},
+		{"DISMISSED", true, true, forge.ReviewDismissed},
+		{"commented", true, true, forge.ReviewCommented},
+		{"COMMENTED", false, false, forge.ReviewCommented},
+		{"PENDING", true, false, forge.ReviewUnknown},
+		{"", true, false, forge.ReviewUnknown},
+		{"SOMETHING_NEW", true, false, forge.ReviewUnknown},
 	} {
 		p := response.GitHubPullRequest{
 			Repository: response.GitHubRepository{NameWithOwner: "o/r"},
@@ -76,9 +77,20 @@ func TestOurs(t *testing.T) {
 		if err != nil || built.Reviews[0].Ours != c.want {
 			t.Errorf("%q viewer=%v: got %v err=%v", c.state, c.viewer, built.Reviews, err)
 		}
-		if got := built.Reviews[0].CommentOnly; got != (c.state == "COMMENTED") {
-			t.Errorf("%q CommentOnly = %v", c.state, got)
+		if got := built.Reviews[0].State; got != c.wantState {
+			t.Errorf("%q State = %q, want %q", c.state, got, c.wantState)
 		}
+	}
+	injected := response.GitHubPullRequest{
+		Repository: response.GitHubRepository{NameWithOwner: "o/r"},
+		Number:     1,
+		Reviews: response.GitHubList[response.GitHubReview]{
+			Nodes: []response.GitHubReview{{State: "CHANGES_REQUESTED\nMerging: yes"}},
+		},
+	}
+	if built, err := PullRequest(injected); err != nil ||
+		built.Reviews[0].State != forge.ReviewUnknown {
+		t.Errorf("injected review state = %+v, err=%v", built.Reviews, err)
 	}
 }
 
@@ -149,19 +161,17 @@ func TestFullPullRequestAndMainBranch(t *testing.T) {
 		pr.Mergeable != forge.MergeableConflicting ||
 		pr.Closure.Who != "eve" || !pr.Closure.At.Equal(day(3)) ||
 		pr.Comments[0].ID != "c1" || pr.Reviews[0].Comments[0].ID != "rc1" ||
-		!pr.Reviews[0].CommentOnly || pr.MergeCommitChecks[0].Attempt != forge.AttemptFailed {
+		pr.Reviews[0].State != forge.ReviewCommented || pr.MergeCommitChecks[0].Attempt != forge.AttemptFailed {
 		t.Fatalf("unexpected PR: %+v", pr)
 	}
 	checks := pr.Commits[0].Checks
 	if checks[0].ID != "k1" || checks[0].Kind != forge.CheckRun ||
-		checks[0].Attempt != forge.AttemptPassed || checks[0].Reported != "SUCCESS" ||
-		checks[0].ResultText != "success" || checks[0].Who != "gh-actions" ||
+		checks[0].Attempt != forge.AttemptPassed || checks[0].Who != "gh-actions" ||
 		checks[0].SourceID != 15 || checks[0].RunID != 42 ||
-		checks[1].Attempt != forge.AttemptPending || checks[1].Reported != "" ||
+		checks[1].Attempt != forge.AttemptPending ||
 		checks[2].Kind != forge.CheckStatus || checks[2].Who != "bot" ||
-		checks[2].Reported != "SUCCESS" || checks[3].Attempt != forge.AttemptPending ||
-		checks[3].Reported != "EXPECTED" || checks[4].Attempt != forge.AttemptFailed ||
-		checks[5].Attempt != forge.AttemptOther || checks[5].ResultText != "error" {
+		checks[2].Attempt != forge.AttemptPassed || checks[3].Attempt != forge.AttemptPending ||
+		checks[4].Attempt != forge.AttemptFailed || checks[5].Attempt != forge.AttemptError {
 		t.Fatalf("unexpected checks: %+v", checks)
 	}
 
@@ -242,27 +252,42 @@ func TestCheckRunConclusionsAndOrigin(t *testing.T) {
 		status     string
 		conclusion string
 		attempt    forge.AttemptResult
-		resultText string
 		outcome    forge.CheckOutcome
 		text       string
 	}{
-		{"success", "COMPLETED", "SUCCESS", forge.AttemptPassed, "success", forge.CheckPassed, ""},
-		{"skipped", "COMPLETED", "SKIPPED", forge.AttemptPassed, "skipped", forge.CheckPassed, ""},
-		{"neutral", "COMPLETED", "NEUTRAL", forge.AttemptPassed, "neutral", forge.CheckPassed, ""},
-		{"failure", "COMPLETED", "FAILURE", forge.AttemptFailed, "failure", forge.CheckFailed, ""},
+		{"success", "COMPLETED", "SUCCESS", forge.AttemptPassed, forge.CheckPassed, ""},
+		{"skipped", "COMPLETED", "SKIPPED", forge.AttemptSkipped, forge.CheckPassed, ""},
+		{"neutral", "COMPLETED", "NEUTRAL", forge.AttemptNeutral, forge.CheckPassed, ""},
+		{"failure", "COMPLETED", "FAILURE", forge.AttemptFailed, forge.CheckFailed, ""},
 		{
-			"cancelled", "COMPLETED", "CANCELLED", forge.AttemptOther,
-			"cancelled", forge.CheckFinished, "cancelled",
+			"cancelled", "COMPLETED", "CANCELLED", forge.AttemptCancelled,
+			forge.CheckFinished, "cancelled",
 		},
 		{
-			"timed out", "COMPLETED", "TIMED_OUT", forge.AttemptOther,
-			"timed_out", forge.CheckFinished, "timed_out",
+			"timed out", "COMPLETED", "TIMED_OUT", forge.AttemptTimedOut,
+			forge.CheckFinished, "timed out",
 		},
 		{
-			"empty conclusion", "COMPLETED", "", forge.AttemptOther,
-			"no conclusion", forge.CheckFinished, "no conclusion",
+			"action required", "COMPLETED", "ACTION_REQUIRED", forge.AttemptActionRequired,
+			forge.CheckFinished, "action required",
 		},
-		{"queued", "QUEUED", "", forge.AttemptPending, "no conclusion", forge.CheckRunning, ""},
+		{
+			"stale", "COMPLETED", "STALE", forge.AttemptStale,
+			forge.CheckFinished, "stale",
+		},
+		{
+			"startup failure", "COMPLETED", "STARTUP_FAILURE", forge.AttemptStartupFailure,
+			forge.CheckFinished, "startup failure",
+		},
+		{
+			"empty conclusion", "COMPLETED", "", forge.AttemptUnclear,
+			forge.CheckFinished, "unclear",
+		},
+		{
+			"unknown conclusion", "COMPLETED", "ECHOED_SECRET", forge.AttemptUnclear,
+			forge.CheckFinished, "unclear",
+		},
+		{"queued", "QUEUED", "", forge.AttemptPending, forge.CheckRunning, ""},
 	} {
 		var raw response.GitHubPullRequest
 		payload := `{
@@ -280,13 +305,42 @@ func TestCheckRunConclusionsAndOrigin(t *testing.T) {
 			t.Fatalf("%s translate: %v", c.name, err)
 		}
 		chk := pr.Commits[0].Checks[0]
-		if chk.Attempt != c.attempt || chk.ResultText != c.resultText {
-			t.Errorf("%s check: attempt=%q text=%q, want %q %q",
-				c.name, chk.Attempt, chk.ResultText, c.attempt, c.resultText)
+		if chk.Attempt != c.attempt {
+			t.Errorf("%s check: attempt=%q, want %q", c.name, chk.Attempt, c.attempt)
 		}
 		got := forge.EvaluateRequiredChecks(pr, []forge.RequiredCheck{req})
 		if len(got) != 1 || got[0].Outcome != c.outcome || got[0].Text != c.text {
 			t.Errorf("%s outcome: got %+v, want %q %q", c.name, got, c.outcome, c.text)
+		}
+	}
+	// StatusContext unknown/empty/error/expected mapping.
+	for state, want := range map[string]forge.AttemptResult{
+		"":         forge.AttemptPending,
+		"PENDING":  forge.AttemptPending,
+		"EXPECTED": forge.AttemptPending,
+		"SUCCESS":  forge.AttemptPassed,
+		"FAILURE":  forge.AttemptFailed,
+		"ERROR":    forge.AttemptError,
+		"WEIRD":    forge.AttemptUnclear,
+	} {
+		pr, err := PullRequest(response.GitHubPullRequest{
+			Repository: response.GitHubRepository{NameWithOwner: "o/r"}, Number: 1,
+			Commits: response.GitHubList[response.GitHubHeadCommit]{
+				Nodes: []response.GitHubHeadCommit{{
+					Commit: response.GitHubCommit{
+						StatusCheckRollup: &struct {
+							Contexts response.GitHubList[response.GitHubCheck] `json:"contexts"`
+						}{
+							Contexts: response.GitHubList[response.GitHubCheck]{
+								Nodes: []response.GitHubCheck{{ID: "s1", Context: "ci/s", State: state}},
+							},
+						},
+					},
+				}},
+			},
+		})
+		if err != nil || pr.Commits[0].Checks[0].Attempt != want {
+			t.Errorf("status %q: got %+v err=%v, want %q", state, pr.Commits[0].Checks, err, want)
 		}
 	}
 
@@ -339,7 +393,7 @@ func TestExpectedStatusChange(t *testing.T) {
 	got := forge.Changes([]forge.PullRequest{before}, []forge.PullRequest{after}, map[string]forge.Watch{
 		"o/r": {Followed: at, From: at},
 	})
-	if len(got) != 1 || got[0].Kind != "check" || got[0].New != "ci/new: EXPECTED" {
-		t.Fatalf("changes = %+v, want one check ci/new: EXPECTED", got)
+	if len(got) != 0 {
+		t.Fatalf("changes = %+v, want none for EXPECTED and PENDING statuses", got)
 	}
 }

@@ -18,14 +18,12 @@ type GitHubPullRequest struct {
 	IsDraft   bool      `json:"isDraft"`
 	UpdatedAt time.Time `json:"updatedAt"`
 	// HeadRefOID is the SHA of the latest commit.
-	HeadRefOID       string           `json:"headRefOid"`
-	Additions        int              `json:"additions"`
-	Deletions        int              `json:"deletions"`
-	ChangedFiles     int              `json:"changedFiles"`
-	Mergeable        string           `json:"mergeable"`
-	MergeStateStatus string           `json:"mergeStateStatus"`
-	ReviewDecision   string           `json:"reviewDecision"`
-	Repository       GitHubRepository `json:"repository"`
+	HeadRefOID   string           `json:"headRefOid"`
+	Additions    int              `json:"additions"`
+	Deletions    int              `json:"deletions"`
+	ChangedFiles int              `json:"changedFiles"`
+	Mergeable    string           `json:"mergeable"`
+	Repository   GitHubRepository `json:"repository"`
 	// Author is zero when the account was deleted.
 	Author   GitHubActor                  `json:"author"`
 	Comments GitHubList[GitHubComment]    `json:"comments"`
@@ -66,24 +64,9 @@ type GitHubActor struct {
 	Login string `json:"login"`
 }
 
-// GitHubRepository is a pull request's repository, with what decides who may
-// merge past its rules.
+// GitHubRepository is a pull request's repository.
 type GitHubRepository struct {
-	NameWithOwner    string                    `json:"nameWithOwner"`
-	ViewerPermission string                    `json:"viewerPermission"`
-	Rulesets         GitHubList[GitHubRuleset] `json:"rulesets"`
-}
-
-// GitHubRuleset is a set of rules of a repository.
-type GitHubRuleset struct {
-	Target       string `json:"target"`
-	Enforcement  string `json:"enforcement"`
-	BypassActors struct {
-		// Nodes is zero where GitHub does not tell the viewer who it is.
-		Nodes []struct {
-			RepositoryRoleName string `json:"repositoryRoleName"`
-		} `json:"nodes"`
-	} `json:"bypassActors"`
+	NameWithOwner string `json:"nameWithOwner"`
 }
 
 // GitHubComment is a comment on a pull request, or on a line of its code.
@@ -153,13 +136,6 @@ type GitHubCheck struct {
 			Slug       string `json:"slug"`
 			DatabaseID int64  `json:"databaseId,omitempty"`
 		} `json:"app"`
-		// WorkflowRun is zero for a check that is not from GitHub Actions.
-		WorkflowRun struct {
-			Event    string `json:"event"`
-			Workflow struct {
-				Name string `json:"name"`
-			} `json:"workflow"`
-		} `json:"workflowRun"`
 	} `json:"checkSuite"`
 	Context   string    `json:"context"`
 	State     string    `json:"state"`
