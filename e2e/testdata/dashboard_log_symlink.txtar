@@ -1,0 +1,35 @@
+# SPA-336 AC1: if service.log is a symlink pointing outside the log directory,
+# zk dashboard fails immediately with exit code 2, names the log file, starts no
+# background service, and leaves the outside file's mode and contents untouched.
+
+env HOME=$WORK/home
+env TZ=UTC
+env LINEAR_API_KEY=lin_api_fake_env
+env FAKE_GH_TOKEN=token-for-tests
+env FAKE_GH_HOSTS=127.0.0.1
+exec git init -q zhongkui
+exec git -C zhongkui remote add origin git@github.com:spacelions/zhongkui.git
+
+linear answers projects.json
+exitcode 0 zk dashboard add zhongkui --project zhongkui
+
+cp want-outside.txt outside.txt
+chmod 644 outside.txt
+mkdir home/Library/Logs/zk
+exec ln -s $WORK/outside.txt home/Library/Logs/zk/service.log
+
+exitcode 2 zk dashboard
+! stdout .
+stderr '^zk: .*service\.log'
+! exists home/Library/LaunchAgents/com.spacelions.zk.plist
+! grep '^bootstrap ' launchctl.log
+exec find outside.txt -perm 644
+stdout 'outside\.txt$'
+cmp outside.txt want-outside.txt
+
+-- keychain/zk:linear --
+lin_api_fake_kept
+-- projects.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[{"id":"p1","name":"zhongkui"}]}}}
+-- want-outside.txt --
+untouched

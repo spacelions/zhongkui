@@ -1,0 +1,39 @@
+# SPA-336 AC2: a damaged service record fails zk dashboard with exit code 2,
+# prints the error once, and starts no background service; a damaged poll record
+# likewise fails closed with exit code 2 and starts no background service.
+
+env HOME=$WORK/home
+env TZ=UTC
+env LINEAR_API_KEY=lin_api_fake_env
+env FAKE_GH_TOKEN=token-for-tests
+env FAKE_GH_HOSTS=127.0.0.1
+exec git init -q zhongkui
+exec git -C zhongkui remote add origin git@github.com:spacelions/zhongkui.git
+
+linear answers projects.json
+exitcode 0 zk dashboard add zhongkui --project zhongkui
+
+sql broken-service.sql
+exitcode 2 zk dashboard
+! stdout .
+stderr '^zk: service record "service": a stored JSON text'
+! stderr 'service record "service":.*service record "service":'
+! exists home/Library/LaunchAgents/com.spacelions.zk.plist
+! exists launchctl.log
+
+sql broken-poll.sql
+exitcode 2 zk dashboard
+! stdout .
+stderr '^zk: .*poll record "linear": a stored JSON text'
+! exists home/Library/LaunchAgents/com.spacelions.zk.plist
+! exists launchctl.log
+
+-- keychain/zk:linear --
+lin_api_fake_kept
+-- projects.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[{"id":"p1","name":"zhongkui"}]}}}
+-- broken-service.sql --
+insert or replace into state values ('service', 'not JSON');
+-- broken-poll.sql --
+delete from state where name = 'service';
+insert or replace into state values ('linear', 'not JSON');

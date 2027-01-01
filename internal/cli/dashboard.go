@@ -21,7 +21,6 @@ import (
 
 	"github.com/spacelions/zhongkui/internal/daemon"
 	"github.com/spacelions/zhongkui/internal/dashboard"
-	"github.com/spacelions/zhongkui/internal/runner"
 )
 
 // printed is what zk dashboard and zk dashboard add print. Every text in the
@@ -76,7 +75,7 @@ type failureScreen struct{ Service, Reason, Kind, Since string }
 // the hidden zk dashboard run, the background service with run.
 func newDashboard(
 	flow dashboard.Flow, run func(context.Context, io.Writer) error,
-	gate runner.Gate, stdin io.Reader,
+	gate EvaluateGate, stdin io.Reader,
 ) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "dashboard",

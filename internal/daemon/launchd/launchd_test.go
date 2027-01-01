@@ -377,3 +377,71 @@ func TestStopGivesUp(t *testing.T) {
 		}
 	})
 }
+
+// TestStartRefusesEscapingLogSymlink checks that Start refuses both a symlink
+// to an existing outside file and a dangling escaping symlink, naming the log
+// file, writing no agent plist, calling no bootstrap, and leaving the target
+// file's mode and contents untouched.
+func TestStartRefusesEscapingLogSymlink(t *testing.T) {
+	outside := filepath.Join(t.TempDir(), "outside.txt")
+	const wantContent = "untouched\n"
+	if err := os.WriteFile(outside, []byte(wantContent), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(outside, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	dangling := filepath.Join(t.TempDir(), "dangling.txt")
+
+	for name, target := range map[string]string{
+		"existing": outside,
+		"dangling": dangling,
+	} {
+		t.Run(name, func(t *testing.T) {
+			work := workDir(t)
+			launchctlAnswers(t, "echo \"$*\" >> \"$WORK/launchctl.log\"\n"+
+				"[ $1 = bootout ] && exit 3\nexit 0\n")
+			home := t.TempDir()
+			logPath := filepath.Join(
+				home, "Library", "Logs", "zk", "service.log",
+			)
+			if err := os.MkdirAll(filepath.Dir(logPath), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(target, logPath); err != nil {
+				t.Fatal(err)
+			}
+			service := daemon.Program{
+				Path: "/zk", Args: []string{"dashboard", "run"}, Home: home,
+				Tools: tools, Log: logPath,
+			}
+			err := agent.Start(t.Context(), service)
+			if err == nil || !strings.Contains(err.Error(), logPath) {
+				t.Fatalf("Start err = %v, want error naming %s", err, logPath)
+			}
+			plistFile := filepath.Join(
+				home, "Library", "LaunchAgents", label+".plist",
+			)
+			if _, statErr := os.Stat(plistFile); !errors.Is(statErr, os.ErrNotExist) {
+				t.Errorf("agent plist exists after refusal: %v", statErr)
+			}
+			if got := calls(t, work); slices.ContainsFunc(got, func(c string) bool {
+				return strings.HasPrefix(c, "bootstrap ")
+			}) {
+				t.Errorf("launchctl bootstrap called: %v", got)
+			}
+			if target == outside {
+				info, err := os.Stat(outside)
+				if err != nil || info.Mode().Perm() != 0o644 {
+					t.Errorf("outside mode changed: %v, %v", info, err)
+				}
+				data, err := os.ReadFile(outside)
+				if err != nil || string(data) != wantContent {
+					t.Errorf("outside content = %q, %v", data, err)
+				}
+			} else if _, err := os.Stat(dangling); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("dangling target was created: %v", err)
+			}
+		})
+	}
+}
