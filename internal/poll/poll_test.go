@@ -194,13 +194,28 @@ func TestLoopUnconfiguredFailsClosed(t *testing.T) {
 
 	var zero Loop
 	cases := map[string]Loop{
-		"zero":             zero,
-		"nil tracker":      NewTrackerLoop(nil, followed.Load, st, "Issues"),
-		"nil forge":        NewForgeLoop(nil, followed.Load, st, "Code"),
-		"nil followed":     NewTrackerLoop(tr.Run, nil, st, "Issues"),
-		"nil store":        NewForgeLoop(fg.Run, followed.Load, nil, "Code"),
-		"empty service":    NewTrackerLoop(tr.Run, followed.Load, st, ""),
-		"empty forge name": NewForgeLoop(fg.Run, followed.Load, st, ""),
+		"zero": zero,
+		"nil tracker": NewTrackerLoop(
+			nil, followed.Load, st.Load, st.SaveTracker, "Issues",
+		),
+		"nil forge": NewForgeLoop(
+			nil, followed.Load, st.Load, st.SaveForge, "Code",
+		),
+		"nil followed": NewTrackerLoop(
+			tr.Run, nil, st.Load, st.SaveTracker, "Issues",
+		),
+		"nil history": NewForgeLoop(
+			fg.Run, followed.Load, nil, st.SaveForge, "Code",
+		),
+		"nil save": NewTrackerLoop(
+			tr.Run, followed.Load, st.Load, nil, "Issues",
+		),
+		"empty service": NewTrackerLoop(
+			tr.Run, followed.Load, st.Load, st.SaveTracker, "",
+		),
+		"empty forge name": NewForgeLoop(
+			fg.Run, followed.Load, st.Load, st.SaveForge, "",
+		),
 	}
 	for name, loop := range cases {
 		if err := loop.Run(ctx, time.Now(), nil, nil); err == nil {
@@ -241,12 +256,18 @@ func TestLoopCallsClientBeforeSaveAndReplays(t *testing.T) {
 				trackerClient = &fakeTracker{
 					onRun: func() { order = append(order, "client") },
 				}
-				loop = NewTrackerLoop(trackerClient.Run, followed.Load, st, "Issues")
+				loop = NewTrackerLoop(
+					trackerClient.Run, followed.Load, st.Load, st.SaveTracker,
+					"Issues",
+				)
 			} else {
 				forgeClient = &fakeForge{
 					onRun: func() { order = append(order, "client") },
 				}
-				loop = NewForgeLoop(forgeClient.Run, followed.Load, st, "Code")
+				loop = NewForgeLoop(
+					forgeClient.Run, followed.Load, st.Load, st.SaveForge,
+					"Code",
+				)
 			}
 
 			// First run with nil logger: client runs before save, save error

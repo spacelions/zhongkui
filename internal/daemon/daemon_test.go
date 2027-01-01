@@ -481,10 +481,10 @@ func served(
 	ff := &fakeForge{url: hub.URL}
 	return New(Options{
 		Tracker: poll.NewTrackerLoop(
-			ft.run, followed.Load, polls, trackerService,
+			ft.run, followed.Load, polls.Load, polls.SaveTracker, trackerService,
 		).Run,
 		Forge: poll.NewForgeLoop(
-			ff.run, followed.Load, polls, "GitHub",
+			ff.run, followed.Load, polls.Load, polls.SaveForge, "GitHub",
 		).Run,
 		Issues:       ft.loadIssues,
 		PullRequests: emptyPullRequests{},
@@ -684,10 +684,10 @@ func simulated(t *testing.T, w web) (Flow, *memPollStore, *fakeFollowingStore) {
 	ff := &fakeForge{url: "http://" + hubHost}
 	return New(Options{
 		Tracker: poll.NewTrackerLoop(
-			ft.run, followed.Load, polls, trackerService,
+			ft.run, followed.Load, polls.Load, polls.SaveTracker, trackerService,
 		).Run,
 		Forge: poll.NewForgeLoop(
-			ff.run, followed.Load, polls, "GitHub",
+			ff.run, followed.Load, polls.Load, polls.SaveForge, "GitHub",
 		).Run,
 		Issues:       ft.loadIssues,
 		PullRequests: emptyPullRequests{},
