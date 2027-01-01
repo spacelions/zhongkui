@@ -197,6 +197,16 @@ func TestStatus(t *testing.T) {
 			users.asked)
 	}
 
+	users = &fakeUsers{name: "Ada"}
+	blank := newStore(map[string]string{linear: " \t "})
+	_, err = New(blank, users, "").Status(ctx)
+	wantBlank := "reading the Linear key from the keychain: the kept key is " +
+		"only blanks"
+	if err == nil || err.Error() != wantBlank || len(users.asked) != 0 {
+		t.Errorf("Status with a kept key of blanks: %v, want %q; asked %v",
+			err, wantBlank, users.asked)
+	}
+
 	failing := newStore(nil)
 	failing.err = errStore
 	_, err = New(failing, users, "").Status(ctx)
@@ -227,8 +237,9 @@ func TestLogout(t *testing.T) {
 	}
 }
 
-// TestKey checks that the environment's key comes before the kept one,
-// without its blanks, and that the store is read only without one.
+// TestKey checks that the environment's key comes before the kept one, that
+// both are used without their blanks, that a kept key of blanks alone is an
+// error, and that the store is read only without an environment key.
 func TestKey(t *testing.T) {
 	ctx := t.Context()
 	store := newStore(nil)
@@ -245,6 +256,18 @@ func TestKey(t *testing.T) {
 	key, fromEnv, err = keys.key(ctx, "")
 	if err != nil || key != "kept-key" || fromEnv {
 		t.Errorf("key with a kept key = %q, %v, %v", key, fromEnv, err)
+	}
+	store.keys[linear] = " \tkept-key \t"
+	key, fromEnv, err = keys.key(ctx, "")
+	if err != nil || key != "kept-key" || fromEnv {
+		t.Errorf("key with blanks around the kept key = %q, %v, %v", key,
+			fromEnv, err)
+	}
+	store.keys[linear] = " \t "
+	key, _, err = keys.key(ctx, "")
+	if !errors.Is(err, errBlankKept) || key != "" {
+		t.Errorf("key with a kept key of blanks = %q, %v, want errBlankKept",
+			key, err)
 	}
 }
 

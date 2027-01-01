@@ -42,7 +42,8 @@ const authHelp = "zk auth keeps the keys for outside services. Linear is " +
 
 // newAuth builds zk auth and its commands, which run keys and read the key
 // from stdin. No usage error under it repeats what was typed, since a key can
-// be typed in the wrong place.
+// be typed in the wrong place. What Linear wrote, a user's name or the text of
+// an error, is cleaned as line cleans it before it is printed.
 func newAuth(keys Auth, stdin io.Reader) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "auth",
@@ -113,10 +114,10 @@ func newLogin(keys Auth, stdin io.Reader) *cobra.Command {
 			}
 			name, err := keys.Login(cmd.Context(), key)
 			if err != nil {
-				return err
+				return cleaned(err)
 			}
 			return say(cmd, fmt.Sprintf("Linear accepted the key of %s. zk "+
-				"keeps it in the keychain as zk:linear.", name))
+				"keeps it in the keychain as zk:linear.", line(name)))
 		},
 	}
 	cmd.Flags().BoolVar(&withToken, "with-token", false,
@@ -171,7 +172,7 @@ func newStatus(keys Auth) *cobra.Command {
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			status, err := keys.Status(cmd.Context())
 			if err != nil {
-				return err
+				return cleaned(err)
 			}
 			err = say(cmd, statusLine(status))
 			if !status.Refused {
@@ -199,7 +200,7 @@ func statusLine(status auth.Status) string {
 	if status.Refused {
 		return "linear: Linear refuses the key " + from
 	}
-	return "linear: Linear accepts the key of " + status.Name + ", " + from
+	return "linear: Linear accepts the key of " + line(status.Name) + ", " + from
 }
 
 // newLogout builds zk auth logout.

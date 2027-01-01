@@ -7,7 +7,9 @@
 // blanks, and otherwise the kept one; the background service, which has no
 // LINEAR_API_KEY, uses only the kept one. A key is kept without the blanks
 // around it, and only after Linear accepted it and the store took it, so a
-// refused one leaves the kept one as it was. No error that auth makes holds a
+// refused one leaves the kept one as it was. A kept key is used without the
+// blanks around it too, since another program may have kept it with them, and
+// one of blanks alone is an error. No error that auth makes holds a
 // key; an error from Users passes through as it is, so it holds none only
 // because the tracker's lookup keeps the key out of its errors.
 //
@@ -38,6 +40,9 @@ const linear = "linear"
 
 // ErrNotKept means that no key is kept for the service.
 var ErrNotKept = errors.New("no key is kept for the service")
+
+// errBlankKept means that the kept key is only blanks.
+var errBlankKept = errors.New("the kept key is only blanks")
 
 // Store keeps keys by service name.
 type Store interface {
@@ -180,14 +185,22 @@ func (k Keys) linearKey(
 
 // key returns the Linear key that zk uses: envKey, the value of
 // LINEAR_API_KEY, when that is more than blanks, and otherwise the kept one.
-// It also reports whether the key is envKey. The blanks around envKey are
+// It also reports whether the key is envKey. The blanks around either key are
 // dropped, since HTTP drops those around a header's value: an answer that
-// repeats the key holds it without them, and masking must look for that. The
-// store is read only when envKey gives no key.
+// repeats the key holds it without them, and masking must look for that. A
+// kept key of blanks alone gives errBlankKept. The store is read only when
+// envKey gives no key.
 func (k Keys) key(ctx context.Context, envKey string) (string, bool, error) {
 	if key := strings.TrimSpace(envKey); key != "" {
 		return key, true, nil
 	}
 	key, err := k.store.Get(ctx, linear)
-	return key, false, err
+	if err != nil {
+		return "", false, err
+	}
+	key = strings.TrimSpace(key)
+	if key == "" {
+		return "", false, errBlankKept
+	}
+	return key, false, nil
 }

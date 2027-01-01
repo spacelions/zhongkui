@@ -15,7 +15,6 @@ import (
 	"text/tabwriter"
 	"text/template"
 	"time"
-	"unicode"
 
 	"github.com/spf13/cobra"
 
@@ -265,27 +264,6 @@ func cleaned(err error) error {
 		Service: line(refused.Service),
 		Reason:  line(refused.Reason), Projects: names,
 	}
-}
-
-// block returns text without the control and format characters, which can
-// steer a terminal, but for the line ends; a tab becomes a space, so it makes
-// no column.
-func block(text string) string {
-	return strings.Map(func(r rune) rune {
-		switch {
-		case r == '\t':
-			return ' '
-		case r != '\n' && (unicode.Is(unicode.Cc, r) || unicode.Is(unicode.Cf, r)):
-			return -1
-		}
-		return r
-	}, text)
-}
-
-// line returns block's text as one line, so it cannot pass for a line of zk's
-// own.
-func line(text string) string {
-	return strings.ReplaceAll(block(text), "\n", " ")
 }
 
 // at returns t in the user's time zone, or "" for the zero time.

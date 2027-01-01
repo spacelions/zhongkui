@@ -3,8 +3,10 @@
 // projects, and poll requests and failures.
 //
 // Each Issue is identified by its non-blank ID, and each Project by its ID;
-// both are compared exactly, letter case included. IssueKey matches the
-// identifiers that people use, such as SPA-1, without regard to letter case.
+// both are compared exactly, letter case included. An Issue's ID, identifier
+// and project ID, which zk finds issues by, hold no NUL byte. IssueKey
+// matches the identifiers that people use, such as SPA-1, without regard to
+// letter case.
 // Package internal/tracker/sqlite enforces these guarantees against the real
 // table schema, proved by its tests:
 //
@@ -142,10 +144,18 @@ type Issue struct {
 	data IssueFields
 }
 
-// NewIssue validates that f.ID is non-blank and defensively clones all slices.
+// NewIssue validates that f.ID is non-blank, that f's ID, identifier and
+// project ID hold no NUL byte, and defensively clones all slices.
 func NewIssue(f IssueFields) (Issue, error) {
 	if strings.TrimSpace(f.ID) == "" {
 		return Issue{}, fmt.Errorf("%w: empty ID", ErrIssue)
+	}
+	for _, field := range []struct{ name, value string }{
+		{"ID", f.ID}, {"identifier", f.Identifier}, {"project ID", f.Project.ID},
+	} {
+		if strings.ContainsRune(field.value, 0) {
+			return Issue{}, fmt.Errorf("%w: %s holds a NUL byte", ErrIssue, field.name)
+		}
 	}
 	f.History = slices.Clone(f.History)
 	f.Links = slices.Clone(f.Links)

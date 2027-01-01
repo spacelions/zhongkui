@@ -29,7 +29,7 @@ func TestCleanedError(t *testing.T) {
 			TrackerService: "Linear",
 		}),
 	})
-	want := "mkdir " + dir + "/home zk: forged[2J: not a directory"
+	want := "mkdir " + dir + "/home zk: forged: not a directory"
 	if err == nil || err.Error() != want {
 		t.Errorf("zk dashboard: %q, want %q", err, want)
 	}
