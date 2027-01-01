@@ -310,11 +310,15 @@ func TestBuildFormSpecForcePushForwardAndBack(t *testing.T) {
 		},
 	}
 	// A manual security review with heading Round 1 also exists on GitHub.
-	reviews := []forge.Review{{
+	manualRev, err := forge.NewReview(forge.ReviewInput{
 		ID: "manual-1", StateText: "COMMENTED", Ours: true,
 		Commit: c1.Head,
 		Body:   "**Round 1 security review (Gemini)**\n**Nothing must change**",
-	}}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reviews := []forge.Review{manualRev}
 
 	// Force-push back to c1: NextRound[security] reuses round 1 while open
 	// finding is from round 2 and manual round 1 shares the current round.

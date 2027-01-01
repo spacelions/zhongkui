@@ -5,23 +5,29 @@ import (
 	"time"
 
 	assemblepullrequest "github.com/spacelions/zhongkui/internal/assemble/pullrequest"
+	"github.com/spacelions/zhongkui/internal/forge"
 	"github.com/spacelions/zhongkui/internal/store"
 	"github.com/spacelions/zhongkui/internal/tracker"
 	"github.com/spacelions/zhongkui/internal/workflow"
 )
 
-func makePull(number int, title, head string) PullRequest {
-	return PullRequest{
+func makePull(t *testing.T, number int, title, head string) forge.PullRequest {
+	t.Helper()
+	pr, err := forge.NewPullRequest(forge.PullRequestInput{
 		Number: number, Title: title, Head: head, Repository: "o/r",
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
+	return pr
 }
 
 func TestProjectReviewLinesEmptyAndHidden(t *testing.T) {
 	now := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
-	pullRequest := makePull(1, "feat[SPA-0]: x", "h1")
+	pullRequest := makePull(t, 1, "feat[SPA-0]: x", "h1")
 
 	if got := projectReviewLines(
-		now, nil, []PullRequest{pullRequest}, nil,
+		now, nil, []forge.PullRequest{pullRequest}, nil,
 	); got != nil {
 		t.Fatalf("empty reviews = %+v", got)
 	}
@@ -32,7 +38,7 @@ func TestProjectReviewLinesEmptyAndHidden(t *testing.T) {
 	}
 	if got := projectReviewLines(now, map[string]store.ReviewDecision{
 		"o/r#9": {HeadSHA: "h1", WaitReason: "wait"},
-	}, []PullRequest{pullRequest}, nil); got != nil {
+	}, []forge.PullRequest{pullRequest}, nil); got != nil {
 		t.Fatalf("unmatched pull request = %+v", got)
 	}
 
@@ -50,7 +56,7 @@ func TestProjectReviewLinesEmptyAndHidden(t *testing.T) {
 	} {
 		got := projectReviewLines(
 			now, map[string]store.ReviewDecision{"o/r#1": dec},
-			[]PullRequest{pullRequest}, nil,
+			[]forge.PullRequest{pullRequest}, nil,
 		)
 		if got != nil {
 			t.Errorf("%s: got %+v, want nil", name, got)
@@ -81,10 +87,10 @@ func TestProjectReviewLinesStaleHeadAndCriteria(t *testing.T) {
 	})
 
 	// Matching head and matching criteria -> shown.
-	pullRequest := makePull(1, "feat[SPA-10]: linked", "h1")
+	pullRequest := makePull(t, 1, "feat[SPA-10]: linked", "h1")
 	got := projectReviewLines(
 		now, map[string]store.ReviewDecision{"o/r#1": dec},
-		[]PullRequest{pullRequest}, []tracker.Issue{issueOld},
+		[]forge.PullRequest{pullRequest}, []tracker.Issue{issueOld},
 	)
 	if len(got["o/r#1"]) != 1 || got["o/r#1"][0].Status != LineWaiting ||
 		got["o/r#1"][0].Reason != "waiting to start" ||
@@ -95,7 +101,7 @@ func TestProjectReviewLinesStaleHeadAndCriteria(t *testing.T) {
 	// Head changed -> immediately hidden.
 	if got := projectReviewLines(
 		now, map[string]store.ReviewDecision{"o/r#1": dec},
-		[]PullRequest{makePull(1, "feat[SPA-10]: linked", "h2")},
+		[]forge.PullRequest{makePull(t, 1, "feat[SPA-10]: linked", "h2")},
 		[]tracker.Issue{issueOld},
 	); got != nil {
 		t.Fatalf("stale head not hidden: %+v", got)
@@ -104,7 +110,7 @@ func TestProjectReviewLinesStaleHeadAndCriteria(t *testing.T) {
 	// Linked issue criteria changed -> immediately hidden.
 	if got := projectReviewLines(
 		now, map[string]store.ReviewDecision{"o/r#1": dec},
-		[]PullRequest{pullRequest}, []tracker.Issue{issueNew},
+		[]forge.PullRequest{pullRequest}, []tracker.Issue{issueNew},
 	); got != nil {
 		t.Fatalf("stale criteria not hidden: %+v", got)
 	}
@@ -113,7 +119,7 @@ func TestProjectReviewLinesStaleHeadAndCriteria(t *testing.T) {
 	for _, title := range []string{"feat[SPA-0]: skip", "feat: untagged"} {
 		if got := projectReviewLines(
 			now, map[string]store.ReviewDecision{"o/r#1": dec},
-			[]PullRequest{makePull(1, title, "h1")},
+			[]forge.PullRequest{makePull(t, 1, title, "h1")},
 			[]tracker.Issue{issueOld},
 		); got != nil {
 			t.Fatalf("title %q not hidden: %+v", title, got)
@@ -131,7 +137,7 @@ func TestProjectReviewLinesStaleHeadAndCriteria(t *testing.T) {
 	} {
 		got := projectReviewLines(
 			now, map[string]store.ReviewDecision{"o/r#1": dec},
-			[]PullRequest{pullRequest}, issues,
+			[]forge.PullRequest{pullRequest}, issues,
 		)
 		if len(got["o/r#1"]) != 1 {
 			t.Errorf("%s: got %+v, want 1 line", name, got)
@@ -145,7 +151,7 @@ func TestProjectReviewLinesPreStepAndRoles(t *testing.T) {
 	retryAt := now.Add(5 * time.Minute)
 
 	// Pre-step blocked (no input, zero due, non-waiting failure).
-	forkPull := makePull(1, "feat[SPA-0]: fork", "h1")
+	forkPull := makePull(t, 1, "feat[SPA-0]: fork", "h1")
 	forkDec := store.ReviewDecision{
 		HeadSHA: "h1", WaitReason: "pull request is from a fork",
 		WaitSince: map[string]time.Time{"": earlier},
@@ -156,7 +162,7 @@ func TestProjectReviewLinesPreStepAndRoles(t *testing.T) {
 	}
 	got := projectReviewLines(
 		now, map[string]store.ReviewDecision{"o/r#1": forkDec},
-		[]PullRequest{forkPull}, nil,
+		[]forge.PullRequest{forkPull}, nil,
 	)
 	if len(got["o/r#1"]) != 1 || got["o/r#1"][0].Status != LineBlocked ||
 		!got["o/r#1"][0].Since.Equal(earlier) {
@@ -174,7 +180,7 @@ func TestProjectReviewLinesPreStepAndRoles(t *testing.T) {
 	}
 	got = projectReviewLines(
 		now, map[string]store.ReviewDecision{"o/r#1": pollWait},
-		[]PullRequest{forkPull}, nil,
+		[]forge.PullRequest{forkPull}, nil,
 	)
 	if len(got["o/r#1"]) != 1 || got["o/r#1"][0].Status != LineWaiting {
 		t.Fatalf("transient poll wait = %+v", got)
@@ -191,7 +197,7 @@ func TestProjectReviewLinesPreStepAndRoles(t *testing.T) {
 	}
 	got = projectReviewLines(
 		now, map[string]store.ReviewDecision{"o/r#1": backoffDec},
-		[]PullRequest{forkPull}, nil,
+		[]forge.PullRequest{forkPull}, nil,
 	)
 	if len(got["o/r#1"]) != 1 || got["o/r#1"][0].Status != LineWaiting ||
 		!got["o/r#1"][0].RetryAt.Equal(retryAt) {
@@ -208,7 +214,7 @@ func TestProjectReviewLinesPreStepAndRoles(t *testing.T) {
 	}
 	got = projectReviewLines(
 		now, map[string]store.ReviewDecision{"o/r#1": askPre},
-		[]PullRequest{forkPull}, nil,
+		[]forge.PullRequest{forkPull}, nil,
 	)
 	if len(got["o/r#1"]) != 1 || got["o/r#1"][0].Status != LineBlocked {
 		t.Fatalf("ask pre-step = %+v", got)
@@ -233,7 +239,7 @@ func TestProjectReviewLinesPreStepAndRoles(t *testing.T) {
 	}
 	got = projectReviewLines(
 		now, map[string]store.ReviewDecision{"o/r#1": waitSec},
-		[]PullRequest{forkPull}, nil,
+		[]forge.PullRequest{forkPull}, nil,
 	)
 	if len(got["o/r#1"]) != 1 ||
 		got["o/r#1"][0].Role != assemblepullrequest.StepReview ||
@@ -261,7 +267,7 @@ func TestProjectReviewLinesPreStepAndRoles(t *testing.T) {
 	}
 	got = projectReviewLines(
 		now, map[string]store.ReviewDecision{"o/r#1": both},
-		[]PullRequest{forkPull}, nil,
+		[]forge.PullRequest{forkPull}, nil,
 	)
 	lines := got["o/r#1"]
 	if len(lines) != 2 || lines[0].Status != LineBlocked ||

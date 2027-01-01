@@ -40,14 +40,14 @@ func (w CheckResults) Write(
 	ctx context.Context, repository string, result forge.CheckResult,
 ) error {
 	conclusion := "failure"
-	if result.Passed {
+	if result.Passed() {
 		conclusion = "success"
 	}
 	err := w.client.CreateCheckRun(ctx, repository, client.GitHubCheckRun{
-		Name: result.Name, HeadSHA: result.HeadSHA,
+		Name: result.Name(), HeadSHA: result.HeadSHA(),
 		Status: "completed", Conclusion: conclusion,
 		Output: client.GitHubOutput{
-			Title: result.Title, Summary: result.Summary,
+			Title: result.Title(), Summary: result.Summary(),
 		},
 	})
 	if errors.Is(err, client.ErrRepository) {

@@ -132,9 +132,6 @@ type FollowedRow struct {
 	Name    string
 }
 
-// PullRequest is a pull request as the forge answered it.
-type PullRequest = forge.PullRequest
-
 // Outage is an outside service whose last poll got no response.
 type Outage = poll.Outage
 
@@ -148,7 +145,7 @@ type View struct {
 	// Issues are the open ones of the followed projects.
 	Issues []tracker.Issue
 	// PullRequests are the open ones of the followed repositories.
-	PullRequests []PullRequest
+	PullRequests []PullRequestRow
 	// ReviewLines are the current review display lines by pull request key.
 	ReviewLines map[string][]ReviewLine
 	// Outages are the services whose last poll got no response, the tracker
@@ -214,13 +211,11 @@ func (f Flow) shown(ctx context.Context, s store.Store) (View, error) {
 			cmp.Compare(a.Identifier(), b.Identifier()),
 		)
 	})
-	slices.SortFunc(pullRequests, func(a, b PullRequest) int {
+	slices.SortFunc(pullRequests, func(a, b forge.PullRequest) int {
 		return cmp.Or(
-			b.UpdatedAt.Compare(a.UpdatedAt),
-			cmp.Compare(
-				a.Repository, b.Repository,
-			),
-			cmp.Compare(a.Number, b.Number),
+			b.UpdatedAt().Compare(a.UpdatedAt()),
+			cmp.Compare(a.Repository(), b.Repository()),
+			cmp.Compare(a.Number(), b.Number()),
 		)
 	})
 	var viewFollowing []FollowedRow
@@ -234,7 +229,7 @@ func (f Flow) shown(ctx context.Context, s store.Store) (View, error) {
 	}
 	return View{
 		Following: viewFollowing, Issues: issues,
-		PullRequests: pullRequests,
+		PullRequests: toPullRequestRows(pullRequests),
 		ReviewLines: projectReviewLines(
 			time.Now().UTC().Round(0), state.Reviews, pullRequests, issues,
 		),

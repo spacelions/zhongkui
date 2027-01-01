@@ -107,7 +107,7 @@ func (w *Worker) evaluateSnapshot(snap sweepRead, now time.Time) []Candidate {
 	pullRequests := slices.Clone(snap.PullRequests)
 	slices.SortFunc(pullRequests, func(a, b forge.PullRequest) int {
 		return cmp.Or(
-			a.CreatedAt.Compare(b.CreatedAt), cmp.Compare(a.Key(), b.Key()),
+			a.CreatedAt().Compare(b.CreatedAt()), cmp.Compare(a.Key(), b.Key()),
 		)
 	})
 	runsByPull := map[string][]store.Run{}
@@ -120,11 +120,11 @@ func (w *Worker) evaluateSnapshot(snap sweepRead, now time.Time) []Candidate {
 		key := p.Key()
 		pSnap := pullRequestSnapshot{
 			Following: snap.Following, Standings: snap.Standings, PullRequest: p,
-			Found: true, Issues: matchSnapIssues(p.Title, snap.Issues),
+			Found: true, Issues: matchSnapIssues(p.Title(), snap.Issues),
 		}
 		absent := assemblepullrequest.DiffFact{Presence: assemble.Absent}
 		facts := buildFacts(
-			snap.Branches, pSnap, p.Repository, p.Number, runsByPull[key],
+			snap.Branches, pSnap, p.Repository(), p.Number(), runsByPull[key],
 			absent,
 		)
 		facts.Diff = w.diffs.lookup(now, diffTarget{
@@ -132,7 +132,7 @@ func (w *Worker) evaluateSnapshot(snap sweepRead, now time.Time) []Candidate {
 		})
 		dec := assemblepullrequest.Decide(now, facts)
 		cands = append(cands, Candidate{
-			Repository: facts.Repository, Number: p.Number, Key: key,
+			Repository: facts.Repository, Number: p.Number(), Key: key,
 			CreatedAt: facts.CreatedAt, Decision: dec,
 		})
 	}

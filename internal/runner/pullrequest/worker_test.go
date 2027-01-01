@@ -88,15 +88,21 @@ func (m *memPullRequests) set(
 	defer m.mu.Unlock()
 	m.prs = slices.Clone(prs)
 	if mainSHA == "" {
-		m.branches = nil
+		m.branches = forge.MainBranches{}
 		return
 	}
-	m.branches = forge.MainBranches{
-		"o/r": {
-			SHA: mainSHA, Settings: forge.SettingsPresent,
-			SettingsText: testConfig, Rules: forge.RulesKnown,
-		},
+	mb, err := forge.NewMainBranch(forge.MainBranchInput{
+		SHA: mainSHA, Settings: forge.SettingsPresent,
+		SettingsText: testConfig, Rules: forge.RulesKnown,
+	})
+	if err != nil {
+		panic(err)
 	}
+	mbs, err := forge.NewMainBranches(map[string]forge.MainBranch{"o/r": mb})
+	if err != nil {
+		panic(err)
+	}
+	m.branches = mbs
 }
 
 func (m *memPullRequests) setErr(err error) {
@@ -115,7 +121,7 @@ func (m *memPullRequests) Open(
 	}
 	var open []forge.PullRequest
 	for _, p := range m.prs {
-		if p.State == forge.PullRequestOpen {
+		if p.State() == forge.PullRequestOpen {
 			open = append(open, p)
 		}
 	}
@@ -145,26 +151,35 @@ func (m *memPullRequests) MainBranches(
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.readErr != nil {
-		return nil, m.readErr
+		return forge.MainBranches{}, m.readErr
 	}
 	return m.branches, nil
 }
 
 func makeDomainPullRequest(
-	number int, title, headSHA string, created time.Time, fork bool,
+	t *testing.T, number int, title, headSHA string, created time.Time, fork bool,
 ) forge.PullRequest {
+	t.Helper()
 	origin := forge.OriginSame
 	if fork {
 		origin = forge.OriginFork
 	}
-	return forge.PullRequest{
+	req, err := forge.NewRequiredCheckOutcome(
+		"Lint", forge.CheckPassed, "", false, false,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pr, err := forge.NewPullRequest(forge.PullRequestInput{
 		Repository: "o/r", Number: number, Title: title,
 		State: forge.PullRequestOpen, Head: headSHA,
 		CreatedAt: created, Origin: origin,
-		RequiredChecks: []forge.RequiredCheckOutcome{{
-			Name: "Lint", Outcome: forge.CheckPassed,
-		}},
+		RequiredChecks: []forge.RequiredCheckOutcome{req},
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
+	return pr
 }
 
 func seedFakeRepo(
@@ -221,11 +236,14 @@ func TestWorkerOldestFirstAndStableWaitSince(t *testing.T) {
 	t1 := time.Date(2026, 12, 27, 9, 0, 0, 0, time.UTC)
 	t2 := t1.Add(time.Hour)
 	// Insert #2 (newer) and #1 (older) plus a legacy row without fork.
-	older := makeDomainPullRequest(1, "feat[SPA-0]: older", head1, t1, false)
-	newer := makeDomainPullRequest(2, "feat[SPA-0]: newer", head2, t2, false)
-	legacy := forge.PullRequest{
+	older := makeDomainPullRequest(t, 1, "feat[SPA-0]: older", head1, t1, false)
+	newer := makeDomainPullRequest(t, 2, "feat[SPA-0]: newer", head2, t2, false)
+	legacy, err := forge.NewPullRequest(forge.PullRequestInput{
 		Repository: "o/r", Number: 3, Title: "feat[SPA-0]: legacy",
 		State: forge.PullRequestOpen,
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 	prStore := seedFakeRepo(t, s, mainSHA, newer, older, legacy)
 	// Record a fetch failure for closed #99 so failure pruning runs.
@@ -306,13 +324,13 @@ func TestWorkerPreemptAndRereadDuringFetch(t *testing.T) {
 	}
 	home := t.TempDir()
 	s := openTestStore(t, home)
-	first := makeDomainPullRequest(1, "feat[SPA-0]: one", head1, t1, false)
+	first := makeDomainPullRequest(t, 1, "feat[SPA-0]: one", head1, t1, false)
 	second := makeDomainPullRequest(
-		2, "feat[SPA-0]: two", head2, t1.Add(time.Minute), false,
+		t, 2, "feat[SPA-0]: two", head2, t1.Add(time.Minute), false,
 	)
 	prStore := seedFakeRepo(t, s, mainSHA, first, second)
 
-	updated := makeDomainPullRequest(1, "feat[SPA-0]: one", head2, t1, false)
+	updated := makeDomainPullRequest(t, 1, "feat[SPA-0]: one", head2, t1, false)
 	updateErr := make(chan error, 1)
 	go func() {
 		for {
@@ -353,7 +371,7 @@ func TestWorkerPreemptAndRereadDuringFetch(t *testing.T) {
 	go func() { done <- w.Run(ctx) }()
 
 	prStore.set(mainSHA,
-		makeDomainPullRequest(1, "feat[SPA-0]: one", head1, t1, false),
+		makeDomainPullRequest(t, 1, "feat[SPA-0]: one", head1, t1, false),
 		second,
 	)
 	for range 3 {
@@ -393,9 +411,9 @@ func TestWorkerEarlyBreakOnWakeAfterFetch(t *testing.T) {
 	}
 	home := t.TempDir()
 	s := openTestStore(t, home)
-	first := makeDomainPullRequest(1, "feat[SPA-0]: one", head1, t1, false)
+	first := makeDomainPullRequest(t, 1, "feat[SPA-0]: one", head1, t1, false)
 	second := makeDomainPullRequest(
-		2, "feat[SPA-0]: two", head2, t1.Add(time.Minute), false,
+		t, 2, "feat[SPA-0]: two", head2, t1.Add(time.Minute), false,
 	)
 	prStore := seedFakeRepo(t, s, mainSHA, first, second)
 
@@ -436,10 +454,10 @@ func TestWorkerBackoffRetryWithSynctest(t *testing.T) {
 	s := openTestStore(t, home)
 	t1 := time.Date(2026, 12, 27, 9, 0, 0, 0, time.UTC)
 	badPull := makeDomainPullRequest(
-		1, "feat[SPA-0]: bad commit", badHead, t1, false,
+		t, 1, "feat[SPA-0]: bad commit", badHead, t1, false,
 	)
 	goodPull := makeDomainPullRequest(
-		2, "feat[SPA-0]: good sibling", head1, t1.Add(time.Minute), false,
+		t, 2, "feat[SPA-0]: good sibling", head1, t1.Add(time.Minute), false,
 	)
 	prStore := seedFakeRepo(t, s, mainSHA, badPull, goodPull)
 
@@ -545,7 +563,7 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 	homeC := t.TempDir()
 	sC := openTestStore(t, homeC)
 	hangingPull := makeDomainPullRequest(
-		1, "feat[SPA-0]: hang", headC, time.Now(), false,
+		t, 1, "feat[SPA-0]: hang", headC, time.Now(), false,
 	)
 	prStoreC := seedFakeRepo(t, sC, mainC, hangingPull)
 	wC := NewWorker(
@@ -589,7 +607,7 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 	sU := openTestStore(t, homeU)
 	nowU := time.Now().UTC().Round(0)
 	closedPull := makeDomainPullRequest(
-		1, "feat[SPA-42]: linked closed issue", headC, nowU, false,
+		t, 1, "feat[SPA-42]: linked closed issue", headC, nowU, false,
 	)
 	prStoreU := seedFakeRepo(t, sU, mainC, closedPull)
 	closedIssue := mustIssue(t, tracker.IssueFields{
@@ -648,7 +666,7 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 	// Corrupt stored review decisions propagate an error from Run.
 	mainSHA := strings.Repeat("a", 40)
 	linkedPull := makeDomainPullRequest(
-		1, "feat[SPA-10]: linked", strings.Repeat("b", 40), time.Now(), false,
+		t, 1, "feat[SPA-10]: linked", strings.Repeat("b", 40), time.Now(), false,
 	)
 	prStore := seedFakeRepo(t, s, mainSHA, linkedPull)
 	w.pullRequests = prStore

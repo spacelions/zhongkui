@@ -310,10 +310,14 @@ func TestShowProjectsReviewLines(t *testing.T) {
 		t.Fatal(err)
 	}
 	f, _ := flow(t, home)
-	f.pullRequests = openPullRequests(forge.PullRequest{
+	pr, err := forge.NewPullRequest(forge.PullRequestInput{
 		Repository: "o/r", Number: 1, Title: "feat[SPA-0]: ok",
 		Head: "h1", State: forge.PullRequestOpen,
 	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.pullRequests = openPullRequests(pr)
 	view, err := f.Show(t.Context())
 	if err != nil || len(view.ReviewLines["o/r#1"]) != 1 ||
 		view.ReviewLines["o/r#1"][0].Reason != "waiting to start" {

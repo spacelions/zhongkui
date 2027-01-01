@@ -47,6 +47,14 @@ yes_if = [
 ]
 `
 
+func mustBaseOutcome(name string, outcome forge.CheckOutcome) forge.RequiredCheckOutcome {
+	rc, err := forge.NewRequiredCheckOutcome(name, outcome, "", false, false)
+	if err != nil {
+		panic(err)
+	}
+	return rc
+}
+
 func baseFacts() Facts {
 	return Facts{
 		Repository:  "spacelions/zhongkui",
@@ -64,8 +72,8 @@ func baseFacts() Facts {
 		},
 		Rules: assemble.Known,
 		RequiredChecks: []forge.RequiredCheckOutcome{
-			{Name: "Lint", Outcome: forge.CheckMissing},
-			{Name: "Protected files", Outcome: forge.CheckMissing},
+			mustBaseOutcome("Lint", forge.CheckMissing),
+			mustBaseOutcome("Protected files", forge.CheckMissing),
 		},
 		Issue: LinkedIssueFact{
 			Presence:    assemble.Known,

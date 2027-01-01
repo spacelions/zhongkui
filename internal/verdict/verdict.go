@@ -84,13 +84,10 @@ func (f Flow) Run(ctx context.Context, head string) error {
 	}
 	touched := check.Protected(settings.Protected, changed)
 	text := report.ProtectedCheckRun(touched)
-	err = f.writeCheck(ctx, f.repository, forge.CheckResult{
-		Name:    report.ProtectedCheckName,
-		HeadSHA: sha,
-		Passed:  len(touched) == 0,
-		Title:   text.Title,
-		Summary: text.Summary,
-	})
+	err = f.writeCheck(ctx, f.repository, forge.NewCheckResult(
+		report.ProtectedCheckName, sha, len(touched) == 0,
+		text.Title, text.Summary,
+	))
 	// The client says what is wrong with the repository; only here is it
 	// known where the value came from.
 	if errors.Is(err, forge.ErrRepository) {

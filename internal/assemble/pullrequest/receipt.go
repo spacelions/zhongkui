@@ -90,13 +90,13 @@ func reconcileReceipts(
 		links[run.Link] = run.Link != ""
 	}
 	for i, rev := range reviews {
-		if links[rev.URL] {
+		if links[rev.URL()] {
 			matched[i] = true
 		}
 		if run, ok := matchReceiptRun(rev, markers); ok {
 			matched[i] = true
-			if run.State == ReviewPosting && rev.Ours {
-				reconciled[run.ID] = rev.URL
+			if run.State == ReviewPosting && rev.Ours() {
+				reconciled[run.ID] = rev.URL()
 			}
 		}
 	}
@@ -106,10 +106,10 @@ func reconcileReceipts(
 func matchReceiptRun(
 	rev forge.Review, markers map[string]ReviewRun,
 ) (ReviewRun, bool) {
-	marker := ExtractReceiptMarker(rev.Body)
+	marker := ExtractReceiptMarker(rev.Body())
 	run, exists := markers[marker]
 	if marker == "" || !exists ||
-		(run.Input.Head != "" && rev.Commit != run.Input.Head) {
+		(run.Input.Head != "" && rev.Commit() != run.Input.Head) {
 		return ReviewRun{}, false
 	}
 	return run, true
@@ -120,10 +120,10 @@ func collectManualRounds(
 ) (map[string][]int, int, map[int]bool) {
 	byRole, counted, highest := map[string][]int{}, map[int]bool{}, 0
 	for i, rev := range reviews {
-		if matched[i] || !rev.Ours {
+		if matched[i] || !rev.Ours() {
 			continue
 		}
-		h, ok := ParseManualHeading(rev.Body)
+		h, ok := ParseManualHeading(rev.Body())
 		if !ok {
 			continue
 		}

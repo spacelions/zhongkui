@@ -61,28 +61,36 @@ func TestDecidePostReconciliationAndPending(t *testing.T) {
 	// ignoring non-viewer, pending state, wrong head, or wrong marker.
 	in := basePostInput(t0)
 	in.PostSentAt = t0.Add(-time.Minute)
+	mustRev := func(in forge.ReviewInput) forge.Review {
+		t.Helper()
+		r, err := forge.NewReview(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
 	in.Reviews = []forge.Review{
-		{
+		mustRev(forge.ReviewInput{
 			StateText: "COMMENTED", Ours: false, Commit: "head-1",
 			Body: FormatReceiptBody("text", "marker-1"), URL: "https://wrong/1",
-		},
-		{
+		}),
+		mustRev(forge.ReviewInput{
 			StateText: "PENDING", Ours: false, Commit: "head-1",
 			Body: FormatReceiptBody("text", "marker-1"), URL: "https://wrong/2",
-		},
-		{
+		}),
+		mustRev(forge.ReviewInput{
 			StateText: "COMMENTED", Ours: true, Commit: "head-other",
 			Body: FormatReceiptBody("text", "marker-1"), URL: "https://wrong/3",
-		},
-		{
+		}),
+		mustRev(forge.ReviewInput{
 			StateText: "COMMENTED", Ours: true, Commit: "head-1",
 			Body: FormatReceiptBody("text", "marker-other"),
 			URL:  "https://wrong/4",
-		},
-		{
+		}),
+		mustRev(forge.ReviewInput{
 			StateText: "COMMENTED", Ours: true, Commit: "head-1",
 			Body: FormatReceiptBody("text", "marker-1"), URL: "https://ok/5",
-		},
+		}),
 	}
 	got := DecidePost(in)
 	if got.Action != PostComplete || got.Link != "https://ok/5" ||

@@ -79,6 +79,15 @@ func TestApplyReconciled(t *testing.T) {
 	}
 }
 
+func mustReview(t *testing.T, in forge.ReviewInput) forge.Review {
+	t.Helper()
+	rev, err := forge.NewReview(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rev
+}
+
 func TestReconcileRoundsManualReceiptsAndSharedNumbers(t *testing.T) {
 	t1 := time.Date(2026, 12, 27, 10, 0, 0, 0, time.UTC)
 	c1 := Input{Head: "c1", Detail: "ac1"}
@@ -98,45 +107,45 @@ func TestReconcileRoundsManualReceiptsAndSharedNumbers(t *testing.T) {
 		},
 	}
 	reviews := []forge.Review{
-		{
+		mustReview(t, forge.ReviewInput{
 			ID: "gh1", Ours: true, StateText: "COMMENTED",
 			Commit: "c1", URL: "https://gh/r4p",
 			Body: "**Round 4 review (Gemini)**\n" +
 				form.ReceiptMarkerPrefix + "m4-p -->",
-		},
-		{
+		}),
+		mustReview(t, forge.ReviewInput{
 			ID: "gh2", Ours: true, StateText: "COMMENTED",
 			Commit: "c1", URL: "https://gh/r4s",
 			Body: "**Round 4 security review (Gemini)**\n" +
 				form.ReceiptMarkerPrefix + "m4-s -->",
-		},
-		{
+		}),
+		mustReview(t, forge.ReviewInput{
 			ID: "gh-m2", Ours: true, StateText: "COMMENTED",
 			Commit: "c0", URL: "https://gh/m2",
 			Body: "**Round 2 review (Gemini)**\nManual round",
-		},
-		{
+		}),
+		mustReview(t, forge.ReviewInput{
 			ID: "gh-m2s", Ours: true, StateText: "APPROVED",
 			Commit: "c0", URL: "https://gh/m2s",
 			Body: "**Round 2 security review (Gemini)**\nManual sec",
-		},
-		{
+		}),
+		mustReview(t, forge.ReviewInput{
 			ID: "gh-m1", Ours: true, StateText: "COMMENTED",
 			Commit: "c0", URL: "https://gh/m1",
 			Body: "**Round 1 review (Gemini)**\nEarlier manual",
-		},
-		{
+		}),
+		mustReview(t, forge.ReviewInput{
 			ID: "gh-other", Ours: false, StateText: "COMMENTED",
 			Commit: "c0", Body: "**Round 9 review (Other)**\nIgnored",
-		},
-		{
+		}),
+		mustReview(t, forge.ReviewInput{
 			ID: "gh-draft", Ours: false, StateText: "PENDING",
 			Commit: "c0", Body: "**Round 8 review (Gemini)**\nDraft",
-		},
-		{
+		}),
+		mustReview(t, forge.ReviewInput{
 			ID: "gh-plain", Ours: true, StateText: "COMMENTED",
 			Commit: "c0", Body: "Plain comment without heading",
-		},
+		}),
 	}
 
 	planC1 := ReconcileRounds(c1, runs, reviews)
@@ -198,10 +207,10 @@ func TestReconcileRoundsProvisionalRetryFailureAndCancellation(t *testing.T) {
 		t.Fatalf("retry provisional = %+v, want round 2", plan)
 	}
 
-	manualTook2 := []forge.Review{{
+	manualTook2 := []forge.Review{mustReview(t, forge.ReviewInput{
 		ID: "m2", Ours: true, StateText: "COMMENTED",
 		Body: "**Round 2 review (Gemini)**\nHand re-check",
-	}}
+	})}
 	plan = ReconcileRounds(c2, retrying, manualTook2)
 	if plan.NextRound[StepReview] != 3 ||
 		plan.NextRound[StepSecurityReview] != 3 {
@@ -226,12 +235,12 @@ func TestReconcileRoundsProvisionalRetryFailureAndCancellation(t *testing.T) {
 		ID: "post-1", Role: StepReview, Round: 2, Input: c2,
 		State: ReviewPosting, Marker: "mk-wrong",
 	}}
-	wrongCommitRev := []forge.Review{{
+	wrongCommitRev := []forge.Review{mustReview(t, forge.ReviewInput{
 		ID: "gh-wrong", Ours: true, StateText: "COMMENTED",
 		Commit: "c1", URL: "https://gh/wrong",
 		Body: "**Round 2 review (Gemini)**\n" +
 			form.ReceiptMarkerPrefix + "mk-wrong -->",
-	}}
+	})}
 	plan = ReconcileRounds(c2, wrongCommit, wrongCommitRev)
 	if len(plan.ReconciledLinks) != 0 {
 		t.Fatalf("wrong commit reconciled: %+v", plan.ReconciledLinks)
@@ -273,10 +282,10 @@ func TestReconcileRoundsOpenFindingsChronologicalAndManualBoundary(
 			},
 		},
 	}
-	manualReviews := []forge.Review{{
+	manualReviews := []forge.Review{mustReview(t, forge.ReviewInput{
 		ID: "m3", Ours: true, StateText: "COMMENTED",
 		Body: "**Round 3 security review (Gemini)**\n**Nothing must change**",
-	}}
+	})}
 
 	plan := ReconcileRounds(c3, runs, manualReviews)
 	wantOpen := []form.EarlierRef{{Round: 1, Number: 2}, {Round: 1, Number: 9}}

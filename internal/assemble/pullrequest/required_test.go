@@ -11,6 +11,20 @@ import (
 // TestEvaluateRequiredChecks checks zk's rule over how each required check
 // stands: every one must pass, the Protected files check may fail, and the
 // first one that does not pass says why.
+func mustOutcome(
+	t *testing.T, name string, outcome forge.CheckOutcome, text string,
+	allPassed, allPassedOrFailed bool,
+) forge.RequiredCheckOutcome {
+	t.Helper()
+	rc, err := forge.NewRequiredCheckOutcome(
+		name, outcome, text, allPassed, allPassedOrFailed,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rc
+}
+
 func TestEvaluateRequiredChecks(t *testing.T) {
 	protected := report.ProtectedCheckName
 	for _, c := range []struct {
@@ -20,36 +34,33 @@ func TestEvaluateRequiredChecks(t *testing.T) {
 	}{
 		{"none required", nil, ""},
 		{"all passed", []forge.RequiredCheckOutcome{
-			{Name: "Lint", Outcome: forge.CheckPassed},
-			{Name: protected, Outcome: forge.CheckFailed},
-			{Name: "Tests", Outcome: forge.CheckUnclear, AllPassed: true},
-			{
-				Name: protected, Outcome: forge.CheckUnclear,
-				AllPassedOrFailed: true,
-			},
+			mustOutcome(t, "Lint", forge.CheckPassed, "", false, false),
+			mustOutcome(t, protected, forge.CheckFailed, "", false, false),
+			mustOutcome(t, "Tests", forge.CheckUnclear, "", true, false),
+			mustOutcome(t, protected, forge.CheckUnclear, "", false, true),
 		}, ""},
 		{"failed", []forge.RequiredCheckOutcome{
-			{Name: "Lint", Outcome: forge.CheckFailed},
+			mustOutcome(t, "Lint", forge.CheckFailed, "", false, false),
 		}, `required check "Lint" finished with failure`},
 		{"unclear with a failure", []forge.RequiredCheckOutcome{
-			{Name: "Lint", Outcome: forge.CheckUnclear, AllPassedOrFailed: true},
+			mustOutcome(t, "Lint", forge.CheckUnclear, "", false, true),
 		}, `required check "Lint" has ambiguous attempt order`},
 		{"unclear with a cancelled one", []forge.RequiredCheckOutcome{
-			{Name: protected, Outcome: forge.CheckUnclear},
+			mustOutcome(t, protected, forge.CheckUnclear, "", false, false),
 		}, `required check "Protected files" has ambiguous attempt order`},
 		{"missing", []forge.RequiredCheckOutcome{
-			{Name: "Lint", Outcome: forge.CheckMissing},
+			mustOutcome(t, "Lint", forge.CheckMissing, "", false, false),
 		}, `waiting for required check "Lint"`},
 		{"running", []forge.RequiredCheckOutcome{
-			{Name: "Lint", Outcome: forge.CheckRunning},
+			mustOutcome(t, "Lint", forge.CheckRunning, "", false, false),
 		}, `waiting for required check "Lint" to finish`},
 		{"finished otherwise", []forge.RequiredCheckOutcome{
-			{Name: protected, Outcome: forge.CheckFinished, Text: "cancelled"},
+			mustOutcome(t, protected, forge.CheckFinished, "cancelled", false, false),
 		}, `required check "Protected files" finished with cancelled`},
 		{"the first that does not pass", []forge.RequiredCheckOutcome{
-			{Name: "Lint", Outcome: forge.CheckPassed},
-			{Name: "Tests", Outcome: forge.CheckRunning},
-			{Name: "Build", Outcome: forge.CheckMissing},
+			mustOutcome(t, "Lint", forge.CheckPassed, "", false, false),
+			mustOutcome(t, "Tests", forge.CheckRunning, "", false, false),
+			mustOutcome(t, "Build", forge.CheckMissing, "", false, false),
 		}, `waiting for required check "Tests" to finish`},
 	} {
 		res := EvaluateRequiredChecks(c.checks)

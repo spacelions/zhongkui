@@ -129,8 +129,8 @@ func TestDecideWorkflowEndToEnd(t *testing.T) {
 	f := baseFacts()
 	f.Settings.Content = validSettingsWithScanTOML
 	f.RequiredChecks = []forge.RequiredCheckOutcome{
-		{Name: "Lint", Outcome: forge.CheckPassed},
-		{Name: "Protected files", Outcome: forge.CheckFailed},
+		mustOutcome(t, "Lint", forge.CheckPassed, "", false, false),
+		mustOutcome(t, "Protected files", forge.CheckFailed, "", false, false),
 	}
 
 	dec := Decide(now, f)
@@ -161,8 +161,10 @@ func TestDecideWorkflowEndToEnd(t *testing.T) {
 	}
 
 	ciFail := f
-	ciFail.RequiredChecks = slices.Clone(f.RequiredChecks)
-	ciFail.RequiredChecks[0].Outcome = forge.CheckFailed
+	ciFail.RequiredChecks = []forge.RequiredCheckOutcome{
+		mustOutcome(t, "Lint", forge.CheckFailed, "", false, false),
+		mustOutcome(t, "Protected files", forge.CheckFailed, "", false, false),
+	}
 	ciFail.Diff = DiffFact{Presence: assemble.Absent}
 	if d := Decide(now, ciFail); d.Actions[0].Kind != workflow.ActionWait ||
 		d.StepsReady || !strings.Contains(d.WaitReason, "Lint") {
@@ -220,24 +222,24 @@ func TestDecideWorkflowEndToEnd(t *testing.T) {
 		State: ReviewPosting, Marker: "mk1",
 		SecuritySignal: SignalYes, SecurityReason: "sensitive",
 	}}
-	reconcilePull.Reviews = []forge.Review{{
+	reconcilePull.Reviews = []forge.Review{mustReview(t, forge.ReviewInput{
 		ID: "gh1", Ours: true, StateText: "COMMENTED",
 		Commit: f.HeadSHA, URL: "https://gh/1",
 		Body: "**Round 1 review (Gemini)**\n" +
 			form.ReceiptMarkerPrefix + "mk1 -->",
-	}}
+	})}
 	if d := Decide(now, reconcilePull); d.Actions[1].Kind != workflow.ActionDone ||
 		d.Actions[2].Kind != workflow.ActionStart {
 		t.Fatalf("reconciled posting = %+v", d)
 	}
 
 	forgedReceipt := reconcilePull
-	forgedReceipt.Reviews = []forge.Review{{
+	forgedReceipt.Reviews = []forge.Review{mustReview(t, forge.ReviewInput{
 		ID: "gh-other", Ours: false, StateText: "COMMENTED",
 		Commit: f.HeadSHA, URL: "https://gh/other",
 		Body: "**Round 1 review (Gemini)**\n" +
 			form.ReceiptMarkerPrefix + "mk1 -->",
-	}}
+	})}
 	if d := Decide(now, forgedReceipt); len(d.Rounds.ReconciledLinks) != 0 ||
 		d.Rounds.HighestCounted != 0 ||
 		d.Actions[1].Kind != workflow.ActionWait ||
@@ -246,12 +248,12 @@ func TestDecideWorkflowEndToEnd(t *testing.T) {
 	}
 
 	pendingReceipt := reconcilePull
-	pendingReceipt.Reviews = []forge.Review{{
+	pendingReceipt.Reviews = []forge.Review{mustReview(t, forge.ReviewInput{
 		ID: "gh-pending", Ours: false, StateText: "PENDING",
 		Commit: f.HeadSHA, URL: "https://gh/pending",
 		Body: "**Round 1 review (Gemini)**\n" +
 			form.ReceiptMarkerPrefix + "mk1 -->",
-	}}
+	})}
 	if d := Decide(now, pendingReceipt); len(d.Rounds.ReconciledLinks) != 0 ||
 		d.Rounds.HighestCounted != 0 ||
 		d.Actions[1].Kind != workflow.ActionWait ||
@@ -260,11 +262,11 @@ func TestDecideWorkflowEndToEnd(t *testing.T) {
 	}
 	pendingManual := f
 	pendingManual.Diff.ChangedFiles = []string{"internal/plain/a.go"}
-	pendingManual.Reviews = []forge.Review{{
+	pendingManual.Reviews = []forge.Review{mustReview(t, forge.ReviewInput{
 		ID: "gh-pending-manual", Ours: false, StateText: "PENDING",
 		Commit: f.HeadSHA, URL: "https://gh/pm",
 		Body: "**Round 3 review (Gemini)**\nDraft manual review",
-	}}
+	})}
 	if d := Decide(now, pendingManual); d.Rounds.HighestCounted != 0 ||
 		d.Rounds.NextRound[StepReview] != 1 ||
 		len(d.Rounds.ManualRounds) != 0 {
@@ -367,8 +369,8 @@ func TestDecideForcePushBackToEarlierInputFormAndSettlement(t *testing.T) {
 	t0 := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
 	f := baseFacts()
 	f.RequiredChecks = []forge.RequiredCheckOutcome{
-		{Name: "Lint", Outcome: forge.CheckPassed},
-		{Name: "Protected files", Outcome: forge.CheckPassed},
+		mustOutcome(t, "Lint", forge.CheckPassed, "", false, false),
+		mustOutcome(t, "Protected files", forge.CheckPassed, "", false, false),
 	}
 	f.Diff = DiffFact{
 		Presence: assemble.Known, MainSHA: f.MainSHA, HeadSHA: f.HeadSHA,

@@ -457,7 +457,7 @@ func (emptyPullRequests) One(
 func (emptyPullRequests) MainBranches(
 	context.Context,
 ) (forge.MainBranches, error) {
-	return nil, nil
+	return forge.MainBranches{}, nil
 }
 
 // served returns a flow on home whose Linear and GitHub are these handlers,

@@ -10,9 +10,12 @@ import (
 )
 
 func TestRenderMinimalWithoutIssue(t *testing.T) {
-	pull := forge.PullRequest{
+	pull, err := forge.NewPullRequest(forge.PullRequestInput{
 		Repository: "spacelions/zhongkui", Number: 7,
 		Title: "feat[SPA-0]: empty lists", State: forge.PullRequestOpen, Head: "aaa",
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 	files, err := Render(Input{
 		PullRequest: pull,
@@ -54,7 +57,39 @@ func TestRenderFullPullRequestIssueAndQuoting(t *testing.T) {
 	}
 	t0 := at(10, 0)
 	line := func(n int) *int { return &n }
-	pull := forge.PullRequest{
+	mustCheck := func(in forge.CheckInput) forge.Check {
+		t.Helper()
+		c, err := forge.NewCheck(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	mustCommit := func(in forge.CommitInput) forge.Commit {
+		t.Helper()
+		c, err := forge.NewCommit(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	mustComment := func(in forge.CommentInput) forge.Comment {
+		t.Helper()
+		c, err := forge.NewComment(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	mustReview := func(in forge.ReviewInput) forge.Review {
+		t.Helper()
+		r, err := forge.NewReview(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	pull, err := forge.NewPullRequest(forge.PullRequestInput{
 		Number: 42, Title: "feat[SPA-283]: lifecycle",
 		URL:   "https://github.com/spacelions/zhongkui/pull/42",
 		State: forge.PullRequestOpen,
@@ -63,56 +98,59 @@ func TestRenderFullPullRequestIssueAndQuoting(t *testing.T) {
 		CreatedAt: t0, UpdatedAt: at(11, 0),
 		Repository: "spacelions/zhongkui", Author: "ada",
 		Commits: []forge.Commit{
-			{
+			mustCommit(forge.CommitInput{
 				SHA: "1111", Headline: "first", URL: "https://c/1",
 				CommittedAt: at(10, 5), AuthorName: "Ada", AuthorLogin: "ada",
 				Checks: []forge.Check{
-					{
+					mustCheck(forge.CheckInput{
 						Name: "Lint",
 						Text: "CheckRun (app=github-actions id=15368): " +
 							"status=COMPLETED conclusion=SUCCESS",
 						CompletedAt: at(10, 6),
-					},
-					{
+					}),
+					mustCheck(forge.CheckInput{
 						Name: "ci/legacy", Text: "StatusContext: state=SUCCESS",
 						CreatedAt: at(10, 6), URL: "https://chk/2",
-					},
+					}),
 				},
-			},
-			{
+			}),
+			mustCommit(forge.CommitInput{
 				SHA: "0000", Headline: "empty checks", URL: "https://c/0",
 				CommittedAt: at(9, 0), AuthorName: "Bot",
-			},
+			}),
 		},
-		Comments: []forge.Comment{{
+		Comments: []forge.Comment{mustComment(forge.CommentInput{
 			Body:      "Looks neat\n### Forged header",
 			CreatedAt: at(10, 10), URL: "https://cm/1", Author: "bob",
-		}},
+		})},
 		Reviews: []forge.Review{
-			{
+			mustReview(forge.ReviewInput{
 				ID: "r1", StateText: "COMMENTED", Body: "Round 1",
 				SubmittedAt: at(10, 20), URL: "https://rv/1",
 				Author: "gemini-bot", Commit: "1111",
 				Comments: []forge.Comment{
-					{
+					mustComment(forge.CommentInput{
 						Path: "a.go", Line: line(10), Body: "Check this",
 						CreatedAt: at(10, 21), URL: "https://rc/1", Author: "gemini-bot",
-					},
-					{
+					}),
+					mustComment(forge.CommentInput{
 						Path: "b.go", Body: "File note",
 						CreatedAt: at(10, 22), URL: "https://rc/2",
-					},
-					{
+					}),
+					mustComment(forge.CommentInput{
 						Path: "odd\n## ForgedPath.go", Line: line(3),
 						Body: "Path note", CreatedAt: at(10, 23), URL: "https://rc/3",
-					},
+					}),
 				},
-			},
-			{
+			}),
+			mustReview(forge.ReviewInput{
 				ID: "r2", StateText: "APPROVED", Body: "No commit obj",
 				SubmittedAt: at(10, 25), URL: "https://rv/2",
-			},
+			}),
 		},
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 
 	// The linked issue, as the Linear part hands it over.

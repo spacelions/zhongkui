@@ -25,31 +25,31 @@ func EvaluateRequiredChecks(
 	checks []forge.RequiredCheckOutcome,
 ) RequiredCheckResult {
 	for _, c := range checks {
-		protected := c.Name == report.ProtectedCheckName
+		protected := c.Name() == report.ProtectedCheckName
 		reason := ""
-		switch c.Outcome {
+		switch c.Outcome() {
 		case forge.CheckPassed:
 		case forge.CheckFailed:
 			if !protected {
 				reason = fmt.Sprintf(
-					"required check %q finished with failure", c.Name,
+					"required check %q finished with failure", c.Name(),
 				)
 			}
 		case forge.CheckUnclear:
-			if !c.AllPassed && (!protected || !c.AllPassedOrFailed) {
+			if !c.AllPassed() && (!protected || !c.AllPassedOrFailed()) {
 				reason = fmt.Sprintf(
-					"required check %q has ambiguous attempt order", c.Name,
+					"required check %q has ambiguous attempt order", c.Name(),
 				)
 			}
 		case forge.CheckMissing:
-			reason = fmt.Sprintf("waiting for required check %q", c.Name)
+			reason = fmt.Sprintf("waiting for required check %q", c.Name())
 		case forge.CheckRunning:
 			reason = fmt.Sprintf(
-				"waiting for required check %q to finish", c.Name,
+				"waiting for required check %q to finish", c.Name(),
 			)
 		default:
 			reason = fmt.Sprintf(
-				"required check %q finished with %s", c.Name, c.Text,
+				"required check %q finished with %s", c.Name(), c.Text(),
 			)
 		}
 		if reason != "" {

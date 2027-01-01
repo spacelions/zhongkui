@@ -56,30 +56,68 @@ func TestBuildFactsAllStates(t *testing.T) {
 	t0 := time.Date(2026, 12, 27, 10, 0, 0, 0, time.UTC)
 	followed := mustList(t, "o/r", "p1", "one")
 	// Main metadata as the GitHub part hands it over.
-	good := forge.MainBranches{"o/r": {
+	mustBranches := func(repo string, in forge.MainBranchInput) forge.MainBranches {
+		t.Helper()
+		mb, err := forge.NewMainBranch(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		mbs, err := forge.NewMainBranches(map[string]forge.MainBranch{repo: mb})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return mbs
+	}
+	mustPR := func(in forge.PullRequestInput) forge.PullRequest {
+		t.Helper()
+		pr, err := forge.NewPullRequest(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return pr
+	}
+	mustRev := func(in forge.ReviewInput) forge.Review {
+		t.Helper()
+		rev, err := forge.NewReview(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rev
+	}
+	mustOutcome := func(name string, out forge.CheckOutcome) forge.RequiredCheckOutcome {
+		t.Helper()
+		rc, err := forge.NewRequiredCheckOutcome(name, out, "", false, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rc
+	}
+	good := mustBranches("o/r", forge.MainBranchInput{
 		SHA:          strings.Repeat("a", 40),
 		Settings:     forge.SettingsPresent,
 		SettingsText: "[roles.acceptance]\nvendor = \"gemini\"\nmodel = \"m\"\n",
 		Rules:        forge.RulesKnown,
-	}}
+	})
 	baseSnap := func() pullRequestSnapshot {
 		head := strings.Repeat("b", 40)
-		pullRequest := forge.PullRequest{
+		pullRequest := mustPR(forge.PullRequestInput{
 			Number: 1, State: forge.PullRequestOpen, Title: "feat[SPA-10]: ok",
 			Head: head, CreatedAt: t0, Origin: forge.OriginSame,
 			Repository: "o/r",
 			Reviews: []forge.Review{
-				{
+				mustRev(forge.ReviewInput{
 					ID: "r1", StateText: "COMMENTED", Body: "ok",
 					URL: "https://x/1", Commit: head,
-				},
-				{ID: "r2", StateText: "APPROVED", Body: "lgtm", Ours: true},
+				}),
+				mustRev(forge.ReviewInput{
+					ID: "r2", StateText: "APPROVED", Body: "lgtm", Ours: true,
+				}),
 			},
 			// The GitHub part says how the check that main requires stands.
 			RequiredChecks: []forge.RequiredCheckOutcome{
-				{Name: "Lint", Outcome: forge.CheckPassed},
+				mustOutcome("Lint", forge.CheckPassed),
 			},
-		}
+		})
 		return pullRequestSnapshot{
 			Following: followed,
 			Standings: poll.Standings{
@@ -124,11 +162,11 @@ func TestBuildFactsAllStates(t *testing.T) {
 	if !facts.Followed || !facts.ForgePoll.Current ||
 		!facts.TrackerPoll.Current || facts.Fork.Presence != assemble.Known ||
 		facts.Fork.Value ||
-		len(facts.Reviews) != 2 || facts.Reviews[0].Commit == "" ||
-		facts.Reviews[1].Commit != "" ||
+		len(facts.Reviews) != 2 || facts.Reviews[0].Commit() == "" ||
+		facts.Reviews[1].Commit() != "" ||
 		facts.Issue.Presence != assemble.Known ||
 		facts.Rules != assemble.Known || len(facts.RequiredChecks) != 1 ||
-		facts.RequiredChecks[0].Outcome != forge.CheckPassed ||
+		facts.RequiredChecks[0].Outcome() != forge.CheckPassed ||
 		len(facts.Runs) != 3 || facts.Runs[0].FindingCount != 1 ||
 		facts.Runs[0].SecuritySignal != assemblepullrequest.SignalYes ||
 		facts.Runs[0].SecurityReason != "touches auth" {
@@ -172,14 +210,16 @@ func TestBuildFactsAllStates(t *testing.T) {
 	}
 
 	gone := baseSnap()
-	gone.PullRequest.State = forge.PullRequestGone
+	gone.PullRequest = gone.PullRequest.AsGone()
 	facts = buildFacts(good, gone, "o/r", 1, nil, assemblepullrequest.DiffFact{})
 	if !facts.Removed {
 		t.Fatalf("pull request gone from GitHub = %+v", facts)
 	}
 
 	legacy := baseSnap()
-	legacy.PullRequest.Origin = forge.OriginUnknown
+	legacy.PullRequest = mustPR(forge.PullRequestInput{
+		Number: 1, State: forge.PullRequestOpen, Repository: "o/r",
+	})
 	facts = buildFacts(
 		forge.MainBranches{}, legacy, "o/r", 1, nil, assemblepullrequest.DiffFact{},
 	)
@@ -188,7 +228,7 @@ func TestBuildFactsAllStates(t *testing.T) {
 	}
 
 	facts = buildFacts(
-		forge.MainBranches{"o/r": {}}, baseSnap(), "o/r", 1, nil,
+		mustBranches("o/r", forge.MainBranchInput{}), baseSnap(), "o/r", 1, nil,
 		assemblepullrequest.DiffFact{},
 	)
 	if facts.MainSHA != "" {
@@ -221,18 +261,30 @@ func TestBuildFactsSettingsRulesAndIssues(t *testing.T) {
 			assemble.Unavailable, assemble.Known, false,
 		},
 	} {
+		pr, err := forge.NewPullRequest(forge.PullRequestInput{
+			Number: 1, State: forge.PullRequestOpen, Origin: forge.OriginSame,
+			Repository: "o/r",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		mb, err := forge.NewMainBranch(forge.MainBranchInput{
+			SHA: sha, Settings: tc.settings, Rules: tc.rules,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		branches, err := forge.NewMainBranches(map[string]forge.MainBranch{
+			"o/r": mb,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
 		snap := pullRequestSnapshot{
 			Following: followed,
 			Standings: poll.Standings{Forge: poll.Standing{Current: true}},
-			Found:     true,
-			PullRequest: forge.PullRequest{
-				Number: 1, State: forge.PullRequestOpen, Origin: forge.OriginSame,
-				Repository: "o/r",
-			},
+			Found:     true, PullRequest: pr,
 		}
-		branches := forge.MainBranches{"o/r": {
-			SHA: sha, Settings: tc.settings, Rules: tc.rules,
-		}}
 		facts := buildFacts(
 			branches, snap, "o/r", 1, nil, assemblepullrequest.DiffFact{},
 		)
@@ -448,11 +500,14 @@ func TestDiffCacheLookupAcquireAndBackoff(t *testing.T) {
 func TestBuildFactsFollowed(t *testing.T) {
 	followed := mustList(t, "o/r", "p1", "one")
 	for repository, want := range map[string]bool{"O/R": true, "o/s": false} {
+		pr, err := forge.NewPullRequest(forge.PullRequestInput{
+			Number: 1, State: forge.PullRequestOpen, Repository: repository,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
 		snap := pullRequestSnapshot{
-			Following: followed, Found: true,
-			PullRequest: forge.PullRequest{
-				Number: 1, State: forge.PullRequestOpen, Repository: repository,
-			},
+			Following: followed, Found: true, PullRequest: pr,
 		}
 		facts := buildFacts(
 			forge.MainBranches{}, snap, repository, 1, nil,

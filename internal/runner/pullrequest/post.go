@@ -184,11 +184,11 @@ func findReceiptLink(
 	reviews []forge.Review, marker, headSHA string,
 ) (string, bool) {
 	for _, rev := range reviews {
-		if !rev.Ours || (headSHA != "" && rev.Commit != headSHA) {
+		if !rev.Ours() || (headSHA != "" && rev.Commit() != headSHA) {
 			continue
 		}
-		if got := assemblepullrequest.ExtractReceiptMarker(rev.Body); got == marker {
-			return rev.URL, true
+		if got := assemblepullrequest.ExtractReceiptMarker(rev.Body()); got == marker {
+			return rev.URL(), true
 		}
 	}
 	return "", false

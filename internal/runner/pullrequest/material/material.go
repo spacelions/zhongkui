@@ -174,7 +174,7 @@ func quote(s string) string {
 }
 
 func commitAuthor(c forge.Commit) string {
-	return cmp.Or(c.AuthorLogin, c.AuthorName, "unknown")
+	return cmp.Or(c.AuthorLogin(), c.AuthorName(), "unknown")
 }
 
 func lineNumber(line *int) string {

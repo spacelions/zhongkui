@@ -96,7 +96,7 @@ func keptStates(
 		if err != nil {
 			t.Fatal(err)
 		}
-		states = append(states, kept.State)
+		states = append(states, kept.State())
 	}
 	return states
 }
@@ -277,7 +277,7 @@ func TestPollCommandDatabaseErrorsAndMain(t *testing.T) {
 	ghMain := servedForge(t, sMain, mainAPI)
 	polledForge(t, ghMain, forge.Poll{Repositories: []string{"o/r"}})
 	branches, err := NewPullRequests(sMain).MainBranches(t.Context())
-	if err != nil || branches.Of("o/r").SHA != sha {
+	if err != nil || branches.Of("o/r").SHA() != sha {
 		t.Fatalf("main branches = %+v, err = %v", branches, err)
 	}
 

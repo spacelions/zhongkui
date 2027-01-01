@@ -152,11 +152,11 @@ func (w *Worker) acquireDiff(ctx context.Context, c Candidate) error {
 	branches, branchesErr := w.pullRequests.MainBranches(ctx)
 	branch := branches.Of(c.Repository)
 	err := errors.Join(pullErr, branchesErr)
-	if err != nil || !found || branch.SHA == "" || pull.Head == "" {
+	if err != nil || !found || branch.SHA() == "" || pull.Head() == "" {
 		return err
 	}
 	return w.fetchDiff(ctx, diffTarget{
-		c.Key, c.Repository, branch.SHA, pull.Head,
+		c.Key, c.Repository, branch.SHA(), pull.Head(),
 	})
 }
 

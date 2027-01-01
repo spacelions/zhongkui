@@ -181,13 +181,13 @@ func TestPullRequestsQuery(t *testing.T) {
 		t.Fatal(open, found, err)
 	}
 	filled(t, "PullRequest", reflect.ValueOf(open[0]))
-	if !reflect.DeepEqual(open[0], wantPullRequest()) ||
+	if !reflect.DeepEqual(open[0], wantPullRequest(t)) ||
 		!reflect.DeepEqual(one, open[0]) {
-		t.Errorf("got\n%+v\nwant\n%+v", open[0], wantPullRequest())
+		t.Errorf("got\n%+v\nwant\n%+v", open[0], wantPullRequest(t))
 	}
 	branch := branches.Of("O/R")
 	filled(t, "MainBranch", reflect.ValueOf(branch))
-	if !reflect.DeepEqual(branch, wantMainBranch) {
+	if !reflect.DeepEqual(branch, mustWantMainBranch(t)) {
 		t.Errorf("main branches: %+v", branches)
 	}
 	missing, found, err := query.One(ctx, "o/r", 9)
@@ -211,8 +211,8 @@ func TestClosedPullRequest(t *testing.T) {
 	open, err := query.Open(ctx, []string{"o/r"})
 	one, found, oneErr := query.One(ctx, "o/r", 8)
 	if err = errors.Join(err, oneErr); err != nil || len(open) != 0 ||
-		!found || one.State != forge.PullRequestMerged {
-		t.Error(open, one.State, found, err)
+		!found || one.State() != forge.PullRequestMerged {
+		t.Error(open, one.State(), found, err)
 	}
 }
 
@@ -228,14 +228,20 @@ func TestMainBranchOfAnyCase(t *testing.T) {
 				RequiredChecks: []mainbranch.RequiredCheck{{Name: "Tests", AppID: 15}},
 			},
 		}))
-	want := []forge.RequiredCheckOutcome{{Name: "Tests", Outcome: forge.CheckPassed}}
+	wantOutcome, err := forge.NewRequiredCheckOutcome(
+		"Tests", forge.CheckPassed, "", false, false,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []forge.RequiredCheckOutcome{wantOutcome}
 	open, err := query.Open(ctx, []string{"o/r"})
 	one, _, oneErr := query.One(ctx, "o/r", 7)
 	branches, branchesErr := query.MainBranches(ctx)
 	if err = errors.Join(err, oneErr, branchesErr); err != nil ||
-		len(open) != 1 || !reflect.DeepEqual(open[0].RequiredChecks, want) ||
-		!reflect.DeepEqual(one.RequiredChecks, want) ||
-		branches.Of("o/r").SHA != "main" {
+		len(open) != 1 || !reflect.DeepEqual(open[0].RequiredChecks(), want) ||
+		!reflect.DeepEqual(one.RequiredChecks(), want) ||
+		branches.Of("o/r").SHA() != "main" {
 		t.Error(open, one, branches, err)
 	}
 }
@@ -264,60 +270,103 @@ func TestBrokenMainBranches(t *testing.T) {
 	}
 }
 
-// wantMainBranch is the stored main branch of o/r in zk's words.
-var wantMainBranch = forge.MainBranch{
-	SHA: "main", Settings: forge.SettingsPresent, SettingsText: "text",
-	Rules: forge.RulesKnown,
+// mustWantMainBranch is the stored main branch of o/r in zk's words.
+func mustWantMainBranch(t *testing.T) forge.MainBranch {
+	t.Helper()
+	mb, err := forge.NewMainBranch(forge.MainBranchInput{
+		SHA: "main", Settings: forge.SettingsPresent, SettingsText: "text",
+		Rules: forge.RulesKnown,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return mb
 }
 
 // wantPullRequest is the stored pull request in zk's words.
-func wantPullRequest() forge.PullRequest {
+func wantPullRequest(t *testing.T) forge.PullRequest {
+	t.Helper()
 	day := func(d int) time.Time {
 		return time.Date(2026, 1, d, 0, 0, 0, 0, time.UTC)
 	}
 	four, five := 4, 5
-	return forge.PullRequest{
+	c1, err := forge.NewComment(forge.CommentInput{
+		Author: "bob", Body: "Comment", Path: "a.go", Line: &four,
+		URL: "https://c", CreatedAt: day(3),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	inline, err := forge.NewComment(forge.CommentInput{
+		Author: "cy", Body: "Inline", Path: "b.go", Line: &five,
+		URL: "https://i", CreatedAt: day(5),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r1, err := forge.NewReview(forge.ReviewInput{
+		ID: "R1", Author: "cy", StateText: "COMMENTED", Body: "Review",
+		URL: "https://r", SubmittedAt: day(4), Commit: "reviewed",
+		Ours: true, Comments: []forge.Comment{inline},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r2, err := forge.NewReview(forge.ReviewInput{
+		// A draft that zk's account wrote is not one it submitted.
+		ID: "R2", Author: "zk", StateText: "PENDING", Body: "Draft",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, err := forge.NewRequiredCheckOutcome(
+		"Tests", forge.CheckPassed, "", false, false,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	k1, err := forge.NewCheck(forge.CheckInput{
+		Name: "Tests",
+		Text: "CheckRun (app=actions id=15): " +
+			"status=COMPLETED conclusion=SUCCESS",
+		CompletedAt: day(8), CreatedAt: day(7), URL: "https://t",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	k2, err := forge.NewCheck(forge.CheckInput{
+		Name: "ci/old", Text: "StatusContext: state=PENDING",
+		CreatedAt: day(9), URL: "https://o",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	commit, err := forge.NewCommit(forge.CommitInput{
+		SHA: "head", URL: "https://h", Headline: "Headline",
+		CommittedAt: day(6), AuthorLogin: "ann", AuthorName: "Ann",
+		Checks: []forge.Check{k1, k2},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pr, err := forge.NewPullRequest(forge.PullRequestInput{
 		Repository: "o/r", Number: 7, Title: "Title", URL: "https://p/7",
 		Body: "Body", State: forge.PullRequestOpen, Draft: true, Author: "ann",
-		Head:      "head",
-		Additions: 1, Deletions: 2, ChangedFiles: 3, CreatedAt: day(1),
-		UpdatedAt: day(2), Origin: forge.OriginFork,
-		CutShort: []forge.List{forge.ListComments},
-		Comments: []forge.Comment{{
-			Author: "bob", Body: "Comment", Path: "a.go", Line: &four,
-			URL: "https://c", CreatedAt: day(3),
-		}},
-		Reviews: []forge.Review{{
-			ID: "R1", Author: "cy", StateText: "COMMENTED", Body: "Review",
-			URL: "https://r", SubmittedAt: day(4), Commit: "reviewed",
-			Ours: true, Comments: []forge.Comment{{
-				Author: "cy", Body: "Inline", Path: "b.go", Line: &five,
-				URL: "https://i", CreatedAt: day(5),
-			}},
-		}, {
-			// A draft that zk's account wrote is not one it submitted.
-			ID: "R2", Author: "zk", StateText: "PENDING", Body: "Draft",
-		}},
-		RequiredChecks: []forge.RequiredCheckOutcome{
-			{Name: "Tests", Outcome: forge.CheckPassed},
-		},
-		Commits: []forge.Commit{{
-			SHA: "head", URL: "https://h", Headline: "Headline",
-			CommittedAt: day(6), AuthorLogin: "ann", AuthorName: "Ann",
-			Checks: []forge.Check{{
-				Name: "Tests",
-				Text: "CheckRun (app=actions id=15): " +
-					"status=COMPLETED conclusion=SUCCESS",
-				CompletedAt: day(8), CreatedAt: day(7), URL: "https://t",
-			}, {
-				Name: "ci/old", Text: "StatusContext: state=PENDING",
-				CreatedAt: day(9), URL: "https://o",
-			}},
-		}},
+		Head: "head", Additions: 1, Deletions: 2, ChangedFiles: 3,
+		CreatedAt: day(1), UpdatedAt: day(2), Origin: forge.OriginFork,
+		CutShort:       []forge.List{forge.ListComments},
+		Comments:       []forge.Comment{c1},
+		Reviews:        []forge.Review{r1, r2},
+		RequiredChecks: []forge.RequiredCheckOutcome{req},
+		Commits:        []forge.Commit{commit},
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
+	return pr
 }
 
-// filled ignores the new PR 2a fields that are not yet populated by raw
+// filled ignores the new PR 2a/2b fields that are not yet populated by raw
 // GitHub storage translation (populated in PR 2c/2d).
 var checkedWhole = map[string]bool{
 	"PullRequest.RemoteID": true, "PullRequest.Mergeable": true,
@@ -325,6 +374,7 @@ var checkedWhole = map[string]bool{
 	"PullRequest.RequiredChecks":            true,
 	"PullRequest.Comments.ID":               true,
 	"PullRequest.Reviews.Comments.ID":       true,
+	"PullRequest.Reviews.CommentOnly":       true,
 	"MainBranch.RequiredChecks":             true,
 	"PullRequest.Commits.Checks.ID":         true,
 	"PullRequest.Commits.Checks.Kind":       true,
@@ -337,9 +387,13 @@ var checkedWhole = map[string]bool{
 	"PullRequest.Commits.Checks.StartedAt":  true,
 }
 
-// filled fails for each field of vs that is zero in all of them, reading
-// every element of each list, so that a field that zk's words gain is read
-// too.
+var skipMethods = map[string]bool{
+	"IsZero": true, "Key": true, "ClosedReason": true, "AsGone": true,
+}
+
+// filled fails for each exported getter of vs that is zero in all of them,
+// reading every element of each list, so that a field that zk's words gain
+// is read too.
 func filled(t *testing.T, path string, vs ...reflect.Value) {
 	t.Helper()
 	if checkedWhole[path] {
@@ -370,12 +424,18 @@ func filled(t *testing.T, path string, vs ...reflect.Value) {
 		flat[0].Type() == reflect.TypeFor[time.Time]() {
 		return
 	}
-	for i := range flat[0].NumField() {
-		fields := make([]reflect.Value, 0, len(flat))
-		for _, v := range flat {
-			fields = append(fields, v.Field(i))
+	typ := flat[0].Type()
+	for i := range typ.NumMethod() {
+		m := typ.Method(i)
+		if !m.IsExported() || skipMethods[m.Name] ||
+			m.Type.NumIn() != 1 || m.Type.NumOut() != 1 {
+			continue
 		}
-		filled(t, path+"."+flat[0].Type().Field(i).Name, fields...)
+		values := make([]reflect.Value, 0, len(flat))
+		for _, v := range flat {
+			values = append(values, v.Method(i).Call(nil)[0])
+		}
+		filled(t, path+"."+m.Name, values...)
 	}
 }
 
@@ -386,9 +446,12 @@ func TestStates(t *testing.T) {
 		"OPEN": "open", "MERGED": "merged", "CLOSED": "closed", "GONE": "gone",
 		"open": "", "SOMETHING_NEW": "", "": "",
 	} {
-		got := translated(response.GitHubPullRequest{State: state}).State
-		if got != want {
-			t.Errorf("%q: %q, want %q", state, got, want)
+		built, err := translated(response.GitHubPullRequest{
+			Repository: response.GitHubRepository{NameWithOwner: "o/r"},
+			Number:     1, State: state,
+		})
+		if err != nil || built.State() != want {
+			t.Errorf("%q: %q err=%v, want %q", state, built.State(), err, want)
 		}
 	}
 }
@@ -398,6 +461,8 @@ func TestStates(t *testing.T) {
 func TestCutShort(t *testing.T) {
 	var p response.GitHubPullRequest
 	err := json.Unmarshal([]byte(`{
+		"repository": {"nameWithOwner": "o/r"},
+		"number": 1,
 		"comments": {"totalCount": 1},
 		"reviews": {"totalCount": 2, "nodes": [{"comments": {"totalCount": 1}}]},
 		"commits": {"nodes": [{"commit": {"statusCheckRollup": {
@@ -408,8 +473,10 @@ func TestCutShort(t *testing.T) {
 		forge.ListChecks, forge.ListReviews,
 		forge.ListReviewComments, forge.ListComments,
 	}
-	if got := translated(p).CutShort; err != nil || !slices.Equal(got, want) {
-		t.Error(got, err)
+	built, buildErr := translated(p)
+	if err = errors.Join(err, buildErr); err != nil ||
+		!slices.Equal(built.CutShort(), want) {
+		t.Error(built.CutShort(), err)
 	}
 }
 

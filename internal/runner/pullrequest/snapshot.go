@@ -41,26 +41,26 @@ func buildFacts(
 	diff assemblepullrequest.DiffFact,
 ) assemblepullrequest.Facts {
 	p := snap.PullRequest
-	name := cmp.Or(p.Repository, repo)
+	name := cmp.Or(p.Repository(), repo)
 	facts := assemblepullrequest.Facts{
 		Repository: name, Number: number,
 		Followed:    snap.Following.Follows(name),
-		Removed:     !snap.Found || p.State == forge.PullRequestGone,
+		Removed:     !snap.Found || p.State() == forge.PullRequestGone,
 		ForgePoll:   pollHealth(snap.Standings.Forge),
 		TrackerPoll: pollHealth(snap.Standings.Tracker),
 		Diff:        diff,
 		Runs:        toAssembleRuns(runs),
 	}
 	if snap.Found {
-		facts.State, facts.Title = p.State, p.Title
-		facts.HeadSHA, facts.CreatedAt = p.Head, p.CreatedAt
-		facts.Fork = forkFact(p.Origin)
-		facts.TruncatedLists = listNames(p.CutShort)
-		facts.Reviews, facts.RequiredChecks = p.Reviews, p.RequiredChecks
-		facts.Issue = buildLinkedIssue(p.Title, snap.Issues)
+		facts.State, facts.Title = p.State(), p.Title()
+		facts.HeadSHA, facts.CreatedAt = p.Head(), p.CreatedAt()
+		facts.Fork = forkFact(p.Origin())
+		facts.TruncatedLists = listNames(p.CutShort())
+		facts.Reviews, facts.RequiredChecks = p.Reviews(), p.RequiredChecks()
+		facts.Issue = buildLinkedIssue(p.Title(), snap.Issues)
 	}
-	if branch := branches.Of(name); branch.SHA != "" {
-		facts.MainSHA = branch.SHA
+	if branch := branches.Of(name); branch.SHA() != "" {
+		facts.MainSHA = branch.SHA()
 		facts.Settings = settingsFact(branch)
 		applyRules(&facts, branch)
 	}
@@ -156,10 +156,10 @@ func forkFact(origin forge.Origin) assemble.Fact[bool] {
 func settingsFact(
 	branch forge.MainBranch,
 ) assemblepullrequest.SettingsFact {
-	switch branch.Settings {
+	switch branch.Settings() {
 	case forge.SettingsPresent:
 		return assemblepullrequest.SettingsFact{
-			Presence: assemble.Known, Content: branch.SettingsText,
+			Presence: assemble.Known, Content: branch.SettingsText(),
 		}
 	case forge.SettingsMissing:
 		return assemblepullrequest.SettingsFact{Presence: assemble.Absent}
@@ -177,7 +177,7 @@ func settingsFact(
 }
 
 func applyRules(facts *assemblepullrequest.Facts, branch forge.MainBranch) {
-	switch branch.Rules {
+	switch branch.Rules() {
 	case forge.RulesKnown:
 		facts.Rules = assemble.Known
 	case forge.RulesTruncated:
