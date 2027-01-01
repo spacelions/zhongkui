@@ -352,10 +352,11 @@ func TestMigrateForgeStorage(t *testing.T) {
 		t.Errorf("after migration: tables=%v pulls=%v poll=%s", tables, pulls, poll)
 	}
 
-	// Zero answered and null followedSince leave state untouched.
+	// Zero answered, null followedSince, and unreadable JSON leave state untouched.
 	for name, row := range map[string]string{
-		"zero answered": `{"answered":"0001-01-01T00:00:00Z","followedSince":{"o/r":"2026-12-20T00:00:00Z"}}`,
-		"null map":      `{"answered":"2026-12-30T10:00:00Z","followedSince":null}`,
+		"zero answered":   `{"answered":"0001-01-01T00:00:00Z","followedSince":{"o/r":"2026-12-20T00:00:00Z"}}`,
+		"null map":        `{"answered":"2026-12-30T10:00:00Z","followedSince":null}`,
+		"unreadable json": `not json`,
 	} {
 		h := t.TempDir()
 		p := databaseFile(t, h)

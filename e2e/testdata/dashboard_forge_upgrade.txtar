@@ -131,5 +131,5 @@ insert into state values ('github', '{"answered":"2026-12-30T10:00:00Z","followi
 {"data":{"repository":{"open":{"pageInfo":{"hasNextPage":false},"nodes":[{"id":"p1"},{"id":"p2"}]},"recent":{"pageInfo":{},"nodes":[]}}}}
 -- full.json --
 {"data":{"nodes":[
-{"id":"p1","number":1,"title":"Before upgrade","state":"OPEN","createdAt":"2026-12-25T00:00:00Z","updatedAt":"2026-12-25T00:00:00Z","repository":{"nameWithOwner":"spacelions/zhongkui"}},
+{"id":"p1","number":1,"title":"Before upgrade","state":"OPEN","createdAt":"2026-12-30T09:30:00Z","updatedAt":"2026-12-30T09:30:00Z","repository":{"nameWithOwner":"spacelions/zhongkui"}},
 {"id":"p2","number":2,"title":"After upgrade","state":"OPEN","createdAt":"2026-12-30T12:00:00Z","updatedAt":"2026-12-30T12:00:00Z","repository":{"nameWithOwner":"spacelions/zhongkui"}}]}}

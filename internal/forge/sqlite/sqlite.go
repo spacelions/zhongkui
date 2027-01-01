@@ -112,30 +112,25 @@ func changeRows(
 func encodePollRows(
 	seen map[string]string, branches map[string]forge.MainBranch,
 ) ([]pollRow, error) {
-	known := map[string]mainBranchJSON{}
-	var errs []error
+	nonZero := make(map[string]forge.MainBranch, len(branches))
 	for repo, branch := range branches {
-		if err := checkRepositories([]string{repo}); err != nil {
-			errs = append(errs, err)
-			continue
-		}
 		if !branch.IsZero() {
-			if err := branch.Validate(); err != nil {
-				errs = append(errs, fmt.Errorf("main branch %q: %w", repo, err))
-				continue
-			}
+			nonZero[repo] = branch
 		}
+	}
+	validated, branchErr := forge.NewMainBranches(nonZero)
+	known := map[string]mainBranchJSON{}
+	for repo, branch := range validated {
 		if branch.SHA != "" {
-			known[strings.ToLower(repo)] = encodeMainBranch(branch)
+			known[repo] = encodeMainBranch(branch)
 		}
 	}
 	seenText, seenErr := json.Marshal(seen)
 	branchesText, branchesErr := json.Marshal(known)
-	errs = append(errs, seenErr, branchesErr)
 	return []pollRow{
 		{Name: seenRow, Value: string(seenText)},
 		{Name: branchesRow, Value: string(branchesText)},
-	}, errors.Join(errs...)
+	}, errors.Join(branchErr, seenErr, branchesErr)
 }
 
 func decodeMarks(
@@ -156,13 +151,7 @@ func decodeMainBranches(
 	}
 	entries := make(map[string]forge.MainBranch, len(raw))
 	for repo, dto := range raw {
-		branch := decodeMainBranch(dto)
-		if err := branch.Validate(); err != nil {
-			return nil, fmt.Errorf(
-				"stored forge_polls row %q (%q): %w", branchesRow, repo, err,
-			)
-		}
-		entries[repo] = branch
+		entries[repo] = decodeMainBranch(dto)
 	}
 	branches, err := forge.NewMainBranches(entries)
 	if err != nil {

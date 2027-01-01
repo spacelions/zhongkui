@@ -241,7 +241,7 @@ func TestKeepNothingOnErrorAndRefuseZeroOrBlankService(t *testing.T) {
 		union all select count(*) from changes
 		union all select count(*) from forge_polls`)
 	if err == nil || !slices.Equal(rows, []string{"0", "0", "0"}) {
-		t.Fatalf("atomic rollback failed: rows=%v err=%v", rows, err)
+		t.Fatalf("pre-tx write failure: rows=%v err=%v", rows, err)
 	}
 	if err := New(s, " ").KeepPoll(ctx, forge.PollSnapshot{}, nil, time.Now()); err == nil {
 		t.Error("blank service allowed")
@@ -260,6 +260,25 @@ func TestKeepNothingOnErrorAndRefuseZeroOrBlankService(t *testing.T) {
 		Main: map[string]forge.MainBranch{"o/r\x00": {SHA: "abc"}},
 	}, nil, time.Now()); !errors.Is(err, forge.ErrRepository) {
 		t.Errorf("NUL MainBranch repository err = %v", err)
+	}
+}
+
+func TestKeepPollAllOrNothing(t *testing.T) {
+	ctx := t.Context()
+	s := opened(t)
+	raw(t, s, `create trigger refuse_forge_polls before insert on forge_polls
+		begin select raise(abort, 'refused'); end`)
+	st := New(s, "svc")
+	err := st.KeepPoll(ctx, forge.PollSnapshot{
+		PullRequests: []forge.PullRequest{samplePullRequest()},
+		Seen:         map[string]string{"P1": "m1"},
+		Main:         map[string]forge.MainBranch{"o/r": {SHA: "main"}},
+	}, []forge.Change{{Item: "o/r#7", Kind: "comment", Text: "hello"}}, time.Now())
+	rows := column(t, s, `select count(*) from pull_requests
+		union all select count(*) from changes
+		union all select count(*) from forge_polls`)
+	if err == nil || !slices.Equal(rows, []string{"0", "0", "0"}) {
+		t.Fatalf("transaction rollback failed: rows=%v err=%v", rows, err)
 	}
 }
 
@@ -344,7 +363,8 @@ func TestCorruptRowsNameFailingRecord(t *testing.T) {
 	raw(t, s, `delete from pull_requests`,
 		`update forge_polls set value = '{"o/r":{"settings":"bad"}}' where name = 'main_branches'`)
 	if _, err := st.MainBranches(ctx); err == nil ||
-		!strings.Contains(err.Error(), `stored forge_polls row "main_branches" ("o/r")`) {
+		!strings.Contains(err.Error(), `stored forge_polls row "main_branches"`) ||
+		!strings.Contains(err.Error(), `main branch "o/r"`) {
 		t.Errorf("invalid main branch err = %v", err)
 	}
 	raw(t, s, `update forge_polls set value = '{"o/r":{},"O/R":{}}' where name = 'main_branches'`)
