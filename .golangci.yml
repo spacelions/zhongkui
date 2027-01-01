@@ -751,7 +751,7 @@ linters:
               desc: only the outside-world packages make HTTP calls
 
         # Only the store and the storage rooms of the outside services, of
-        # poll and of follow use the database library, bun, and the
+        # daemon, of poll and of follow use the database library, bun, and the
         # store's way into it, store/tables;
         # every other package, its tests too, sees the store in zk's words,
         # and its tests put in and read rows with database/sql (SPA-295).
@@ -762,6 +762,7 @@ linters:
             - "!${base-path}/internal/store/**"
             - "!${base-path}/internal/forge/sqlite/**"
             - "!${base-path}/internal/tracker/sqlite/**"
+            - "!${base-path}/internal/daemon/sqlite/**"
             - "!${base-path}/internal/poll/sqlite/**"
             - "!${base-path}/internal/follow/sqlite/**"
           deny:
@@ -922,6 +923,7 @@ linters:
           files:
             - "${base-path}/internal/daemon/**"
             - "!${base-path}/internal/daemon/launchd/**"
+            - "!${base-path}/internal/daemon/sqlite/**"
           allow:
             - "github.com/spacelions/zhongkui/internal/daemon$"
             - "github.com/spacelions/zhongkui/internal/runner$"
@@ -969,6 +971,36 @@ linters:
           deny:
             - pkg: "github.com/spacelions/zhongkui/internal/daemon/launchd"
               desc: only cmd/zk/main.go wires internal/daemon/launchd
+        # internal/daemon/sqlite is daemon's storage adapter: it keeps the
+        # background service's record in SQLite through store, and imports
+        # only internal/daemon, its domain, and store (SPA-327).
+        # testutil-only-in-tests keeps testutil to its tests.
+        daemon-sqlite-alone:
+          list-mode: lax
+          files: ["${base-path}/internal/daemon/sqlite/**"]
+          allow:
+            - "github.com/spacelions/zhongkui/internal/daemon$"
+            - "github.com/spacelions/zhongkui/internal/daemon/sqlite$"
+            - "github.com/spacelions/zhongkui/internal/store$"
+            - "github.com/spacelions/zhongkui/internal/store/"
+            - "github.com/spacelions/zhongkui/internal/testutil$"
+            - "github.com/spacelions/zhongkui/internal/testutil/"
+          deny:
+            - pkg: "github.com/spacelions/zhongkui$"
+              desc: internal/daemon/sqlite imports only internal/daemon and store
+            - pkg: "github.com/spacelions/zhongkui/"
+              desc: internal/daemon/sqlite imports only internal/daemon and store
+        # Only cmd/zk/main.go wires internal/daemon/sqlite; no other package,
+        # including tests, may import it (SPA-327).
+        daemon-sqlite-only-in-cmd:
+          list-mode: lax
+          files:
+            - "$all"
+            - "!${base-path}/cmd/zk/main.go"
+            - "!${base-path}/internal/daemon/sqlite/**"
+          deny:
+            - pkg: "github.com/spacelions/zhongkui/internal/daemon/sqlite"
+              desc: only cmd/zk/main.go wires internal/daemon/sqlite
 
         # Poll: internal/poll, below the runner and above follow and the
         # outside world. Pure scheduling/status domain with zero store, bun,
@@ -1279,7 +1311,10 @@ linters:
         #   zk's background service: a thin shell that runs poll's loops and
         #   the review runner, and starts and stops the service through
         #   internal/daemon/launchd, its adapter for macOS's launchd, which
-        #   imports only internal/daemon and which only cmd/zk wires.
+        #   imports only internal/daemon and which only cmd/zk wires. It keeps
+        #   the service's record through internal/daemon/sqlite, its storage
+        #   adapter, which imports only internal/daemon and the store and
+        #   which only cmd/zk wires.
         # - Runner: internal/runner, AI step execution shared by flows (daemon,
         #   dashboard) and the gate command in cli. It sits below flows and
         #   above poll, follow, the store, judging and the outside world,
@@ -1312,10 +1347,10 @@ linters:
         #   adapter for an outside service keeps its own tables through it
         #   (internal/forge/sqlite and internal/tracker/sqlite): the store runs
         #   the connection, the transactions and every table's upgrades, and
-        #   that adapter writes and reads its own rows; internal/poll/sqlite
-        #   keeps its own rows of the table state, and internal/follow/sqlite
-        #   keeps table following, the same way. bun stays inside the store
-        #   and each adapter's sqlite package.
+        #   that adapter writes and reads its own rows; internal/daemon/sqlite
+        #   and internal/poll/sqlite keep their own rows of the table state,
+        #   and internal/follow/sqlite keeps table following, the same way.
+        #   bun stays inside the store and each adapter's sqlite package.
         # - Judging: internal/assemble, workflow, check, report, config and
         #   lang/<language>. It decides from what it is handed, and imports
         #   no outside world, except that internal/assemble takes the plain
@@ -1474,6 +1509,7 @@ linters:
             - "github.com/spacelions/zhongkui/internal/dashboard/"
             - "github.com/spacelions/zhongkui/internal/daemon$"
             - "github.com/spacelions/zhongkui/internal/daemon/launchd$"
+            - "github.com/spacelions/zhongkui/internal/daemon/sqlite$"
             - "github.com/spacelions/zhongkui/internal/runner$"
             - "github.com/spacelions/zhongkui/internal/runner/"
             - "github.com/spacelions/zhongkui/internal/poll$"
