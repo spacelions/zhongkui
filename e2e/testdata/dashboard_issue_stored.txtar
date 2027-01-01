@@ -111,7 +111,7 @@ zk's background service runs, version $ZK_VERSION. It asks Linear every 2m0s and
 
 zk follows spacelions/zhongkui with the Linear project zhongkui
 
-SPA-7  zhong kui  Back log  2026-12-25 22:34  A title SPA-99  forged[2J
+SPA-7  zhong kui  Back log  2026-12-25 22:34  A title SPA-99  forged
 -- long_first.json --
 {"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[
 {"id":"i7","identifier":"SPA-7","title":"Long thread","project":{"id":"p1","name":"zhongkui"},"state":{"name":"Backlog","type":"backlog"},"stateHistory":{"nodes":[{"startedAt":"2026-12-25T22:34:00Z"},{"startedAt":"2026-12-26T09:00:00Z"}]},"comments":{"pageInfo":{"hasNextPage":true,"endCursor":"c30"},"nodes":[{"id":"c1","body":"partial"}]}},

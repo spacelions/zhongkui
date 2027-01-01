@@ -70,8 +70,8 @@ cmp stderr want_error.txt
 -- key.txt --
 lin_api_fake_kept
 -- want_status.txt --
-linear: Linear accepts the key of [31mEve[0m zk: a fake line, from the keychain
+linear: Linear accepts the key of Eve zk: a fake line, from the keychain
 -- want_login.txt --
-Linear accepted the key of [31mEve[0m zk: a fake line. zk keeps it in the keychain as zk:linear.
+Linear accepted the key of Eve zk: a fake line. zk keeps it in the keychain as zk:linear.
 -- want_error.txt --
-zk: asking Linear whose key it is: 500 Internal Server Error: [31mbroken[0m zk: a fake line
+zk: asking Linear whose key it is: 500 Internal Server Error: broken zk: a fake line
