@@ -104,11 +104,16 @@ func TestFollowedValidationAndImmutability(t *testing.T) {
 	p1 := mustProject(t, "p1", "beta")
 	p2 := mustProject(t, "p2", "alpha")
 	p3 := mustProject(t, "p3", "alpha")
+	noRepository := Followed{projects: []Project{p1}}
+	noProjects := Followed{repository: mustRepo(t, "o/r")}
+	if !noRepository.IsZero() || !noProjects.IsZero() {
+		t.Error("Followed missing its repository or projects is not zero")
+	}
 
 	if _, err := NewFollowed(zeroRepo, []Project{p1}); !errors.Is(
-		err, sharedkernel.ErrRepository,
-	) {
-		t.Errorf("zero repo err = %v; want ErrRepository", err)
+		err, ErrNoRepository,
+	) || !errors.Is(err, sharedkernel.ErrRepository) {
+		t.Errorf("zero repo err = %v; want ErrNoRepository, ErrRepository", err)
 	}
 	if _, err := NewFollowed(mustRepo(t, "o/r"), nil); !errors.Is(
 		err, ErrFollowed,

@@ -1,0 +1,29 @@
+# SPA-354 AC2: a followed repository stored with one project twice, which only
+# a following table that lost its primary key can hold, makes zk dashboard exit
+# 2 with empty stdout, naming the repository as well as the project.
+
+env HOME=$WORK/home
+env TZ=UTC
+env LINEAR_API_KEY=lin_api_fake_env
+
+# Nothing is followed yet; this run makes zk's database.
+exitcode 2 zk dashboard
+! stdout .
+
+sql plant.sql
+exitcode 2 zk dashboard
+! stdout .
+stderr '^zk: followed repository "spacelions/zhongkui": invalid followed repository: duplicate project ID "p1"$'
+linear requests
+! stdout .
+
+-- plant.sql --
+drop table following;
+create table following (
+	repository text not null,
+	project text not null,
+	name text not null
+) strict;
+insert into following values
+	('spacelions/zhongkui', 'p1', 'one'),
+	('spacelions/zhongkui', 'p1', 'two');

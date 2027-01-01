@@ -31,6 +31,9 @@ func TestParseRepositoryValid(t *testing.T) {
 		if got.Key() != tc.wantKey {
 			t.Errorf("Key() = %q, want %q", got.Key(), tc.wantKey)
 		}
+		if got.IsZero() {
+			t.Errorf("ParseRepository(%q).IsZero() = true", tc.raw)
+		}
 		segs := got.Segments()
 		if !slices.Equal(segs, tc.wantSegs) {
 			t.Errorf("Segments() = %q, want %q", segs, tc.wantSegs)
@@ -43,8 +46,10 @@ func TestParseRepositoryValid(t *testing.T) {
 	}
 
 	var zero Repository
-	if zero.String() != "" || zero.Key() != "" || zero.Segments() != nil {
-		t.Errorf("zero Repository = (%q, %q, %q)", zero.String(), zero.Key(), zero.Segments())
+	if zero.String() != "" || zero.Key() != "" || zero.Segments() != nil ||
+		!zero.IsZero() {
+		t.Errorf("zero Repository = (%q, %q, %q, %t)",
+			zero.String(), zero.Key(), zero.Segments(), zero.IsZero())
 	}
 }
 
