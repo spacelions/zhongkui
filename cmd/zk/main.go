@@ -45,7 +45,7 @@ import (
 	"github.com/spacelions/zhongkui/internal/daemon/launchd"
 	"github.com/spacelions/zhongkui/internal/dashboard"
 	followsqlite "github.com/spacelions/zhongkui/internal/follow/sqlite"
-	"github.com/spacelions/zhongkui/internal/forge"
+	"github.com/spacelions/zhongkui/internal/forge/github"
 	"github.com/spacelions/zhongkui/internal/git"
 	"github.com/spacelions/zhongkui/internal/nix"
 	"github.com/spacelions/zhongkui/internal/poll"
@@ -80,26 +80,24 @@ func main() {
 	database := store.New(home)
 	followed := followsqlite.New(database)
 	pollStore := pollsqlite.New(database)
-	pollStatus := poll.NewStatus(
-		followed.Load, pollStore.Load, linear.Name, forge.Service,
-	)
+	pollStatus := poll.NewStatus(followed.Load, pollStore.Load, linear.Name, github.Service)
 	issues := trackersqlite.New(database, linear.ChangeService)
+	pullRequests := github.NewPullRequests(database)
 	aiAdapters := ai.NewRegistry(agy.New())
 	service := daemon.New(daemon.Options{
 		// The service has no LINEAR_API_KEY: launchd passes on nothing.
 		Tracker: poll.NewTrackerLoop(
-			linear.NewPoll(linearURL,
-				keys.KeptLinearKey, issues).Run,
+			linear.NewPoll(linearURL, keys.KeptLinearKey, issues).Run,
 			followed.Load, pollStore, linear.Name,
 		).Run,
 		Forge: poll.NewForgeLoop(
-			forge.NewPollCommand(githubURL, database).Run,
-			followed.Load, pollStore, forge.Service,
+			github.NewPoll(githubURL, database).Run,
+			followed.Load, pollStore, github.Service,
 		).Run,
 		Standings:    pollStatus.Standings,
 		Followed:     followed.Load,
 		Issues:       issues.All,
-		PullRequests: forge.NewPullRequestsQuery(database),
+		PullRequests: pullRequests,
 		Store:        database,
 		Version:      info.Main.Version,
 		Home:         home,
@@ -115,14 +113,15 @@ func main() {
 		Stdin:   os.Stdin,
 		Verify:  verify.New(git.Repo{Dir: "."}, nix.Shell{}),
 		Verdict: verdict.New(git.Repo{Dir: "."},
-			forge.NewCheckResultCommand(githubURL),
+			github.NewCheckResults(githubURL).Write,
 			os.Getenv("GITHUB_REPOSITORY")),
 		Auth: keys,
 		Dashboard: dashboard.New(dashboard.Options{
 			Projects:       linear.NewProjects(linearURL, keys.LinearKey),
 			Issues:         issues.Open,
 			TrackerService: linear.Name,
-			PullRequests:   forge.NewPullRequestsQuery(database),
+			PullRequests:   pullRequests.Open,
+			ParseRemote:    github.Remotes{}.RepositoryOf,
 			Progress:       pollStatus.Progress,
 			Followed:       followed,
 			Store:          database,

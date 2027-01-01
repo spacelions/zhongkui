@@ -72,11 +72,20 @@ type LoadOpenIssues func(
 	ctx context.Context, projects []string,
 ) ([]tracker.Issue, error)
 
+// LoadOpenPullRequests reads the open pull requests kept for repositories.
+type LoadOpenPullRequests func(
+	ctx context.Context, repositories []string,
+) ([]forge.PullRequest, error)
+
+// ParseRemote extracts the repository name from a git remote address.
+type ParseRemote func(address string) (string, error)
+
 // Flow runs zk dashboard. Use New; the zero value can do nothing.
 type Flow struct {
 	projects       Projects
 	issues         LoadOpenIssues
-	pullRequests   forge.PullRequestsQuery
+	pullRequests   LoadOpenPullRequests
+	parseRemote    ParseRemote
 	progress       ReadPollProgress
 	followed       FollowingStore
 	store          store.Store
@@ -91,7 +100,9 @@ type Options struct {
 	// Issues reads the open issues kept for the tracker, and PullRequests the
 	// pull requests that the forge keeps.
 	Issues       LoadOpenIssues
-	PullRequests forge.PullRequestsQuery
+	PullRequests LoadOpenPullRequests
+	// ParseRemote parses a git remote address into a repository name.
+	ParseRemote ParseRemote
 	// Progress reads how far the background service's polls have come.
 	Progress ReadPollProgress
 	// Followed loads, saves and deletes what zk follows.
@@ -108,7 +119,7 @@ type Options struct {
 func New(o Options) Flow {
 	return Flow{
 		projects: o.Projects, issues: o.Issues, pullRequests: o.PullRequests,
-		progress: o.Progress, followed: o.Followed,
+		parseRemote: o.ParseRemote, progress: o.Progress, followed: o.Followed,
 		store: o.Store, daemon: o.Daemon, trackerService: o.TrackerService,
 	}
 }
@@ -194,7 +205,7 @@ func (f Flow) shown(ctx context.Context, s store.Store) (View, error) {
 	state, err := store.ReadState(ctx, s)
 	progress, progressErr := f.progress(ctx)
 	issues, issuesErr := f.issues(ctx, followed.ProjectIDs())
-	pullRequests, pullErr := f.pullRequests.Open(
+	pullRequests, pullErr := f.pullRequests(
 		ctx, repositoryNames(followed.Repositories()),
 	)
 	slices.SortFunc(issues, func(a, b tracker.Issue) int {

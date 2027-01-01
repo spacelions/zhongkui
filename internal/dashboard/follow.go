@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/spacelions/zhongkui/internal/follow"
-	"github.com/spacelions/zhongkui/internal/forge"
 	"github.com/spacelions/zhongkui/internal/git"
 	"github.com/spacelions/zhongkui/internal/sharedkernel"
 	"github.com/spacelions/zhongkui/internal/tracker"
@@ -49,7 +48,7 @@ func (e *ProjectError) Error() string {
 func (f Flow) Add(
 	ctx context.Context, folder string, names []string,
 ) (added Added, err error) {
-	repo, err := repositoryOf(ctx, folder)
+	repo, err := f.repositoryOf(ctx, folder)
 	if err != nil {
 		return Added{}, err
 	}
@@ -82,7 +81,7 @@ func (f Flow) Add(
 func (f Flow) Remove(
 	ctx context.Context, folder string,
 ) (repository string, err error) {
-	repo, err := repositoryOf(ctx, folder)
+	repo, err := f.repositoryOf(ctx, folder)
 	if err != nil {
 		return "", err
 	}
@@ -96,14 +95,19 @@ func (f Flow) Remove(
 
 // repositoryOf returns the validated repository on the forge, as owner/name,
 // of the remote origin of the repository that folder is in.
-func repositoryOf(
+func (f Flow) repositoryOf(
 	ctx context.Context, folder string,
 ) (sharedkernel.Repository, error) {
+	if f.parseRemote == nil {
+		return sharedkernel.Repository{}, errors.New(
+			"remote address parser is not configured",
+		)
+	}
 	address, err := git.Repo{Dir: folder}.Origin(ctx)
 	if err != nil {
 		return sharedkernel.Repository{}, err
 	}
-	raw, err := forge.RepositoryOf(address)
+	raw, err := f.parseRemote(address)
 	if err != nil {
 		return sharedkernel.Repository{}, err
 	}
