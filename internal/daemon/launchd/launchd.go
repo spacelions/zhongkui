@@ -89,17 +89,27 @@ func path(tools []string) string {
 
 // ownerOnly makes the file at path readable by its owner only, making an empty
 // one when none is there. One that another start makes meanwhile is not cut.
+// os.OpenRoot confines both operations to the log's folder so a symlink cannot
+// reach outside it.
 func ownerOnly(path string) error {
-	err := os.Chmod(path, 0o600)
+	root, err := os.OpenRoot(filepath.Dir(path))
+	if err != nil {
+		return fmt.Errorf("log file %s: %w", path, err)
+	}
+	name := filepath.Base(path)
+	err = root.Chmod(name, 0o600)
 	if errors.Is(err, fs.ErrNotExist) {
 		var file *os.File
-		file, err = os.OpenFile(filepath.Clean(path),
+		file, err = root.OpenFile(name,
 			os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 		if err == nil {
 			err = file.Close()
 		}
 	}
-	return err
+	if err = errors.Join(err, root.Close()); err != nil {
+		return fmt.Errorf("log file %s: %w", path, err)
+	}
+	return nil
 }
 
 // Start stops the agent that runs, if one does, and starts one that runs

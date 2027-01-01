@@ -50,6 +50,7 @@ func TestDashboardGateCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	gate := runner.NewGate(ai.NewRegistry(agy.New()).Reply).Evaluate
 	req := `{"hookEventName":"PreToolUse","toolCall":{"name":"read_file",` +
 		`"args":{"Path":"` + file + `"}}}`
 	var stdout, stderr bytes.Buffer
@@ -58,7 +59,7 @@ func TestDashboardGateCommand(t *testing.T) {
 		Stdin:  strings.NewReader(req),
 		Stdout: &stdout,
 		Stderr: &stderr,
-		Gate:   runner.NewGate(ai.NewRegistry(agy.New()).Reply),
+		Gate:   gate,
 	})
 	if err != nil || strings.TrimSpace(stdout.String()) != `{"decision":"allow"}` {
 		t.Fatalf("gate allow: stdout=%q err=%v", stdout.String(), err)
@@ -83,8 +84,21 @@ func TestDashboardGateCommand(t *testing.T) {
 		Stdin:  strings.NewReader(req),
 		Stdout: &stdout,
 		Stderr: &stderr,
+		Gate:   gate,
 	})
 	if err == nil || strings.Contains(err.Error(), "\n") || stdout.Len() != 0 {
 		t.Fatalf("missing policy: stdout=%q err=%v", stdout.String(), err)
+	}
+
+	// Nil Gate returns an error without panicking.
+	stdout.Reset()
+	err = Execute(t.Context(), Options{
+		Args:   []string{"dashboard", "gate", policyPath},
+		Stdin:  strings.NewReader(req),
+		Stdout: &stdout,
+		Stderr: &stderr,
+	})
+	if err == nil || err.Error() != "gate is not configured" || stdout.Len() != 0 {
+		t.Fatalf("nil gate: stdout=%q err=%v", stdout.String(), err)
 	}
 }

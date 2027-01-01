@@ -256,3 +256,48 @@ func TestEnsureRunningStoreBreaks(t *testing.T) {
 		})
 	}
 }
+
+// TestEnsureRunningDamagedRecordErrorOnce checks that a damaged service record
+// returns its error once without consulting progress or starting the
+// supervisor, and that a damaged poll progress fails without starting the
+// supervisor.
+func TestEnsureRunningDamagedRecordErrorOnce(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	f, supervisor, progress := supervised(t, home)
+	progressCalls := 0
+	recordErr := errors.New(`service record "service": a stored JSON text`)
+	f.records = failingRecords{err: recordErr}
+	f.progress = func(ctx context.Context) (poll.Progress, error) {
+		progressCalls++
+		return progress.Progress(ctx)
+	}
+	_, err := f.EnsureRunning(t.Context())
+	if err == nil || err.Error() != recordErr.Error() || progressCalls != 0 ||
+		len(supervisor.handed()) != 0 {
+		t.Fatalf("damaged record: err=%v progressCalls=%d started=%d",
+			err, progressCalls, len(supervisor.handed()))
+	}
+
+	home2 := t.TempDir()
+	f2, supervisor2, _ := supervised(t, home2)
+	pollErr := errors.New(`poll record "linear": a stored JSON text`)
+	f2.progress = func(context.Context) (poll.Progress, error) {
+		return poll.Progress{}, pollErr
+	}
+	_, err = f2.EnsureRunning(t.Context())
+	if !errors.Is(err, pollErr) || len(supervisor2.handed()) != 0 {
+		t.Fatalf("damaged poll progress: err=%v started=%d",
+			err, len(supervisor2.handed()))
+	}
+}
+
+type failingRecords struct{ err error }
+
+func (r failingRecords) Load(context.Context) (Record, error) {
+	return Record{}, r.err
+}
+
+func (r failingRecords) Save(context.Context, Record) error {
+	return r.err
+}

@@ -132,7 +132,7 @@ func main() {
 			Daemon:         service,
 		}),
 		Daemon: service.Run,
-		Gate:   runner.NewGate(aiAdapters.Reply),
+		Gate:   runner.NewGate(aiAdapters.Reply).Evaluate,
 	})
 	stop()
 	if errors.Is(err, cli.ErrChecksFailed) {

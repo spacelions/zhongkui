@@ -43,7 +43,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/spacelions/zhongkui/internal/dashboard"
-	"github.com/spacelions/zhongkui/internal/runner"
 	"github.com/spacelions/zhongkui/internal/verdict"
 	"github.com/spacelions/zhongkui/internal/verify"
 )
@@ -81,7 +80,7 @@ type Options struct {
 	// dashboard and zk dashboard stop do that through Dashboard.
 	Daemon func(ctx context.Context, stderr io.Writer) error
 	// Gate evaluates AI reviewer tool requests for the hidden gate command.
-	Gate runner.Gate
+	Gate EvaluateGate
 }
 
 // Execute runs the command line in opts and returns the command's error.

@@ -109,9 +109,12 @@ func (f Flow) start(ctx context.Context) error {
 func (f Flow) service(ctx context.Context) (running, polled bool, err error) {
 	record, recordErr := f.records.Load(ctx)
 	holder, holderErr := serviceHolder(f.home)
+	if recordErr != nil {
+		return false, false, errors.Join(recordErr, holderErr)
+	}
 	running = holder != 0 && holder == record.PID() &&
 		record.Version() == f.version
 	progress, progressErr := f.progress(ctx)
 	return running, progress.Polled,
-		errors.Join(recordErr, holderErr, progressErr)
+		errors.Join(holderErr, progressErr)
 }
