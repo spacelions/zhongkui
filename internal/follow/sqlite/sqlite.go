@@ -68,7 +68,9 @@ func (s Store) Load(ctx context.Context) (follow.List, error) {
 	for _, repo := range order {
 		item, err := follow.NewFollowed(repo, groups[repo])
 		if err != nil {
-			return follow.List{}, err
+			return follow.List{}, fmt.Errorf(
+				"followed repository %q: %w", repo.String(), err,
+			)
 		}
 		items = append(items, item)
 	}
@@ -94,9 +96,8 @@ func (s Store) Save(ctx context.Context, item follow.Followed) error {
 func (s Store) Delete(
 	ctx context.Context, repository sharedkernel.Repository,
 ) error {
-	if repository.String() == "" {
-		return fmt.Errorf("followed repository %q: %w", "",
-			sharedkernel.ErrRepository)
+	if repository.IsZero() {
+		return follow.ErrNoRepository
 	}
 	return s.store.Keep(ctx, deleteByRepository(repository.String()))
 }

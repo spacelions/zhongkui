@@ -222,9 +222,10 @@ func TestValidationAndDatabaseFailures(t *testing.T) {
 	}
 	var zeroRepo sharedkernel.Repository
 	if err := st.Delete(t.Context(), zeroRepo); !errors.Is(
-		err, sharedkernel.ErrRepository,
-	) {
-		t.Errorf("delete zero repo = %v; want ErrRepository", err)
+		err, follow.ErrNoRepository,
+	) || !errors.Is(err, sharedkernel.ErrRepository) {
+		t.Errorf("delete zero repo = %v; want ErrNoRepository, ErrRepository",
+			err)
 	}
 
 	intact, _ := opened(t, `insert into following values ('o/r', 'p', 'one')`)
@@ -310,6 +311,19 @@ func TestLoadRefusesCorruptRows(t *testing.T) {
 		"case_conflict": {
 			[]string{`insert into following values ('o/r', 'p1', 'one'), ('O/R', 'p2', 'two')`},
 			follow.ErrFollowed, `"O/R"`,
+		},
+		// Only a table without the primary key can hold a project twice.
+		"duplicate_project": {
+			[]string{
+				`drop table following`,
+				`create table following (
+					repository text not null,
+					project text not null,
+					name text not null
+				) strict`,
+				`insert into following values ('o/r', 'p1', 'one'), ('o/r', 'p1', 'two')`,
+			},
+			follow.ErrFollowed, `followed repository "o/r": `,
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

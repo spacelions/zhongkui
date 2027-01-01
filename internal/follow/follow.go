@@ -39,6 +39,10 @@ var (
 	ErrProject = errors.New("invalid project")
 	// ErrFollowed reports an invalid followed repository or list invariant violation.
 	ErrFollowed = errors.New("invalid followed repository")
+	// ErrNoRepository reports the zero repository where a followed one is
+	// required. It wraps sharedkernel.ErrRepository.
+	ErrNoRepository = fmt.Errorf(`followed repository "": %w`,
+		sharedkernel.ErrRepository)
 )
 
 // ParseRepository validates raw as a repository name using sharedkernel,
@@ -97,10 +101,8 @@ type Followed struct {
 func NewFollowed(
 	repository sharedkernel.Repository, projects []Project,
 ) (Followed, error) {
-	if repository.String() == "" {
-		return Followed{},
-			fmt.Errorf("followed repository %q: %w", "",
-				sharedkernel.ErrRepository)
+	if repository.IsZero() {
+		return Followed{}, ErrNoRepository
 	}
 	if len(projects) == 0 {
 		return Followed{},
@@ -132,7 +134,7 @@ func (f Followed) Projects() []Project { return slices.Clone(f.projects) }
 
 // IsZero reports whether f has no repository or no projects.
 func (f Followed) IsZero() bool {
-	return f.repository.String() == "" || len(f.projects) == 0
+	return f.repository.IsZero() || len(f.projects) == 0
 }
 
 // List is all followed repositories, deduplicated case-insensitively and

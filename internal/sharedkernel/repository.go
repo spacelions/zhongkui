@@ -49,10 +49,15 @@ func (r Repository) Key() string {
 	return strings.ToLower(r.raw)
 }
 
+// IsZero reports whether r is the zero Repository, which names no repository.
+func (r Repository) IsZero() bool {
+	return r.raw == ""
+}
+
 // Segments returns a fresh slice containing each slash-separated segment of r,
 // or nil for the zero value.
 func (r Repository) Segments() []string {
-	if r.raw == "" {
+	if r.IsZero() {
 		return nil
 	}
 	return strings.Split(r.raw, "/")
