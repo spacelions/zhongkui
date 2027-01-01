@@ -2,64 +2,102 @@ package github
 
 import (
 	"bytes"
-	"database/sql"
+	"context"
 	"encoding/json"
+	"errors"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/spacelions/zhongkui/internal/forge"
-	"github.com/spacelions/zhongkui/internal/store"
 	"github.com/spacelions/zhongkui/internal/testutil"
 )
 
-func openForgeStore(t *testing.T, home string) store.Store {
-	t.Helper()
-	s := store.New(home)
-	if err := s.Open(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := s.Close(); err != nil {
-			t.Error(err)
-		}
-	})
-	return s
+type memStore struct {
+	prs       map[string]forge.PullRequest
+	seen      map[string]string
+	main      map[string]forge.MainBranch
+	changes   []forge.Change
+	knownErr  error
+	theseErr  error
+	keepErr   error
+	keepCalls int
 }
 
-func forgeColumn(t *testing.T, home, query string) []string {
-	t.Helper()
-	db, err := sql.Open("sqlite", filepath.Join(home, "Library",
-		"Application Support", "zk", "zk.db")+"?_pragma=busy_timeout(5000)")
-	if err != nil {
-		t.Fatal(err)
+func newMemStore() *memStore {
+	return &memStore{
+		prs:  map[string]forge.PullRequest{},
+		main: map[string]forge.MainBranch{},
 	}
-	defer func() {
-		if err := db.Close(); err != nil {
-			t.Error(err)
+}
+
+func (m *memStore) Known(
+	_ context.Context, repos []string,
+) ([]forge.PullRequest, map[string]string, error) {
+	if m.knownErr != nil {
+		return nil, nil, m.knownErr
+	}
+	want := map[string]bool{}
+	for _, r := range repos {
+		want[strings.ToLower(r)] = true
+	}
+	var open []forge.PullRequest
+	for _, p := range m.prs {
+		if want[strings.ToLower(p.Repository)] &&
+			p.ClosedReason() == "" {
+			open = append(open, p)
 		}
-	}()
-	rows, err := db.QueryContext(t.Context(), query)
-	if err != nil {
-		t.Fatal(err)
 	}
-	var all []string
-	for rows.Next() {
-		var value string
-		if err := rows.Scan(&value); err != nil {
-			t.Fatal(err)
+	return open, maps.Clone(m.seen), nil
+}
+
+func (m *memStore) These(
+	_ context.Context, pullRequests []forge.PullRequest,
+) ([]forge.PullRequest, error) {
+	if m.theseErr != nil {
+		return nil, m.theseErr
+	}
+	var out []forge.PullRequest
+	for _, p := range pullRequests {
+		if kept, ok := m.prs[p.Key()]; ok {
+			out = append(out, kept)
 		}
-		all = append(all, value)
 	}
-	if err := rows.Err(); err != nil {
-		t.Fatal(err)
+	return out, nil
+}
+
+func (m *memStore) KeepPoll(
+	_ context.Context, snapshot forge.PollSnapshot,
+	changed []forge.Change, _ time.Time,
+) error {
+	if m.keepErr != nil {
+		return m.keepErr
 	}
-	return all
+	m.keepCalls++
+	for _, p := range snapshot.PullRequests {
+		m.prs[p.Key()] = p
+	}
+	m.seen = maps.Clone(snapshot.Seen)
+	for repo, b := range snapshot.Main {
+		if b.SHA != "" {
+			m.main[strings.ToLower(repo)] = b
+		}
+	}
+	m.changes = append(m.changes, changed...)
+	return nil
+}
+
+func (m *memStore) changeKinds() []string {
+	out := make([]string, len(m.changes))
+	for i, c := range m.changes {
+		out[i] = c.Kind
+	}
+	return out
 }
 
 func keyedForge(t *testing.T) {
@@ -70,7 +108,7 @@ func keyedForge(t *testing.T) {
 	testutil.FakeProgram(t, "gh", testutil.FakeGh)
 }
 
-func servedForge(t *testing.T, s store.Store, api http.Handler) Poll {
+func servedForge(t *testing.T, s PullRequestStore, api http.Handler) Poll {
 	t.Helper()
 	keyedForge(t)
 	server := httptest.NewServer(api)
@@ -86,17 +124,10 @@ func polledForge(t *testing.T, gh Poll, p forge.Poll) {
 	}
 }
 
-func keptStates(
-	t *testing.T, s store.Store, numbers ...int,
-) []forge.PullRequestState {
-	t.Helper()
+func keptStates(m *memStore, numbers ...int) []forge.PullRequestState {
 	states := make([]forge.PullRequestState, 0, len(numbers))
 	for _, n := range numbers {
-		kept, _, err := NewPullRequests(s).One(t.Context(), "o/r", n)
-		if err != nil {
-			t.Fatal(err)
-		}
-		states = append(states, kept.State)
+		states = append(states, m.prs[forge.PullRequestKey("o/r", n)].State)
 	}
 	return states
 }
@@ -165,8 +196,7 @@ func (w *withholdingHub) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 // TestPollCommandIncrementalAndWithheld checks incremental fetching, missing
 // pull requests marked gone, and re-fetching withheld pull requests.
 func TestPollCommandIncrementalAndWithheld(t *testing.T) {
-	home := t.TempDir()
-	s := openForgeStore(t, home)
+	s := newMemStore()
 	api := &withholdingHub{FakeGitHub: testutil.NewFakeGitHub()}
 	gh := servedForge(t, s, api)
 	for _, n := range []int{1, 2, 5, 6} {
@@ -201,7 +231,7 @@ func TestPollCommandIncrementalAndWithheld(t *testing.T) {
 		t.Error("asked in full for", api.asked)
 	}
 	var none forge.PullRequestState
-	if got, wantStates := keptStates(t, s, 1, 2, 3, 5, 6),
+	if got, wantStates := keptStates(s, 1, 2, 3, 5, 6),
 		[]forge.PullRequestState{
 			forge.PullRequestOpen, forge.PullRequestOpen, none,
 			forge.PullRequestMerged, forge.PullRequestGone,
@@ -215,11 +245,10 @@ func TestPollCommandIncrementalAndWithheld(t *testing.T) {
 	}
 }
 
-// TestPollCommandFailures checks that 500 errors on the first or second query
-// return a Failure without writing github_polls.
+// TestPollCommandFailures checks that 500 errors return a Failure without
+// saving poll metadata.
 func TestPollCommandFailures(t *testing.T) {
-	home := t.TempDir()
-	s := openForgeStore(t, home)
+	s := newMemStore()
 	api := testutil.NewFakeAPI(500, "{}")
 	gh := servedForge(t, s, api)
 	open := `{"data":{"repository":{"open":{"pageInfo":{},"nodes":[` +
@@ -229,69 +258,57 @@ func TestPollCommandFailures(t *testing.T) {
 			api.RespondOnce(200, first)
 		}
 		failed, err := gh.Run(t.Context(), forge.Poll{Repositories: []string{"o/r"}})
-		if err != nil || failed == nil ||
-			!strings.Contains(failed.Reason, "500") {
+		if err != nil || failed == nil || !strings.Contains(failed.Reason, "500") {
 			t.Error(failed, err)
 		}
 	}
-	if rows := forgeColumn(t, home,
-		`select name from github_polls`); len(rows) != 0 {
-		t.Error("kept without an answer:", rows)
+	if s.keepCalls != 0 {
+		t.Error("kept without an answer:", s.keepCalls)
 	}
 }
 
-// TestPollCommandDatabaseErrorsAndMain checks corrupt open and merged rows,
-// saving main-branch state, and refused github_polls writes.
-func TestPollCommandDatabaseErrorsAndMain(t *testing.T) {
-	home := t.TempDir()
-	s := openForgeStore(t, home)
-	run(t, home, `insert into pull_requests values ('o/r', 1, '', 'no JSON')`)
-	gh := servedForge(t, s, testutil.NewFakeAPI(200, "{}"))
-	if _, err := gh.Run(t.Context(), forge.Poll{Repositories: []string{"o/r"}}); err ==
-		nil {
-		t.Error("expected database error on corrupt open pull request")
+// TestPollCommandStoreErrorsAndMain checks propagation of Known, These, and
+// KeepPoll errors and saving main-branch state.
+func TestPollCommandStoreErrorsAndMain(t *testing.T) {
+	sKnown := newMemStore()
+	sKnown.knownErr = errors.New("bad open row")
+	gh := servedForge(t, sKnown, testutil.NewFakeAPI(200, "{}"))
+	if _, err := gh.Run(t.Context(), forge.Poll{Repositories: []string{"o/r"}}); err == nil {
+		t.Error("expected Known error")
 	}
 
-	homeClosed := t.TempDir()
-	sClosed := openForgeStore(t, homeClosed)
-	run(t, homeClosed,
-		`insert into pull_requests values ('o/r', 1, 'merged', 'no JSON')`)
+	sThese := newMemStore()
+	sThese.theseErr = errors.New("bad merged row")
 	closedHub := &fakeHub{
 		marks:        []string{`{"id":"P1"}`},
 		pullRequests: []string{pullJSON("1", "OPEN")},
 	}
-	ghClosed := servedForge(t, sClosed, closedHub)
-	if _, err := ghClosed.Run(t.Context(),
-		forge.Poll{Repositories: []string{"o/r"}}); err == nil {
-		t.Error("expected database error on corrupt merged pull request")
+	if _, err := servedForge(t, sThese, closedHub).Run(
+		t.Context(), forge.Poll{Repositories: []string{"o/r"}},
+	); err == nil {
+		t.Error("expected These error")
 	}
 
-	homeMain := t.TempDir()
-	sMain := openForgeStore(t, homeMain)
+	sMain := newMemStore()
 	sha := strings.Repeat("a", 40)
 	mainAPI := testutil.NewFakeAPI(200, `{"data":{"repository":{`+
 		`"main":{"target":{"oid":"`+sha+`","settings":null},`+
 		`"rules":{"totalCount":0,"pageInfo":{"hasNextPage":false},"nodes":[]}},`+
 		`"open":{"pageInfo":{},"nodes":[]},`+
 		`"recent":{"pageInfo":{},"nodes":[]}}}}`)
-	ghMain := servedForge(t, sMain, mainAPI)
-	polledForge(t, ghMain, forge.Poll{Repositories: []string{"o/r"}})
-	branches, err := NewPullRequests(sMain).MainBranches(t.Context())
-	if err != nil || branches.Of("o/r").SHA != sha {
-		t.Fatalf("main branches = %+v, err = %v", branches, err)
+	polledForge(t, servedForge(t, sMain, mainAPI), forge.Poll{Repositories: []string{"o/r"}})
+	if sMain.main["o/r"].SHA != sha {
+		t.Fatalf("main branches = %+v", sMain.main)
 	}
 
-	homeRefuse := t.TempDir()
-	sRefuse := openForgeStore(t, homeRefuse)
-	run(t, homeRefuse,
-		`create trigger refuse_github_polls before insert on github_polls `+
-			`begin select raise(abort, 'no'); end`)
-	ghRefuse := servedForge(t, sRefuse, testutil.NewFakeAPI(200,
+	sKeep := newMemStore()
+	sKeep.keepErr = errors.New("refused")
+	okAPI := testutil.NewFakeAPI(200,
 		`{"data":{"repository":{"open":{"pageInfo":{},"nodes":[]},`+
-			`"recent":{"pageInfo":{},"nodes":[]}}}}`))
-	failed, err := ghRefuse.Run(t.Context(),
-		forge.Poll{Repositories: []string{"o/r"}})
-	if err == nil || failed != nil {
+			`"recent":{"pageInfo":{},"nodes":[]}}}}`)
+	if failed, err := servedForge(t, sKeep, okAPI).Run(
+		t.Context(), forge.Poll{Repositories: []string{"o/r"}},
+	); err == nil || failed != nil {
 		t.Error(failed, err)
 	}
 }
@@ -299,10 +316,11 @@ func TestPollCommandDatabaseErrorsAndMain(t *testing.T) {
 // TestPollCommandFirstPollAfterUpdate checks that a legacy row without
 // CreatedAt is re-fetched once in full without emitting spurious changes.
 func TestPollCommandFirstPollAfterUpdate(t *testing.T) {
-	home := t.TempDir()
-	s := openForgeStore(t, home)
-	run(t, home, `insert into pull_requests values ('o/r', 1, '', '`+
-		pullJSON("1", "OPEN")+`')`)
+	s := newMemStore()
+	legacy := forge.PullRequest{
+		RemoteID: "P1", Repository: "o/r", Number: 1, State: forge.PullRequestOpen,
+	}
+	s.prs[legacy.Key()] = legacy
 	whole := strings.Replace(pullJSON("1", "OPEN"), `{`,
 		`{"createdAt":"2099-01-01T00:00:00Z","comments":{"nodes":[`+
 			`{"id":"c","createdAt":"2099-01-01T00:00:00Z"}]},`, 1)
@@ -310,44 +328,28 @@ func TestPollCommandFirstPollAfterUpdate(t *testing.T) {
 		marks:        []string{`{"id":"P1"}`},
 		pullRequests: []string{whole},
 	}
-	gh := servedForge(t, s, api)
-	homeSeed := t.TempDir()
-	sSeed := openForgeStore(t, homeSeed)
-	polledForge(t, servedForge(t, sSeed, api),
-		forge.Poll{Repositories: []string{"o/r"}})
-	var seen map[string]string
-	for _, text := range forgeColumn(t, homeSeed,
-		`select value from github_polls where name = 'seen'`) {
-		if err := json.Unmarshal([]byte(text), &seen); err != nil {
-			t.Fatal(err)
-		}
-	}
-	raw, err := json.Marshal(map[string]string{"P1": seen["P1"]})
-	if err != nil {
-		t.Fatal(err)
-	}
-	run(t, home, `insert into github_polls values ('seen', '`+string(raw)+`')`)
+	sSeed := newMemStore()
+	polledForge(t, servedForge(t, sSeed, api), forge.Poll{Repositories: []string{"o/r"}})
+	s.seen = map[string]string{"P1": sSeed.seen["P1"]}
 	api.asked = nil
-	polledForge(t, gh, forge.Poll{
+	polledForge(t, servedForge(t, s, api), forge.Poll{
 		Repositories: []string{"o/r"},
 		ChangedSince: time.Now().Add(-time.Hour),
 	})
 	if !slices.EqualFunc(api.asked, [][]string{{"P1"}}, slices.Equal) {
 		t.Error("asked in full for", api.asked)
 	}
-	ids := forgeColumn(t, home, `select json_extract(pull_request,
-		'$.comments.nodes[0].id') from pull_requests`)
-	changes := forgeColumn(t, home, `select kind from changes`)
-	if !slices.Equal(ids, []string{"c"}) || len(changes) != 0 {
-		t.Error(ids, changes)
+	kept := s.prs["o/r#1"]
+	if len(kept.Comments) != 1 || kept.Comments[0].ID != "c" ||
+		len(s.changes) != 0 {
+		t.Error(kept.Comments, s.changes)
 	}
 }
 
 // TestPollCommandReplayDoesNotDuplicateChanges checks that replaying a poll
 // from an older ChangedSince does not record the same check change twice.
 func TestPollCommandReplayDoesNotDuplicateChanges(t *testing.T) {
-	home := t.TempDir()
-	s := openForgeStore(t, home)
+	s := newMemStore()
 	api := &withholdingHub{FakeGitHub: testutil.NewFakeGitHub()}
 	gh := servedForge(t, s, api)
 	responded := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
@@ -371,11 +373,10 @@ func TestPollCommandReplayDoesNotDuplicateChanges(t *testing.T) {
 	}
 	for i, wantAsked := range []int{1, 0} {
 		polledForge(t, gh, p)
-		changes := forgeColumn(t, home, `select kind from changes`)
 		asked := len(api.asked)
 		api.asked = nil
-		if asked != wantAsked || !slices.Equal(changes, []string{"check"}) {
-			t.Error(i, changes, asked)
+		if asked != wantAsked || !slices.Equal(s.changeKinds(), []string{"check"}) {
+			t.Error(i, s.changeKinds(), asked)
 		}
 	}
 }
@@ -383,8 +384,7 @@ func TestPollCommandReplayDoesNotDuplicateChanges(t *testing.T) {
 // TestPollCommandFollowedWindow checks that a check change counts from
 // Followed while a new pull request outside From is skipped.
 func TestPollCommandFollowedWindow(t *testing.T) {
-	home := t.TempDir()
-	s := openForgeStore(t, home)
+	s := newMemStore()
 	api := testutil.NewFakeGitHub()
 	gh := servedForge(t, s, api)
 	ran := time.Date(2026, 12, 26, 10, 0, 0, 0, time.UTC)
@@ -407,8 +407,7 @@ func TestPollCommandFollowedWindow(t *testing.T) {
 			"o/r": {Followed: ran.Add(-time.Hour), From: ran.Add(time.Hour)},
 		},
 	})
-	if changes := forgeColumn(t, home,
-		`select kind from changes`); !slices.Equal(changes, []string{"check"}) {
-		t.Error(changes)
+	if !slices.Equal(s.changeKinds(), []string{"check"}) {
+		t.Error(s.changeKinds())
 	}
 }
