@@ -1,0 +1,77 @@
+# SPA-335 AC2: a Linear key kept in the keychain with spaces or tabs around it
+# is sent and masked without them, so an error that repeats it never shows it;
+# a kept key of blanks alone fails as an empty key, with exit code 2, and
+# nothing is sent; and zk auth login and zk auth status print Linear's user
+# names and error text without control characters, escape sequences or line
+# breaks.
+
+mkdir keychain
+
+# Spaces around the kept key: Linear repeats the key in an error, and names
+# its user with it.
+cp spaces.txt keychain/zk:linear
+linear respond 500 '{"errors":[{"message":"bad key lin_api_fake_kept"}]}'
+exitcode 2 zk auth status
+stderr '^zk: asking Linear whose key it is: 500 Internal Server Error: bad key \*\*\*$'
+! stderr lin_api
+! stdout lin_api
+linear respond 200 '{"data":{"viewer":{"name":"lin_api_fake_kept"}}}'
+exitcode 0 zk auth status
+stdout '^linear: Linear accepts the key of \*\*\*, from the keychain$'
+! stdout lin_api
+linear requests
+stdout '^Authorization: lin_api_fake_kept$'
+
+# Tabs around the kept key.
+cp tabs.txt keychain/zk:linear
+linear respond 500 '{"errors":[{"message":"bad key lin_api_fake_kept"}]}'
+exitcode 2 zk auth status
+stderr '^zk: asking Linear whose key it is: 500 Internal Server Error: bad key \*\*\*$'
+! stderr lin_api
+! stdout lin_api
+linear requests
+stdout '^Authorization: lin_api_fake_kept$'
+
+# A kept key of blanks alone is an empty key, and is not sent.
+cp blanks.txt keychain/zk:linear
+linear respond 200 '{"data":{"viewer":{"name":"Ada Lovelace"}}}'
+exitcode 2 zk auth status
+stderr '^zk: reading the Linear key from the keychain: the kept key is only blanks$'
+! stdout .
+linear requests
+! stdout .
+
+# Linear's user name with an escape sequence, a bell, a carriage return and a
+# line break, in zk auth status and zk auth login.
+cp key.txt keychain/zk:linear
+linear respond 200 '{"data":{"viewer":{"name":"\u001b[31mEve\u001b[0m\u0007\r\nzk: a fake line"}}}'
+exitcode 0 zk auth status
+cmp stdout want_status.txt
+stdin key.txt
+exitcode 0 zk auth login linear --with-token
+cmp stdout want_login.txt
+
+# Linear's error text with the same, in zk auth status and zk auth login.
+linear respond 500 '{"errors":[{"message":"\u001b[31mbroken\u001b[0m\u0007\r\nzk: a fake line"}]}'
+exitcode 2 zk auth status
+cmp stderr want_error.txt
+! stdout .
+stdin key.txt
+exitcode 2 zk auth login linear --with-token
+cmp stderr want_error.txt
+! stdout .
+
+-- spaces.txt --
+  lin_api_fake_kept  
+-- tabs.txt --
+	lin_api_fake_kept	
+-- blanks.txt --
+ 	 
+-- key.txt --
+lin_api_fake_kept
+-- want_status.txt --
+linear: Linear accepts the key of [31mEve[0m zk: a fake line, from the keychain
+-- want_login.txt --
+Linear accepted the key of [31mEve[0m zk: a fake line. zk keeps it in the keychain as zk:linear.
+-- want_error.txt --
+zk: asking Linear whose key it is: 500 Internal Server Error: [31mbroken[0m zk: a fake line

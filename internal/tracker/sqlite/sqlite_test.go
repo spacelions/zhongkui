@@ -358,8 +358,10 @@ func TestOddValues(t *testing.T) {
 	if _, err := st.ByID(ctx, []string{"b\x00"}); err == nil {
 		t.Error("expected NUL error in ByID")
 	}
-	if err := st.Save(ctx, []tracker.Issue{made(t, "c\x00", "p", "", false)}, nil, time.Now()); err == nil {
-		t.Error("expected NUL error in Save")
+	// An issue whose ID holds a NUL byte cannot be made, so Save is never
+	// handed one (SPA-335).
+	if _, err := tracker.NewIssue(tracker.IssueFields{ID: "c\x00"}); !errors.Is(err, tracker.ErrIssue) {
+		t.Error("expected NewIssue to refuse a NUL byte in the ID")
 	}
 	if all, err := st.All(ctx, []string{project, "q", "p"}); err != nil || len(all) != 2 {
 		t.Error("written:", all, err)

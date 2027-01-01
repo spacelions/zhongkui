@@ -14,6 +14,20 @@ func TestNewIssueValidationAndImmutability(t *testing.T) {
 			t.Errorf("NewIssue(%q) = (%+v, %v); want ErrIssue", id, got, err)
 		}
 	}
+	for want, f := range map[string]IssueFields{
+		"invalid issue: ID holds a NUL byte": {ID: "i1\x00x", Identifier: "SPA-1"},
+		"invalid issue: identifier holds a NUL byte": {
+			ID: "i1", Identifier: "SPA-1\x00",
+		},
+		"invalid issue: project ID holds a NUL byte": {
+			ID: "i1", Identifier: "SPA-1", Project: Project{ID: "\x00p1"},
+		},
+	} {
+		got, err := NewIssue(f)
+		if !errors.Is(err, ErrIssue) || err.Error() != want || !got.IsZero() {
+			t.Errorf("NewIssue: %v, zero %v; want %q", err, got.IsZero(), want)
+		}
+	}
 	var zero Issue
 	if !zero.IsZero() || zero.ID() != "" || !zero.Since().IsZero() ||
 		zero.Closed() != ClosedNone || !zero.WithArchivedAt(time.Now()).IsZero() {
