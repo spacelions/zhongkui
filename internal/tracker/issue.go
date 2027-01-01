@@ -2,21 +2,23 @@
 // work items: issues, issue keys, statuses, links, attachments, comments,
 // projects, and poll requests and failures.
 //
-// Each Issue is identified by its non-blank ID for stored rows, while IssueKey
-// matches human-facing identifiers without regard to letter case. Package
-// internal/tracker/sqlite enforces these guarantees against the real issues
-// and changes table schemas, proved by its tests:
+// Each Issue is identified by its non-blank ID, and each Project by its ID;
+// both are compared exactly, letter case included. IssueKey matches the
+// identifiers that people use, such as SPA-1, without regard to letter case.
+// Package internal/tracker/sqlite enforces these guarantees against the real
+// table schema, proved by its tests:
 //
-//   - Open, All, and ByID perform exact, case-sensitive matches on id, project,
-//     and closed, and return nil without querying on empty input slices;
-//   - Save keeps issues and changes atomically in one transaction, leaving
-//     unchanged issue rows untouched;
-//   - Save refuses zero-value Issue inputs and blank service tags;
-//   - reading corrupt JSON, an unsupported format, or a mismatched ID fails
-//     closed with an error naming the row's id and identifier and containing
-//     "a stored JSON text";
-//   - the issues_require_domain_format trigger refuses legacy valid JSON writes
-//     that omit format.
+//   - finding issues by project, the open ones or all of them, or by ID
+//     matches exactly, letter case included, and asking for no project or no
+//     ID finds none;
+//   - keeping issues and the changes found in them is all or nothing, and an
+//     issue that did not change stays as it was kept;
+//   - an empty Issue is never kept;
+//   - reading a kept issue that is damaged, in a form zk does not know, or
+//     kept under another ID fails closed with an error naming the issue's ID
+//     and identifier;
+//   - an issue written in the form that older versions of zk kept is
+//     refused, so an older zk still running cannot overwrite a kept issue.
 //
 // Consumers declare narrow function values or interfaces for the operations
 // they need, and cmd/zk/main.go wires concrete adapters.

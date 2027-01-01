@@ -1,6 +1,7 @@
 package sqlite
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -130,10 +131,6 @@ func TestSaveAndRead(t *testing.T) {
 			t.Errorf("%s: %q, want %q", name, c.got, c.want)
 		}
 	}
-	// Queries are case-sensitive on project and ID.
-	if upper, err := st.Open(ctx, []string{"P"}); err != nil || len(upper) != 0 {
-		t.Errorf("case-sensitive Open: %v, %v", upper, err)
-	}
 	rows := column(t, home, `select id || identifier || project || '|' || closed from issues order by id`)
 	if want := []string{"1SPA-1p|", "2SPA-2p|finished", "3SPA-3q|"}; !slices.Equal(rows, want) {
 		t.Errorf("rows: %q", rows)
@@ -159,6 +156,37 @@ func TestSaveAndRead(t *testing.T) {
 	}
 	if _, err := st.ByID(ctx, []string{"1"}); err == nil {
 		t.Error("expected error reading closed database")
+	}
+}
+
+// TestLetterCase proves that every query matches project and ID exactly,
+// letter case included, against the real table schema.
+func TestLetterCase(t *testing.T) {
+	ctx := t.Context()
+	s, _ := opened(t)
+	st := New(s, "tracker")
+	if err := st.Save(ctx, []tracker.Issue{made(t, "a", "p", "one", false)}, nil, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]struct {
+		read        func(context.Context, []string) ([]tracker.Issue, error)
+		same, other string
+	}{
+		"Open": {st.Open, "p", "P"},
+		"All":  {st.All, "p", "P"},
+		"ByID": {st.ByID, "a", "A"},
+	} {
+		same, sameErr := c.read(ctx, []string{c.same})
+		other, otherErr := c.read(ctx, []string{c.other})
+		if err := errors.Join(sameErr, otherErr); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if got := titles(same); !slices.Equal(got, []string{"one"}) {
+			t.Errorf("%s(%q) = %q, want [one]", name, c.same, got)
+		}
+		if got := titles(other); len(got) != 0 {
+			t.Errorf("%s(%q) = %q, want none", name, c.other, got)
+		}
 	}
 }
 

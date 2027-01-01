@@ -21,7 +21,8 @@ import (
 // Name is what people call Linear in text that reports what it handed over.
 const Name = client.Service
 
-// ChangeService tags Linear rows stored in the shared changes table.
+// ChangeService is Linear's fixed tag in zk's records of what changed. Unlike
+// Name, which people read, it is stored, so it must stay the same.
 const ChangeService = "linear"
 
 // Key is how a piece gets Linear's API key when a question needs it.

@@ -13,9 +13,9 @@ import (
 	"github.com/spacelions/zhongkui/internal/store/tables"
 )
 
-// The store keeps no table of issues itself: the Linear part does, through
-// its storage room. These test helpers play that part, with the table
-// that the store's upgrades make.
+// The store keeps no table of issues itself: tracker's storage adapter,
+// internal/tracker/sqlite, does. These test helpers play that part, with the
+// table that the store's upgrades make.
 
 type issueRow struct {
 	bun.BaseModel `bun:"table:issues"`
