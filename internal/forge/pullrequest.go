@@ -118,30 +118,6 @@ func (p PullRequest) Key() string {
 	return PullRequestKey(p.Repository, p.Number)
 }
 
-// IsZero reports whether p is the zero value.
-func (p PullRequest) IsZero() bool {
-	return p.textZero() && p.stateZero() && p.listsEmpty()
-}
-
-func (p PullRequest) textZero() bool {
-	return p.RemoteID == "" && p.Repository == "" && p.Number == 0 &&
-		p.Title == "" && p.URL == "" && p.Body == "" && p.Author == "" &&
-		p.Head == ""
-}
-
-func (p PullRequest) stateZero() bool {
-	return p.State == "" && !p.Draft && p.Additions == 0 &&
-		p.Deletions == 0 && p.ChangedFiles == 0 && p.CreatedAt.IsZero() &&
-		p.UpdatedAt.IsZero() && p.Origin == "" && p.Mergeable == "" &&
-		p.Closure == nil
-}
-
-func (p PullRequest) listsEmpty() bool {
-	return len(p.CutShort) == 0 && len(p.Comments) == 0 &&
-		len(p.Reviews) == 0 && len(p.Commits) == 0 &&
-		len(p.MergeCommitChecks) == 0 && len(p.RequiredChecks) == 0
-}
-
 // ClosedReason returns "" for open or unknown-state pull requests, or the
 // state word otherwise.
 func (p PullRequest) ClosedReason() string {

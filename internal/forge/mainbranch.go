@@ -89,7 +89,7 @@ func NewMainBranches(entries map[string]MainBranch) (MainBranches, error) {
 			)
 		}
 		if err := branch.Validate(); err != nil {
-			return nil, err
+			return nil, fmt.Errorf("main branch %q: %w", repo, err)
 		}
 		out[key] = branch
 	}

@@ -2,14 +2,12 @@ package forge
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"time"
 )
 
 func TestPullRequestValidateAndHelpers(t *testing.T) {
-	if !(PullRequest{}).IsZero() {
-		t.Fatal("zero PullRequest reported non-zero")
-	}
 	zeroLine := 0
 	oneLine := 1
 	valid := PullRequest{
@@ -29,8 +27,8 @@ func TestPullRequestValidateAndHelpers(t *testing.T) {
 	if err := valid.Validate(); err != nil {
 		t.Fatalf("valid PR rejected: %v", err)
 	}
-	if valid.IsZero() || valid.Key() != "owner/repo#7" || valid.ClosedReason() != "" {
-		t.Fatalf("helpers: zero=%v key=%q closed=%q", valid.IsZero(), valid.Key(), valid.ClosedReason())
+	if valid.Key() != "owner/repo#7" || valid.ClosedReason() != "" {
+		t.Fatalf("helpers: key=%q closed=%q", valid.Key(), valid.ClosedReason())
 	}
 	if emptyState := (PullRequest{Repository: "o/r", Number: 1}); emptyState.Validate() != nil ||
 		emptyState.ClosedReason() != "" {
@@ -130,5 +128,10 @@ func TestMainBranchAndMainBranches(t *testing.T) {
 		if _, err := NewMainBranches(entries); err == nil {
 			t.Errorf("%s: expected error", name)
 		}
+	}
+	if _, err := NewMainBranches(map[string]MainBranch{"o/r": {Settings: "bad"}}); !errors.Is(
+		err, ErrPullRequest,
+	) || !strings.Contains(err.Error(), `main branch "o/r"`) {
+		t.Errorf("invalid MainBranch err = %v; want ErrPullRequest naming main branch \"o/r\"", err)
 	}
 }
