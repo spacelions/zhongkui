@@ -1,7 +1,9 @@
 package verify
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -51,6 +53,46 @@ func TestPartsAndPickLimits(t *testing.T) {
 			len(got.Security) != 0 {
 			t.Errorf("pick(cmds, %s) = %+v, want empty commands", name, got)
 		}
+	}
+}
+
+// A part that Parts does not list stops the run before it starts anything,
+// even when a protected file changed, while "" still runs every check: no
+// part name skips the protected-files check.
+func TestRunRefusesAnUnknownPart(t *testing.T) {
+	dir := initRepo(t, "[protected]\ndocuments = [\"AGENTS.md\"]\n")
+	runGit(t, dir, "checkout", "-q", "-b", "topic")
+	writeFile(t, dir, "AGENTS.md", "changed\n")
+	runGit(t, dir, "add", ".")
+	runGit(t, dir, "commit", "-q", "-m", "topic")
+	// A git that leaves a mark shows whether the run started anything.
+	mark := filepath.Join(t.TempDir(), "git ran")
+	realGit := filepath.Join(dirOfProgram(t, "git"), "git")
+	testutil.FakeProgram(t, "git", "#!/bin/sh\n"+
+		": > '"+mark+"'\n"+
+		"exec '"+realGit+"' \"$@\"\n")
+	flow := New(git.Repo{Dir: dir}, nix.Shell{})
+
+	for _, name := range []string{"nosuch", "Build", " lint"} {
+		out, err := runPart(t, flow, "main", name)
+		want := fmt.Sprintf("unknown part %q: must be one of build, lint, "+
+			"test, security, pull-request-lines, folder-files, coverage", name)
+		if err == nil || err.Error() != want || out != "" {
+			t.Errorf("Run(%q) = %q, %v; want error %q", name, out, err, want)
+		}
+	}
+	if _, err := os.Stat(mark); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("an unknown part ran git: %v", err)
+	}
+
+	out, err := runPart(t, flow, "main", "")
+	want := "protected files changed:\n  AGENTS.md\n"
+	if err != nil || out != want {
+		t.Errorf("Run(\"\") = %q, %v; want %q", out, err, want)
+	}
+	// The mark works.
+	if _, err := os.Stat(mark); err != nil {
+		t.Errorf("a run of every check left no mark: %v", err)
 	}
 }
 
