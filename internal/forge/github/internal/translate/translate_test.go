@@ -177,6 +177,62 @@ func TestFullPullRequestAndMainBranch(t *testing.T) {
 		mb.RequiredChecks()[0].SourceID() != 15 {
 		t.Fatalf("unexpected MainBranch: %+v, %v", mb, err)
 	}
+	if _, err := MainBranch(mainbranch.Summary{
+		RequiredChecks: []mainbranch.RequiredCheck{{Name: ""}},
+	}); err == nil {
+		t.Error("expected error for blank required check")
+	}
+	badLine := 0
+	for name, p := range map[string]response.GitHubPullRequest{
+		"bad comment": {
+			Repository: response.GitHubRepository{NameWithOwner: "o/r"}, Number: 1,
+			Comments: response.GitHubList[response.GitHubComment]{
+				Nodes: []response.GitHubComment{{Line: &badLine}},
+			},
+		},
+		"bad review inline": {
+			Repository: response.GitHubRepository{NameWithOwner: "o/r"}, Number: 1,
+			Reviews: response.GitHubList[response.GitHubReview]{
+				Nodes: []response.GitHubReview{{
+					Comments: response.GitHubList[response.GitHubComment]{
+						Nodes: []response.GitHubComment{{Line: &badLine}},
+					},
+				}},
+			},
+		},
+		"bad commit check": {
+			Repository: response.GitHubRepository{NameWithOwner: "o/r"}, Number: 1,
+			Commits: response.GitHubList[response.GitHubHeadCommit]{
+				Nodes: []response.GitHubHeadCommit{{
+					Commit: response.GitHubCommit{
+						StatusCheckRollup: &struct {
+							Contexts response.GitHubList[response.GitHubCheck] `json:"contexts"`
+						}{
+							Contexts: response.GitHubList[response.GitHubCheck]{
+								Nodes: []response.GitHubCheck{{Name: "k", DatabaseID: -1}},
+							},
+						},
+					},
+				}},
+			},
+		},
+		"bad merge check": {
+			Repository: response.GitHubRepository{NameWithOwner: "o/r"}, Number: 1,
+			MergeCommit: &response.GitHubCommit{
+				StatusCheckRollup: &struct {
+					Contexts response.GitHubList[response.GitHubCheck] `json:"contexts"`
+				}{
+					Contexts: response.GitHubList[response.GitHubCheck]{
+						Nodes: []response.GitHubCheck{{Name: "k", DatabaseID: -1}},
+					},
+				},
+			},
+		},
+	} {
+		if _, err := PullRequest(p); err == nil {
+			t.Errorf("%s: expected error", name)
+		}
+	}
 }
 
 func TestCheckRunConclusionsAndOrigin(t *testing.T) {

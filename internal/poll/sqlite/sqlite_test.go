@@ -56,8 +56,8 @@ func TestKeepOnlyItsRowAndExactJSONShape(t *testing.T) {
 		reviews  = `{"o/r#1":{"criteria":"c"}}`
 	)
 	s, home := opened(t,
-		`insert into github_polls values ('seen', '{"a":"b"}')`,
-		`insert into github_polls values ('main_branches', '`+branches+`')`,
+		`insert into forge_polls values ('seen', '{"a":"b"}')`,
+		`insert into forge_polls values ('main_branches', '`+branches+`')`,
 		`insert into state values ('service', '`+service+`')`,
 		`insert into state values ('reviews', '`+reviews+`')`)
 	st := New(s)
@@ -144,7 +144,7 @@ func TestKeepOnlyItsRowAndExactJSONShape(t *testing.T) {
 		t.Errorf("stored following = %v; want [%v]",
 			fullFields["following"], wantEntry)
 	}
-	// The other rows of table state, and the rows of github_polls, remain
+	// The other rows of table state, and the rows of forge_polls, remain
 	// byte for byte as they were.
 	all := lines(t, home, `select name || '=' || value from state
 		where name not in ('linear', 'github') order by name`)
@@ -153,10 +153,10 @@ func TestKeepOnlyItsRowAndExactJSONShape(t *testing.T) {
 		t.Errorf("other rows of state = %q; want %q", all, want)
 	}
 	all = lines(t, home,
-		`select name || '=' || value from github_polls order by name`)
+		`select name || '=' || value from forge_polls order by name`)
 	want = []string{"main_branches=" + branches, `seen={"a":"b"}`}
 	if !slices.Equal(all, want) {
-		t.Errorf("rows of github_polls = %q; want %q", all, want)
+		t.Errorf("rows of forge_polls = %q; want %q", all, want)
 	}
 }
 

@@ -22,27 +22,22 @@ exitcode 0 zk dashboard
 cmpenv stdout list.txt
 ! stderr .
 
-# The whole answer is stored.
+# The whole translated answer is stored in vendor-neutral format v1, without
+# unread GitHub-only fields.
 store
-stdout '^pull_requests: spacelions/zhongkui\|71\|\|\{"id":"z71","number":71,"title":"A\\ttitle\\r\\nSPA-99  forged\\u001b\[2J'
+stdout '^pull_requests: spacelions/zhongkui\|71\|\|\{"v":1,"remoteId":"z71","repository":"spacelions/zhongkui","number":71,"title":"A\\ttitle\\r\\nSPA-99  forged\\u001b\[2J'
 stdout '"url":"https://github.com/spacelions/zhongkui/pull/71\\nDraft: yes"'
-stdout '"body":"First line\\r\\n\\tindented\\rhidden\\u001b\[31m\\nMerging: yes\\n\\n","state":"OPEN","isDraft":false,"updatedAt":"2026-12-25T22:40:00Z"'
-stdout '"headRefOid":"0123abc\\nMerging: yes","additions":12,"deletions":3,"changedFiles":2,"mergeable":"MERGEABLE","mergeStateStatus":"BLOCKED","reviewDecision":"REVIEW_REQUIRED\\nMerging: yes"'
-stdout '"repository":\{"nameWithOwner":"spacelions/zhongkui","viewerPermission":"ADMIN","rulesets":'
-stdout '"target":"BRANCH","enforcement":"ACTIVE","bypassActors":\{"nodes":\[\{"repositoryRoleName":"admin"\}'
-stdout '"author":\{"login":"ada\\nzk follows nothing"\},"comments":\{"totalCount":130,'
-stdout '"body":"the older","author":\{"login":"guest"\}'
-stdout '"reviews":\{"totalCount":101,'
-stdout '"state":"CHANGES_REQUESTED\\nMerging: yes","body":"Not yet.\\nReview by forged","author":\{"login":"cy\\nzk: forged"\},"comments":\{"totalCount":102,'
-stdout '"path":"a.go\\nComment by forged","line":12,"body":"first\\nsecond"'
-stdout '"path":"b.go","line":null,"body":"changed since"'
-stdout '"contexts":\{"totalCount":108,'
-stdout '"name":"test","status":"COMPLETED","conclusion":"FAILURE","startedAt":"2026-12-25T20:00:00Z","completedAt":"2026-12-25T20:05:00Z"'
-stdout '"app":\{"slug":"github-actions","databaseId":15368\},"workflowRun":\{"event":"pull_request","workflow":\{"name":"CI"\}\}'
-stdout '"context":"ci/old","state":"PENDING","createdAt":"2026-12-25T17:00:00Z"'
-stdout '"isCrossRepository":false'
-stdout '"commit":\{"oid":"0123abc"\},"viewerDidAuthor":true'
-stdout '"pageInfo":\{"hasPreviousPage":true\}'
+stdout '"body":"First line\\r\\n\\tindented\\rhidden\\u001b\[31m\\nMerging: yes\\n\\n","state":"open","author":"ada\\nzk follows nothing","head":"0123abc\\nMerging: yes","additions":12,"deletions":3,"changedFiles":2,"updatedAt":"2026-12-25T22:40:00Z","origin":"same","mergeable":"clean"'
+stdout '"cutShort":\["checks","reviews","review comments","comments"\]'
+stdout '"author":"guest","body":"the older"'
+stdout '"stateText":"CHANGES_REQUESTED\\nMerging: yes","body":"Not yet.\\nReview by forged"'
+stdout '"path":"a.go\\nComment by forged","line":12'
+stdout '"body":"changed since","path":"b.go"'
+stdout '"name":"test","kind":"run","attempt":"failed","reported":"FAILURE","resultText":"failure"'
+stdout '"who":"github-actions","sourceId":15368,"runId":701,"startedAt":"2026-12-25T20:00:00Z","completedAt":"2026-12-25T20:05:00Z"'
+stdout '"name":"ci/old","kind":"status","attempt":"pending","resultText":"pending","text":"StatusContext: state=PENDING","createdAt":"2026-12-25T17:00:00Z"'
+stdout '"commit":"0123abc","ours":true'
+! stdout '^pull_requests: .*(viewerPermission|rulesets|bypassActors|mergeStateStatus|reviewDecision|workflowRun)'
 
 # Two repositories with one name: the list takes the owner.
 exitcode 0 zk dashboard stop

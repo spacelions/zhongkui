@@ -3,12 +3,14 @@ package client
 import (
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/spacelions/zhongkui/internal/httpapi"
+	"github.com/spacelions/zhongkui/internal/testutil"
 )
 
 const sampleCommit = "0123456789abcdef0123456789abcdef01234567"
@@ -203,4 +205,36 @@ func TestCreateReviewErrorsAndRetry(t *testing.T) {
 	}
 	checkSent(t, api, "old-token", "new-token")
 	checkLog(t, log, ghLog+ghLog)
+}
+
+// TestServiceReviewChecksFirstAndUsesGhToken checks that NewForService refuses
+// invalid repositories before fetching a token and uses gh's token instead of
+// GITHUB_TOKEN.
+func TestServiceReviewChecksFirstAndUsesGhToken(t *testing.T) {
+	posted, err := NewForService("http://127.0.0.1:9").CreateReview(
+		t.Context(), "not a repository", 1, "abc", "body",
+	)
+	if !errors.Is(err, ErrRepository) || posted != (GitHubCreatedReview{}) {
+		t.Error(posted, err)
+	}
+	t.Setenv("GITHUB_TOKEN", "token-from-env")
+	log := fakeGh(t, "token-from-gh")
+	api := testutil.NewFakeAPI(http.StatusOK,
+		`{"id": 80, "html_url": "https://github.com/o/r/pull/7#r80"}`)
+	server := httptest.NewServer(api)
+	t.Cleanup(server.Close)
+	svc := NewForService(server.URL)
+	posted, err = svc.CreateReview(
+		t.Context(), "o/r", 7, sampleCommit, "the review",
+	)
+	if err != nil || posted != (GitHubCreatedReview{
+		ID: 80, URL: "https://github.com/o/r/pull/7#r80",
+	}) {
+		t.Fatal(posted, err)
+	}
+	reqs := api.Take()
+	if len(reqs) != 1 || !strings.Contains(reqs[0].String(), "Bearer token-from-gh") {
+		t.Fatalf("unexpected requests: %+v", reqs)
+	}
+	checkLog(t, log, ghLog)
 }

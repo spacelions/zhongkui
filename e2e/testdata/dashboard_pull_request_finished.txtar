@@ -34,9 +34,9 @@ grep '"ids": \[\n +"a2",\n +"a3",\n +"a4",\n +"a5"\n +\]' requests.txt
 
 store
 stdout '^pull_requests: spacelions/zhongkui\|1\|\|'
-stdout '^pull_requests: spacelions/zhongkui\|2\|merged\|.*"state":"MERGED".*"mergeCommit":\{"statusCheckRollup":\{"contexts":\{"totalCount":1,"nodes":\[\{"name":"after the merge"'
-stdout '^pull_requests: spacelions/zhongkui\|3\|closed\|.*"state":"CLOSED"'
-stdout '^pull_requests: spacelions/zhongkui\|4\|gone from GitHub\|.*"title":"Gone".*"state":"GONE"'
+stdout '^pull_requests: spacelions/zhongkui\|2\|merged\|.*"state":"merged".*"mergeCommitChecks":\[\{"name":"after the merge"'
+stdout '^pull_requests: spacelions/zhongkui\|3\|closed\|.*"state":"closed"'
+stdout '^pull_requests: spacelions/zhongkui\|4\|gone\|.*"title":"Gone".*"state":"gone"'
 stdout '^pull_requests: spacelions/zhongkui\|5\|\|'
 
 # None of the finished ones is asked for again.

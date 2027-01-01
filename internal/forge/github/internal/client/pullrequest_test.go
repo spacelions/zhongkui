@@ -11,9 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/spacelions/zhongkui/internal/forge"
 	"github.com/spacelions/zhongkui/internal/forge/github/internal/mainbranch"
-	"github.com/spacelions/zhongkui/internal/forge/github/internal/pullrequest"
-	"github.com/spacelions/zhongkui/internal/forge/github/internal/response"
 	"github.com/spacelions/zhongkui/internal/testutil"
 )
 
@@ -53,11 +52,11 @@ func node(id string) string {
 		`"repository":{"nameWithOwner":"o/r"}}`
 }
 
-// ids returns the IDs of pullRequests.
-func ids(pullRequests []response.GitHubPullRequest) []string {
+// ids returns the remote IDs of pullRequests.
+func ids(pullRequests []forge.PullRequest) []string {
 	var all []string
 	for _, p := range pullRequests {
-		all = append(all, p.ID)
+		all = append(all, p.RemoteID())
 	}
 	return all
 }
@@ -656,38 +655,44 @@ func TestQueryMainPinAndIncompleteRefresh(t *testing.T) {
 	}
 	api.Take()
 
-	// Cached pull request with IsCrossRepository != nil and matching mark: main
-	// moves to sha2, body is NOT re-fetched, Result.Main gets sha2.
-	notFork := false
-	cachedComplete := response.GitHubPullRequest{
-		ID: "p1", Number: 1, State: "OPEN", HeadRefOID: "abc",
-		Repository:        response.GitHubRepository{NameWithOwner: "O/R"},
-		IsCrossRepository: &notFork,
-		Commits: response.GitHubList[response.GitHubHeadCommit]{
-			Nodes: []response.GitHubHeadCommit{{}},
-		},
+	// Cached pull request with known Origin and matching mark: main moves to
+	// sha2, body is NOT re-fetched, Snapshot.Main gets sha2.
+	commit, err := forge.NewCommit(forge.CommitInput{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cachedComplete, err := forge.NewPullRequest(forge.PullRequestInput{
+		RemoteID: "p1", Repository: "O/R", Number: 1,
+		State: forge.PullRequestOpen, Head: "abc", Origin: forge.OriginSame,
+		Commits: []forge.Commit{commit},
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 	api.RespondOnce(http.StatusOK, mainResponse(main2, `{"id":"p1"}`))
 	ans, err := client.Query(t.Context(), Poll{
 		Repositories: []string{"O/R"},
 		Watched:      map[string]bool{"o/r": true},
 		Seen:         firstMarks,
-		Open:         []response.GitHubPullRequest{cachedComplete},
+		Open:         []forge.PullRequest{cachedComplete},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ans.Main["o/r"].SHA != sha2 || len(ans.PullRequests) != 0 ||
+	if ans.Main["o/r"].SHA() != sha2 || len(ans.PullRequests) != 0 ||
 		len(api.Take()) != 1 {
 		t.Fatalf("cached reuse: main=%+v pull requests=%d",
 			ans.Main["o/r"], len(ans.PullRequests))
 	}
 
-	// Legacy cached pull request (IsCrossRepository == nil) with matching mark
-	// IS refreshed once main is known.
-	legacyPullRequest := response.GitHubPullRequest{
-		ID: "p1", Number: 1, State: "OPEN",
-		Repository: response.GitHubRepository{NameWithOwner: "O/R"},
+	// Legacy cached pull request (OriginUnknown) with matching mark IS
+	// refreshed once main is known.
+	legacyPullRequest, err := forge.NewPullRequest(forge.PullRequestInput{
+		RemoteID: "p1", Repository: "O/R", Number: 1,
+		State: forge.PullRequestOpen,
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 	api.RespondOnce(http.StatusOK, mainResponse(main2, `{"id":"p1"}`))
 	api.RespondOnce(http.StatusOK, `{"data":{"nodes":[`+
@@ -697,17 +702,16 @@ func TestQueryMainPinAndIncompleteRefresh(t *testing.T) {
 		Repositories: []string{"O/R"},
 		Watched:      map[string]bool{"o/r": true},
 		Seen:         firstMarks,
-		Open:         []response.GitHubPullRequest{legacyPullRequest},
+		Open:         []forge.PullRequest{legacyPullRequest},
 	})
 	if err != nil || len(ans.PullRequests) != 1 ||
-		ans.PullRequests[0].IsCrossRepository == nil ||
-		*ans.PullRequests[0].IsCrossRepository {
+		ans.PullRequests[0].Origin() != forge.OriginSame {
 		t.Fatalf("legacy refresh: %+v, %v", ans.PullRequests, err)
 	}
 }
 
-// TestPullRequestOriginReviewsChecksAndTruncation checks decoding of the new
-// GitHubPullRequest fields and TruncatedLists reporting.
+// TestPullRequestOriginReviewsChecksAndTruncation checks immediate translation
+// of origin, reviews, checks, and cut-short lists into forge.PullRequest.
 func TestPullRequestOriginReviewsChecksAndTruncation(t *testing.T) {
 	t.Setenv("GITHUB_TOKEN", testToken)
 	body := `{"data":{"nodes":[{` +
@@ -732,28 +736,22 @@ func TestPullRequestOriginReviewsChecksAndTruncation(t *testing.T) {
 		t.Fatalf("PullRequestsByID = %v, %v", pullRequests, err)
 	}
 	p := pullRequests[0]
-	if p.IsCrossRepository == nil || !*p.IsCrossRepository {
-		t.Errorf("IsCrossRepository = %v", p.IsCrossRepository)
+	if p.Origin() != forge.OriginFork {
+		t.Errorf("Origin = %q", p.Origin())
 	}
-	r := p.Reviews.Nodes[0]
-	if !r.ViewerDidAuthor || r.Commit == nil || r.Commit.OID != "deadbeef" {
+	r := p.Reviews()[0]
+	if !r.Ours() || r.Commit() != "deadbeef" {
 		t.Errorf("review = %+v", r)
 	}
-	chk := p.Commits.Nodes[0].Commit.StatusCheckRollup.Contexts.Nodes[0]
-	if chk.DatabaseID != 500 || chk.CheckSuite.App.DatabaseID != 15368 {
+	chk := p.Commits()[0].Checks()[0]
+	if chk.RunID() != 500 || chk.SourceID() != 15368 {
 		t.Errorf("check = %+v", chk)
 	}
-	wantCut := []string{"checks", "reviews", "review comments", "comments"}
-	if got := pullrequest.TruncatedLists(p); !slices.Equal(got, wantCut) {
-		t.Errorf("TruncatedLists = %q, want %q", got, wantCut)
+	wantCut := []forge.List{
+		forge.ListChecks, forge.ListReviews,
+		forge.ListReviewComments, forge.ListComments,
 	}
-	// Clean pull request has no truncated lists.
-	clean := response.GitHubPullRequest{
-		Reviews: response.GitHubList[response.GitHubReview]{
-			TotalCount: 1, Nodes: []response.GitHubReview{{}},
-		},
-	}
-	if got := pullrequest.TruncatedLists(clean); len(got) != 0 {
-		t.Errorf("clean TruncatedLists = %q", got)
+	if got := p.CutShort(); !slices.Equal(got, wantCut) {
+		t.Errorf("CutShort = %q, want %q", got, wantCut)
 	}
 }

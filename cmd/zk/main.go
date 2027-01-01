@@ -46,6 +46,7 @@ import (
 	"github.com/spacelions/zhongkui/internal/dashboard"
 	followsqlite "github.com/spacelions/zhongkui/internal/follow/sqlite"
 	"github.com/spacelions/zhongkui/internal/forge/github"
+	forgesqlite "github.com/spacelions/zhongkui/internal/forge/sqlite"
 	"github.com/spacelions/zhongkui/internal/git"
 	"github.com/spacelions/zhongkui/internal/nix"
 	"github.com/spacelions/zhongkui/internal/poll"
@@ -82,7 +83,7 @@ func main() {
 	pollStore := pollsqlite.New(database)
 	pollStatus := poll.NewStatus(followed.Load, pollStore.Load, linear.Name, github.Service)
 	issues := trackersqlite.New(database, linear.ChangeService)
-	pullRequests := github.NewPullRequests(database)
+	pullRequests := forgesqlite.New(database, github.Key)
 	aiAdapters := ai.NewRegistry(agy.New())
 	service := daemon.New(daemon.Options{
 		// The service has no LINEAR_API_KEY: launchd passes on nothing.
@@ -91,7 +92,7 @@ func main() {
 			followed.Load, pollStore, linear.Name,
 		).Run,
 		Forge: poll.NewForgeLoop(
-			github.NewPoll(githubURL, database).Run,
+			github.NewPoll(githubURL, pullRequests).Run,
 			followed.Load, pollStore, github.Service,
 		).Run,
 		Standings:    pollStatus.Standings,

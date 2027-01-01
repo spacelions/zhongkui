@@ -35,8 +35,16 @@ func TestNewPullRequestValidationAndImmutability(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !review.CommentOnly() || !review.Ours() || review.IsZero() {
+	if !review.CommentOnly() || !review.Ours() || review.IsZero() ||
+		review.Author() != "bo" || review.StateText() != "COMMENTED" ||
+		review.Body() != "body" || review.URL() != "https://r/1" ||
+		!review.SubmittedAt().Equal(now) || review.Commit() != "sha" {
 		t.Fatalf("unexpected review: %+v", review)
+	}
+	if comment.Author() != "ann" || comment.Body() != "hi" ||
+		comment.Path() != "a.go" || comment.URL() != "https://c/1" ||
+		!comment.CreatedAt().Equal(now) {
+		t.Fatalf("unexpected comment: %+v", comment)
 	}
 	revsComments := review.Comments()
 	revsComments[0] = Comment{}
@@ -50,7 +58,13 @@ func TestNewPullRequestValidationAndImmutability(t *testing.T) {
 		SourceID: 1, RunID: 2, StartedAt: now, CompletedAt: now,
 		CreatedAt: now, URL: "https://k/1",
 	})
-	if err != nil || chk.IsZero() {
+	if err != nil || chk.IsZero() || chk.Name() != "Lint" ||
+		chk.Kind() != CheckRun || chk.Attempt() != AttemptPassed ||
+		chk.Reported() != "SUCCESS" || chk.ResultText() != "success" ||
+		chk.Text() != "ok" || chk.Who() != "app" || chk.SourceID() != 1 ||
+		chk.RunID() != 2 || !chk.StartedAt().Equal(now) ||
+		!chk.CompletedAt().Equal(now) || !chk.CreatedAt().Equal(now) ||
+		chk.URL() != "https://k/1" {
 		t.Fatalf("NewCheck failed: %+v, %v", chk, err)
 	}
 	commit, err := NewCommit(CommitInput{
@@ -58,7 +72,9 @@ func TestNewPullRequestValidationAndImmutability(t *testing.T) {
 		CommittedAt: now, AuthorLogin: "ann", AuthorName: "Ann",
 		Checks: []Check{chk},
 	})
-	if err != nil || commit.IsZero() {
+	if err != nil || commit.IsZero() || commit.URL() != "https://h" ||
+		commit.Headline() != "head" || !commit.CommittedAt().Equal(now) ||
+		commit.AuthorLogin() != "ann" || commit.AuthorName() != "Ann" {
 		t.Fatalf("NewCommit failed: %+v, %v", commit, err)
 	}
 	closure := NewClosure("ann", now, "https://cl")
@@ -67,9 +83,9 @@ func TestNewPullRequestValidationAndImmutability(t *testing.T) {
 		t.Fatalf("unexpected closure: %+v", closure)
 	}
 
-	outcome, err := NewRequiredCheckOutcome("Lint", CheckUnclear, "", true, false)
+	outcome, err := NewRequiredCheckOutcome("Lint", CheckUnclear, "detail", true, false)
 	if err != nil || outcome.IsZero() || !outcome.AllPassed() ||
-		outcome.AllPassedOrFailed() {
+		outcome.AllPassedOrFailed() || outcome.Text() != "detail" {
 		t.Fatalf("expected allPassed && !allPassedOrFailed to succeed: %+v, %v",
 			outcome, err)
 	}
@@ -279,7 +295,8 @@ func TestMainBranchesAndZeroValues(t *testing.T) {
 		SHA: "abc", Settings: SettingsPresent, SettingsText: "cfg",
 		Rules: RulesKnown, RequiredChecks: inReqs,
 	})
-	if err != nil || mb.IsZero() {
+	if err != nil || mb.IsZero() || mb.Settings() != SettingsPresent ||
+		mb.SettingsText() != "cfg" || mb.Rules() != RulesKnown {
 		t.Fatalf("NewMainBranch: %+v, %v", mb, err)
 	}
 	inReqs[0] = RequiredCheck{}
