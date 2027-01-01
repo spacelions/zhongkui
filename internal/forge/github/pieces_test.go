@@ -79,10 +79,11 @@ const stored = `{
   "body": "Body", "state": "OPEN", "isDraft": true,
   "updatedAt": "2026-01-02T00:00:00Z", "createdAt": "2026-01-01T00:00:00Z",
   "headRefOid": "head", "additions": 1, "deletions": 2, "changedFiles": 3,
-  "isCrossRepository": true,
+  "isCrossRepository": true, "mergeable": "MERGEABLE",
   "repository": {"nameWithOwner": "o/r"}, "author": {"login": "ann"},
+  "timelineItems": {"nodes": [{"actor": {"login": "eve"}, "createdAt": "2026-01-10T00:00:00Z", "url": "https://ev"}]},
   "comments": {"totalCount": 2, "nodes": [{
-    "createdAt": "2026-01-03T00:00:00Z", "path": "a.go", "line": 4,
+    "id": "C1", "createdAt": "2026-01-03T00:00:00Z", "path": "a.go", "line": 4,
     "body": "Comment", "author": {"login": "bob"}, "url": "https://c"}]},
   "reviews": {"totalCount": 2, "nodes": [{
     "submittedAt": "2026-01-04T00:00:00Z", "state": "COMMENTED",
@@ -90,23 +91,31 @@ const stored = `{
     "url": "https://r", "commit": {"oid": "reviewed"},
     "viewerDidAuthor": true,
     "comments": {"totalCount": 1, "nodes": [{
-      "createdAt": "2026-01-05T00:00:00Z", "path": "b.go", "line": 5,
+      "id": "RC1", "createdAt": "2026-01-05T00:00:00Z", "path": "b.go", "line": 5,
       "body": "Inline", "author": {"login": "cy"}, "url": "https://i"}]}}, {
     "state": "PENDING", "body": "Draft", "author": {"login": "zk"},
     "id": "R2", "viewerDidAuthor": true}]},
+  "mergeCommit": {"statusCheckRollup": {"contexts": {"nodes": [{
+    "id": "MK1", "name": "Main", "status": "COMPLETED", "conclusion": "SUCCESS",
+    "startedAt": "2026-01-07T00:00:00Z",
+    "completedAt": "2026-01-08T00:00:00Z",
+    "createdAt": "2026-01-07T00:00:00Z", "permalink": "https://m",
+    "databaseId": 11,
+    "checkSuite": {"app": {"slug": "actions", "databaseId": 15}}
+  }]}}},
   "commits": {"nodes": [{"commit": {
     "oid": "head", "url": "https://h", "messageHeadline": "Headline",
     "committedDate": "2026-01-06T00:00:00Z",
     "author": {"name": "Ann", "user": {"login": "ann"}},
     "statusCheckRollup": {"contexts": {"totalCount": 2, "nodes": [{
-      "name": "Tests", "status": "COMPLETED", "conclusion": "SUCCESS",
+      "id": "K1", "name": "Tests", "status": "COMPLETED", "conclusion": "SUCCESS",
       "startedAt": "2026-01-07T00:00:00Z",
       "completedAt": "2026-01-08T00:00:00Z",
       "createdAt": "2026-01-07T00:00:00Z", "permalink": "https://t",
       "databaseId": 9,
       "checkSuite": {"app": {"slug": "actions", "databaseId": 15}}
     }, {
-      "context": "ci/old", "state": "PENDING",
+      "id": "K2", "context": "ci/old", "state": "PENDING",
       "createdAt": "2026-01-09T00:00:00Z", "targetUrl": "https://o"
     }]}}}}]}
 }`
@@ -267,7 +276,8 @@ func TestBrokenMainBranches(t *testing.T) {
 // wantMainBranch is the stored main branch of o/r in zk's words.
 var wantMainBranch = forge.MainBranch{
 	SHA: "main", Settings: forge.SettingsPresent, SettingsText: "text",
-	Rules: forge.RulesKnown,
+	Rules:          forge.RulesKnown,
+	RequiredChecks: []forge.RequiredCheck{{Name: "Tests", SourceID: 15}},
 }
 
 // wantPullRequest is the stored pull request in zk's words.
@@ -277,21 +287,22 @@ func wantPullRequest() forge.PullRequest {
 	}
 	four, five := 4, 5
 	return forge.PullRequest{
-		Repository: "o/r", Number: 7, Title: "Title", URL: "https://p/7",
-		Body: "Body", State: forge.PullRequestOpen, Draft: true, Author: "ann",
-		Head:      "head",
-		Additions: 1, Deletions: 2, ChangedFiles: 3, CreatedAt: day(1),
-		UpdatedAt: day(2), Origin: forge.OriginFork,
+		RemoteID: "P1", Repository: "o/r", Number: 7, Title: "Title",
+		URL: "https://p/7", Body: "Body", State: forge.PullRequestOpen,
+		Draft: true, Author: "ann", Head: "head", Additions: 1, Deletions: 2,
+		ChangedFiles: 3, CreatedAt: day(1), UpdatedAt: day(2),
+		Origin: forge.OriginFork, Mergeable: forge.MergeableClean,
+		Closure:  &forge.Closure{Who: "eve", At: day(10), URL: "https://ev"},
 		CutShort: []forge.List{forge.ListComments},
 		Comments: []forge.Comment{{
-			Author: "bob", Body: "Comment", Path: "a.go", Line: &four,
+			ID: "C1", Author: "bob", Body: "Comment", Path: "a.go", Line: &four,
 			URL: "https://c", CreatedAt: day(3),
 		}},
 		Reviews: []forge.Review{{
 			ID: "R1", Author: "cy", StateText: "COMMENTED", Body: "Review",
 			URL: "https://r", SubmittedAt: day(4), Commit: "reviewed",
-			Ours: true, Comments: []forge.Comment{{
-				Author: "cy", Body: "Inline", Path: "b.go", Line: &five,
+			Ours: true, CommentOnly: true, Comments: []forge.Comment{{
+				ID: "RC1", Author: "cy", Body: "Inline", Path: "b.go", Line: &five,
 				URL: "https://i", CreatedAt: day(5),
 			}},
 		}, {
@@ -301,42 +312,39 @@ func wantPullRequest() forge.PullRequest {
 		RequiredChecks: []forge.RequiredCheckOutcome{
 			{Name: "Tests", Outcome: forge.CheckPassed},
 		},
+		MergeCommitChecks: []forge.Check{{
+			ID: "MK1", Name: "Main", Kind: forge.CheckRun,
+			Attempt: forge.AttemptPassed, Reported: "SUCCESS",
+			ResultText: "success",
+			Text: "CheckRun (app=actions id=15): " +
+				"status=COMPLETED conclusion=SUCCESS",
+			Who: "actions", SourceID: 15, RunID: 11,
+			StartedAt: day(7), CompletedAt: day(8), CreatedAt: day(7), URL: "https://m",
+		}},
 		Commits: []forge.Commit{{
 			SHA: "head", URL: "https://h", Headline: "Headline",
 			CommittedAt: day(6), AuthorLogin: "ann", AuthorName: "Ann",
 			Checks: []forge.Check{{
-				Name: "Tests",
+				ID: "K1", Name: "Tests", Kind: forge.CheckRun,
+				Attempt: forge.AttemptPassed, Reported: "SUCCESS",
+				ResultText: "success",
 				Text: "CheckRun (app=actions id=15): " +
 					"status=COMPLETED conclusion=SUCCESS",
-				CompletedAt: day(8), CreatedAt: day(7), URL: "https://t",
+				Who: "actions", SourceID: 15, RunID: 9,
+				StartedAt: day(7), CompletedAt: day(8), CreatedAt: day(7), URL: "https://t",
 			}, {
-				Name: "ci/old", Text: "StatusContext: state=PENDING",
+				ID: "K2", Name: "ci/old", Kind: forge.CheckStatus,
+				Attempt: forge.AttemptPending, ResultText: "pending",
+				Text:      "StatusContext: state=PENDING",
 				CreatedAt: day(9), URL: "https://o",
 			}},
 		}},
 	}
 }
 
-// filled ignores the new PR 2a fields that are not yet populated by raw
-// GitHub storage translation (populated in PR 2c/2d).
-var checkedWhole = map[string]bool{
-	"PullRequest.RemoteID": true, "PullRequest.Mergeable": true,
-	"PullRequest.Closure": true, "PullRequest.MergeCommitChecks": true,
-	"PullRequest.RequiredChecks":            true,
-	"PullRequest.Comments.ID":               true,
-	"PullRequest.Reviews.Comments.ID":       true,
-	"PullRequest.Reviews.CommentOnly":       true,
-	"MainBranch.RequiredChecks":             true,
-	"PullRequest.Commits.Checks.ID":         true,
-	"PullRequest.Commits.Checks.Kind":       true,
-	"PullRequest.Commits.Checks.Attempt":    true,
-	"PullRequest.Commits.Checks.Reported":   true,
-	"PullRequest.Commits.Checks.ResultText": true,
-	"PullRequest.Commits.Checks.Who":        true,
-	"PullRequest.Commits.Checks.SourceID":   true,
-	"PullRequest.Commits.Checks.RunID":      true,
-	"PullRequest.Commits.Checks.StartedAt":  true,
-}
+// checkedWhole are the fields that the tests compare whole, as some of their
+// fields are zero by meaning: a check that passed has no Text.
+var checkedWhole = map[string]bool{"PullRequest.RequiredChecks": true}
 
 // filled fails for each field of vs that is zero in all of them, reading
 // every element of each list, so that a field that zk's words gain is read
@@ -387,9 +395,12 @@ func TestStates(t *testing.T) {
 		"OPEN": "open", "MERGED": "merged", "CLOSED": "closed", "GONE": "gone",
 		"open": "", "SOMETHING_NEW": "", "": "",
 	} {
-		got := translated(response.GitHubPullRequest{State: state}).State
-		if got != want {
-			t.Errorf("%q: %q, want %q", state, got, want)
+		got, err := translateStored(response.GitHubPullRequest{
+			Repository: response.GitHubRepository{NameWithOwner: "o/r"},
+			Number:     1, State: state,
+		})
+		if err != nil || got.State != want {
+			t.Errorf("%q: %q err=%v, want %q", state, got.State, err, want)
 		}
 	}
 }
@@ -399,6 +410,7 @@ func TestStates(t *testing.T) {
 func TestCutShort(t *testing.T) {
 	var p response.GitHubPullRequest
 	err := json.Unmarshal([]byte(`{
+		"repository": {"nameWithOwner": "o/r"}, "number": 1,
 		"comments": {"totalCount": 1},
 		"reviews": {"totalCount": 2, "nodes": [{"comments": {"totalCount": 1}}]},
 		"commits": {"nodes": [{"commit": {"statusCheckRollup": {
@@ -409,8 +421,9 @@ func TestCutShort(t *testing.T) {
 		forge.ListChecks, forge.ListReviews,
 		forge.ListReviewComments, forge.ListComments,
 	}
-	if got := translated(p).CutShort; err != nil || !slices.Equal(got, want) {
-		t.Error(got, err)
+	got, trErr := translateStored(p)
+	if err != nil || trErr != nil || !slices.Equal(got.CutShort, want) {
+		t.Error(got.CutShort, err, trErr)
 	}
 }
 
