@@ -13,6 +13,16 @@ import (
 
 var oneEntry = []Entry{{Repository: "o/r", Project: "p", Name: "one"}}
 
+// fakeStarted stands in for when the background service started.
+type fakeStarted struct {
+	at  time.Time
+	err error
+}
+
+func (f *fakeStarted) Load(context.Context) (time.Time, error) {
+	return f.at, f.err
+}
+
 type memStore struct {
 	mu      sync.Mutex
 	records Records

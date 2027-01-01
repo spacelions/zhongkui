@@ -152,7 +152,7 @@ func TestLogNeedsLock(t *testing.T) {
 // new one.
 func TestLogsToNewFile(t *testing.T) {
 	home := t.TempDir()
-	apply(t, home, `drop table state`)
+	apply(t, home)
 	path := filepath.Join(home, "Library", "Logs", "zk", "service.log")
 	err := os.MkdirAll(filepath.Dir(path), 0o700)
 	if err == nil {
@@ -161,11 +161,24 @@ func TestLogsToNewFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The database takes no write, so the service logs that and ends.
-	err = onHome(home).Run(t.Context(), appending(t, path))
+	// The record is not saved, so the service logs that and ends.
+	refused := onHome(home)
+	refused.records = standInRecords{
+		home:   home,
+		refuse: errors.New("zk.db: the record is refused"),
+	}
+	err = refused.Run(t.Context(), appending(t, path))
 	text, readErr := os.ReadFile(path)
 	if err == nil || readErr != nil || len(text) > 1000 ||
 		!strings.Contains(string(text), "zk's database failed") {
 		t.Error(len(text), err, readErr)
+	}
+}
+
+// TestLogFile checks where the service's log is.
+func TestLogFile(t *testing.T) {
+	want := "/h/Library/Logs/zk/service.log"
+	if got := logFile("/h"); got != want {
+		t.Error(got)
 	}
 }

@@ -43,6 +43,7 @@ import (
 	"github.com/spacelions/zhongkui/internal/cli"
 	"github.com/spacelions/zhongkui/internal/daemon"
 	"github.com/spacelions/zhongkui/internal/daemon/launchd"
+	daemonsqlite "github.com/spacelions/zhongkui/internal/daemon/sqlite"
 	"github.com/spacelions/zhongkui/internal/dashboard"
 	followsqlite "github.com/spacelions/zhongkui/internal/follow/sqlite"
 	"github.com/spacelions/zhongkui/internal/forge/github"
@@ -79,9 +80,10 @@ func main() {
 	// One store for the process, opened by the flows that need it; every
 	// piece that reads or keeps what zk saw gets it when it is made.
 	database := store.New(home)
+	records := daemonsqlite.New(database)
 	followed := followsqlite.New(database)
 	pollStore := pollsqlite.New(database)
-	pollStatus := poll.NewStatus(followed.Load, pollStore.Load, linear.Name, github.Service)
+	pollStatus := poll.NewStatus(followed.Load, records.Started, pollStore.Load, linear.Name, github.Service)
 	issues := trackersqlite.New(database, linear.ChangeService)
 	pullRequests := forgesqlite.New(database, github.Key)
 	aiAdapters := ai.NewRegistry(agy.New())
@@ -105,6 +107,7 @@ func main() {
 		Supervisor:   launchd.Agent{},
 		Progress:     pollStatus.Progress,
 		Executable:   program,
+		Records:      records,
 	})
 	err = cli.Execute(ctx, cli.Options{
 		Version: info.Main.Version,

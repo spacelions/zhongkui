@@ -105,13 +105,14 @@ func TestChanges(t *testing.T) {
 func TestChangesTogether(t *testing.T) {
 	ctx := t.Context()
 	s := opened(t, t.TempDir())
-	err := s.Keep(ctx, rowWrite(serviceRow, Service{PID: 7}),
+	err := s.Keep(ctx,
+		rowWrite(Reviews, map[string]ReviewDecision{"o/r#1": {HeadSHA: "abc"}}),
 		ChangeWrite([]Change{{Service: linear, Item: "a", Kind: "title"}}),
 		ChangeWrite([]Change{{Service: linear, Kind: "title"}}))
 	state, readErr := ReadState(ctx, s)
-	if err == nil || readErr != nil || state.Service.PID != 0 ||
+	if err == nil || readErr != nil || state.Reviews != nil ||
 		len(changesOf(t, s, linear, "a")) != 0 {
-		t.Error("written in part:", err, readErr, state.Service)
+		t.Error("written in part:", err, readErr, state.Reviews)
 	}
 }
 

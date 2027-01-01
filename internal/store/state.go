@@ -12,13 +12,9 @@ import (
 	"github.com/spacelions/zhongkui/internal/store/tables"
 )
 
-// The names of the store's own rows of the table state. Other rows are kept
-// by those who own them.
-const (
-	serviceRow = "service"
-	// Reviews names the persisted pull request review decisions.
-	Reviews = "reviews"
-)
+// Reviews names the store's own row of the table state, the persisted pull
+// request review decisions. Other rows are kept by those who own them.
+const Reviews = "reviews"
 
 // stateRow is a row of the table state.
 type stateRow struct {
@@ -34,13 +30,6 @@ type stateText struct {
 
 	Name  string
 	Value string
-}
-
-// Service is the service that runs, or that ran last.
-type Service struct {
-	PID     int       `json:"pid"`
-	Version string    `json:"version"`
-	Started time.Time `json:"started"`
 }
 
 // ReviewAction is one persisted review step action for a pull request.
@@ -67,9 +56,8 @@ type ReviewDecision struct {
 	WaitSince     map[string]time.Time `json:"waitSince,omitempty"`
 }
 
-// State is how zk's background service stands, and the review decisions.
+// State is the review decisions that zk keeps.
 type State struct {
-	Service Service
 	// Reviews holds persisted review decisions by lower-case owner/name#number.
 	Reviews map[string]ReviewDecision
 }
@@ -81,15 +69,13 @@ func ReadState(ctx context.Context, s Store) (State, error) {
 	return state, err
 }
 
-// read reads the state inside tx.
+// read reads the state inside tx. It decodes only the row of the review
+// decisions: the other rows, kept by other parts of zk, are not its own.
 func (v *State) read(ctx context.Context, tx bun.Tx) error {
 	var rows []stateText
 	err := tx.NewSelect().Model(&rows).Scan(ctx)
 	for _, row := range rows {
-		switch row.Name {
-		case serviceRow:
-			err = errors.Join(err, decodeRow(row.Value, &v.Service))
-		case Reviews:
+		if row.Name == Reviews {
 			err = errors.Join(err, decodeRow(row.Value, &v.Reviews))
 		}
 	}
@@ -108,11 +94,6 @@ func decodeRow(text string, value any) error {
 func rowWrite(name string, value any) Write {
 	return tables.Does(tables.Queries().NewInsert().Replace().
 		Model(&stateRow{Name: name, Value: document{value}}))
-}
-
-// Started writes down that service runs.
-func (s Store) Started(ctx context.Context, service Service) error {
-	return s.Keep(ctx, rowWrite(serviceRow, service))
 }
 
 // KeepReviews writes the stored pull request review decisions, deleting the

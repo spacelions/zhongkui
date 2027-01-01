@@ -148,22 +148,23 @@ func TestReserveRunSnapshotAndConcurrentWrite(t *testing.T) {
 	ctx := t.Context()
 	home := t.TempDir()
 	s := opened(t, home)
-	service := Service{PID: 7, Version: "v1"}
-	if err := s.Started(ctx, service); err != nil {
+	reviews := map[string]ReviewDecision{"o/r#1": {HeadSHA: "abc"}}
+	if err := s.KeepReviews(ctx, reviews); err != nil {
 		t.Fatal(err)
 	}
 	reserveOne(t, s, sampleRun("r-kept", "m-kept"))
 
 	// ReadSnapshot sees the state and all runs.
 	gotSnap, err := ReadSnapshot(ctx, s)
-	if err != nil || gotSnap.Service != service || len(gotSnap.Runs) != 1 {
+	if err != nil || !reflect.DeepEqual(gotSnap.Reviews, reviews) ||
+		len(gotSnap.Runs) != 1 {
 		t.Fatalf("ReadSnapshot: %+v err=%v", gotSnap, err)
 	}
 
 	// Decide declines -> nothing written.
 	ok, err := ReserveRun(ctx, s,
 		func(snap Snapshot) (Run, bool, error) {
-			if snap.Service != service || len(snap.Runs) != 1 {
+			if !reflect.DeepEqual(snap.Reviews, reviews) || len(snap.Runs) != 1 {
 				t.Errorf("unexpected snapshot: %+v", snap)
 			}
 			return Run{}, false, nil

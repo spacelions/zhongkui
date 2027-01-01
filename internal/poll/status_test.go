@@ -76,12 +76,14 @@ func TestCurrent(t *testing.T) {
 }
 
 // TestStatusProgressAndStandings checks Progress outages, Standings labels,
-// and error propagation from followed and history reads.
+// that both take the start time they are handed, and error propagation from
+// followed, start time and history reads.
 func TestStatusProgressAndStandings(t *testing.T) {
 	ctx := t.Context()
 	followed := &fakeFollowingStore{list: defaultList(t)}
 	st := &memStore{}
-	status := NewStatus(followed.Load, st.Load, "Issues", "Code")
+	began := &fakeStarted{}
+	status := NewStatus(followed.Load, began.Load, st.Load, "Issues", "Code")
 
 	if got, err := status.Progress(ctx); err != nil || got.Polled ||
 		got.Outages != nil {
@@ -90,8 +92,8 @@ func TestStatusProgressAndStandings(t *testing.T) {
 
 	started := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	until := started.Add(time.Hour)
+	began.at = started
 	st.records = Records{
-		Started: started,
 		Forge: Record{
 			Started: started, Following: oneEntry,
 			Failure: "moved", Redirected: true, Until: until,
@@ -111,7 +113,6 @@ func TestStatusProgressAndStandings(t *testing.T) {
 	}
 
 	st.records = Records{
-		Started: started,
 		Tracker: Record{
 			Started: started, Following: oneEntry, Responded: started,
 		},
@@ -139,9 +140,28 @@ func TestStatusProgressAndStandings(t *testing.T) {
 		t.Errorf("Standings loadErr = %v; want %v", err, readErr)
 	}
 	st.loadErr = nil
+	startErr := errors.New("start time read failed")
+	began.err = startErr
+	if _, err := status.Progress(ctx); !errors.Is(err, startErr) {
+		t.Errorf("Progress start time err = %v; want %v", err, startErr)
+	}
+	if _, err := status.Standings(ctx); !errors.Is(err, startErr) {
+		t.Errorf("Standings start time err = %v; want %v", err, startErr)
+	}
+	began.err = nil
+	// A service that started later than the polls makes none of them count.
+	began.at = started.Add(time.Minute)
+	gotProg, err = status.Progress(ctx)
+	gotStand, standErr := status.Standings(ctx)
+	if err != nil || standErr != nil || gotProg.Polled ||
+		gotStand.Tracker.Current {
+		t.Errorf("a later start: %+v, %+v, %v, %v",
+			gotProg, gotStand, err, standErr)
+	}
 	followErr := errors.New("followed read failed")
 	badFollow := NewStatus(
-		(&fakeFollowingStore{err: followErr}).Load, st.Load, "Issues", "Code",
+		(&fakeFollowingStore{err: followErr}).Load, began.Load, st.Load,
+		"Issues", "Code",
 	)
 	if _, err := badFollow.Progress(ctx); !errors.Is(err, followErr) {
 		t.Errorf("Progress followErr = %v; want %v", err, followErr)
@@ -154,13 +174,25 @@ func TestStatusUnconfiguredFailsClosed(t *testing.T) {
 	ctx := t.Context()
 	followed := &fakeFollowingStore{list: defaultList(t)}
 	st := &memStore{}
+	began := (&fakeStarted{}).Load
 	var zero Status
 	cases := map[string]Status{
-		"zero":                zero,
-		"nil followed":        NewStatus(nil, st.Load, "Issues", "Code"),
-		"nil history":         NewStatus(followed.Load, nil, "Issues", "Code"),
-		"empty tracker label": NewStatus(followed.Load, st.Load, "", "Code"),
-		"empty forge label":   NewStatus(followed.Load, st.Load, "Issues", ""),
+		"zero": zero,
+		"nil followed": NewStatus(
+			nil, began, st.Load, "Issues", "Code",
+		),
+		"nil start time": NewStatus(
+			followed.Load, nil, st.Load, "Issues", "Code",
+		),
+		"nil history": NewStatus(
+			followed.Load, began, nil, "Issues", "Code",
+		),
+		"empty tracker label": NewStatus(
+			followed.Load, began, st.Load, "", "Code",
+		),
+		"empty forge label": NewStatus(
+			followed.Load, began, st.Load, "Issues", "",
+		),
 	}
 	for name, s := range cases {
 		if _, err := s.Progress(ctx); err == nil {

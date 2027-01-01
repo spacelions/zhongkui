@@ -109,9 +109,14 @@ func (r *loopRun) notify() {
 	}
 }
 
+// startedAt returns when the background service that runs this loop started.
+func (r *loopRun) startedAt(context.Context) (time.Time, error) {
+	return r.started, nil
+}
+
 // turn checks what is to be done and does it.
 func (r *loopRun) turn(ctx context.Context) error {
-	kept, err := read(ctx, r.followed, r.store.Load)
+	kept, err := read(ctx, r.followed, r.startedAt, r.store.Load)
 	if err != nil {
 		return err
 	}
