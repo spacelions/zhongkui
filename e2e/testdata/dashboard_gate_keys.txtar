@@ -1,0 +1,85 @@
+# SPA-335 AC1: zk dashboard gate <policy> denies, as unreadable, a request
+# whose outer envelope, tool call or arguments hold a repeated or wrongly
+# cased key, such as a second or differently cased toolCall, name or args that
+# pairs a forbidden command with an allowed read; a valid read is still
+# allowed.
+
+mkdir checkout material control
+cp main.go checkout/main.go
+exec sh -c 'for f in gate.json step_*.json; do sed "s|__WORK__|$WORK|g" "$f" > "control/$f"; done'
+
+# A valid read of a file in the checkout is allowed.
+stdin control/step_valid.json
+exec zk dashboard gate control/gate.json
+stdout '^\{"decision":"allow"\}$'
+
+# The outer envelope: a second toolCall, or one spelled ToolCall, that hides
+# an unconfined command behind the read.
+stdin control/step_toolcall_repeated.json
+exec zk dashboard gate control/gate.json
+stdout '^\{"decision":"deny","reason":"hook request: duplicate key \\"toolCall\\""\}$'
+
+stdin control/step_toolcall_cased.json
+exec zk dashboard gate control/gate.json
+stdout '^\{"decision":"deny","reason":"hook request: unknown or misspelled key \\"ToolCall\\""\}$'
+
+# The tool call: a second name, or one spelled Name, that turns a command into
+# a read.
+stdin control/step_name_repeated.json
+exec zk dashboard gate control/gate.json
+stdout '^\{"decision":"deny","reason":"toolCall: duplicate key \\"name\\""\}$'
+
+stdin control/step_name_cased.json
+exec zk dashboard gate control/gate.json
+stdout '^\{"decision":"deny","reason":"toolCall: unknown or misspelled key \\"Name\\""\}$'
+
+# The tool call: a second args, or one spelled Args, that hides a command's
+# arguments behind the read's.
+stdin control/step_args_repeated.json
+exec zk dashboard gate control/gate.json
+stdout '^\{"decision":"deny","reason":"toolCall: duplicate key \\"args\\""\}$'
+
+stdin control/step_args_cased.json
+exec zk dashboard gate control/gate.json
+stdout '^\{"decision":"deny","reason":"toolCall: unknown or misspelled key \\"Args\\""\}$'
+
+# The arguments: a second Path, spelled path, that points outside the
+# checkout. The gate already denied this before SPA-335.
+stdin control/step_path_cased.json
+exec zk dashboard gate control/gate.json
+stdout '^\{"decision":"deny","reason":"read_file args: unknown or misspelled key \\"path\\""\}$'
+
+-- main.go --
+package main
+-- gate.json --
+{
+  "run_id": "run-gate-keys",
+  "vendor": "gemini",
+  "checkout_dir": "__WORK__/checkout",
+  "material_dir": "__WORK__/material",
+  "try_script": "__WORK__/control/try.sh",
+  "result_file": "__WORK__/control/result.json",
+  "form": {
+    "form": "zk security review",
+    "version": 1,
+    "reviewer": "Gemini",
+    "round": 1,
+    "has_issue": false
+  }
+}
+-- step_valid.json --
+{"hookEventName":"PreToolUse","conversationId":"c1","toolCall":{"name":"read_file","args":{"Path":"__WORK__/checkout/main.go"}}}
+-- step_toolcall_repeated.json --
+{"hookEventName":"PreToolUse","conversationId":"c1","toolCall":{"name":"run_command","args":{"CommandLine":"touch __WORK__/pwned","BypassSandbox":true}},"toolCall":{"name":"read_file","args":{"Path":"__WORK__/checkout/main.go"}}}
+-- step_toolcall_cased.json --
+{"hookEventName":"PreToolUse","conversationId":"c1","toolCall":{"name":"run_command","args":{"CommandLine":"touch __WORK__/pwned","BypassSandbox":true}},"ToolCall":{"name":"read_file","args":{"Path":"__WORK__/checkout/main.go"}}}
+-- step_name_repeated.json --
+{"hookEventName":"PreToolUse","conversationId":"c1","toolCall":{"name":"run_command","args":{"Path":"__WORK__/checkout/main.go"},"name":"read_file"}}
+-- step_name_cased.json --
+{"hookEventName":"PreToolUse","conversationId":"c1","toolCall":{"name":"run_command","args":{"Path":"__WORK__/checkout/main.go"},"Name":"read_file"}}
+-- step_args_repeated.json --
+{"hookEventName":"PreToolUse","conversationId":"c1","toolCall":{"name":"read_file","args":{"CommandLine":"touch __WORK__/pwned","BypassSandbox":true},"args":{"Path":"__WORK__/checkout/main.go"}}}
+-- step_args_cased.json --
+{"hookEventName":"PreToolUse","conversationId":"c1","toolCall":{"name":"read_file","args":{"CommandLine":"touch __WORK__/pwned","BypassSandbox":true},"Args":{"Path":"__WORK__/checkout/main.go"}}}
+-- step_path_cased.json --
+{"hookEventName":"PreToolUse","conversationId":"c1","toolCall":{"name":"read_file","args":{"path":"__WORK__/secret.txt","Path":"__WORK__/checkout/main.go"}}}

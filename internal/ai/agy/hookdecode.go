@@ -1,9 +1,10 @@
 // hookdecode.go reads the JSON request that agy sends to the hook before a
 // reviewer tool runs and translates it into zk's ToolUse without deciding
-// permission. It enforces a 1 MiB size limit, rejects unknown keys, and
-// checks that the tool's own arguments object uses exact key names with no
-// repeated keys so zk and agy cannot read different values for a path,
-// command, or file body.
+// permission. It enforces a 1 MiB size limit and checks that the request, its
+// tool call and the tool's own arguments each use exact key names with no
+// unknown or repeated keys. Go's JSON decoder matches keys regardless of case
+// and keeps the last of repeated keys, so without this check zk and agy could
+// read a different tool, path, command, or file body from one request.
 
 package agy
 
@@ -20,16 +21,16 @@ import (
 )
 
 type hookEnvelope struct {
-	ConversationID        string        `json:"conversationId"`
-	WorkspacePaths        []string      `json:"workspacePaths"`
-	TranscriptPath        string        `json:"transcriptPath"`
-	ArtifactDirectoryPath string        `json:"artifactDirectoryPath"`
-	ModelName             string        `json:"modelName"`
-	LastUserInput         string        `json:"lastUserInput"`
-	HookEventName         string        `json:"hookEventName"`
-	CWD                   string        `json:"cwd"`
-	StepIdx               int           `json:"stepIdx"`
-	ToolCall              *hookToolCall `json:"toolCall"`
+	ConversationID        string          `json:"conversationId"`
+	WorkspacePaths        []string        `json:"workspacePaths"`
+	TranscriptPath        string          `json:"transcriptPath"`
+	ArtifactDirectoryPath string          `json:"artifactDirectoryPath"`
+	ModelName             string          `json:"modelName"`
+	LastUserInput         string          `json:"lastUserInput"`
+	HookEventName         string          `json:"hookEventName"`
+	CWD                   string          `json:"cwd"`
+	StepIdx               int             `json:"stepIdx"`
+	ToolCall              json.RawMessage `json:"toolCall"`
 }
 
 type hookToolCall struct {
@@ -39,6 +40,12 @@ type hookToolCall struct {
 }
 
 var (
+	envelopeKeys = []string{
+		"conversationId", "workspacePaths", "transcriptPath",
+		"artifactDirectoryPath", "modelName", "lastUserInput",
+		"hookEventName", "cwd", "stepIdx", "toolCall",
+	}
+	toolCallKeys = []string{"id", "name", "args"}
 	readFileKeys = []string{"Path", "StartLine", "EndLine", "ByteOffset"}
 	commandKeys  = []string{
 		"CommandLine", "toolSummary", "WaitMsBeforeAsync",
@@ -58,18 +65,23 @@ func decodeToolUse(home string, raw []byte) ai.ToolUse {
 		return unreadable("", "tool request exceeds 1 MiB limit")
 	}
 	var env hookEnvelope
-	if err := decodeStrictJSON(raw, &env); err != nil {
-		return unreadable("", err.Error())
+	if err := decodeExact(raw, envelopeKeys, &env); err != nil {
+		return unreadable("", fmt.Sprintf("hook request: %v", err))
 	}
 	if env.HookEventName != hookEventPreToolUse || env.StepIdx < 0 ||
-		env.ToolCall == nil {
+		len(env.ToolCall) == 0 {
 		return unreadable("", "invalid PreToolUse hook envelope")
 	}
-	return decodeToolArgs(home, env)
+	var tc hookToolCall
+	if err := decodeExact(env.ToolCall, toolCallKeys, &tc); err != nil {
+		return unreadable("", fmt.Sprintf("toolCall: %v", err))
+	}
+	return decodeToolArgs(home, env, tc)
 }
 
-func decodeToolArgs(home string, env hookEnvelope) ai.ToolUse {
-	tc := env.ToolCall
+func decodeToolArgs(
+	home string, env hookEnvelope, tc hookToolCall,
+) ai.ToolUse {
 	if strings.TrimSpace(tc.Name) == "" {
 		return unreadable("", "toolCall: name must not be empty")
 	}
@@ -79,24 +91,26 @@ func decodeToolArgs(home string, env hookEnvelope) ai.ToolUse {
 	}
 	switch tc.Name {
 	case ToolReadFile:
-		return decodeReadArgs(home, env)
+		return decodeReadArgs(home, env, tc.Args)
 	case ToolRunCommand:
-		return decodeCommandArgs(tc)
+		return decodeCommandArgs(tc.Args)
 	case ToolManageTask:
-		return decodeTaskArgs(env)
+		return decodeTaskArgs(env.ConversationID, tc.Args)
 	case ToolWriteFile:
-		return decodeWriteArgs(tc)
+		return decodeWriteArgs(tc.Args)
 	default:
 		return ai.ToolUse{Kind: ai.ToolOther, Name: tc.Name}
 	}
 }
 
-func decodeReadArgs(home string, env hookEnvelope) ai.ToolUse {
+func decodeReadArgs(
+	home string, env hookEnvelope, args json.RawMessage,
+) ai.ToolUse {
 	var a struct {
 		Path                           string
 		StartLine, EndLine, ByteOffset int
 	}
-	if err := decodeArgs(env.ToolCall.Args, readFileKeys, &a); err != nil {
+	if err := decodeExact(args, readFileKeys, &a); err != nil {
 		return unreadable(ToolReadFile, fmt.Sprintf("read_file args: %v", err))
 	}
 	if strings.TrimSpace(a.Path) == "" {
@@ -110,14 +124,14 @@ func decodeReadArgs(home string, env hookEnvelope) ai.ToolUse {
 	}
 }
 
-func decodeCommandArgs(tc *hookToolCall) ai.ToolUse {
+func decodeCommandArgs(args json.RawMessage) ai.ToolUse {
 	var a struct {
 		CommandLine                                   string
 		ToolSummary                                   string `json:"toolSummary"`
 		WaitMsBeforeAsync, NotificationTimeoutSeconds int
 		BypassSandbox, IsDaemon                       bool
 	}
-	if err := decodeArgs(tc.Args, commandKeys, &a); err != nil {
+	if err := decodeExact(args, commandKeys, &a); err != nil {
 		return unreadable(ToolRunCommand, fmt.Sprintf("run_command args: %v", err))
 	}
 	if strings.TrimSpace(a.CommandLine) == "" {
@@ -134,12 +148,12 @@ func decodeCommandArgs(tc *hookToolCall) ai.ToolUse {
 	}
 }
 
-func decodeTaskArgs(env hookEnvelope) ai.ToolUse {
+func decodeTaskArgs(conversationID string, args json.RawMessage) ai.ToolUse {
 	var a struct {
 		Action, Input string
 		TaskID        string `json:"TaskId"`
 	}
-	if err := decodeArgs(env.ToolCall.Args, manageTaskKeys, &a); err != nil {
+	if err := decodeExact(args, manageTaskKeys, &a); err != nil {
 		return unreadable(ToolManageTask, fmt.Sprintf("manage_task args: %v", err))
 	}
 	if strings.TrimSpace(a.Action) == "" {
@@ -153,18 +167,18 @@ func decodeTaskArgs(env hookEnvelope) ai.ToolUse {
 		Name:    ToolManageTask,
 		Task:    action,
 		TaskID:  a.TaskID,
-		OwnTask: ownTask(env.ConversationID, action, a.TaskID),
+		OwnTask: ownTask(conversationID, action, a.TaskID),
 	}
 }
 
-func decodeWriteArgs(tc *hookToolCall) ai.ToolUse {
+func decodeWriteArgs(args json.RawMessage) ai.ToolUse {
 	var a struct {
 		Path              string
 		Content           *string
 		Overwrite, Append bool
 		ArtifactMetadata  json.RawMessage
 	}
-	if err := decodeArgs(tc.Args, writeFileKeys, &a); err != nil {
+	if err := decodeExact(args, writeFileKeys, &a); err != nil {
 		return unreadable(ToolWriteFile, fmt.Sprintf("write_file args: %v", err))
 	}
 	if strings.TrimSpace(a.Path) == "" {
@@ -204,7 +218,9 @@ func unreadable(name, problem string) ai.ToolUse {
 	return ai.ToolUse{Kind: ai.ToolUnreadable, Name: name, Problem: problem}
 }
 
-func decodeArgs(raw json.RawMessage, allowed []string, dst any) error {
+// decodeExact decodes one JSON object into dst after checking that its keys
+// are exactly the allowed names, each at most once.
+func decodeExact(raw json.RawMessage, allowed []string, dst any) error {
 	if err := checkExactObjectKeys(raw, allowed); err != nil {
 		return err
 	}
@@ -215,14 +231,14 @@ func checkExactObjectKeys(raw []byte, allowed []string) error {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	tok, err := dec.Token()
 	if err != nil || tok != json.Delim('{') {
-		return errors.New("args must be a JSON object")
+		return errors.New("must be a JSON object")
 	}
 	seen := make(map[string]struct{}, len(allowed))
 	for dec.More() {
 		tok, err = dec.Token()
 		key, ok := tok.(string)
 		if err != nil || !ok {
-			return errors.New("args must be a JSON object")
+			return errors.New("must be a JSON object")
 		}
 		if !slices.Contains(allowed, key) {
 			return fmt.Errorf("unknown or misspelled key %q", key)

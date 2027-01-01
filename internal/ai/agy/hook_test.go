@@ -151,7 +151,44 @@ func TestDecodeToolUseUnreadableAndOther(t *testing.T) {
 		"missing tc":    {raw: `{"hookEventName":"PreToolUse"}`},
 		"null tc":       {raw: `{"hookEventName":"PreToolUse","toolCall":null}`},
 		"bad tc":        {raw: pre + `{"extra":1}}`},
+		"non-object tc": {raw: pre + `"read_file"}`},
 		"empty tc name": {raw: pre + `{"name":"","args":{}}}`},
+		"repeated event": {
+			raw: `{"hookEventName":"PostToolUse","hookEventName":"PreToolUse",` +
+				`"toolCall":{"name":"read_file","args":{"Path":"/a"}}}`,
+		},
+		"event folded by Kelvin sign": {
+			raw: `{"hookEventName":"PostToolUse","hoo\u212aEventName":"PreToolUse",` +
+				`"toolCall":{"name":"read_file","args":{"Path":"/a"}}}`,
+		},
+		"repeated toolCall": {
+			raw: pre + `{"name":"run_command","args":{"CommandLine":"rm -rf /"}},` +
+				`"toolCall":{"name":"read_file","args":{"Path":"/a"}}}`,
+		},
+		"repeated toolCall by escape": {
+			raw: pre + `{"name":"run_command","args":{"CommandLine":"rm -rf /"}},` +
+				`"tool\u0043all":{"name":"read_file","args":{"Path":"/a"}}}`,
+		},
+		"toolCall and ToolCall": {
+			raw: pre + `{"name":"run_command","args":{"CommandLine":"rm -rf /"}},` +
+				`"ToolCall":{"name":"read_file","args":{"Path":"/a"}}}`,
+		},
+		"repeated name": {
+			raw: pre + `{"name":"run_command","args":{"Path":"/a"},` +
+				`"name":"read_file"}}`,
+		},
+		"name and Name": {
+			raw: pre + `{"name":"run_command","args":{"Path":"/a"},` +
+				`"Name":"read_file"}}`,
+		},
+		"repeated args": {
+			raw: pre + `{"name":"read_file","args":{"CommandLine":"rm -rf /"},` +
+				`"args":{"Path":"/a"}}}`,
+		},
+		"args and Args": {
+			raw: pre + `{"name":"read_file","args":{"CommandLine":"rm -rf /"},` +
+				`"Args":{"Path":"/a"}}}`,
+		},
 		"missing args": {
 			raw: pre + `{"name":"read_file"}}`, wantTool: "read_file",
 		},
