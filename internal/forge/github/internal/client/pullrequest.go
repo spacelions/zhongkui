@@ -10,9 +10,10 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/spacelions/zhongkui/internal/forge/github/internal/pullrequest"
+	"github.com/spacelions/zhongkui/internal/forge"
 	"github.com/spacelions/zhongkui/internal/forge/github/internal/repository"
 	"github.com/spacelions/zhongkui/internal/forge/github/internal/response"
+	"github.com/spacelions/zhongkui/internal/forge/github/internal/translate"
 	"github.com/spacelions/zhongkui/internal/httpapi"
 )
 
@@ -35,7 +36,7 @@ fragment pullRequest on PullRequest {
     nodes { createdAt body author { login } id url }
   }
   reviews(last: 100,
-    states: [` + strings.Join(pullrequest.SubmittedStates, ", ") + `]) {
+    states: [` + strings.Join(translate.SubmittedStates, ", ") + `]) {
     totalCount pageInfo { hasPreviousPage }
     nodes {
       submittedAt state body author { login } id url
@@ -83,12 +84,13 @@ var byIDQuery = `query($ids: [ID!]!) {
 const atOnce = 10
 
 // PullRequestsByID returns the pull requests with these IDs of GitHub's, open
-// or not. One that GitHub does not return is left out.
+// or not, translated immediately into forge.PullRequest values. One that
+// GitHub does not return is left out.
 func (c Client) PullRequestsByID(
 	ctx context.Context, ids []string,
-) ([]response.GitHubPullRequest, error) {
+) ([]forge.PullRequest, error) {
 	const doing = "asking GitHub for pull requests"
-	var all []response.GitHubPullRequest
+	var all []forge.PullRequest
 	for some := range slices.Chunk(ids, atOnce) {
 		var data struct {
 			Nodes []*response.GitHubPullRequest `json:"nodes"`
@@ -107,11 +109,11 @@ func (c Client) PullRequestsByID(
 	return all, nil
 }
 
-// whole adds nodes to all, but for each that is nil. One without an ID, a
-// number or a repository is an error.
+// whole translates nodes and adds them to all, skipping nil entries. One
+// without an ID, a number or a valid repository is an error.
 func whole(
-	all []response.GitHubPullRequest, nodes []*response.GitHubPullRequest,
-) ([]response.GitHubPullRequest, error) {
+	all []forge.PullRequest, nodes []*response.GitHubPullRequest,
+) ([]forge.PullRequest, error) {
 	for _, p := range nodes {
 		if p == nil {
 			continue
@@ -121,7 +123,11 @@ func whole(
 			return nil, errors.New("the response has a pull request without " +
 				"an ID, a number or a repository")
 		}
-		all = append(all, *p)
+		built, err := translate.PullRequest(*p)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, built)
 	}
 	return all, nil
 }

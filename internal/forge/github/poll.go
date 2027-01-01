@@ -3,27 +3,39 @@ package github
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/spacelions/zhongkui/internal/forge"
-	"github.com/spacelions/zhongkui/internal/forge/github/internal/changes"
 	"github.com/spacelions/zhongkui/internal/forge/github/internal/client"
-	"github.com/spacelions/zhongkui/internal/forge/github/internal/response"
-	"github.com/spacelions/zhongkui/internal/forge/github/internal/storage"
 	"github.com/spacelions/zhongkui/internal/httpapi"
-	"github.com/spacelions/zhongkui/internal/store"
 )
 
-// Poll polls GitHub and persists what it saw. Use NewPoll; the zero value
-// can do nothing.
+// PullRequestStore reads and persists vendor-neutral pull requests, changes,
+// and poll metadata for Poll.
+type PullRequestStore interface {
+	Known(
+		ctx context.Context, repositories []string,
+	) ([]forge.PullRequest, map[string]string, error)
+	These(
+		ctx context.Context, pullRequests []forge.PullRequest,
+	) ([]forge.PullRequest, error)
+	KeepPoll(
+		ctx context.Context, snapshot forge.PollSnapshot,
+		changed []forge.Change, asked time.Time,
+	) error
+}
+
+// Poll polls GitHub and persists what it saw through a PullRequestStore. Use
+// NewPoll; the zero value returns an error without panicking.
 type Poll struct {
 	client client.Client
-	store  store.Store
+	store  PullRequestStore
 }
 
 // NewPoll returns a Poll for the GitHub API at baseURL, on the background
 // service's token, storing what it saw in s: it never reads a token from the
 // environment.
-func NewPoll(baseURL string, s store.Store) Poll {
+func NewPoll(baseURL string, s PullRequestStore) Poll {
 	return Poll{client: client.NewForService(baseURL), store: s}
 }
 
@@ -33,7 +45,10 @@ func NewPoll(baseURL string, s store.Store) Poll {
 func (p Poll) Run(
 	ctx context.Context, poll forge.Poll,
 ) (failure *forge.Failure, err error) {
-	open, seen, err := storage.Known(ctx, p.store, poll.Repositories)
+	if p.store == nil {
+		return nil, errors.New("pull request store is not configured")
+	}
+	open, seen, err := p.store.Known(ctx, poll.Repositories)
 	if err != nil {
 		return nil, err
 	}
@@ -41,64 +56,20 @@ func (p Poll) Run(
 	for key := range poll.Watched {
 		polled[key] = true
 	}
-	result, why := p.client.Query(ctx, client.Poll{
+	snapshot, why := p.client.Query(ctx, client.Poll{
 		Repositories: poll.Repositories, Watched: polled,
 		ChangedSince: poll.ChangedSince, Seen: seen, Open: open,
 	})
 	if why != nil {
 		return failed(why), nil
 	}
-	kept, err := storage.These(ctx, p.store, result.PullRequests)
+	kept, err := p.store.These(ctx, snapshot.PullRequests)
 	if err != nil {
 		return nil, err
 	}
-	keptDomain, err := translateAll(kept)
-	if err != nil {
-		return nil, err
-	}
-	cameDomain, err := translateAll(result.PullRequests)
-	if err != nil {
-		return nil, err
-	}
-	changed := forge.Changes(keptDomain, cameDomain, poll.Watched)
-	forge.KeepMergeable(keptDomain, cameDomain)
-	syncMergeable(cameDomain, result.PullRequests)
-	return nil, storage.Keep(ctx, p.store, result, rawChanges(changed), poll.Asked)
-}
-
-func translateAll(raw []response.GitHubPullRequest) ([]forge.PullRequest, error) {
-	out := make([]forge.PullRequest, 0, len(raw))
-	for _, r := range raw {
-		built, err := translateStored(r)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, built)
-	}
-	return out, nil
-}
-
-func syncMergeable(domain []forge.PullRequest, raw []response.GitHubPullRequest) {
-	for i, p := range domain {
-		switch p.Mergeable {
-		case forge.MergeableClean:
-			raw[i].Mergeable = "MERGEABLE"
-		case forge.MergeableConflicting:
-			raw[i].Mergeable = "CONFLICTING"
-		default:
-		}
-	}
-}
-
-func rawChanges(in []forge.Change) []changes.Change {
-	out := make([]changes.Change, 0, len(in))
-	for _, c := range in {
-		out = append(out, changes.Change{
-			Item: c.Item, Kind: c.Kind, New: c.New, Text: c.Text,
-			Who: c.Who, Happened: c.Happened, Link: c.Link,
-		})
-	}
-	return out
+	changed := forge.Changes(kept, snapshot.PullRequests, poll.Watched)
+	forge.KeepMergeable(kept, snapshot.PullRequests)
+	return nil, p.store.KeepPoll(ctx, snapshot, changed, poll.Asked)
 }
 
 func failed(why error) *forge.Failure {

@@ -7,9 +7,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/spacelions/zhongkui/internal/forge"
 	"github.com/spacelions/zhongkui/internal/forge/github/internal/mainbranch"
-	"github.com/spacelions/zhongkui/internal/forge/github/internal/pullrequest"
-	"github.com/spacelions/zhongkui/internal/forge/github/internal/response"
+	"github.com/spacelions/zhongkui/internal/forge/github/internal/translate"
 )
 
 // Poll is what a poll of GitHub is made with: what to ask about, and what was
@@ -26,26 +26,18 @@ type Poll struct {
 	// Seen is the mark of each pull request at the last poll, by its ID.
 	Seen map[string]string
 	// Open are the kept open pull requests of Repositories.
-	Open []response.GitHubPullRequest
-}
-
-// Result is what a poll of GitHub brings.
-type Result struct {
-	// PullRequests are those to keep.
-	PullRequests []response.GitHubPullRequest
-	// Seen is the mark of each pull request now, for the next poll.
-	Seen map[string]string
-	// Main holds the summary of each repository's main branch from this poll,
-	// by the repository name in lower case.
-	Main map[string]mainbranch.Summary
+	Open []forge.PullRequest
 }
 
 // Query asks GitHub for the pull requests of the repositories that changed,
-// for incomplete cached reads and for kept open ones that have no mark.
-func (c Client) Query(ctx context.Context, poll Poll) (Result, error) {
+// for incomplete cached reads and for kept open ones that have no mark,
+// returning a vendor-neutral forge.PollSnapshot.
+func (c Client) Query(
+	ctx context.Context, poll Poll,
+) (forge.PollSnapshot, error) {
 	seen, first, branches, err := c.marks(ctx, poll)
 	if err != nil {
-		return Result{}, err
+		return forge.PollSnapshot{}, err
 	}
 	// The marks of a repository that is polled for the first time do not
 	// count: every one of its pull requests is asked for in full.
@@ -55,9 +47,19 @@ func (c Client) Query(ctx context.Context, poll Poll) (Result, error) {
 	}
 	pullRequests, err := c.changed(ctx, seen, before, poll.Open, branches)
 	if err != nil {
-		return Result{}, err
+		return forge.PollSnapshot{}, err
 	}
-	return Result{PullRequests: pullRequests, Seen: seen, Main: branches}, nil
+	main := make(map[string]forge.MainBranch, len(branches))
+	for repo, summary := range branches {
+		built, err := translate.MainBranch(summary)
+		if err != nil {
+			return forge.PollSnapshot{}, err
+		}
+		main[repo] = built
+	}
+	return forge.PollSnapshot{
+		PullRequests: pullRequests, Seen: seen, Main: main,
+	}, nil
 }
 
 // marks asks GitHub, one repository after the other, for a mark of each pull
@@ -96,22 +98,23 @@ func (c Client) marks(
 // branch is known, and kept open ones that have no mark.
 func (c Client) changed(
 	ctx context.Context, seen, before map[string]string,
-	stored []response.GitHubPullRequest,
+	stored []forge.PullRequest,
 	branches map[string]mainbranch.Summary,
-) ([]response.GitHubPullRequest, error) {
+) ([]forge.PullRequest, error) {
 	ask := map[string]bool{}
 	for id := range seen {
 		if seen[id] != before[id] {
 			ask[id] = true
 		}
 	}
-	var missing []response.GitHubPullRequest
+	var missing []forge.PullRequest
 	for _, p := range stored {
-		if _, there := seen[p.ID]; !there {
+		id := p.RemoteID
+		if _, there := seen[id]; !there {
 			missing = append(missing, p)
-			ask[p.ID] = true
+			ask[id] = true
 		} else if needsRefresh(p, branches) {
-			ask[p.ID] = true
+			ask[id] = true
 		}
 	}
 	// With no ID, nothing is asked.
@@ -122,7 +125,7 @@ func (c Client) changed(
 	}
 	returned := map[string]bool{}
 	for _, p := range all {
-		returned[p.ID] = true
+		returned[p.RemoteID] = true
 	}
 	for _, id := range ids {
 		if !returned[id] {
@@ -130,9 +133,8 @@ func (c Client) changed(
 		}
 	}
 	for _, p := range missing {
-		if !returned[p.ID] {
-			p.State = pullrequest.Gone
-			all = append(all, p)
+		if !returned[p.RemoteID] {
+			all = append(all, p.AsGone())
 		}
 	}
 	return all, nil
@@ -142,11 +144,11 @@ func (c Client) changed(
 // required for review decisions when GitHub supplied its main branch's
 // current pin.
 func needsRefresh(
-	p response.GitHubPullRequest, branches map[string]mainbranch.Summary,
+	p forge.PullRequest, branches map[string]mainbranch.Summary,
 ) bool {
-	if branches[strings.ToLower(p.Repository.NameWithOwner)].SHA == "" {
+	if branches[strings.ToLower(p.Repository)].SHA == "" {
 		return false
 	}
-	return p.IsCrossRepository == nil ||
-		p.HeadRefOID != "" && len(p.Commits.Nodes) == 0
+	return p.Origin == forge.OriginUnknown ||
+		p.Head != "" && len(p.Commits) == 0
 }

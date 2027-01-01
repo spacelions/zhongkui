@@ -10,8 +10,9 @@
 // The database is one SQLite file, Library/Application Support/zk/zk.db below
 // the user's home folder, and only the user can read it. Each write is one
 // transaction, so the database has all of it or nothing. Nothing is ever
-// cleared out of the issues, the pull requests or the changes. A service's key
-// is never stored.
+// cleared out of the issues, the pull requests or the changes, except the
+// one-time pull_requests cache rebuild in migration 20270101000001 (taken
+// after a 0600 backup copy). A service's key is never stored.
 //
 // The queries are bun's, on models of the tables. So are the migrations in
 // the folder migrations, which make the tables. The storage rooms reach bun

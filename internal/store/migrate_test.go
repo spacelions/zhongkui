@@ -243,7 +243,7 @@ func TestMigrateGitHubPolls(t *testing.T) {
 	path := databaseFile(t, home)
 	s := opened(t, home)
 	const made = `select name from sqlite_schema where name like 'github_polls%'`
-	db := raw(t, path, `drop table github_polls`,
+	db := raw(t, path, `drop table if exists github_polls`,
 		`delete from bun_migrations where name = '20261228000001'`,
 		`insert into state values ('github', '{"failure":"kept",`+
 			`"seen":{"P1":"m"},"main":{"o/r":{"sha":"abc"}}}')`)
@@ -310,6 +310,69 @@ func TestMigrateIssuesDomainFormat(t *testing.T) {
 		`insert into issues values ('bad2', 'SPA-10', 'p', '', 'not JSON')`,
 	); err != nil {
 		t.Errorf("trigger blocked corrupt non-JSON insert: %v", err)
+	}
+}
+
+// TestMigrateForgeStorage checks that upgrading replaces github_polls with
+// forge_polls, clears cached pull_requests after a 0600 backup, and advances
+// followedSince timestamps on state row 'github' to answered.
+func TestMigrateForgeStorage(t *testing.T) {
+	home := t.TempDir()
+	path := databaseFile(t, home)
+	s := opened(t, home)
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	db := raw(t, path,
+		`drop table forge_polls`,
+		`delete from bun_migrations where name = '20270101000001'`,
+		`create table github_polls (name text primary key, value text not null) strict`,
+		`insert into github_polls values ('seen', '{"P1":"m1"}')`,
+		`insert into pull_requests values ('o/r', 1, '', '{"id":"P1"}')`,
+		`insert into state values ('github', '{"answered":"2026-12-30T10:00:00Z",`+
+			`"followedSince":{"o/r":"2026-12-20T00:00:00Z","o/s":"2026-12-25T00:00:00Z"}}')`,
+	)
+	opened(t, home)
+	copied := "before-20270101000001_forge_storage"
+	if got := copies(t, path); !slices.Equal(got, []string{copied}) {
+		t.Fatal("copies:", got)
+	}
+	info, err := os.Stat(path + "." + copied)
+	if err != nil || info.Mode().Perm() != 0o600 {
+		t.Error("backup mode:", info.Mode(), err)
+	}
+	tables := column(t, db,
+		`select name from sqlite_schema where name in ('forge_polls', 'github_polls')`)
+	pulls := column(t, db, `select count(*) from pull_requests`)
+	poll := stateValue(t, db, "github")
+	wantPoll := `{"answered":"2026-12-30T10:00:00Z","followedSince":` +
+		`{"o/r":"2026-12-30T10:00:00Z","o/s":"2026-12-30T10:00:00Z"}}`
+	if !slices.Equal(tables, []string{"forge_polls"}) ||
+		!slices.Equal(pulls, []string{"0"}) || poll != wantPoll {
+		t.Errorf("after migration: tables=%v pulls=%v poll=%s", tables, pulls, poll)
+	}
+
+	// Zero answered, null followedSince, and unreadable JSON leave state untouched.
+	for name, row := range map[string]string{
+		"zero answered":   `{"answered":"0001-01-01T00:00:00Z","followedSince":{"o/r":"2026-12-20T00:00:00Z"}}`,
+		"null map":        `{"answered":"2026-12-30T10:00:00Z","followedSince":null}`,
+		"unreadable json": `not json`,
+	} {
+		h := t.TempDir()
+		p := databaseFile(t, h)
+		ss := opened(t, h)
+		if err := ss.Close(); err != nil {
+			t.Fatal(err)
+		}
+		ddb := raw(t, p,
+			`drop table forge_polls`,
+			`delete from bun_migrations where name = '20270101000001'`,
+			`insert into state values ('github', '`+row+`')`,
+		)
+		opened(t, h)
+		if got := stateValue(t, ddb, "github"); got != row {
+			t.Errorf("%s: got %s, want %s", name, got, row)
+		}
 	}
 }
 

@@ -1,0 +1,135 @@
+# SPA-311 AC1/AC3: upgrading from github_polls and legacy raw pull_requests
+# creates forge_polls, drops github_polls, clears pull_requests after a 0600
+# backup, and advances followedSince to answered so timed changes after
+# answered are captured without duplicating earlier pull requests.
+
+env HOME=$WORK/home
+env TZ=UTC
+env LINEAR_API_KEY=lin_api_fake_env
+env FAKE_GH_TOKEN=token-for-tests
+env FAKE_GH_HOSTS=127.0.0.1
+mkdir 'home/Library/Application Support/zk'
+sql old.sql
+
+linear on 'issues(' none.json
+github answers marks.json full.json
+exitcode 0 zk dashboard
+! stderr .
+
+exec find 'home/Library/Application Support/zk' -name 'zk.db.before-20270101000001_forge_storage' -perm 600
+stdout before
+
+store
+! stdout '^github_polls:'
+stdout '^forge_polls: main_branches\|'
+stdout '^forge_polls: seen\|'
+stdout '^pull_requests: spacelions/zhongkui\|1\|\|\{"v":1,'
+stdout '^pull_requests: spacelions/zhongkui\|2\|\|\{"v":1,'
+! stdout '^changes: .*\|spacelions/zhongkui#1\|opened\|'
+stdout '^changes: \d+\|github\|spacelions/zhongkui#2\|opened\|\|After upgrade\|'
+
+-- keychain/zk:linear --
+lin_api_fake_kept
+-- old.sql --
+create table following (
+	repository text collate nocase,
+	project text,
+	name text not null,
+	primary key (repository, project)
+) strict;
+create table issues (
+	id text primary key check (id <> ''),
+	identifier text not null collate nocase,
+	project text not null,
+	closed text not null,
+	issue text not null
+) strict;
+create table pull_requests (
+	repository text collate nocase,
+	number integer,
+	closed text not null,
+	pull_request text not null,
+	primary key (repository, number)
+) strict;
+create table changes (
+	id integer primary key,
+	service text not null check (service <> ''),
+	item text not null check (item <> ''),
+	kind text not null,
+	old_value text not null,
+	new_value text not null,
+	who text not null,
+	through_program integer not null,
+	happened text not null,
+	noticed text not null,
+	link text not null
+) strict;
+create index changes_item on changes (service, item);
+create table runs (
+	id text primary key check (id <> ''),
+	repository text not null collate nocase check (repository <> ''),
+	number integer not null check (number > 0),
+	role text not null check (role <> ''),
+	round integer not null check (round > 0),
+	vendor text not null,
+	model text not null,
+	head_sha text not null,
+	criteria text not null,
+	main_sha text not null,
+	form_version integer not null check (form_version >= 0),
+	state text not null check (
+		state in ('running', 'posting', 'completed', 'failed', 'cancelled')
+	),
+	reason text not null,
+	verdict text not null,
+	worktree_path text not null,
+	output_path text not null,
+	pid integer not null check (pid >= 0),
+	proc_start text not null,
+	session_id integer not null check (session_id >= 0),
+	conversation text not null,
+	started_at text not null,
+	deadline_at text not null,
+	ended_at text not null,
+	result_json text not null,
+	marker text not null unique check (marker <> ''),
+	post_attempts integer not null check (post_attempts >= 0),
+	post_sent_at text not null,
+	next_post_at text not null,
+	review_url text not null
+) strict;
+create index runs_pull_request on runs (repository, number);
+create unique index runs_running on runs (repository, number, role) where state = 'running';
+create table github_polls (
+	name text primary key,
+	value text not null
+) strict;
+create table state (
+	name text primary key,
+	value text not null
+) strict;
+create table bun_migrations (
+	id integer primary key autoincrement,
+	name varchar not null,
+	group_id integer not null,
+	migrated_at timestamptz not null default current_timestamp
+);
+insert into bun_migrations (name, group_id) values
+	('20261226000001', 1),
+	('20261226000002', 2),
+	('20261226000003', 3),
+	('20261227000001', 4),
+	('20261228000001', 5),
+	('20261231000001', 6);
+insert into following values ('spacelions/zhongkui', 'p1', 'zhongkui');
+insert into github_polls values ('seen', '{"old":"m"}');
+insert into pull_requests values ('spacelions/zhongkui', 1, '', '{"id":"p1","number":1,"state":"OPEN"}');
+insert into state values ('github', '{"answered":"2026-12-30T10:00:00Z","following":[{"repository":"spacelions/zhongkui","project":"p1","name":"zhongkui"}],"followedSince":{"spacelions/zhongkui":"2026-12-20T00:00:00Z"}}');
+-- none.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}
+-- marks.json --
+{"data":{"repository":{"open":{"pageInfo":{"hasNextPage":false},"nodes":[{"id":"p1"},{"id":"p2"}]},"recent":{"pageInfo":{},"nodes":[]}}}}
+-- full.json --
+{"data":{"nodes":[
+{"id":"p1","number":1,"title":"Before upgrade","state":"OPEN","createdAt":"2026-12-30T09:30:00Z","updatedAt":"2026-12-30T09:30:00Z","repository":{"nameWithOwner":"spacelions/zhongkui"}},
+{"id":"p2","number":2,"title":"After upgrade","state":"OPEN","createdAt":"2026-12-30T12:00:00Z","updatedAt":"2026-12-30T12:00:00Z","repository":{"nameWithOwner":"spacelions/zhongkui"}}]}}

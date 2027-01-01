@@ -46,7 +46,7 @@ stdout '^changes: 10\|github\|spacelions/zhongkui#4\|opened\|\|Four\|gil\|0\|209
 stdout '^changes: 11\|github\|spacelions/zhongkui#5\|closed\|\|\|hal\|0\|2099-01-06T00:00:00Z\|[0-9TZ:-]+\|https://gh/event/5$'
 ! stdout '^changes: 12\|'
 # What GitHub does not know yet is not stored over what it knew.
-stdout '^pull_requests: SpaceLions/ZhongKui\|1\|\|.*"mergeable":"MERGEABLE"'
+stdout '^pull_requests: SpaceLions/ZhongKui\|1\|\|.*"mergeable":"clean"'
 
 # Then #1 cannot be merged any more, which GitHub names nobody and no time for.
 exitcode 0 zk dashboard stop
