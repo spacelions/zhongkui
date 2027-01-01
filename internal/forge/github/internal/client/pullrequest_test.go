@@ -75,11 +75,11 @@ func TestMarksPages(t *testing.T) {
 	api.RespondOnce(http.StatusOK,
 		page(`{"hasNextPage":true,"endCursor":"next"}`, "["+node("a")+"]"))
 	api.RespondOnce(http.StatusOK, page("{}", "["+node("b")+"]"))
-	marks, err := client.PullRequestMarks(t.Context(), "o/r", time.Time{})
+	marks, _, err := client.pullRequestMarks(t.Context(), "o/r", time.Time{})
 	if err != nil || !slices.Equal(marked(marks), []string{"a", "b"}) {
-		t.Fatalf("PullRequestMarks: %q, %v", marked(marks), err)
+		t.Fatalf("pullRequestMarks: %q, %v", marked(marks), err)
 	}
-	_, err = client.PullRequestMarks(t.Context(), "o/s", time.Time{})
+	_, _, err = client.pullRequestMarks(t.Context(), "o/s", time.Time{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,9 +120,9 @@ func TestMarksSince(t *testing.T) {
 	for _, body := range responses {
 		api.RespondOnce(http.StatusOK, body)
 	}
-	marks, err := client.PullRequestMarks(t.Context(), "o/r", since)
+	marks, _, err := client.pullRequestMarks(t.Context(), "o/r", since)
 	if err != nil || !slices.Equal(marked(marks), []string{"a", "b", "c"}) {
-		t.Fatalf("PullRequestMarks: %q, %v", marked(marks), err)
+		t.Fatalf("pullRequestMarks: %q, %v", marked(marks), err)
 	}
 	want := []string{
 		`{"name":"r","owner":"o"}`,
@@ -135,7 +135,7 @@ func TestMarksSince(t *testing.T) {
 	}
 	api.RespondOnce(http.StatusOK, responses[0])
 	api.RespondOnce(http.StatusOK, page("{}", "[]"))
-	marks, err = client.PullRequestMarks(t.Context(), "o/r", time.Time{})
+	marks, _, err = client.pullRequestMarks(t.Context(), "o/r", time.Time{})
 	if err != nil || !slices.Equal(marked(marks), []string{"a"}) {
 		t.Fatalf("with no time: %q, %v", marked(marks), err)
 	}
@@ -165,7 +165,7 @@ func TestMarkStays(t *testing.T) {
 		body := page("{}", `[{"id":"p","commits":{"nodes":[{"commit":`+
 			of+`}]}`+strings.ReplaceAll(rest, "COMMIT", of)+`}]`)
 		_, client := fakeGitHub(t, http.StatusOK, body)
-		marks, err := client.PullRequestMarks(t.Context(), "o/r", time.Time{})
+		marks, _, err := client.pullRequestMarks(t.Context(), "o/r", time.Time{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -209,7 +209,7 @@ func TestMarkStays(t *testing.T) {
 	}
 	_, client := fakeGitHub(t, http.StatusOK, page("{}",
 		`[{"id":"p","commits":{"nodes":[{"commit":{}}]}}]`))
-	marks, err := client.PullRequestMarks(t.Context(), "o/r", time.Time{})
+	marks, _, err := client.pullRequestMarks(t.Context(), "o/r", time.Time{})
 	if err != nil || marks["p"] == "" || marks["p"] == same {
 		t.Error("a commit without checks:", marks, err)
 	}
@@ -221,7 +221,7 @@ func TestQueryRenewed(t *testing.T) {
 	log := fakeGh(t, "old-token new-token")
 	api, client := fakeGitHub(t, http.StatusOK, page("{}", "[]"))
 	api.RespondOnce(http.StatusUnauthorized, refusedBody)
-	_, err := client.PullRequestMarks(t.Context(), "o/r", time.Time{})
+	_, _, err := client.pullRequestMarks(t.Context(), "o/r", time.Time{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -235,13 +235,13 @@ func TestQueryBadSettings(t *testing.T) {
 	log := fakeGh(t, "token-from-gh")
 	api, client := fakeGitHub(t, http.StatusOK, page("{}", "[]"))
 	for _, repository := range []string{"", "o", "o/..", "o/r/s"} {
-		_, err := client.PullRequestMarks(t.Context(), repository, time.Time{})
-		if !errors.Is(err, ErrRepository) {
-			t.Errorf("PullRequestMarks(%q): %v", repository, err)
+		_, _, err := client.pullRequestMarks(t.Context(), repository, time.Time{})
+		if !errors.Is(err, forge.ErrRepository) {
+			t.Errorf("pullRequestMarks(%q): %v", repository, err)
 		}
 	}
 	for _, bad := range []Client{New("ftp://user:secret@host"), {}} {
-		_, err := bad.PullRequestMarks(t.Context(), "o/r", time.Time{})
+		_, _, err := bad.pullRequestMarks(t.Context(), "o/r", time.Time{})
 		_, byID := bad.PullRequestsByID(t.Context(), []string{"a"})
 		for _, err := range []error{err, byID} {
 			if err == nil || strings.Contains(err.Error(), "secret") {
@@ -252,7 +252,7 @@ func TestQueryBadSettings(t *testing.T) {
 	if requests := api.Take(); len(requests) != 0 {
 		t.Errorf("GitHub got %d requests, want none", len(requests))
 	}
-	_, err := client.PullRequestMarks(t.Context(), "o/r", time.Time{})
+	_, _, err := client.pullRequestMarks(t.Context(), "o/r", time.Time{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -325,9 +325,9 @@ func TestMarksNotWhole(t *testing.T) {
 			t.Setenv("GITHUB_TOKEN", testToken)
 			_, client := fakeGitHub(t, http.StatusOK, c.body)
 			since := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-			marks, err := client.PullRequestMarks(t.Context(), "o/r", since)
+			marks, _, err := client.pullRequestMarks(t.Context(), "o/r", since)
 			if err == nil || err.Error() != c.want || marks != nil {
-				t.Errorf("PullRequestMarks: %v, %v; want %q", marks, err, c.want)
+				t.Errorf("pullRequestMarks: %v, %v; want %q", marks, err, c.want)
 			}
 		})
 	}
@@ -665,7 +665,7 @@ func TestQueryMainPinAndIncompleteRefresh(t *testing.T) {
 		`"rules":{"totalCount":0,"nodes":[]}}`
 
 	api, client := fakeGitHub(t, http.StatusOK, mainResponse(main1, `{"id":"p1"}`))
-	firstMarks, err := client.PullRequestMarks(t.Context(), "o/r", time.Time{})
+	firstMarks, _, err := client.pullRequestMarks(t.Context(), "o/r", time.Time{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -681,7 +681,7 @@ func TestQueryMainPinAndIncompleteRefresh(t *testing.T) {
 	api.RespondOnce(http.StatusOK, mainResponse(main2, `{"id":"p1"}`))
 	ans, err := client.Query(t.Context(), Poll{
 		Repositories: []string{"O/R"},
-		Watched:      map[string]bool{"o/r": true},
+		Watched:      forge.Watched{"o/r": {}},
 		Seen:         firstMarks,
 		Open:         []forge.PullRequest{cachedComplete},
 	})
@@ -706,7 +706,7 @@ func TestQueryMainPinAndIncompleteRefresh(t *testing.T) {
 		`"repository":{"nameWithOwner":"O/R"}}]}}`)
 	ans, err = client.Query(t.Context(), Poll{
 		Repositories: []string{"O/R"},
-		Watched:      map[string]bool{"o/r": true},
+		Watched:      forge.Watched{"o/r": {}},
 		Seen:         firstMarks,
 		Open:         []forge.PullRequest{legacyPullRequest},
 	})

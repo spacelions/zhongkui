@@ -74,22 +74,21 @@ func (m MainBranch) IsZero() bool {
 type MainBranches map[string]MainBranch
 
 // NewMainBranches validates entries, lowercases repository keys, and rejects
-// blank, NUL-containing, or case-insensitive duplicate keys.
+// blank, NUL-containing (wrapping ErrRepository), or case-insensitive
+// duplicate keys.
 func NewMainBranches(entries map[string]MainBranch) (MainBranches, error) {
 	if len(entries) == 0 {
 		return nil, nil
 	}
 	out := make(MainBranches, len(entries))
 	for repo, branch := range entries {
-		if strings.TrimSpace(repo) == "" || strings.ContainsRune(repo, 0) {
-			return nil, fmt.Errorf(
-				"%w: invalid main branch repository %q", ErrRepository, repo,
-			)
+		if err := checkRepository(repo); err != nil {
+			return nil, fmt.Errorf("main branch: %w", err)
 		}
 		key := strings.ToLower(repo)
 		if _, exists := out[key]; exists {
 			return nil, fmt.Errorf(
-				"%w: duplicate main branch repository %q", ErrRepository, repo,
+				"main branch of %q is there twice, in two letter cases", repo,
 			)
 		}
 		if err := branch.Validate(); err != nil {

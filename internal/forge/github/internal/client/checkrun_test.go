@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/spacelions/zhongkui/internal/forge"
 	"github.com/spacelions/zhongkui/internal/testutil"
 )
 
@@ -115,8 +116,8 @@ func TestCreateCheckRunBadRepository(t *testing.T) {
 	t.Setenv("GITHUB_TOKEN", testToken)
 	api, client := fakeGitHub(t, http.StatusCreated, "{}")
 	err := client.CreateCheckRun(t.Context(), "not-a-repo", failed)
-	if !errors.Is(err, ErrRepository) {
-		t.Errorf("got %v, want ErrRepository", err)
+	if !errors.Is(err, forge.ErrRepository) {
+		t.Errorf("got %v, want forge.ErrRepository", err)
 	}
 	if requests := api.Take(); len(requests) != 0 {
 		t.Errorf("GitHub got %d requests, want 0", len(requests))

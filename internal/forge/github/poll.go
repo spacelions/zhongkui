@@ -52,12 +52,8 @@ func (p Poll) Run(
 	if err != nil {
 		return nil, err
 	}
-	polled := make(map[string]bool, len(poll.Watched))
-	for key := range poll.Watched {
-		polled[key] = true
-	}
 	snapshot, why := p.client.Query(ctx, client.Poll{
-		Repositories: poll.Repositories, Watched: polled,
+		Repositories: poll.Repositories, Watched: poll.Watched,
 		ChangedSince: poll.ChangedSince, Seen: seen, Open: open,
 	})
 	if why != nil {

@@ -76,8 +76,8 @@ func TestPollZeroValueAndCheckResults(t *testing.T) {
 	server := httptest.NewServer(api)
 	t.Cleanup(server.Close)
 	err := NewCheckResults(server.URL).Write(t.Context(), "bad", res)
-	if !errors.Is(err, forge.ErrRepository) ||
-		!strings.Contains(err.Error(), "is not a repository like owner/name") {
+	if !errors.Is(err, forge.ErrRepository) || err.Error() !=
+		`creating the check run: "bad" is not a repository like owner/name` {
 		t.Fatalf("bad repo err = %v", err)
 	}
 	if err := NewCheckResults(server.URL).Write(t.Context(), "o/r", res); err != nil {

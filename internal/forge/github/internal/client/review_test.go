@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/spacelions/zhongkui/internal/forge"
 	"github.com/spacelions/zhongkui/internal/httpapi"
 	"github.com/spacelions/zhongkui/internal/testutil"
 )
@@ -84,7 +85,7 @@ func TestCreateReviewValidationBeforeToken(t *testing.T) {
 		target error
 	}{
 		"bad repo": {
-			client, "not-a-repo", 1, sampleCommit, "hi", ErrRepository,
+			client, "not-a-repo", 1, sampleCommit, "hi", forge.ErrRepository,
 		},
 		"zero number": {
 			client, "owner/name", 0, sampleCommit, "hi", nil,
@@ -163,13 +164,13 @@ func TestCreateReviewErrorsAndRetry(t *testing.T) {
 	}
 	api.Header("Retry-After", "")
 
-	// Redirect is refused and wraps ErrRedirect.
+	// Redirect is refused and wraps httpapi.ErrRedirect.
 	api.Redirect(http.StatusMovedPermanently, "https://example.invalid/new", "")
 	_, err = client.CreateReview(
 		t.Context(), "owner/name", 1, sampleCommit, "text",
 	)
-	if !errors.Is(err, ErrRedirect) {
-		t.Errorf("redirect error = %v, want ErrRedirect", err)
+	if !errors.Is(err, httpapi.ErrRedirect) {
+		t.Errorf("redirect error = %v, want httpapi.ErrRedirect", err)
 	}
 
 	// Malformed JSON and missing ID/URL fail cleanly, each with its message.
@@ -214,7 +215,7 @@ func TestServiceReviewChecksFirstAndUsesGhToken(t *testing.T) {
 	posted, err := NewForService("http://127.0.0.1:9").CreateReview(
 		t.Context(), "not a repository", 1, "abc", "body",
 	)
-	if !errors.Is(err, ErrRepository) || posted != (GitHubCreatedReview{}) {
+	if !errors.Is(err, forge.ErrRepository) || posted != (GitHubCreatedReview{}) {
 		t.Error(posted, err)
 	}
 	t.Setenv("GITHUB_TOKEN", "token-from-env")

@@ -29,8 +29,10 @@ import (
 	"time"
 )
 
-// ErrRepository is wrapped by errors for a missing or invalid repository name.
-var ErrRepository = errors.New("invalid repository")
+// ErrRepository is wrapped by the error for a missing or invalid repository
+// name, whichever module refuses it. Its text follows the quoted name, as in
+// fmt.Errorf("%q %w: it is blank", name, ErrRepository).
+var ErrRepository = errors.New("is not a repository")
 
 // ErrPullRequest is wrapped by errors for invalid pull request data.
 var ErrPullRequest = errors.New("invalid pull request")
@@ -85,7 +87,8 @@ const (
 )
 
 // PullRequest is a pull request as the remote service last returned it, in
-// zk's words.
+// zk's words. Commits are listed oldest first; the newest is the head commit
+// only when its SHA is Head.
 type PullRequest struct {
 	RemoteID          string
 	Repository        string
@@ -115,6 +118,16 @@ type PullRequest struct {
 // Key returns the canonical lower-case key for p, repository#number.
 func (p PullRequest) Key() string {
 	return PullRequestKey(p.Repository, p.Number)
+}
+
+// headCommit returns p's newest commit when it is p's head, or the zero
+// Commit. The change log and the required checks both read the head's checks
+// from it.
+func (p PullRequest) headCommit() Commit {
+	if n := len(p.Commits); n > 0 && p.Commits[n-1].SHA == p.Head {
+		return p.Commits[n-1]
+	}
+	return Commit{}
 }
 
 // ClosedReason returns "" for open or unknown-state pull requests, or the
@@ -159,14 +172,23 @@ var (
 	}
 )
 
-func validatePullRequestHead(p PullRequest) error {
+// checkRepository refuses a blank repository name or one that holds a NUL
+// byte.
+func checkRepository(name string) error {
 	switch {
-	case strings.TrimSpace(p.Repository) == "":
-		return fmt.Errorf("%w: %w: empty repository", ErrPullRequest, ErrRepository)
-	case strings.ContainsRune(p.Repository, 0):
-		return fmt.Errorf(
-			"%w: %w: repository contains NUL byte", ErrPullRequest, ErrRepository,
-		)
+	case strings.TrimSpace(name) == "":
+		return fmt.Errorf("%q %w: it is blank", name, ErrRepository)
+	case strings.ContainsRune(name, 0):
+		return fmt.Errorf("%q %w: it holds a NUL byte", name, ErrRepository)
+	}
+	return nil
+}
+
+func validatePullRequestHead(p PullRequest) error {
+	if err := checkRepository(p.Repository); err != nil {
+		return fmt.Errorf("%w: %w", ErrPullRequest, err)
+	}
+	switch {
 	case p.Number < 1:
 		return fmt.Errorf(
 			"%w: pull request number %d must be positive", ErrPullRequest, p.Number,

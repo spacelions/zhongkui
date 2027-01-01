@@ -80,7 +80,7 @@ func TestPullRequestChangesRules(t *testing.T) {
 		{
 			"new commit",
 			&PullRequest{CreatedAt: before, State: PullRequestOpen, Head: "a"},
-			PullRequest{CreatedAt: before, State: PullRequestOpen, Head: "b", Commits: []Commit{{Headline: "fix"}}},
+			PullRequest{CreatedAt: before, State: PullRequestOpen, Head: "b", Commits: []Commit{{SHA: "b", Headline: "fix"}}},
 			[]string{"commit||fix||"},
 		},
 		{
@@ -303,6 +303,31 @@ func TestPullRequestChangesRules(t *testing.T) {
 	}
 	if got := Changes(nil, []PullRequest{fillPR(PullRequest{CreatedAt: at})}, nil); len(got) != 0 {
 		t.Errorf("unwatched: %+v", got)
+	}
+}
+
+// TestChangesFindFollowedWhateverItsCase checks that Changes finds the
+// followed entry for a pull request whatever the letter case on either side,
+// without its caller lower-casing the followed names.
+func TestChangesFindFollowedWhateverItsCase(t *testing.T) {
+	at := testTime("2026-12-26T10:00:00Z")
+	opened := []string{"opened||||2026-12-26T10:00:00Z"}
+	for _, c := range []struct {
+		followed, spelled string
+		want              []string
+	}{
+		{"SpaceLions/ZhongKui", "spacelions/zhongkui", opened},
+		{"spacelions/zhongkui", "SpaceLions/ZhongKui", opened},
+		{"SPACELIONS/zhongkui", "spaceLions/ZHONGKUI", opened},
+		{"SpaceLions/ZhongKui", "spacelions/other", nil},
+	} {
+		came := PullRequest{Repository: c.spelled, Number: 1, CreatedAt: at}
+		got := formatChanges(Changes(nil, []PullRequest{came}, Watched{
+			c.followed: {Followed: at, From: at},
+		}))
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%s for %s: %q, want %q", c.followed, c.spelled, got, c.want)
+		}
 	}
 }
 

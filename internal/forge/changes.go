@@ -2,7 +2,6 @@ package forge
 
 import (
 	"cmp"
-	"strings"
 	"time"
 )
 
@@ -34,12 +33,11 @@ type changeDiff struct {
 	changes []Change
 }
 
-// Changes returns what changed in came since kept. watched maps lower-case
-// repository names to the time window from which changes count; repositories
-// absent from watched are polled for the first time and yield no changes.
-func Changes(
-	kept, came []PullRequest, watched map[string]Watch,
-) []Change {
+// Changes returns what changed in came since kept. watched gives, for each
+// repository whose changes count, the time window from which they count;
+// repositories absent from watched are polled for the first time and yield no
+// changes.
+func Changes(kept, came []PullRequest, watched Watched) []Change {
 	before := map[string]*PullRequest{}
 	for _, p := range kept {
 		if !p.CreatedAt.IsZero() {
@@ -49,7 +47,7 @@ func Changes(
 	}
 	var all []Change
 	for _, p := range came {
-		watch, ok := watched[strings.ToLower(p.Repository)]
+		watch, ok := watched.Of(p.Repository)
 		if !ok {
 			continue
 		}
@@ -109,10 +107,7 @@ func (d *changeDiff) commits(before PullRequest) {
 		})
 		return
 	}
-	var head Commit
-	if len(now.Commits) > 0 {
-		head = now.Commits[0]
-	}
+	head := now.headCommit()
 	changed := before.Head != now.Head
 	if d.before == nil {
 		changed = countsChange(head.CommittedAt, d.watch.From)

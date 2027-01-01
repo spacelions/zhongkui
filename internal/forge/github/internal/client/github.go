@@ -12,7 +12,7 @@
 // fragment, and without an @ anywhere, as an address with a user or a
 // password has one. A refused address is not repeated in the error, since it
 // can hold a password. A repository that is refused gives an error that
-// wraps ErrRepository, so the caller can say where the value came from.
+// wraps forge.ErrRepository, so the caller can say where the value came from.
 //
 // The token is the one in GITHUB_TOKEN, when that is set and not blank, and
 // otherwise the one that gh auth token prints for the host that is called:
@@ -44,7 +44,7 @@
 // than the one the call expects, the error gives the status and the message
 // from GitHub's JSON reply, if it has one. No redirect is followed, such as
 // the one for a repository that was renamed: the error for one wraps
-// ErrRedirect.
+// httpapi.ErrRedirect.
 package client
 
 import (
@@ -56,6 +56,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/spacelions/zhongkui/internal/forge"
 	"github.com/spacelions/zhongkui/internal/forge/github/internal/repository"
 	"github.com/spacelions/zhongkui/internal/httpapi"
 )
@@ -68,13 +69,6 @@ const apiVersion = "2026-03-10"
 
 // defaultBaseURL is the address of GitHub's public API.
 const defaultBaseURL = "https://api.github.com"
-
-// ErrRepository is wrapped by the error for a repository that is missing or
-// not owner/name.
-var ErrRepository = errors.New("is not a repository like owner/name")
-
-// ErrRedirect is wrapped by the error for a redirect from GitHub.
-var ErrRedirect = httpapi.ErrRedirect
 
 // Client calls GitHub's REST and GraphQL APIs. New makes one; the calls of a
 // Client that New did not make return an error.
@@ -105,8 +99,8 @@ func New(baseURL string) Client {
 func (c Client) post(
 	ctx context.Context, repo, path string, status int, body any,
 ) ([]byte, error) {
-	if !repository.Valid(repo) {
-		return nil, fmt.Errorf("%q %w", repo, ErrRepository)
+	if err := checkRepository(repo); err != nil {
+		return nil, err
 	}
 	return c.call(ctx, httpapi.Call{
 		Path:    "/repos/" + repo + path,
@@ -114,6 +108,15 @@ func (c Client) post(
 		Status:  status,
 		Message: message,
 	})
+}
+
+// checkRepository refuses repo unless it is owner/name, with an error that
+// wraps forge.ErrRepository.
+func checkRepository(repo string) error {
+	if !repository.Valid(repo) {
+		return fmt.Errorf("%q %w like owner/name", repo, forge.ErrRepository)
+	}
+	return nil
 }
 
 // call makes call at the client's address, and returns the response. It gets
