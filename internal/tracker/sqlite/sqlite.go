@@ -4,9 +4,9 @@
 // schema:
 //
 //   - Open, All and ByID match project and id exactly, letter case included,
-//     stating collate binary in each query; Open keeps only rows whose closed
-//     is empty; all three return nil without querying when given no projects
-//     or no IDs;
+//     even on columns that ignore it, because each query states collate
+//     binary; Open keeps only rows whose closed is empty; all three return nil
+//     without querying when given no projects or no IDs;
 //   - Save keeps issue rows and change rows atomically in one transaction,
 //     and leaves an issue row that did not change untouched;
 //   - Save refuses a zero-value Issue and a blank service tag;

@@ -160,33 +160,61 @@ func TestSaveAndRead(t *testing.T) {
 }
 
 // TestLetterCase proves that every query matches project and ID exactly,
-// letter case included, against the real table schema.
+// letter case included. On the real table schema, issues whose ID and project
+// differ only in letter case are kept and found apart. On columns that ignore
+// letter case, only the collate binary stated in each query keeps the lookups
+// exact.
 func TestLetterCase(t *testing.T) {
-	ctx := t.Context()
-	s, _ := opened(t)
-	st := New(s, "tracker")
-	if err := st.Save(ctx, []tracker.Issue{made(t, "a", "p", "one", false)}, nil, time.Now()); err != nil {
-		t.Fatal(err)
-	}
-	for name, c := range map[string]struct {
-		read        func(context.Context, []string) ([]tracker.Issue, error)
-		same, other string
-	}{
-		"Open": {st.Open, "p", "P"},
-		"All":  {st.All, "p", "P"},
-		"ByID": {st.ByID, "a", "A"},
-	} {
-		same, sameErr := c.read(ctx, []string{c.same})
-		other, otherErr := c.read(ctx, []string{c.other})
-		if err := errors.Join(sameErr, otherErr); err != nil {
-			t.Fatalf("%s: %v", name, err)
+	t.Run("real schema", func(t *testing.T) {
+		s, _ := opened(t)
+		st := New(s, "tracker")
+		if err := st.Save(t.Context(), []tracker.Issue{
+			made(t, "a", "p", "lower", false), made(t, "A", "P", "upper", false),
+		}, nil, time.Now()); err != nil {
+			t.Fatal(err)
 		}
-		if got := titles(same); !slices.Equal(got, []string{"one"}) {
-			t.Errorf("%s(%q) = %q, want [one]", name, c.same, got)
+		for _, c := range []struct{ project, id, title string }{
+			{"p", "a", "lower"}, {"P", "A", "upper"},
+		} {
+			finds(t, "Open", st.Open, c.project, c.title)
+			finds(t, "All", st.All, c.project, c.title)
+			finds(t, "ByID", st.ByID, c.id, c.title)
 		}
-		if got := titles(other); len(got) != 0 {
-			t.Errorf("%s(%q) = %q, want none", name, c.other, got)
+	})
+	t.Run("columns that ignore letter case", func(t *testing.T) {
+		s, home := opened(t)
+		execRaw(t, home, `drop table issues`, `create table issues (
+			id text primary key collate nocase check (id <> ''),
+			identifier text not null collate nocase,
+			project text not null collate nocase,
+			closed text not null,
+			issue text not null
+		) strict`)
+		st := New(s, "tracker")
+		if err := st.Save(t.Context(), []tracker.Issue{
+			made(t, "a", "p", "lower", false),
+		}, nil, time.Now()); err != nil {
+			t.Fatal(err)
 		}
+		finds(t, "Open", st.Open, "p", "lower")
+		finds(t, "All", st.All, "p", "lower")
+		finds(t, "ByID", st.ByID, "a", "lower")
+		finds(t, "Open", st.Open, "P")
+		finds(t, "All", st.All, "P")
+		finds(t, "ByID", st.ByID, "A")
+	})
+}
+
+// finds checks that read, given key alone, finds the issues titled want.
+func finds(
+	t *testing.T, name string,
+	read func(context.Context, []string) ([]tracker.Issue, error),
+	key string, want ...string,
+) {
+	t.Helper()
+	got, err := read(t.Context(), []string{key})
+	if err != nil || !slices.Equal(titles(got), want) {
+		t.Errorf("%s(%q) = %q, %v; want %q", name, key, titles(got), err, want)
 	}
 }
 
