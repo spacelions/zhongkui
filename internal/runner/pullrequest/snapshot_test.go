@@ -57,10 +57,11 @@ func TestBuildFactsAllStates(t *testing.T) {
 	followed := mustList(t, "o/r", "p1", "one")
 	// Main metadata as the GitHub part hands it over.
 	good := forge.MainBranches{"o/r": {
-		SHA:          strings.Repeat("a", 40),
-		Settings:     forge.SettingsPresent,
-		SettingsText: "[roles.acceptance]\nvendor = \"gemini\"\nmodel = \"m\"\n",
-		Rules:        forge.RulesKnown,
+		SHA:            strings.Repeat("a", 40),
+		Settings:       forge.SettingsPresent,
+		SettingsText:   "[roles.acceptance]\nvendor = \"gemini\"\nmodel = \"m\"\n",
+		Rules:          forge.RulesKnown,
+		RequiredChecks: []forge.RequiredCheck{{Name: "Lint"}},
 	}}
 	baseSnap := func() pullRequestSnapshot {
 		head := strings.Repeat("b", 40)
@@ -75,10 +76,13 @@ func TestBuildFactsAllStates(t *testing.T) {
 				},
 				{ID: "r2", StateText: "APPROVED", Body: "lgtm", Ours: true},
 			},
-			// The GitHub part says how the check that main requires stands.
-			RequiredChecks: []forge.RequiredCheckOutcome{
-				{Name: "Lint", Outcome: forge.CheckPassed},
-			},
+			Commits: []forge.Commit{{
+				SHA: head,
+				Checks: []forge.Check{{
+					Name: "Lint", Kind: forge.CheckRun,
+					Attempt: forge.AttemptPassed,
+				}},
+			}},
 		}
 		return pullRequestSnapshot{
 			Following: followed,

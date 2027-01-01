@@ -142,9 +142,16 @@ func decodeMarks(
 func decodeMainBranches(
 	ctx context.Context, db bun.IDB,
 ) (forge.MainBranches, error) {
-	var raw map[string]mainBranchJSON
-	if err := decodePollRow(ctx, db, branchesRow, &raw); err != nil {
+	text, found, err := readPollRow(ctx, db, branchesRow)
+	if err != nil || !found {
 		return nil, err
+	}
+	var raw map[string]mainBranchJSON
+	if err := json.Unmarshal([]byte(text), &raw); err != nil {
+		return nil, fmt.Errorf(
+			"stored forge_polls row %q: %w: %w",
+			branchesRow, forge.ErrMainBranches, err,
+		)
 	}
 	if len(raw) == 0 {
 		return nil, nil
@@ -155,7 +162,10 @@ func decodeMainBranches(
 	}
 	branches, err := forge.NewMainBranches(entries)
 	if err != nil {
-		return nil, fmt.Errorf("stored forge_polls row %q: %w", branchesRow, err)
+		return nil, fmt.Errorf(
+			"stored forge_polls row %q: %w: %w",
+			branchesRow, forge.ErrMainBranches, err,
+		)
 	}
 	return branches, nil
 }
@@ -195,14 +205,24 @@ func decodeMainBranch(dto mainBranchJSON) forge.MainBranch {
 	}
 }
 
-func decodePollRow(ctx context.Context, db bun.IDB, name string, v any) error {
+func readPollRow(
+	ctx context.Context, db bun.IDB, name string,
+) (string, bool, error) {
 	var texts []string
 	err := db.NewSelect().Model((*pollRow)(nil)).Column("value").
 		Where("name = ?", name).Scan(ctx, &texts)
 	if err != nil || len(texts) == 0 {
+		return "", false, err
+	}
+	return texts[0], true, nil
+}
+
+func decodePollRow(ctx context.Context, db bun.IDB, name string, v any) error {
+	text, found, err := readPollRow(ctx, db, name)
+	if err != nil || !found {
 		return err
 	}
-	if err := json.Unmarshal([]byte(texts[0]), v); err != nil {
+	if err := json.Unmarshal([]byte(text), v); err != nil {
 		return fmt.Errorf("stored forge_polls row %q: %w", name, err)
 	}
 	return nil

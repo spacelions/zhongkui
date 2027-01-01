@@ -96,13 +96,8 @@ func samplePullRequest() forge.PullRequest {
 	}
 }
 
-var skipFields = map[string]bool{"PullRequest.RequiredChecks": true}
-
 func filled(t *testing.T, path string, vs ...reflect.Value) {
 	t.Helper()
-	if skipFields[path] {
-		return
-	}
 	var flat []reflect.Value
 	for _, v := range vs {
 		switch v.Kind() {
@@ -185,13 +180,8 @@ func TestKeepAndReadRoundTrip(t *testing.T) {
 	}
 	filled(t, "PullRequest", reflect.ValueOf(gotOpen[0]))
 	filled(t, "MainBranch", reflect.ValueOf(gotBranches.Of("o/r")))
-	if gotOpen[0].RequiredChecks[0].Outcome != forge.CheckPassed {
-		t.Fatalf("required checks = %+v", gotOpen[0].RequiredChecks)
-	}
-	wantOpen := pr
-	wantOpen.RequiredChecks = gotOpen[0].RequiredChecks
-	if !reflect.DeepEqual(gotOpen[0], wantOpen) {
-		t.Fatalf("Open round trip mismatch:\ngot:  %+v\nwant: %+v", gotOpen[0], wantOpen)
+	if !reflect.DeepEqual(gotOpen[0], pr) {
+		t.Fatalf("Open round trip mismatch:\ngot:  %+v\nwant: %+v", gotOpen[0], pr)
 	}
 	if _, found, err := st.One(ctx, "o/r", 99); err != nil || found {
 		t.Fatalf("missing One: %v %v", found, err)
@@ -475,7 +465,7 @@ func TestOddValuesAndNULRefusal(t *testing.T) {
 	}
 }
 
-func TestCorruptMainBranchesFailsOpenAndOne(t *testing.T) {
+func TestCorruptMainBranchesAllowsOpenAndOneAndWrapsErrMainBranches(t *testing.T) {
 	ctx := t.Context()
 	s := opened(t)
 	st := New(s, "svc")
@@ -485,12 +475,28 @@ func TestCorruptMainBranchesFailsOpenAndOne(t *testing.T) {
 	}, nil, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	raw(t, s, `update forge_polls set value = '{"o/r":"x"}' where name = 'main_branches'`)
-	_, openErr := st.Open(ctx, []string{"o/r"})
-	_, _, oneErr := st.One(ctx, "o/r", 7)
-	for name, err := range map[string]error{"Open": openErr, "One": oneErr} {
-		if err == nil || !strings.Contains(err.Error(), `stored forge_polls row "main_branches"`) {
-			t.Errorf("%s err = %v", name, err)
+	for name, bad := range map[string]string{
+		"bad json":       `{"o/r":"x"}`,
+		"invalid domain": `{"o/r":{"settings":"bad"}}`,
+	} {
+		raw(t, s, `insert or replace into forge_polls values ('main_branches', '`+bad+`')`)
+		gotOpen, openErr := st.Open(ctx, []string{"o/r"})
+		gotOne, found, oneErr := st.One(ctx, "o/r", 7)
+		if err := errors.Join(openErr, oneErr); err != nil ||
+			len(gotOpen) != 1 || !found || !reflect.DeepEqual(gotOne, pr) {
+			t.Fatalf("%s: Open/One failed: len=%d found=%v err=%v",
+				name, len(gotOpen), found, err)
 		}
+		_, err := st.MainBranches(ctx)
+		if !errors.Is(err, forge.ErrMainBranches) ||
+			!strings.Contains(err.Error(), `stored forge_polls row "main_branches"`) {
+			t.Errorf("%s: MainBranches err = %v, want forge.ErrMainBranches", name, err)
+		}
+	}
+	// A non-payload DB error must not wrap forge.ErrMainBranches.
+	raw(t, s, `drop table forge_polls`)
+	_, dbErr := st.MainBranches(ctx)
+	if dbErr == nil || errors.Is(dbErr, forge.ErrMainBranches) {
+		t.Errorf("dropped table err = %v, want non-ErrMainBranches DB error", dbErr)
 	}
 }

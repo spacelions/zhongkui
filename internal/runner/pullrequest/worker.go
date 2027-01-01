@@ -46,14 +46,15 @@ type PullRequests interface {
 
 // Worker evaluates open pull requests and saves their review decisions.
 type Worker struct {
-	store        store.Store
-	pullRequests PullRequests
-	issues       LoadIssues
-	standings    ReadPollStandings
-	followed     LoadFollowing
-	log          *slog.Logger
-	wake         <-chan struct{}
-	diffs        *diffCache
+	store              store.Store
+	pullRequests       PullRequests
+	issues             LoadIssues
+	standings          ReadPollStandings
+	followed           LoadFollowing
+	log                *slog.Logger
+	wake               <-chan struct{}
+	diffs              *diffCache
+	mainBranchesWarned bool
 }
 
 // Reads are the reads a worker makes of what others keep.
@@ -150,6 +151,11 @@ func (w *Worker) sweep(ctx context.Context) (time.Time, error) {
 func (w *Worker) acquireDiff(ctx context.Context, c Candidate) error {
 	pull, found, pullErr := w.pullRequests.One(ctx, c.Repository, c.Number)
 	branches, branchesErr := w.pullRequests.MainBranches(ctx)
+	if pullErr == nil &&
+		(branchesErr == nil || errors.Is(branchesErr, forge.ErrMainBranches)) &&
+		w.skipDamagedMainBranches(branchesErr) {
+		return nil
+	}
 	branch := branches.Of(c.Repository)
 	err := errors.Join(pullErr, branchesErr)
 	if err != nil || !found || branch.SHA == "" || pull.Head == "" {
@@ -158,6 +164,41 @@ func (w *Worker) acquireDiff(ctx context.Context, c Candidate) error {
 	return w.fetchDiff(ctx, diffTarget{
 		c.Key, c.Repository, branch.SHA, pull.Head,
 	})
+}
+
+func (w *Worker) skipDamagedMainBranches(err error) bool {
+	if err == nil {
+		w.mainBranchesWarned = false
+		return false
+	}
+	if !w.mainBranchesWarned {
+		w.mainBranchesWarned = true
+		w.log.Warn(
+			"stored main-branch data is damaged; waiting for forge poll",
+			"error", err,
+		)
+	}
+	return true
+}
+
+func workerDue(now time.Time, dec assemblepullrequest.Decision) time.Time {
+	if !dec.HasInput {
+		return time.Time{}
+	}
+	var earliest time.Time
+	for _, a := range dec.Actions {
+		if a.Due.After(now) {
+			earliest = earlierDue(earliest, a.Due)
+		}
+	}
+	return earliest
+}
+
+func earlierDue(a, b time.Time) time.Time {
+	if a.IsZero() || (!b.IsZero() && b.Before(a)) {
+		return b
+	}
+	return a
 }
 
 func (w *Worker) fetchDiff(ctx context.Context, target diffTarget) error {

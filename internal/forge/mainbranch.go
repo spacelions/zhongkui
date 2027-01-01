@@ -1,9 +1,13 @@
 package forge
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 )
+
+// ErrMainBranches is wrapped by errors for damaged stored main-branch data.
+var ErrMainBranches = errors.New("invalid main branch data")
 
 // Settings is whether main's .zhongkui/config.toml was read.
 type Settings string

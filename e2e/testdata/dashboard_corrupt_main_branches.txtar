@@ -1,0 +1,55 @@
+# SPA-334 AC1: damaged main-branch data keeps the background service running,
+# lists open pull requests (both with GitHub answering and stopped), and
+# self-heals on the next good GitHub poll.
+
+env HOME=$WORK/home
+env TZ=UTC
+env LINEAR_API_KEY=lin_api_fake_env
+env FAKE_GH_TOKEN=token-for-tests
+env FAKE_GH_HOSTS=127.0.0.1
+linear on 'issues(' none.json
+github on 'open: pullRequests' marks.json
+github on 'nodes(' full.json
+exec git init -q zhongkui
+exec git -C zhongkui remote add origin git@github.com:spacelions/zhongkui.git
+
+linear answers projects.json
+exitcode 0 zk dashboard add zhongkui --project zhongkui
+exitcode 0 zk dashboard
+stdout '^zhongkui#1 '
+exitcode 0 zk dashboard stop
+
+# Phase 1: responding fake GitHub self-heals damaged main_branches without crash-looping.
+sql corrupt.sql
+exitcode 0 zk dashboard
+stdout '^zhongkui#1 '
+store
+stdout '^forge_polls: main_branches\|\{"spacelions/zhongkui":\{"sha":"1111111111111111111111111111111111111111"'
+! grep 'zk''s database failed' home/Library/Logs/zk/service.log
+
+# Phase 2: with GitHub stopped, zk dashboard still lists open pull requests
+# while main_branches stays damaged, logs the warning once, and does not crash-loop.
+exitcode 0 zk dashboard stop
+sql corrupt.sql
+github stop
+exitcode 0 zk dashboard
+stdout '^GitHub gave no response: asking GitHub for the pull requests of .*refused'
+stdout '^zhongkui#1 '
+waitlog 1 'stored main-branch data is damaged; waiting for forge poll'
+store
+stdout '^forge_polls: main_branches\|\{"spacelions/zhongkui":"bad"\}$'
+! grep 'zk''s database failed' home/Library/Logs/zk/service.log
+exitcode 0 zk dashboard stop
+
+-- keychain/zk:linear --
+lin_api_fake_kept
+-- projects.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[{"id":"p1","name":"zhongkui"}]}}}
+-- none.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}
+-- marks.json --
+{"data":{"repository":{"main":{"target":{"oid":"1111111111111111111111111111111111111111"}},"open":{"pageInfo":{"hasNextPage":false},"nodes":[{"id":"a1"}]},"recent":{"pageInfo":{},"nodes":[]}}}}
+-- full.json --
+{"data":{"nodes":[{"id":"a1","number":1,"title":"Open PR","state":"OPEN","headRefOid":"h1","createdAt":"2026-01-01T00:00:00Z","repository":{"nameWithOwner":"spacelions/zhongkui"}}]}}
+-- corrupt.sql --
+insert or replace into forge_polls values ('main_branches', '{"spacelions/zhongkui":"bad"}');

@@ -75,10 +75,11 @@ func execSQL(t *testing.T, home string, statements ...string) {
 
 // memPullRequests is an in-memory PullRequests fake for worker tests.
 type memPullRequests struct {
-	mu       sync.Mutex
-	prs      []forge.PullRequest
-	branches forge.MainBranches
-	readErr  error
+	mu          sync.Mutex
+	prs         []forge.PullRequest
+	branches    forge.MainBranches
+	readErr     error
+	branchesErr error
 }
 
 func (m *memPullRequests) set(
@@ -103,6 +104,12 @@ func (m *memPullRequests) setErr(err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.readErr = err
+}
+
+func (m *memPullRequests) setBranchesErr(err error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.branchesErr = err
 }
 
 func (m *memPullRequests) Open(
@@ -147,6 +154,9 @@ func (m *memPullRequests) MainBranches(
 	if m.readErr != nil {
 		return nil, m.readErr
 	}
+	if m.branchesErr != nil {
+		return nil, m.branchesErr
+	}
 	return m.branches, nil
 }
 
@@ -161,9 +171,6 @@ func makeDomainPullRequest(
 		Repository: "o/r", Number: number, Title: title,
 		State: forge.PullRequestOpen, Head: headSHA,
 		CreatedAt: created, Origin: origin,
-		RequiredChecks: []forge.RequiredCheckOutcome{{
-			Name: "Lint", Outcome: forge.CheckPassed,
-		}},
 	}
 }
 
@@ -705,6 +712,99 @@ func TestWorkerErrorPathsAndDecisions(t *testing.T) {
 	}
 
 	testDecisionWaitSince(t, now)
+}
+
+func TestWorkerSurvivesDamagedMainBranches(t *testing.T) {
+	mainSHA, head1, _, _, _ := setupBareRemote(t)
+	home := t.TempDir()
+	s := openTestStore(t, home)
+	t1 := time.Date(2026, 12, 27, 9, 0, 0, 0, time.UTC)
+	pr := makeDomainPullRequest(1, "feat[SPA-0]: one", head1, t1, false)
+	prStore := seedFakeRepo(t, mainSHA, pr)
+	var logBuf bytes.Buffer
+	wake := make(chan struct{}, 1)
+	w := NewWorker(
+		s, reads(t, prStore), home,
+		slog.New(slog.NewTextHandler(&logBuf, nil)), wake,
+	)
+
+	// Seed a saved review decision before main_branches becomes damaged.
+	if _, err := w.sweep(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	before, err := store.ReadState(t.Context(), s)
+	if err != nil || before.Reviews["o/r#1"].Path != "full" {
+		t.Fatalf("seed reviews = %+v, err = %v", before.Reviews, err)
+	}
+
+	const warnMsg = "stored main-branch data is damaged; waiting for forge poll"
+	badErr := errors.Join(forge.ErrMainBranches, errors.New("corrupt json"))
+	prStore.setBranchesErr(badErr)
+
+	// Repeated sweeps and acquireDiff stay alive, preserve reviews, and warn once.
+	if _, err := w.sweep(t.Context()); err != nil {
+		t.Fatalf("sweep 1 on ErrMainBranches = %v", err)
+	}
+	if _, err := w.sweep(t.Context()); err != nil {
+		t.Fatalf("sweep 2 on ErrMainBranches = %v", err)
+	}
+	if err := w.acquireDiff(t.Context(), Candidate{
+		Repository: "o/r", Number: 1, Key: "o/r#1",
+	}); err != nil {
+		t.Fatalf("acquireDiff on ErrMainBranches = %v", err)
+	}
+	after, err := store.ReadState(t.Context(), s)
+	if err != nil || after.Reviews["o/r#1"].Path != "full" ||
+		!after.Reviews["o/r#1"].WaitSince[assemblepullrequest.StepReview].Equal(
+			before.Reviews["o/r#1"].WaitSince[assemblepullrequest.StepReview],
+		) {
+		t.Fatalf("reviews not preserved: %+v vs %+v, err=%v",
+			after.Reviews, before.Reviews, err)
+	}
+	if got := strings.Count(logBuf.String(), warnMsg); got != 1 {
+		t.Fatalf("warn count = %d, want 1; log = %q", got, logBuf.String())
+	}
+
+	// Healing resets the warning flag so a later damage episode warns again.
+	prStore.setBranchesErr(nil)
+	if _, err := w.sweep(t.Context()); err != nil {
+		t.Fatalf("sweep after heal = %v", err)
+	}
+	prStore.setBranchesErr(badErr)
+	if err := w.acquireDiff(t.Context(), Candidate{
+		Repository: "o/r", Number: 1, Key: "o/r#1",
+	}); err != nil {
+		t.Fatalf("acquireDiff on second episode = %v", err)
+	}
+	if got := strings.Count(logBuf.String(), warnMsg); got != 2 {
+		t.Fatalf("warn count after heal = %d, want 2; log = %q", got, logBuf.String())
+	}
+	prStore.setBranchesErr(nil)
+	if err := w.acquireDiff(t.Context(), Candidate{
+		Repository: "o/r", Number: 1, Key: "o/r#1",
+	}); err != nil {
+		t.Fatalf("acquireDiff after heal = %v", err)
+	}
+	prStore.setBranchesErr(badErr)
+	if _, err := w.sweep(t.Context()); err != nil {
+		t.Fatalf("sweep on third episode = %v", err)
+	}
+	if got := strings.Count(logBuf.String(), warnMsg); got != 3 {
+		t.Fatalf("warn count after acquireDiff heal = %d, want 3; log = %q",
+			got, logBuf.String())
+	}
+
+	// Non-ErrMainBranches errors still fail closed.
+	dbErr := errors.New("sqlite disk error")
+	prStore.setBranchesErr(dbErr)
+	if _, err := w.sweep(t.Context()); !errors.Is(err, dbErr) {
+		t.Fatalf("sweep on DB error = %v, want %v", err, dbErr)
+	}
+	if err := w.acquireDiff(t.Context(), Candidate{
+		Repository: "o/r", Number: 1, Key: "o/r#1",
+	}); !errors.Is(err, dbErr) {
+		t.Fatalf("acquireDiff on DB error = %v, want %v", err, dbErr)
+	}
 }
 
 func testDecisionWaitSince(t *testing.T, now time.Time) {
