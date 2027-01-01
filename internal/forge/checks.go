@@ -1,8 +1,10 @@
 package forge
 
 import (
+	"cmp"
 	"fmt"
 	"strings"
+	"time"
 )
 
 // CheckOutcome is how a check that main requires stands on a pull request's
@@ -155,3 +157,134 @@ func (r CheckResult) Summary() string { return r.summary }
 
 // IsZero reports whether r is the zero value.
 func (r CheckResult) IsZero() bool { return r == (CheckResult{}) }
+
+// EvaluateRequiredChecks returns how each check in required stands on p's
+// latest commit, in required's order. A check that names a source ID is met
+// only by runs from that source; one with source ID 0 matches any run or
+// status of its name.
+func EvaluateRequiredChecks(
+	p PullRequest, required []RequiredCheck,
+) []RequiredCheckOutcome {
+	checks := headChecks(p)
+	results := make([]RequiredCheckOutcome, 0, len(required))
+	for _, req := range required {
+		var matched []Check
+		for _, c := range checks {
+			if matchesRequired(req, c) {
+				matched = append(matched, c)
+			}
+		}
+		results = append(results, requiredOutcome(req.name, matched))
+	}
+	return results
+}
+
+func headChecks(p PullRequest) []Check {
+	commits := p.data.Commits
+	if len(commits) == 0 {
+		return nil
+	}
+	commit := commits[len(commits)-1]
+	if commit.data.SHA != p.data.Head {
+		return nil
+	}
+	return commit.data.Checks
+}
+
+func matchesRequired(req RequiredCheck, c Check) bool {
+	if c.data.Kind == CheckRun {
+		return c.data.Name == req.name &&
+			(req.sourceID == 0 || c.data.SourceID == req.sourceID)
+	}
+	return c.data.Kind == CheckStatus && c.data.Name != "" &&
+		c.data.Name == req.name && req.sourceID == 0
+}
+
+func requiredOutcome(name string, matched []Check) RequiredCheckOutcome {
+	switch {
+	case len(matched) == 0:
+		return RequiredCheckOutcome{name: name, outcome: CheckMissing}
+	case !allChecksFinished(matched):
+		return RequiredCheckOutcome{name: name, outcome: CheckRunning}
+	}
+	latest, ok := latestCheck(matched)
+	if !ok {
+		all, allOrFailed := true, true
+		for _, c := range matched {
+			all = all && c.data.Attempt == AttemptPassed
+			allOrFailed = allOrFailed &&
+				(c.data.Attempt == AttemptPassed || c.data.Attempt == AttemptFailed)
+		}
+		return RequiredCheckOutcome{
+			name: name, outcome: CheckUnclear,
+			allPassed: all, allPassedOrFailed: allOrFailed,
+		}
+	}
+	switch latest.data.Attempt {
+	case AttemptPassed:
+		return RequiredCheckOutcome{name: name, outcome: CheckPassed}
+	case AttemptFailed:
+		return RequiredCheckOutcome{name: name, outcome: CheckFailed}
+	default:
+		return RequiredCheckOutcome{
+			name: name, outcome: CheckFinished, text: latest.data.ResultText,
+		}
+	}
+}
+
+func allChecksFinished(checks []Check) bool {
+	for _, c := range checks {
+		if c.data.Attempt == AttemptUnknown || c.data.Attempt == AttemptPending {
+			return false
+		}
+	}
+	return true
+}
+
+func latestCheck(checks []Check) (Check, bool) {
+	best := 0
+	for i := 1; i < len(checks); i++ {
+		if order, ok := compareChecks(checks[i], checks[best]); ok && order > 0 {
+			best = i
+		}
+	}
+	for i := range checks {
+		if i == best {
+			continue
+		}
+		if order, ok := compareChecks(checks[best], checks[i]); !ok || order <= 0 {
+			return Check{}, false
+		}
+	}
+	return checks[best], true
+}
+
+func compareChecks(a, b Check) (int, bool) {
+	ta, tb := checkFinishedAt(a), checkFinishedAt(b)
+	bothIDs := a.data.Kind == CheckRun && b.data.Kind == CheckRun &&
+		a.data.RunID > 0 && b.data.RunID > 0 && a.data.RunID != b.data.RunID
+	if !ta.IsZero() && !tb.IsZero() && !ta.Equal(tb) {
+		order := ta.Compare(tb)
+		if bothIDs && cmp.Compare(a.data.RunID, b.data.RunID) != order {
+			return 0, false
+		}
+		return order, true
+	}
+	if bothIDs {
+		return cmp.Compare(a.data.RunID, b.data.RunID), true
+	}
+	return 0, false
+}
+
+func checkFinishedAt(c Check) time.Time {
+	switch {
+	case c.data.Kind != CheckRun:
+		return c.data.CreatedAt
+	case !c.data.CompletedAt.IsZero():
+		return c.data.CompletedAt
+	case !c.data.StartedAt.IsZero():
+		return c.data.StartedAt
+	default:
+		return c.data.CreatedAt
+	}
+}

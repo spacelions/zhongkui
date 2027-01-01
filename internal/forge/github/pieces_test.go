@@ -79,10 +79,11 @@ const stored = `{
   "body": "Body", "state": "OPEN", "isDraft": true,
   "updatedAt": "2026-01-02T00:00:00Z", "createdAt": "2026-01-01T00:00:00Z",
   "headRefOid": "head", "additions": 1, "deletions": 2, "changedFiles": 3,
-  "isCrossRepository": true,
+  "isCrossRepository": true, "mergeable": "MERGEABLE",
   "repository": {"nameWithOwner": "o/r"}, "author": {"login": "ann"},
+  "timelineItems": {"nodes": [{"actor": {"login": "eve"}, "createdAt": "2026-01-10T00:00:00Z", "url": "https://ev"}]},
   "comments": {"totalCount": 2, "nodes": [{
-    "createdAt": "2026-01-03T00:00:00Z", "path": "a.go", "line": 4,
+    "id": "C1", "createdAt": "2026-01-03T00:00:00Z", "path": "a.go", "line": 4,
     "body": "Comment", "author": {"login": "bob"}, "url": "https://c"}]},
   "reviews": {"totalCount": 2, "nodes": [{
     "submittedAt": "2026-01-04T00:00:00Z", "state": "COMMENTED",
@@ -90,23 +91,29 @@ const stored = `{
     "url": "https://r", "commit": {"oid": "reviewed"},
     "viewerDidAuthor": true,
     "comments": {"totalCount": 1, "nodes": [{
-      "createdAt": "2026-01-05T00:00:00Z", "path": "b.go", "line": 5,
+      "id": "RC1", "createdAt": "2026-01-05T00:00:00Z", "path": "b.go", "line": 5,
       "body": "Inline", "author": {"login": "cy"}, "url": "https://i"}]}}, {
     "state": "PENDING", "body": "Draft", "author": {"login": "zk"},
     "id": "R2", "viewerDidAuthor": true}]},
+  "mergeCommit": {"statusCheckRollup": {"contexts": {"nodes": [{
+    "id": "MK1", "name": "Main", "status": "COMPLETED", "conclusion": "SUCCESS",
+    "startedAt": "2026-01-07T00:00:00Z", "completedAt": "2026-01-08T00:00:00Z",
+    "createdAt": "2026-01-07T00:00:00Z", "permalink": "https://m",
+    "databaseId": 11, "checkSuite": {"app": {"slug": "actions", "databaseId": 15}}
+  }]}}},
   "commits": {"nodes": [{"commit": {
     "oid": "head", "url": "https://h", "messageHeadline": "Headline",
     "committedDate": "2026-01-06T00:00:00Z",
     "author": {"name": "Ann", "user": {"login": "ann"}},
     "statusCheckRollup": {"contexts": {"totalCount": 2, "nodes": [{
-      "name": "Tests", "status": "COMPLETED", "conclusion": "SUCCESS",
+      "id": "K1", "name": "Tests", "status": "COMPLETED", "conclusion": "SUCCESS",
       "startedAt": "2026-01-07T00:00:00Z",
       "completedAt": "2026-01-08T00:00:00Z",
       "createdAt": "2026-01-07T00:00:00Z", "permalink": "https://t",
       "databaseId": 9,
       "checkSuite": {"app": {"slug": "actions", "databaseId": 15}}
     }, {
-      "context": "ci/old", "state": "PENDING",
+      "id": "K2", "context": "ci/old", "state": "PENDING",
       "createdAt": "2026-01-09T00:00:00Z", "targetUrl": "https://o"
     }]}}}}]}
 }`
@@ -273,9 +280,13 @@ func TestBrokenMainBranches(t *testing.T) {
 // mustWantMainBranch is the stored main branch of o/r in zk's words.
 func mustWantMainBranch(t *testing.T) forge.MainBranch {
 	t.Helper()
+	req, err := forge.NewRequiredCheck("Tests", 15)
+	if err != nil {
+		t.Fatal(err)
+	}
 	mb, err := forge.NewMainBranch(forge.MainBranchInput{
 		SHA: "main", Settings: forge.SettingsPresent, SettingsText: "text",
-		Rules: forge.RulesKnown,
+		Rules: forge.RulesKnown, RequiredChecks: []forge.RequiredCheck{req},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -290,15 +301,16 @@ func wantPullRequest(t *testing.T) forge.PullRequest {
 		return time.Date(2026, 1, d, 0, 0, 0, 0, time.UTC)
 	}
 	four, five := 4, 5
+	cl := forge.NewClosure("eve", day(10), "https://ev")
 	c1, err := forge.NewComment(forge.CommentInput{
-		Author: "bob", Body: "Comment", Path: "a.go", Line: &four,
+		ID: "C1", Author: "bob", Body: "Comment", Path: "a.go", Line: &four,
 		URL: "https://c", CreatedAt: day(3),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	inline, err := forge.NewComment(forge.CommentInput{
-		Author: "cy", Body: "Inline", Path: "b.go", Line: &five,
+		ID: "RC1", Author: "cy", Body: "Inline", Path: "b.go", Line: &five,
 		URL: "https://i", CreatedAt: day(5),
 	})
 	if err != nil {
@@ -307,7 +319,7 @@ func wantPullRequest(t *testing.T) forge.PullRequest {
 	r1, err := forge.NewReview(forge.ReviewInput{
 		ID: "R1", Author: "cy", StateText: "COMMENTED", Body: "Review",
 		URL: "https://r", SubmittedAt: day(4), Commit: "reviewed",
-		Ours: true, Comments: []forge.Comment{inline},
+		Ours: true, CommentOnly: true, Comments: []forge.Comment{inline},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -325,18 +337,34 @@ func wantPullRequest(t *testing.T) forge.PullRequest {
 	if err != nil {
 		t.Fatal(err)
 	}
-	k1, err := forge.NewCheck(forge.CheckInput{
-		Name: "Tests",
+	mk1, err := forge.NewCheck(forge.CheckInput{
+		ID: "MK1", Name: "Main", Kind: forge.CheckRun,
+		Attempt: forge.AttemptPassed, Reported: "SUCCESS",
+		ResultText: "success",
 		Text: "CheckRun (app=actions id=15): " +
 			"status=COMPLETED conclusion=SUCCESS",
-		CompletedAt: day(8), CreatedAt: day(7), URL: "https://t",
+		Who: "actions", SourceID: 15, RunID: 11,
+		StartedAt: day(7), CompletedAt: day(8), CreatedAt: day(7), URL: "https://m",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	k1, err := forge.NewCheck(forge.CheckInput{
+		ID: "K1", Name: "Tests", Kind: forge.CheckRun,
+		Attempt: forge.AttemptPassed, Reported: "SUCCESS",
+		ResultText: "success",
+		Text: "CheckRun (app=actions id=15): " +
+			"status=COMPLETED conclusion=SUCCESS",
+		Who: "actions", SourceID: 15, RunID: 9,
+		StartedAt: day(7), CompletedAt: day(8), CreatedAt: day(7), URL: "https://t",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	k2, err := forge.NewCheck(forge.CheckInput{
-		Name: "ci/old", Text: "StatusContext: state=PENDING",
-		CreatedAt: day(9), URL: "https://o",
+		ID: "K2", Name: "ci/old", Kind: forge.CheckStatus,
+		Attempt: forge.AttemptPending, ResultText: "pending",
+		Text: "StatusContext: state=PENDING", CreatedAt: day(9), URL: "https://o",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -350,15 +378,17 @@ func wantPullRequest(t *testing.T) forge.PullRequest {
 		t.Fatal(err)
 	}
 	pr, err := forge.NewPullRequest(forge.PullRequestInput{
-		Repository: "o/r", Number: 7, Title: "Title", URL: "https://p/7",
-		Body: "Body", State: forge.PullRequestOpen, Draft: true, Author: "ann",
-		Head: "head", Additions: 1, Deletions: 2, ChangedFiles: 3,
-		CreatedAt: day(1), UpdatedAt: day(2), Origin: forge.OriginFork,
-		CutShort:       []forge.List{forge.ListComments},
-		Comments:       []forge.Comment{c1},
-		Reviews:        []forge.Review{r1, r2},
-		RequiredChecks: []forge.RequiredCheckOutcome{req},
-		Commits:        []forge.Commit{commit},
+		RemoteID: "P1", Repository: "o/r", Number: 7, Title: "Title",
+		URL: "https://p/7", Body: "Body", State: forge.PullRequestOpen,
+		Draft: true, Author: "ann", Head: "head", Additions: 1, Deletions: 2,
+		ChangedFiles: 3, CreatedAt: day(1), UpdatedAt: day(2),
+		Origin: forge.OriginFork, Mergeable: forge.MergeableClean, Closure: &cl,
+		CutShort:          []forge.List{forge.ListComments},
+		Comments:          []forge.Comment{c1},
+		Reviews:           []forge.Review{r1, r2},
+		RequiredChecks:    []forge.RequiredCheckOutcome{req},
+		Commits:           []forge.Commit{commit},
+		MergeCommitChecks: []forge.Check{mk1},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -366,25 +396,11 @@ func wantPullRequest(t *testing.T) forge.PullRequest {
 	return pr
 }
 
-// filled ignores the new PR 2a/2b fields that are not yet populated by raw
-// GitHub storage translation (populated in PR 2c/2d).
+// Tests is CheckPassed, so unclear/finished-only fields are zero here.
 var checkedWhole = map[string]bool{
-	"PullRequest.RemoteID": true, "PullRequest.Mergeable": true,
-	"PullRequest.Closure": true, "PullRequest.MergeCommitChecks": true,
-	"PullRequest.RequiredChecks":            true,
-	"PullRequest.Comments.ID":               true,
-	"PullRequest.Reviews.Comments.ID":       true,
-	"PullRequest.Reviews.CommentOnly":       true,
-	"MainBranch.RequiredChecks":             true,
-	"PullRequest.Commits.Checks.ID":         true,
-	"PullRequest.Commits.Checks.Kind":       true,
-	"PullRequest.Commits.Checks.Attempt":    true,
-	"PullRequest.Commits.Checks.Reported":   true,
-	"PullRequest.Commits.Checks.ResultText": true,
-	"PullRequest.Commits.Checks.Who":        true,
-	"PullRequest.Commits.Checks.SourceID":   true,
-	"PullRequest.Commits.Checks.RunID":      true,
-	"PullRequest.Commits.Checks.StartedAt":  true,
+	"PullRequest.RequiredChecks.AllPassed":         true,
+	"PullRequest.RequiredChecks.AllPassedOrFailed": true,
+	"PullRequest.RequiredChecks.Text":              true,
 }
 
 var skipMethods = map[string]bool{
@@ -439,14 +455,14 @@ func filled(t *testing.T, path string, vs ...reflect.Value) {
 	}
 }
 
-// TestStates checks that a pull request's state crosses the door only as one
-// of the four that zk knows, in zk's own spelling.
+// TestStates checks that a stored pull request's state crosses into forge
+// as one of the four zk knows, mapping legacy raw "GONE" via translateStored.
 func TestStates(t *testing.T) {
 	for state, want := range map[string]forge.PullRequestState{
 		"OPEN": "open", "MERGED": "merged", "CLOSED": "closed", "GONE": "gone",
 		"open": "", "SOMETHING_NEW": "", "": "",
 	} {
-		built, err := translated(response.GitHubPullRequest{
+		built, err := translateStored(response.GitHubPullRequest{
 			Repository: response.GitHubRepository{NameWithOwner: "o/r"},
 			Number:     1, State: state,
 		})
@@ -473,7 +489,7 @@ func TestCutShort(t *testing.T) {
 		forge.ListChecks, forge.ListReviews,
 		forge.ListReviewComments, forge.ListComments,
 	}
-	built, buildErr := translated(p)
+	built, buildErr := translateStored(p)
 	if err = errors.Join(err, buildErr); err != nil ||
 		!slices.Equal(built.CutShort(), want) {
 		t.Error(built.CutShort(), err)

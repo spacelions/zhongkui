@@ -7,6 +7,7 @@ import (
 	"github.com/spacelions/zhongkui/internal/forge"
 	"github.com/spacelions/zhongkui/internal/forge/github/internal/changes"
 	"github.com/spacelions/zhongkui/internal/forge/github/internal/client"
+	"github.com/spacelions/zhongkui/internal/forge/github/internal/response"
 	"github.com/spacelions/zhongkui/internal/forge/github/internal/storage"
 	"github.com/spacelions/zhongkui/internal/httpapi"
 	"github.com/spacelions/zhongkui/internal/store"
@@ -36,10 +37,8 @@ func (p Poll) Run(
 	if err != nil {
 		return nil, err
 	}
-	watched := make(map[string]changes.Watch, len(poll.Watched))
 	polled := make(map[string]bool, len(poll.Watched))
-	for key, w := range poll.Watched {
-		watched[key] = changes.Watch{Followed: w.Followed, From: w.From}
+	for key := range poll.Watched {
 		polled[key] = true
 	}
 	result, why := p.client.Query(ctx, client.Poll{
@@ -53,9 +52,53 @@ func (p Poll) Run(
 	if err != nil {
 		return nil, err
 	}
-	changed := changes.Of(kept, result.PullRequests, watched)
-	changes.KeepMergeable(kept, result.PullRequests)
-	return nil, storage.Keep(ctx, p.store, result, changed, poll.Asked)
+	keptDomain, err := translateAll(kept)
+	if err != nil {
+		return nil, err
+	}
+	cameDomain, err := translateAll(result.PullRequests)
+	if err != nil {
+		return nil, err
+	}
+	changed := forge.Changes(keptDomain, cameDomain, poll.Watched)
+	forge.KeepMergeable(keptDomain, cameDomain)
+	syncMergeable(cameDomain, result.PullRequests)
+	return nil, storage.Keep(ctx, p.store, result, rawChanges(changed), poll.Asked)
+}
+
+func translateAll(raw []response.GitHubPullRequest) ([]forge.PullRequest, error) {
+	out := make([]forge.PullRequest, 0, len(raw))
+	for _, r := range raw {
+		built, err := translateStored(r)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, built)
+	}
+	return out, nil
+}
+
+func syncMergeable(domain []forge.PullRequest, raw []response.GitHubPullRequest) {
+	for i, p := range domain {
+		switch p.Mergeable() {
+		case forge.MergeableClean:
+			raw[i].Mergeable = "MERGEABLE"
+		case forge.MergeableConflicting:
+			raw[i].Mergeable = "CONFLICTING"
+		default:
+		}
+	}
+}
+
+func rawChanges(in []forge.Change) []changes.Change {
+	out := make([]changes.Change, 0, len(in))
+	for _, c := range in {
+		out = append(out, changes.Change{
+			Item: c.Item, Kind: c.Kind, New: c.New, Text: c.Text,
+			Who: c.Who, Happened: c.Happened, Link: c.Link,
+		})
+	}
+	return out
 }
 
 func failed(why error) *forge.Failure {
