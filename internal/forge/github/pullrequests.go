@@ -2,7 +2,6 @@ package github
 
 import (
 	"context"
-	"fmt"
 	"strings"
 
 	"github.com/spacelions/zhongkui/internal/forge"
@@ -10,12 +9,13 @@ import (
 	"github.com/spacelions/zhongkui/internal/forge/github/internal/pullrequest"
 	"github.com/spacelions/zhongkui/internal/forge/github/internal/response"
 	"github.com/spacelions/zhongkui/internal/forge/github/internal/storage"
+	"github.com/spacelions/zhongkui/internal/forge/github/internal/translate"
 	"github.com/spacelions/zhongkui/internal/store"
 )
 
 // PullRequests reads the pull requests and main branches kept in GitHub's
 // temporary raw storage, translating them into internal/forge values. Replaced
-// by internal/forge/sqlite in PR 2d.
+// by internal/forge/sqlite in the next layer.
 type PullRequests struct {
 	store store.Store
 }
@@ -34,12 +34,19 @@ func (q PullRequests) Open(
 		return nil, nil
 	}
 	kept, mains, err := storage.Open(ctx, q.store, repositories)
+	if err != nil {
+		return nil, err
+	}
 	lower := lowered(mains)
 	pullRequests := make([]forge.PullRequest, 0, len(kept))
 	for _, p := range kept {
-		pullRequests = append(pullRequests, withChecks(p, lower))
+		built, buildErr := withChecks(p, lower)
+		if buildErr != nil {
+			return nil, buildErr
+		}
+		pullRequests = append(pullRequests, built)
 	}
-	return pullRequests, err
+	return pullRequests, nil
 }
 
 // One returns the kept pull request of repository and number, open or not,
@@ -51,7 +58,11 @@ func (q PullRequests) One(
 	if err != nil || !found {
 		return forge.PullRequest{}, false, err
 	}
-	return withChecks(kept, lowered(mains)), true, nil
+	built, err := withChecks(kept, lowered(mains))
+	if err != nil {
+		return forge.PullRequest{}, false, err
+	}
+	return built, true, nil
 }
 
 // MainBranches returns what was kept of each repository's main branch.
@@ -59,11 +70,18 @@ func (q PullRequests) MainBranches(
 	ctx context.Context,
 ) (forge.MainBranches, error) {
 	kept, err := storage.MainBranches(ctx, q.store)
-	branches := make(forge.MainBranches, len(kept))
-	for repository, branch := range lowered(kept) {
-		branches[repository] = translatedMainBranch(branch)
+	if err != nil {
+		return nil, err
 	}
-	return branches, err
+	entries := make(map[string]forge.MainBranch, len(kept))
+	for repository, branch := range lowered(kept) {
+		built, buildErr := translate.MainBranch(branch)
+		if buildErr != nil {
+			return nil, buildErr
+		}
+		entries[repository] = built
+	}
+	return forge.NewMainBranches(entries)
 }
 
 func lowered(
@@ -76,116 +94,30 @@ func lowered(
 	return lower
 }
 
+func translateStored(p response.GitHubPullRequest) (forge.PullRequest, error) {
+	out, err := translate.PullRequest(p)
+	if err != nil {
+		return forge.PullRequest{}, err
+	}
+	// Temporary bridge: legacy raw storage encodes removed pull requests as
+	// state "GONE", which translate.PullRequest deliberately ignores.
+	if p.State == pullrequest.Gone {
+		return out.AsGone(), nil
+	}
+	return out, nil
+}
+
 func withChecks(
 	p response.GitHubPullRequest, mains map[string]mainbranch.Summary,
-) forge.PullRequest {
-	out := translated(p)
-	branch := mains[strings.ToLower(p.Repository.NameWithOwner)]
-	for _, r := range pullrequest.Required(p, branch.RequiredChecks) {
-		out.RequiredChecks = append(
-			out.RequiredChecks, forge.RequiredCheckOutcome{
-				Name: r.Name, Outcome: forge.CheckOutcome(r.Outcome),
-				Text: r.Text, AllPassed: r.AllPassed,
-				AllPassedOrFailed: r.AllPassedOrFailed,
-			},
-		)
+) (forge.PullRequest, error) {
+	out, err := translateStored(p)
+	if err != nil {
+		return forge.PullRequest{}, err
 	}
-	return out
-}
-
-func translatedMainBranch(kept mainbranch.Summary) forge.MainBranch {
-	return forge.MainBranch{
-		SHA: kept.SHA, Settings: forge.Settings(kept.SettingsStatus),
-		SettingsText: kept.SettingsText, Rules: forge.Rules(kept.RulesStatus),
+	branch, err := translate.MainBranch(mains[strings.ToLower(p.Repository.NameWithOwner)])
+	if err != nil {
+		return forge.PullRequest{}, err
 	}
-}
-
-func translated(p response.GitHubPullRequest) forge.PullRequest {
-	out := forge.PullRequest{
-		Repository: p.Repository.NameWithOwner, Number: p.Number,
-		Title: p.Title, URL: p.URL, Body: p.Body, State: states[p.State],
-		Draft: p.IsDraft, Author: p.Author.Login, Head: p.HeadRefOID,
-		Additions: p.Additions, Deletions: p.Deletions,
-		ChangedFiles: p.ChangedFiles, CreatedAt: p.CreatedAt,
-		UpdatedAt: p.UpdatedAt,
-	}
-	for _, list := range pullrequest.TruncatedLists(p) {
-		out.CutShort = append(out.CutShort, forge.List(list))
-	}
-	switch {
-	case p.IsCrossRepository == nil:
-		out.Origin = forge.OriginUnknown
-	case *p.IsCrossRepository:
-		out.Origin = forge.OriginFork
-	default:
-		out.Origin = forge.OriginSame
-	}
-	for _, c := range p.Comments.Nodes {
-		out.Comments = append(out.Comments, translatedComment(c))
-	}
-	for _, r := range p.Reviews.Nodes {
-		out.Reviews = append(out.Reviews, translatedReview(r))
-	}
-	for _, c := range p.Commits.Nodes {
-		out.Commits = append(out.Commits, translatedCommit(c.Commit))
-	}
-	return out
-}
-
-var states = map[string]forge.PullRequestState{
-	"OPEN": forge.PullRequestOpen, "MERGED": forge.PullRequestMerged,
-	"CLOSED": forge.PullRequestClosed, pullrequest.Gone: forge.PullRequestGone,
-}
-
-func translatedComment(c response.GitHubComment) forge.Comment {
-	return forge.Comment{
-		Author: c.Author.Login, Body: c.Body, Path: c.Path,
-		Line: c.Line, URL: c.URL, CreatedAt: c.CreatedAt,
-	}
-}
-
-func translatedReview(r response.GitHubReview) forge.Review {
-	out := forge.Review{
-		ID: r.ID, Author: r.Author.Login, StateText: r.State, Body: r.Body,
-		URL: r.URL, SubmittedAt: r.SubmittedAt, Ours: pullrequest.Ours(r),
-	}
-	if r.Commit != nil {
-		out.Commit = r.Commit.OID
-	}
-	for _, c := range r.Comments.Nodes {
-		out.Comments = append(out.Comments, translatedComment(c))
-	}
-	return out
-}
-
-func translatedCommit(c response.GitHubCommit) forge.Commit {
-	out := forge.Commit{
-		SHA: c.OID, URL: c.URL, Headline: c.MessageHeadline,
-		CommittedAt: c.CommittedDate, AuthorLogin: c.Author.User.Login,
-		AuthorName: c.Author.Name,
-	}
-	if c.StatusCheckRollup == nil {
-		return out
-	}
-	for _, check := range c.StatusCheckRollup.Contexts.Nodes {
-		out.Checks = append(out.Checks, translatedCheck(check))
-	}
-	return out
-}
-
-func translatedCheck(c response.GitHubCheck) forge.Check {
-	if c.Name == "" {
-		return forge.Check{
-			Name: c.Context, Text: "StatusContext: state=" + c.State,
-			CreatedAt: c.CreatedAt, URL: c.TargetURL,
-		}
-	}
-	return forge.Check{
-		Name: c.Name, Text: fmt.Sprintf(
-			"CheckRun (app=%s id=%d): status=%s conclusion=%s",
-			c.CheckSuite.App.Slug, c.CheckSuite.App.DatabaseID, c.Status,
-			c.Conclusion,
-		),
-		CompletedAt: c.CompletedAt, CreatedAt: c.CreatedAt, URL: c.Permalink,
-	}
+	out.RequiredChecks = forge.EvaluateRequiredChecks(out, branch.RequiredChecks)
+	return out, nil
 }
