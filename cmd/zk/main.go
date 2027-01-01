@@ -91,11 +91,11 @@ func main() {
 		// The service has no LINEAR_API_KEY: launchd passes on nothing.
 		Tracker: poll.NewTrackerLoop(
 			linear.NewPoll(linearURL, keys.KeptLinearKey, issues).Run,
-			followed.Load, pollStore, linear.Name,
+			followed.Load, pollStore.Load, pollStore.SaveTracker, linear.Name,
 		).Run,
 		Forge: poll.NewForgeLoop(
 			github.NewPoll(githubURL, pullRequests).Run,
-			followed.Load, pollStore, github.Service,
+			followed.Load, pollStore.Load, pollStore.SaveForge, github.Service,
 		).Run,
 		Standings:    pollStatus.Standings,
 		Followed:     followed.Load,

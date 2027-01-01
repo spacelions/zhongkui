@@ -14,38 +14,43 @@ import (
 // pause is how long a loop rests before it checks what there is to do.
 const pause = time.Second
 
-// Loop polls one outside service repeatedly and saves each poll record. Use
-// NewTrackerLoop or NewForgeLoop; the zero value fails closed when Run is
-// called.
+// Loop polls one outside service repeatedly and saves each of its poll
+// records. Use NewTrackerLoop or NewForgeLoop; the zero value fails closed
+// when Run is called.
 type Loop struct {
 	side     side
 	followed LoadFollowing
-	store    Store
+	history  LoadHistory
+	save     SaveRecord
 }
 
 // NewTrackerLoop returns a Loop that polls the tracker through ask for what
-// loadFollowing reports, saves poll records in store, and labels outages with
-// service.
+// loadFollowing reports, compares with what loadHistory reads, saves the
+// tracker's poll records through save, and labels outages with service.
 func NewTrackerLoop(
-	ask AskTracker, loadFollowing LoadFollowing, store Store, service string,
+	ask AskTracker, loadFollowing LoadFollowing, loadHistory LoadHistory,
+	save SaveRecord, service string,
 ) Loop {
 	return Loop{
 		side:     trackerSide(askTracker(ask), service),
 		followed: loadFollowing,
-		store:    store,
+		history:  loadHistory,
+		save:     save,
 	}
 }
 
 // NewForgeLoop returns a Loop that polls the forge through ask for what
-// loadFollowing reports, saves poll records in store, and labels outages with
-// service.
+// loadFollowing reports, compares with what loadHistory reads, saves the
+// forge's poll records through save, and labels outages with service.
 func NewForgeLoop(
-	ask AskForge, loadFollowing LoadFollowing, store Store, service string,
+	ask AskForge, loadFollowing LoadFollowing, loadHistory LoadHistory,
+	save SaveRecord, service string,
 ) Loop {
 	return Loop{
 		side:     forgeSide(askForge(ask), service),
 		followed: loadFollowing,
-		store:    store,
+		history:  loadHistory,
+		save:     save,
 	}
 }
 
@@ -68,8 +73,8 @@ func (l Loop) Run(
 }
 
 func (l Loop) validate() error {
-	if l.side.ask == nil || l.followed == nil ||
-		l.store == nil || l.side.title == "" {
+	if l.side.ask == nil || l.followed == nil || l.history == nil ||
+		l.save == nil || l.side.title == "" {
 		return errors.New("poll loop is not configured")
 	}
 	return nil
@@ -116,7 +121,7 @@ func (r *loopRun) startedAt(context.Context) (time.Time, error) {
 
 // turn checks what is to be done and does it.
 func (r *loopRun) turn(ctx context.Context) error {
-	kept, err := read(ctx, r.followed, r.startedAt, r.store.Load)
+	kept, err := read(ctx, r.followed, r.startedAt, r.history)
 	if err != nil {
 		return err
 	}
@@ -164,7 +169,7 @@ func (r *loopRun) turn(ctx context.Context) error {
 // downstream workers.
 func (r *loopRun) keep(ctx context.Context, last, current Record) error {
 	current.Until = laterWait(last, current)
-	if err := r.side.save(ctx, r.store, current); err != nil {
+	if err := r.save(ctx, current); err != nil {
 		return err
 	}
 	r.notify()

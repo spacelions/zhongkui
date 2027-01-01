@@ -1,9 +1,9 @@
 // Package poll defines zk's storage-free domain model for polling outside
 // services: when to poll again, how long to wait after a poll without a
 // response, from when changes in each followed thing count, and how poll
-// progress and standings are derived. It polls the tracker and the forge
-// through single-operation function types and a narrow store interface, and
-// translates their failures into poll's own internal failure value.
+// progress and standings are derived. It polls the tracker and the forge,
+// and reads and saves poll records, through single-operation function types,
+// and translates their failures into poll's own internal failure value.
 //
 // Persistence guarantees enforced by internal/poll/sqlite against the real
 // database schema:
@@ -20,8 +20,8 @@
 //   - an unreadable stored record fails closed, naming which service's record
 //     failed.
 //
-// Callers take single-operation function types (or narrow interfaces for
-// multiple operations), and cmd/zk/main.go wires internal/poll/sqlite
+// Each loop reads the poll records of both services and is handed the save of
+// its own service's record only; cmd/zk/main.go wires internal/poll/sqlite
 // directly into internal/poll.
 package poll
 
@@ -57,12 +57,8 @@ type LoadStarted func(ctx context.Context) (time.Time, error)
 // LoadHistory loads the last poll record of each outside service.
 type LoadHistory func(ctx context.Context) (Records, error)
 
-// Store loads poll history and persists each outside service's poll record.
-type Store interface {
-	Load(ctx context.Context) (Records, error)
-	SaveTracker(ctx context.Context, r Record) error
-	SaveForge(ctx context.Context, r Record) error
-}
+// SaveRecord persists the poll record of one outside service.
+type SaveRecord func(ctx context.Context, r Record) error
 
 // Entry is a plain-string historical copy of one followed repository and
 // tracker project stored inside a poll record for change detection.

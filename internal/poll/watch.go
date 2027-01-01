@@ -46,7 +46,6 @@ type side struct {
 	names    func(snapshot) []string
 	keys     func(snapshot) []string
 	ask      ask
-	save     func(ctx context.Context, store Store, r Record) error
 }
 
 // trackerSide is the tracker, labeled title, asked with a about the followed
@@ -60,9 +59,6 @@ func trackerSide(a ask, title string) side {
 		names:    projects,
 		keys:     projects,
 		ask:      a,
-		save: func(ctx context.Context, st Store, r Record) error {
-			return st.SaveTracker(ctx, r)
-		},
 	}
 }
 
@@ -77,64 +73,31 @@ func forgeSide(a ask, title string) side {
 		names:    func(s snapshot) []string { return s.repositories },
 		keys:     func(s snapshot) []string { return s.repositoryKeys },
 		ask:      a,
-		save: func(ctx context.Context, st Store, r Record) error {
-			return st.SaveForge(ctx, r)
-		},
 	}
 }
 
-// since returns from when to ask for changes after the last poll, or the zero
-// time before the first response.
-func since(last Record) time.Time {
-	if last.Responded.IsZero() {
-		return time.Time{}
-	}
-	return last.Responded.Add(-overlap)
-}
-
-// watched tracks since when zk writes down changes of each followed thing.
-type watched struct {
-	since       map[string]time.Time
-	asked, last time.Time
-}
-
-// watching returns what current, made after last, writes down.
-func watching(current, last Record) watched {
-	return watched{
-		since: current.FollowedSince,
-		asked: current.Asked,
-		last:  since(last),
-	}
-}
-
-// from returns the time from which a change of key counts, and false when zk
-// does not write its changes down yet.
-func (w watched) from(key string) (time.Time, bool) {
-	followed, ok := w.since[key]
-	if followed.Before(w.last) {
-		return w.last, ok
-	}
-	return followed, ok
-}
-
-// froms returns from when a change counts for each watched thing, by key.
-func (w watched) froms() map[string]time.Time {
-	all := map[string]time.Time{}
-	for key := range w.since {
-		all[key], _ = w.from(key)
-	}
-	return all
-}
-
-// newAsking builds the asking parameters for current after last.
+// newAsking builds what the poll of current, made after last, asks with.
+// Changes are asked for from an overlap before last's response, or from the
+// zero time before the first response; a change of each followed thing counts
+// from the later of that time and when zk began writing its changes down.
 func newAsking(current, last Record, names []string) asking {
-	w := watching(current, last)
+	var changedSince time.Time
+	if !last.Responded.IsZero() {
+		changedSince = last.Responded.Add(-overlap)
+	}
+	from := make(map[string]time.Time, len(current.FollowedSince))
+	for key, followed := range current.FollowedSince {
+		from[key] = followed
+		if followed.Before(changedSince) {
+			from[key] = changedSince
+		}
+	}
 	return asking{
 		names:        names,
-		from:         w.froms(),
-		followed:     w.since,
-		changedSince: w.last,
-		asked:        w.asked,
+		from:         from,
+		followed:     current.FollowedSince,
+		changedSince: changedSince,
+		asked:        current.Asked,
 	}
 }
 

@@ -23,43 +23,35 @@ func at(t *testing.T, text string) time.Time {
 	return when
 }
 
-// TestFrom checks that watched.from clamps to the overlap window and reports
-// missing keys as unwatched.
-func TestFrom(t *testing.T) {
-	current := Record{
-		Asked:         at(t, laterAt),
-		FollowedSince: map[string]time.Time{"p": at(t, fromAt)},
-	}
-	for name, c := range map[string]struct {
-		answered, want string
-	}{
-		"just after the first poll": {afterAt, fromAt},
-		"long after":                {"2026-12-27T10:00:00Z", "2026-12-27T09:00:00Z"},
-	} {
-		w := watching(current, Record{Responded: at(t, c.answered)})
-		got, ok := w.from("p")
-		if _, other := w.from("q"); !ok || other || !got.Equal(at(t, c.want)) {
-			t.Error(name, got, ok, other)
-		}
-	}
-}
-
-// TestNewAsking checks that newAsking populates names, from windows, and
-// changedSince, including on a first poll.
+// TestNewAsking checks that newAsking asks for changes from an overlap before
+// the last response, that a change of each followed thing counts from the
+// later of that time and when zk began writing its changes down, and what a
+// first poll asks with.
 func TestNewAsking(t *testing.T) {
 	current := Record{
 		Asked:         at(t, laterAt),
 		FollowedSince: map[string]time.Time{"p": at(t, fromAt)},
 	}
-	last := Record{Responded: at(t, "2026-12-27T10:00:00Z")}
-	a := newAsking(current, last, []string{"p"})
-	if !slices.Equal(a.names, []string{"p"}) ||
-		!maps.Equal(a.from, map[string]time.Time{
-			"p": at(t, "2026-12-27T09:00:00Z"),
-		}) || !maps.Equal(a.followed, current.FollowedSince) ||
-		!a.changedSince.Equal(at(t, "2026-12-27T09:00:00Z")) ||
-		!a.asked.Equal(current.Asked) {
-		t.Error(a)
+	for name, c := range map[string]struct {
+		responded, changedSince, from string
+	}{
+		"just after the first poll": {
+			afterAt, "2026-12-26T09:00:01Z", fromAt,
+		},
+		"long after": {
+			"2026-12-27T10:00:00Z", "2026-12-27T09:00:00Z",
+			"2026-12-27T09:00:00Z",
+		},
+	} {
+		last := Record{Responded: at(t, c.responded)}
+		a := newAsking(current, last, []string{"p"})
+		if !slices.Equal(a.names, []string{"p"}) ||
+			!maps.Equal(a.from, map[string]time.Time{"p": at(t, c.from)}) ||
+			!maps.Equal(a.followed, current.FollowedSince) ||
+			!a.changedSince.Equal(at(t, c.changedSince)) ||
+			!a.asked.Equal(current.Asked) {
+			t.Error(name, a)
+		}
 	}
 	if first := newAsking(Record{}, Record{}, nil); len(first.from) != 0 ||
 		first.from == nil || !first.changedSince.IsZero() {
@@ -67,9 +59,9 @@ func TestNewAsking(t *testing.T) {
 	}
 }
 
-// TestSidesUseFollowKeysAndStoreMethods checks that trackerSide and forgeSide
-// select canonical keys and call their matching store save methods.
-func TestSidesUseFollowKeysAndStoreMethods(t *testing.T) {
+// TestSidesUseFollowKeys checks that trackerSide and forgeSide select the
+// followed projects and repositories, the latter by their canonical keys.
+func TestSidesUseFollowKeys(t *testing.T) {
 	list := makeList(t,
 		[3]string{"O/R", "p", "one"},
 		[3]string{"a/b", "q", "two"},
@@ -81,7 +73,6 @@ func TestSidesUseFollowKeysAndStoreMethods(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st := &memStore{}
 	issuesSide := trackerSide(nil, "Issues")
 	codeSide := forgeSide(nil, "Code")
 	if !slices.Equal(issuesSide.names(snap), []string{"p", "q"}) ||
@@ -90,15 +81,6 @@ func TestSidesUseFollowKeysAndStoreMethods(t *testing.T) {
 		!slices.Equal(codeSide.keys(snap), []string{"a/b", "o/r"}) ||
 		issuesSide.title != "Issues" || codeSide.title != "Code" {
 		t.Fatalf("unexpected sides: %+v", snap)
-	}
-	if err := issuesSide.save(t.Context(), st, Record{Failure: "t"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := codeSide.save(t.Context(), st, Record{Failure: "f"}); err != nil {
-		t.Fatal(err)
-	}
-	if st.records.Tracker.Failure != "t" || st.records.Forge.Failure != "f" {
-		t.Errorf("sides wrote wrong records: %+v", st.records)
 	}
 }
 

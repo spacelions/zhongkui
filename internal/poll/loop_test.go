@@ -81,7 +81,8 @@ func turned(
 	r := &loopRun{
 		side:     s,
 		followed: followed.Load,
-		store:    st,
+		history:  st.Load,
+		save:     st.SaveTracker,
 		started:  started,
 		log:      slog.New(slog.NewTextHandler(&log, nil)),
 	}
