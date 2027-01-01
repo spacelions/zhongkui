@@ -238,12 +238,25 @@ func TestKeepAndReadRoundTrip(t *testing.T) {
 	if gotOpen[0].RequiredChecks()[0].Outcome() != forge.CheckPassed {
 		t.Fatalf("required checks = %+v", gotOpen[0].RequiredChecks())
 	}
+	if !reflect.DeepEqual(gotOpen[0], pr.WithRequiredChecks(gotOpen[0].RequiredChecks())) {
+		t.Fatalf("Open round trip mismatch:\ngot:  %+v\nwant: %+v",
+			gotOpen[0], pr.WithRequiredChecks(gotOpen[0].RequiredChecks()))
+	}
 	if _, found, err := st.One(ctx, "o/r", 99); err != nil || found {
 		t.Fatalf("missing One: %v %v", found, err)
 	}
-	if these, err := st.These(ctx, []forge.PullRequest{pr, gone}); err != nil ||
-		len(these) != 2 {
+	these, err := st.These(ctx, []forge.PullRequest{pr, gone})
+	if err != nil || len(these) != 2 {
 		t.Fatalf("These: %+v %v", these, err)
+	}
+	byNum := map[int]forge.PullRequest{}
+	for _, p := range these {
+		byNum[p.Number()] = p
+	}
+	if !reflect.DeepEqual(byNum[pr.Number()], pr) ||
+		!reflect.DeepEqual(byNum[gone.Number()], gone) {
+		t.Fatalf("These round trip mismatch:\ngot:  %+v\nwant: %+v %+v",
+			byNum, pr, gone)
 	}
 	if got, err := st.Open(ctx, nil); err != nil || got != nil {
 		t.Fatalf("empty Open: %v %v", got, err)
@@ -474,5 +487,25 @@ func TestOddValuesAndNULRefusal(t *testing.T) {
 		!errors.Is(openNUL, forge.ErrRepository) ||
 		!errors.Is(oneNUL, forge.ErrRepository) {
 		t.Fatalf("NUL not refused: %v %v %v", knownNUL, openNUL, oneNUL)
+	}
+}
+
+func TestCorruptMainBranchesFailsOpenAndOne(t *testing.T) {
+	ctx := t.Context()
+	s := opened(t)
+	st := New(s, "svc")
+	pr := samplePullRequest(t)
+	if err := st.KeepPoll(ctx, forge.PollSnapshot{
+		PullRequests: []forge.PullRequest{pr},
+	}, nil, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	raw(t, s, `update forge_polls set value = '{"o/r":"x"}' where name = 'main_branches'`)
+	_, openErr := st.Open(ctx, []string{"o/r"})
+	_, _, oneErr := st.One(ctx, "o/r", 7)
+	for name, err := range map[string]error{"Open": openErr, "One": oneErr} {
+		if err == nil || !strings.Contains(err.Error(), `stored forge_polls row "main_branches"`) {
+			t.Errorf("%s err = %v", name, err)
+		}
 	}
 }
