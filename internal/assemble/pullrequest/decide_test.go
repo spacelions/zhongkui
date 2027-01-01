@@ -221,7 +221,7 @@ func TestDecideWorkflowEndToEnd(t *testing.T) {
 		SecuritySignal: SignalYes, SecurityReason: "sensitive",
 	}}
 	reconcilePull.Reviews = []forge.Review{{
-		ID: "gh1", Ours: true, StateText: "COMMENTED",
+		ID: "gh1", Ours: true, State: "commented",
 		Commit: f.HeadSHA, URL: "https://gh/1",
 		Body: "**Round 1 review (Gemini)**\n" +
 			form.ReceiptMarkerPrefix + "mk1 -->",
@@ -233,7 +233,7 @@ func TestDecideWorkflowEndToEnd(t *testing.T) {
 
 	forgedReceipt := reconcilePull
 	forgedReceipt.Reviews = []forge.Review{{
-		ID: "gh-other", Ours: false, StateText: "COMMENTED",
+		ID: "gh-other", Ours: false, State: "commented",
 		Commit: f.HeadSHA, URL: "https://gh/other",
 		Body: "**Round 1 review (Gemini)**\n" +
 			form.ReceiptMarkerPrefix + "mk1 -->",
@@ -247,7 +247,7 @@ func TestDecideWorkflowEndToEnd(t *testing.T) {
 
 	pendingReceipt := reconcilePull
 	pendingReceipt.Reviews = []forge.Review{{
-		ID: "gh-pending", Ours: false, StateText: "PENDING",
+		ID: "gh-pending", Ours: false, State: "unknown",
 		Commit: f.HeadSHA, URL: "https://gh/pending",
 		Body: "**Round 1 review (Gemini)**\n" +
 			form.ReceiptMarkerPrefix + "mk1 -->",
@@ -261,7 +261,7 @@ func TestDecideWorkflowEndToEnd(t *testing.T) {
 	pendingManual := f
 	pendingManual.Diff.ChangedFiles = []string{"internal/plain/a.go"}
 	pendingManual.Reviews = []forge.Review{{
-		ID: "gh-pending-manual", Ours: false, StateText: "PENDING",
+		ID: "gh-pending-manual", Ours: false, State: "unknown",
 		Commit: f.HeadSHA, URL: "https://gh/pm",
 		Body: "**Round 3 review (Gemini)**\nDraft manual review",
 	}}

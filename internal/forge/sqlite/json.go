@@ -3,6 +3,7 @@ package sqlite
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/spacelions/zhongkui/internal/forge"
@@ -54,16 +55,16 @@ type commentJSON struct {
 }
 
 type reviewJSON struct {
-	ID          string        `json:"id,omitempty"`
-	Author      string        `json:"author,omitempty"`
-	StateText   string        `json:"stateText,omitempty"`
-	Body        string        `json:"body,omitempty"`
-	URL         string        `json:"url,omitempty"`
-	SubmittedAt time.Time     `json:"submittedAt,omitzero"`
-	Commit      string        `json:"commit,omitempty"`
-	Ours        bool          `json:"ours,omitempty"`
-	CommentOnly bool          `json:"commentOnly,omitempty"`
-	Comments    []commentJSON `json:"comments,omitempty"`
+	ID          string            `json:"id,omitempty"`
+	Author      string            `json:"author,omitempty"`
+	State       forge.ReviewState `json:"state,omitempty"`
+	StateText   string            `json:"stateText,omitempty"`
+	Body        string            `json:"body,omitempty"`
+	URL         string            `json:"url,omitempty"`
+	SubmittedAt time.Time         `json:"submittedAt,omitzero"`
+	Commit      string            `json:"commit,omitempty"`
+	Ours        bool              `json:"ours,omitempty"`
+	Comments    []commentJSON     `json:"comments,omitempty"`
 }
 
 type commitJSON struct {
@@ -81,9 +82,7 @@ type checkJSON struct {
 	Name        string              `json:"name,omitempty"`
 	Kind        forge.CheckKind     `json:"kind,omitempty"`
 	Attempt     forge.AttemptResult `json:"attempt,omitempty"`
-	Reported    string              `json:"reported,omitempty"`
 	ResultText  string              `json:"resultText,omitempty"`
-	Text        string              `json:"text,omitempty"`
 	Who         string              `json:"who,omitempty"`
 	SourceID    int64               `json:"sourceId,omitempty"`
 	RunID       int64               `json:"runId,omitempty"`
@@ -106,7 +105,7 @@ func encodePullRequest(p forge.PullRequest) pullRequestJSON {
 		}),
 		Reviews:           encodeReviews(p.Reviews),
 		Commits:           encodeCommits(p.Commits),
-		MergeCommitChecks: convertSlice(p.MergeCommitChecks, func(c forge.Check) checkJSON { return checkJSON(c) }),
+		MergeCommitChecks: convertSlice(p.MergeCommitChecks, encodeCheck),
 	}
 	if p.Closure != nil {
 		cl := closureJSON(*p.Closure)
@@ -118,10 +117,12 @@ func encodePullRequest(p forge.PullRequest) pullRequestJSON {
 func encodeReviews(in []forge.Review) []reviewJSON {
 	return convertSlice(in, func(r forge.Review) reviewJSON {
 		return reviewJSON{
-			ID: r.ID, Author: r.Author, StateText: r.StateText, Body: r.Body,
+			ID: r.ID, Author: r.Author, State: r.State, Body: r.Body,
 			URL: r.URL, SubmittedAt: r.SubmittedAt, Commit: r.Commit,
-			Ours: r.Ours, CommentOnly: r.CommentOnly,
-			Comments: convertSlice(r.Comments, func(c forge.Comment) commentJSON { return commentJSON(c) }),
+			Ours: r.Ours,
+			Comments: convertSlice(r.Comments, func(c forge.Comment) commentJSON {
+				return commentJSON(c)
+			}),
 		}
 	})
 }
@@ -132,9 +133,71 @@ func encodeCommits(in []forge.Commit) []commitJSON {
 			SHA: c.SHA, URL: c.URL, Headline: c.Headline,
 			CommittedAt: c.CommittedAt, AuthorLogin: c.AuthorLogin,
 			AuthorName: c.AuthorName,
-			Checks:     convertSlice(c.Checks, func(k forge.Check) checkJSON { return checkJSON(k) }),
+			Checks:     convertSlice(c.Checks, encodeCheck),
 		}
 	})
+}
+
+func encodeCheck(c forge.Check) checkJSON {
+	return checkJSON{
+		ID: c.ID, Name: c.Name, Kind: c.Kind, Attempt: c.Attempt, Who: c.Who,
+		SourceID: c.SourceID, RunID: c.RunID, StartedAt: c.StartedAt,
+		CompletedAt: c.CompletedAt, CreatedAt: c.CreatedAt, URL: c.URL,
+	}
+}
+
+func decodeCheck(k checkJSON) forge.Check {
+	attempt := k.Attempt
+	if attempt == "other" {
+		attempt = normalizeLegacyAttempt(k.ResultText)
+	}
+	return forge.Check{
+		ID: k.ID, Name: k.Name, Kind: k.Kind, Attempt: attempt, Who: k.Who,
+		SourceID: k.SourceID, RunID: k.RunID, StartedAt: k.StartedAt,
+		CompletedAt: k.CompletedAt, CreatedAt: k.CreatedAt, URL: k.URL,
+	}
+}
+
+func normalizeLegacyAttempt(raw string) forge.AttemptResult {
+	norm := forge.AttemptResult(
+		strings.ReplaceAll(strings.ToLower(raw), "_", " "),
+	)
+	switch norm {
+	case forge.AttemptPending, forge.AttemptPassed, forge.AttemptFailed,
+		forge.AttemptCancelled, forge.AttemptTimedOut,
+		forge.AttemptActionRequired, forge.AttemptStale,
+		forge.AttemptStartupFailure, forge.AttemptError, forge.AttemptUnclear:
+		return norm
+	default:
+		return forge.AttemptUnclear
+	}
+}
+
+func decodeReview(r reviewJSON) forge.Review {
+	state := r.State
+	if state == "" && r.StateText != "" {
+		state = normalizeLegacyReviewState(r.StateText)
+	}
+	return forge.Review{
+		ID: r.ID, Author: r.Author, State: state, Body: r.Body,
+		URL: r.URL, SubmittedAt: r.SubmittedAt, Commit: r.Commit, Ours: r.Ours,
+		Comments: convertSlice(r.Comments, func(c commentJSON) forge.Comment {
+			return forge.Comment(c)
+		}),
+	}
+}
+
+func normalizeLegacyReviewState(raw string) forge.ReviewState {
+	norm := forge.ReviewState(
+		strings.ReplaceAll(strings.ToLower(raw), "_", " "),
+	)
+	switch norm {
+	case forge.ReviewApproved, forge.ReviewChangesRequested,
+		forge.ReviewCommented, forge.ReviewDismissed:
+		return norm
+	default:
+		return forge.ReviewUnknown
+	}
 }
 
 func decodePullRequest(row pullRequestRow) (forge.PullRequest, error) {
@@ -158,24 +221,19 @@ func decodePullRequest(row pullRequestRow) (forge.PullRequest, error) {
 		ChangedFiles: dto.ChangedFiles, CreatedAt: dto.CreatedAt,
 		UpdatedAt: dto.UpdatedAt, Origin: dto.Origin, Mergeable: dto.Mergeable,
 		CutShort: dto.CutShort,
-		Comments: convertSlice(dto.Comments, func(c commentJSON) forge.Comment { return forge.Comment(c) }),
-		Reviews: convertSlice(dto.Reviews, func(r reviewJSON) forge.Review {
-			return forge.Review{
-				ID: r.ID, Author: r.Author, StateText: r.StateText, Body: r.Body,
-				URL: r.URL, SubmittedAt: r.SubmittedAt, Commit: r.Commit,
-				Ours: r.Ours, CommentOnly: r.CommentOnly,
-				Comments: convertSlice(r.Comments, func(c commentJSON) forge.Comment { return forge.Comment(c) }),
-			}
+		Comments: convertSlice(dto.Comments, func(c commentJSON) forge.Comment {
+			return forge.Comment(c)
 		}),
+		Reviews: convertSlice(dto.Reviews, decodeReview),
 		Commits: convertSlice(dto.Commits, func(c commitJSON) forge.Commit {
 			return forge.Commit{
 				SHA: c.SHA, URL: c.URL, Headline: c.Headline,
 				CommittedAt: c.CommittedAt, AuthorLogin: c.AuthorLogin,
 				AuthorName: c.AuthorName,
-				Checks:     convertSlice(c.Checks, func(k checkJSON) forge.Check { return forge.Check(k) }),
+				Checks:     convertSlice(c.Checks, decodeCheck),
 			}
 		}),
-		MergeCommitChecks: convertSlice(dto.MergeCommitChecks, func(c checkJSON) forge.Check { return forge.Check(c) }),
+		MergeCommitChecks: convertSlice(dto.MergeCommitChecks, decodeCheck),
 	}
 	if dto.Closure != nil {
 		cl := forge.Closure(*dto.Closure)

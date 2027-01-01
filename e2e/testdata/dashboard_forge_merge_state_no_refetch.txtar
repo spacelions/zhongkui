@@ -1,0 +1,47 @@
+# SPA-334 AC3: when only mergeStateStatus changes on GitHub, the next poll
+# does not refetch the full pull request.
+
+env HOME=$WORK/home
+env TZ=UTC
+env LINEAR_API_KEY=lin_api_fake_env
+env FAKE_GH_TOKEN=token-for-tests
+env FAKE_GH_HOSTS=127.0.0.1
+linear on 'issues(' none.json
+exec git init -q zhongkui
+exec git -C zhongkui remote add origin git@github.com:spacelions/zhongkui.git
+
+linear answers projects.json
+exitcode 0 zk dashboard add zhongkui --project zhongkui
+
+github answers marks1.json full.json
+exitcode 0 zk dashboard
+! stderr .
+github requests
+stdout 'nodes\('
+cp stdout first.txt
+exec grep -c '^POST /graphql$' first.txt
+stdout '^2$'
+
+# Flipping only mergeStateStatus causes zero nodes(ids: $ids) refetches.
+exitcode 0 zk dashboard stop
+github answers marks2.json
+exitcode 0 zk dashboard
+! stderr .
+github requests
+! stdout 'nodes\('
+cp stdout second.txt
+exec grep -c '^POST /graphql$' second.txt
+stdout '^1$'
+
+-- keychain/zk:linear --
+lin_api_fake_kept
+-- projects.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[{"id":"p1","name":"zhongkui"}]}}}
+-- none.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}
+-- marks1.json --
+{"data":{"repository":{"open":{"pageInfo":{"hasNextPage":false},"nodes":[{"id":"p1","state":"OPEN","isDraft":false,"updatedAt":"2026-12-25T10:00:00Z","headRefOid":"h1","mergeable":"MERGEABLE","mergeStateStatus":"BLOCKED"}]},"recent":{"pageInfo":{},"nodes":[]}}}}
+-- marks2.json --
+{"data":{"repository":{"open":{"pageInfo":{"hasNextPage":false},"nodes":[{"id":"p1","state":"OPEN","isDraft":false,"updatedAt":"2026-12-25T10:00:00Z","headRefOid":"h1","mergeable":"MERGEABLE","mergeStateStatus":"CLEAN"}]},"recent":{"pageInfo":{},"nodes":[]}}}}
+-- full.json --
+{"data":{"nodes":[{"id":"p1","number":1,"title":"Merge state","state":"OPEN","headRefOid":"h1","isCrossRepository":false,"createdAt":"2026-12-25T09:00:00Z","updatedAt":"2026-12-25T10:00:00Z","mergeable":"MERGEABLE","repository":{"nameWithOwner":"spacelions/zhongkui"},"commits":{"nodes":[{"commit":{"oid":"h1"}}]}}]}}

@@ -50,16 +50,16 @@ func TestPullRequestChangesRules(t *testing.T) {
 	later := testTime("2026-12-26T11:00:00Z")
 	const atStr, afterStr, laterStr = "2026-12-26T10:00:00Z", "2026-12-26T10:00:01Z", "2026-12-26T11:00:00Z"
 
-	runCheck := func(attempt AttemptResult, reported string, completed time.Time) Commit {
+	runCheck := func(attempt AttemptResult, completed time.Time) Commit {
 		return Commit{Checks: []Check{{
 			ID: "k", Name: "test", Kind: CheckRun,
-			Attempt: attempt, Reported: reported, CompletedAt: completed,
+			Attempt: attempt, CompletedAt: completed,
 		}}}
 	}
-	statusCommit := func(attempt AttemptResult, reported string) Commit {
+	statusCommit := func(attempt AttemptResult) Commit {
 		return Commit{Checks: []Check{{
 			ID: "s", Name: "ci/new", Kind: CheckStatus,
-			Attempt: attempt, Reported: reported, CreatedAt: at,
+			Attempt: attempt, CreatedAt: at,
 		}}}
 	}
 
@@ -88,9 +88,9 @@ func TestPullRequestChangesRules(t *testing.T) {
 			&PullRequest{CreatedAt: before, State: PullRequestOpen},
 			PullRequest{
 				CreatedAt: before, State: PullRequestOpen,
-				MergeCommitChecks: runCheck(AttemptPassed, "SUCCESS", time.Time{}).Checks,
+				MergeCommitChecks: runCheck(AttemptPassed, time.Time{}).Checks,
 			},
-			[]string{"check after merge||test: SUCCESS||"},
+			[]string{"check after merge||test: passed||"},
 		},
 		{
 			"comment and code comment",
@@ -99,7 +99,7 @@ func TestPullRequestChangesRules(t *testing.T) {
 				CreatedAt: before, State: PullRequestOpen,
 				Comments: []Comment{{ID: "c", Body: "hi", CreatedAt: at}},
 				Reviews: []Review{{
-					ID: "r", StateText: "COMMENTED", CommentOnly: true,
+					ID: "r", State: ReviewCommented,
 					SubmittedAt: at, Comments: []Comment{{ID: "d", Body: "why"}},
 				}},
 			},
@@ -110,16 +110,16 @@ func TestPullRequestChangesRules(t *testing.T) {
 			&PullRequest{CreatedAt: before, State: PullRequestOpen},
 			PullRequest{
 				CreatedAt: before, State: PullRequestOpen,
-				Commits: []Commit{runCheck(AttemptPassed, "SUCCESS", time.Time{})},
+				Commits: []Commit{runCheck(AttemptPassed, time.Time{})},
 			},
-			[]string{"check||test: SUCCESS||"},
+			[]string{"check||test: passed||"},
 		},
 		{
 			"run without time not stored",
 			nil,
 			PullRequest{
 				CreatedAt: before, State: PullRequestOpen,
-				Commits: []Commit{runCheck(AttemptPassed, "SUCCESS", time.Time{})},
+				Commits: []Commit{runCheck(AttemptPassed, time.Time{})},
 			},
 			nil,
 		},
@@ -128,7 +128,7 @@ func TestPullRequestChangesRules(t *testing.T) {
 			&PullRequest{CreatedAt: before, State: PullRequestOpen},
 			PullRequest{
 				CreatedAt: before, State: PullRequestOpen,
-				Commits: []Commit{runCheck(AttemptPassed, "SUCCESS", before)},
+				Commits: []Commit{runCheck(AttemptPassed, before)},
 			},
 			nil,
 		},
@@ -136,11 +136,11 @@ func TestPullRequestChangesRules(t *testing.T) {
 			"run with same result again",
 			&PullRequest{
 				CreatedAt: before, State: PullRequestOpen,
-				Commits: []Commit{runCheck(AttemptPassed, "SUCCESS", after)},
+				Commits: []Commit{runCheck(AttemptPassed, after)},
 			},
 			PullRequest{
 				CreatedAt: before, State: PullRequestOpen,
-				Commits: []Commit{runCheck(AttemptPassed, "SUCCESS", later)},
+				Commits: []Commit{runCheck(AttemptPassed, later)},
 			},
 			nil,
 		},
@@ -148,24 +148,36 @@ func TestPullRequestChangesRules(t *testing.T) {
 			"run with another result",
 			&PullRequest{
 				CreatedAt: before, State: PullRequestOpen,
-				Commits: []Commit{runCheck(AttemptFailed, "FAILURE", after)},
+				Commits: []Commit{runCheck(AttemptFailed, after)},
 			},
 			PullRequest{
 				CreatedAt: before, State: PullRequestOpen,
-				Commits: []Commit{runCheck(AttemptPassed, "SUCCESS", later)},
+				Commits: []Commit{runCheck(AttemptPassed, later)},
 			},
-			[]string{"check||test: SUCCESS||" + laterStr},
+			[]string{"check||test: passed||" + laterStr},
 		},
 		{
-			"expected status",
+			"cancelled run",
 			&PullRequest{CreatedAt: before, State: PullRequestOpen},
-			PullRequest{CreatedAt: before, State: PullRequestOpen, Commits: []Commit{statusCommit(AttemptPending, "EXPECTED")}},
-			[]string{"check||ci/new: EXPECTED||" + atStr},
+			PullRequest{
+				CreatedAt: before, State: PullRequestOpen,
+				Commits: []Commit{runCheck(AttemptCancelled, after)},
+			},
+			[]string{"check||test: cancelled||" + afterStr},
+		},
+		{
+			"timed out status",
+			&PullRequest{CreatedAt: before, State: PullRequestOpen},
+			PullRequest{
+				CreatedAt: before, State: PullRequestOpen,
+				Commits: []Commit{statusCommit(AttemptTimedOut)},
+			},
+			[]string{"check||ci/new: timed out||" + atStr},
 		},
 		{
 			"pending status",
 			&PullRequest{CreatedAt: before, State: PullRequestOpen},
-			PullRequest{CreatedAt: before, State: PullRequestOpen, Commits: []Commit{statusCommit(AttemptPending, "")}},
+			PullRequest{CreatedAt: before, State: PullRequestOpen, Commits: []Commit{statusCommit(AttemptPending)}},
 			nil,
 		},
 		{
@@ -173,7 +185,7 @@ func TestPullRequestChangesRules(t *testing.T) {
 			&PullRequest{CreatedAt: before, State: PullRequestOpen},
 			PullRequest{
 				CreatedAt: before, State: PullRequestOpen,
-				Reviews: []Review{{ID: "r", StateText: "APPROVED", SubmittedAt: before}},
+				Reviews: []Review{{ID: "r", State: ReviewApproved, SubmittedAt: before}},
 			},
 			nil,
 		},
@@ -183,11 +195,11 @@ func TestPullRequestChangesRules(t *testing.T) {
 			PullRequest{
 				CreatedAt: before, State: PullRequestOpen,
 				Reviews: []Review{{
-					ID: "r", StateText: "COMMENTED", CommentOnly: true,
+					ID: "r", State: ReviewCommented,
 					Body: "\n one\n\ntwo\nthree", SubmittedAt: at,
 				}},
 			},
-			[]string{"review||COMMENTED: \n one\n\ntwo\nthree||" + atStr},
+			[]string{"review||commented: \n one\n\ntwo\nthree||" + atStr},
 		},
 		{
 			"comment just before",

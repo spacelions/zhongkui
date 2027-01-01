@@ -1,6 +1,7 @@
 package forge
 
 import (
+	"cmp"
 	"strings"
 	"time"
 )
@@ -20,8 +21,7 @@ func latestCommitChecks(p PullRequest) []Check {
 func finishedCheckOutcomes(checks []Check) []checkOutcome {
 	var all []checkOutcome
 	for _, c := range checks {
-		if (c.Attempt == AttemptUnknown || c.Attempt == AttemptPending) &&
-			c.Reported == "" {
+		if c.Attempt == AttemptUnknown || c.Attempt == AttemptPending {
 			continue
 		}
 		at := c.CreatedAt
@@ -29,7 +29,7 @@ func finishedCheckOutcomes(checks []Check) []checkOutcome {
 			at = c.CompletedAt
 		}
 		all = append(all, checkOutcome{
-			id: c.ID, name: c.Name, result: c.Reported,
+			id: c.ID, name: c.Name, result: string(c.Attempt),
 			who: c.Who, link: c.URL, at: at,
 		})
 	}
@@ -81,8 +81,8 @@ func (d *changeDiff) reviews(before PullRequest) {
 			continue
 		}
 		says := strings.TrimSpace(r.Body) != ""
-		if !stored[r.ID] && (!r.CommentOnly || says) {
-			d.add("review", r.StateText, Change{
+		if !stored[r.ID] && (r.State != ReviewCommented || says) {
+			d.add("review", string(cmp.Or(r.State, ReviewUnknown)), Change{
 				Text: r.Body, Who: r.Author,
 				Happened: r.SubmittedAt, Link: r.URL,
 			})

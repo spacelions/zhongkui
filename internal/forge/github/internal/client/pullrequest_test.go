@@ -182,10 +182,26 @@ func TestMarkStays(t *testing.T) {
 	for _, rest := range []string{
 		`,"state":"MERGED"`, `,"isDraft":true`, `,"headRefOid":"x"`,
 		`,"updatedAt":"2026-01-01T00:00:00Z"`, `,"mergeable":"CONFLICTING"`,
-		`,"mergeStateStatus":"BEHIND"`, `,"mergeCommit":COMMIT`,
+		`,"mergeCommit":COMMIT`,
 	} {
 		if got := mark(a+","+b, rest); got == same {
 			t.Errorf("%s does not change the mark", rest)
+		}
+	}
+	if got := mark(a+","+b, `,"mergeStateStatus":"BEHIND"`); got != same {
+		t.Errorf("mergeStateStatus changed the mark: %s vs %s", got, same)
+	}
+	for queryName, q := range map[string]string{
+		"marksQuery": marksQuery,
+		"byIDQuery":  byIDQuery,
+	} {
+		for _, field := range []string{
+			"mergeStateStatus", "reviewDecision", "viewerPermission",
+			"rulesets", "bypassActors", "workflowRun",
+		} {
+			if strings.Contains(q, field) {
+				t.Errorf("%s still requests unused field %q", queryName, field)
+			}
 		}
 	}
 	if got := mark(a, ""); got == same {
@@ -432,8 +448,8 @@ func TestMainBranchAndVersionedMarks(t *testing.T) {
 		!slices.Equal(gotMain.RequiredChecks, wantChecks) {
 		t.Fatalf("gotMain = %+v", gotMain)
 	}
-	if !strings.Contains(marksA["p1"], `"v":2`) {
-		t.Errorf("mark missing version: %s", marksA["p1"])
+	if !strings.Contains(marksA["p1"], `"v":3`) {
+		t.Errorf("mark missing version 3: %s", marksA["p1"])
 	}
 
 	// Moving main SHA alone (same settings blob & same rules in different

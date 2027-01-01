@@ -1,0 +1,55 @@
+# SPA-334 AC2: upgrading from existing v1 rows holding GitHub wire words
+# (checks and reviews dated after followedSince) refreshes once to neutral
+# words with zero duplicate change entries.
+
+env HOME=$WORK/home
+env TZ=UTC
+env LINEAR_API_KEY=lin_api_fake_env
+env FAKE_GH_TOKEN=token-for-tests
+env FAKE_GH_HOSTS=127.0.0.1
+linear on 'issues(' none.json
+exec git init -q zhongkui
+exec git -C zhongkui remote add origin git@github.com:spacelions/zhongkui.git
+
+linear answers projects.json
+exitcode 0 zk dashboard add zhongkui --project zhongkui
+
+sql seed.sql
+github answers marks.json full.json
+exitcode 0 zk dashboard
+! stderr .
+
+store
+! stdout '^changes:'
+stdout '^forge_polls: seen\|.*\\"v\\":3'
+stdout '^pull_requests: spacelions/zhongkui\|1\|\|\{"v":1,'
+stdout '"attempt":"passed"'
+stdout '"attempt":"failed"'
+stdout '"attempt":"pending"'
+stdout '"attempt":"cancelled"'
+stdout '"attempt":"timed out"'
+stdout '"attempt":"action required"'
+stdout '"attempt":"stale"'
+stdout '"attempt":"startup failure"'
+stdout '"attempt":"error"'
+stdout '"attempt":"unclear"'
+stdout '"state":"approved"'
+stdout '"state":"changes requested"'
+stdout '"state":"commented"'
+stdout '"state":"dismissed"'
+! stdout '^pull_requests: .*("(reported|resultText|stateText|commentOnly|text)":|StatusContext:|CheckRun \()'
+
+-- keychain/zk:linear --
+lin_api_fake_kept
+-- projects.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[{"id":"p1","name":"zhongkui"}]}}}
+-- none.json --
+{"data":{"list":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}
+-- seed.sql --
+insert or replace into state values ('github', '{"service":"2026-12-20T00:00:00Z","following":[{"repository":"spacelions/zhongkui","project":"p1","name":"zhongkui"}],"asked":"2026-12-25T00:00:00Z","answered":"2026-12-25T00:00:00Z","failure":"","until":"0001-01-01T00:00:00Z","followedSince":{"spacelions/zhongkui":"2026-12-20T00:00:00Z"}}');
+insert or replace into forge_polls values ('seen', '{"p1":"{\"v\":2,\"id\":\"p1\"}"}');
+insert or replace into pull_requests values ('spacelions/zhongkui', 1, '', '{"v":1,"remoteId":"p1","repository":"spacelions/zhongkui","number":1,"title":"Upgrade PR","state":"open","head":"h1","createdAt":"2026-12-19T00:00:00Z","origin":"same","reviews":[{"id":"r1","stateText":"APPROVED","submittedAt":"2026-12-25T10:00:00Z"},{"id":"r2","stateText":"CHANGES_REQUESTED","submittedAt":"2026-12-25T10:01:00Z"},{"id":"r3","stateText":"COMMENTED","commentOnly":true,"body":"note","submittedAt":"2026-12-25T10:02:00Z"},{"id":"r4","stateText":"DISMISSED","submittedAt":"2026-12-25T10:03:00Z"}],"commits":[{"sha":"h1","checks":[{"id":"k1","name":"pass","kind":"run","attempt":"passed","reported":"SUCCESS","resultText":"success","text":"CheckRun (old)","completedAt":"2026-12-25T11:00:00Z"},{"id":"k2","name":"fail","kind":"run","attempt":"failed","reported":"FAILURE","resultText":"failure","completedAt":"2026-12-25T11:01:00Z"},{"id":"k3","name":"pend","kind":"run","attempt":"pending","resultText":"no conclusion"},{"id":"k4","name":"exp","kind":"status","attempt":"pending","reported":"EXPECTED","resultText":"expected","text":"StatusContext: state=EXPECTED","createdAt":"2026-12-25T11:02:00Z"},{"id":"k5","name":"canc","kind":"run","attempt":"other","reported":"CANCELLED","resultText":"cancelled","completedAt":"2026-12-25T11:03:00Z"},{"id":"k6","name":"tout","kind":"run","attempt":"other","reported":"TIMED_OUT","resultText":"timed_out","completedAt":"2026-12-25T11:04:00Z"},{"id":"k7","name":"act","kind":"run","attempt":"other","reported":"ACTION_REQUIRED","resultText":"action_required","completedAt":"2026-12-25T11:05:00Z"},{"id":"k8","name":"st","kind":"run","attempt":"other","reported":"STALE","resultText":"stale","completedAt":"2026-12-25T11:06:00Z"},{"id":"k9","name":"sf","kind":"run","attempt":"other","reported":"STARTUP_FAILURE","resultText":"startup_failure","completedAt":"2026-12-25T11:07:00Z"},{"id":"k10","name":"err","kind":"status","attempt":"other","reported":"ERROR","resultText":"error","createdAt":"2026-12-25T11:08:00Z"},{"id":"k11","name":"noconc","kind":"run","attempt":"other","resultText":"no conclusion","completedAt":"2026-12-25T11:09:00Z"}]}]}');
+-- marks.json --
+{"data":{"repository":{"open":{"pageInfo":{"hasNextPage":false},"nodes":[{"id":"p1","state":"OPEN","headRefOid":"h1"}]},"recent":{"pageInfo":{},"nodes":[]}}}}
+-- full.json --
+{"data":{"nodes":[{"id":"p1","number":1,"title":"Upgrade PR","state":"OPEN","headRefOid":"h1","isCrossRepository":false,"createdAt":"2026-12-19T00:00:00Z","repository":{"nameWithOwner":"spacelions/zhongkui"},"reviews":{"nodes":[{"id":"r1","state":"APPROVED","submittedAt":"2026-12-25T10:00:00Z"},{"id":"r2","state":"CHANGES_REQUESTED","submittedAt":"2026-12-25T10:01:00Z"},{"id":"r3","state":"COMMENTED","body":"note","submittedAt":"2026-12-25T10:02:00Z"},{"id":"r4","state":"DISMISSED","submittedAt":"2026-12-25T10:03:00Z"}]},"commits":{"nodes":[{"commit":{"oid":"h1","statusCheckRollup":{"contexts":{"nodes":[{"id":"k1","name":"pass","status":"COMPLETED","conclusion":"SUCCESS","completedAt":"2026-12-25T11:00:00Z"},{"id":"k2","name":"fail","status":"COMPLETED","conclusion":"FAILURE","completedAt":"2026-12-25T11:01:00Z"},{"id":"k3","name":"pend","status":"IN_PROGRESS"},{"id":"k4","context":"exp","state":"EXPECTED","createdAt":"2026-12-25T11:02:00Z"},{"id":"k5","name":"canc","status":"COMPLETED","conclusion":"CANCELLED","completedAt":"2026-12-25T11:03:00Z"},{"id":"k6","name":"tout","status":"COMPLETED","conclusion":"TIMED_OUT","completedAt":"2026-12-25T11:04:00Z"},{"id":"k7","name":"act","status":"COMPLETED","conclusion":"ACTION_REQUIRED","completedAt":"2026-12-25T11:05:00Z"},{"id":"k8","name":"st","status":"COMPLETED","conclusion":"STALE","completedAt":"2026-12-25T11:06:00Z"},{"id":"k9","name":"sf","status":"COMPLETED","conclusion":"STARTUP_FAILURE","completedAt":"2026-12-25T11:07:00Z"},{"id":"k10","context":"err","state":"ERROR","createdAt":"2026-12-25T11:08:00Z"},{"id":"k11","name":"noconc","status":"COMPLETED","conclusion":"","completedAt":"2026-12-25T11:09:00Z"}]}}}}]}}]}}

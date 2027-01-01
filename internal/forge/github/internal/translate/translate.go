@@ -4,7 +4,6 @@ package translate
 
 import (
 	"cmp"
-	"fmt"
 	"slices"
 	"strings"
 
@@ -139,6 +138,38 @@ func commentsOf(nodes []response.GitHubComment) []forge.Comment {
 	return out
 }
 
+var reviewStates = map[string]forge.ReviewState{
+	"APPROVED":          forge.ReviewApproved,
+	"CHANGES_REQUESTED": forge.ReviewChangesRequested,
+	"COMMENTED":         forge.ReviewCommented,
+	"DISMISSED":         forge.ReviewDismissed,
+}
+
+var statusAttempts = map[string]forge.AttemptResult{
+	"":         forge.AttemptPending,
+	"PENDING":  forge.AttemptPending,
+	"EXPECTED": forge.AttemptPending,
+	"SUCCESS":  forge.AttemptPassed,
+	"FAILURE":  forge.AttemptFailed,
+	"ERROR":    forge.AttemptError,
+}
+
+var checkConclusions = map[string]forge.AttemptResult{
+	"SUCCESS":         forge.AttemptPassed,
+	"SKIPPED":         forge.AttemptPassed,
+	"NEUTRAL":         forge.AttemptPassed,
+	"FAILURE":         forge.AttemptFailed,
+	"CANCELLED":       forge.AttemptCancelled,
+	"TIMED_OUT":       forge.AttemptTimedOut,
+	"ACTION_REQUIRED": forge.AttemptActionRequired,
+	"STALE":           forge.AttemptStale,
+	"STARTUP_FAILURE": forge.AttemptStartupFailure,
+}
+
+func reviewState(raw string) forge.ReviewState {
+	return cmp.Or(reviewStates[strings.ToUpper(raw)], forge.ReviewUnknown)
+}
+
 func reviewsOf(nodes []response.GitHubReview) []forge.Review {
 	if len(nodes) == 0 {
 		return nil
@@ -146,11 +177,11 @@ func reviewsOf(nodes []response.GitHubReview) []forge.Review {
 	out := make([]forge.Review, 0, len(nodes))
 	for _, r := range nodes {
 		review := forge.Review{
-			ID: r.ID, Author: r.Author.Login, StateText: r.State,
+			ID: r.ID, Author: r.Author.Login, State: reviewState(r.State),
 			Body: r.Body, URL: r.URL, SubmittedAt: r.SubmittedAt,
-			Ours:        r.ViewerDidAuthor && slices.Contains(SubmittedStates, strings.ToUpper(r.State)),
-			CommentOnly: r.State == "COMMENTED",
-			Comments:    commentsOf(r.Comments.Nodes),
+			Ours: r.ViewerDidAuthor &&
+				slices.Contains(SubmittedStates, strings.ToUpper(r.State)),
+			Comments: commentsOf(r.Comments.Nodes),
 		}
 		if r.Commit != nil {
 			review.Commit = r.Commit.OID
@@ -191,50 +222,22 @@ func checksOf(c *response.GitHubCommit) []forge.Check {
 
 func checkOf(c response.GitHubCheck) forge.Check {
 	if c.Name == "" {
-		attempt := forge.AttemptOther
-		switch strings.ToUpper(c.State) {
-		case "", "PENDING", "EXPECTED":
-			attempt = forge.AttemptPending
-		case "SUCCESS":
-			attempt = forge.AttemptPassed
-		case "FAILURE":
-			attempt = forge.AttemptFailed
-		}
-		reported := ""
-		if c.State != "" && c.State != "PENDING" {
-			reported = c.State
-		}
 		return forge.Check{
 			ID: c.ID, Name: c.Context, Kind: forge.CheckStatus,
-			Attempt: attempt, Reported: reported,
-			ResultText: strings.ToLower(c.State),
-			Text:       "StatusContext: state=" + c.State,
-			Who:        c.Creator.Login, CreatedAt: c.CreatedAt,
+			Attempt: cmp.Or(statusAttempts[strings.ToUpper(c.State)], forge.AttemptUnclear),
+			Who:     c.Creator.Login, CreatedAt: c.CreatedAt,
 			URL: c.TargetURL,
 		}
 	}
-	attempt := forge.AttemptOther
-	switch {
-	case !strings.EqualFold(c.Status, "COMPLETED"):
-		attempt = forge.AttemptPending
-	case slices.Contains([]string{"SUCCESS", "SKIPPED", "NEUTRAL"}, strings.ToUpper(c.Conclusion)):
-		attempt = forge.AttemptPassed
-	case strings.EqualFold(c.Conclusion, "FAILURE"):
-		attempt = forge.AttemptFailed
-	}
-	reported := ""
-	if c.Status == "COMPLETED" {
-		reported = c.Conclusion
+	attempt := forge.AttemptPending
+	if strings.EqualFold(c.Status, "COMPLETED") {
+		attempt = cmp.Or(
+			checkConclusions[strings.ToUpper(c.Conclusion)],
+			forge.AttemptUnclear,
+		)
 	}
 	return forge.Check{
-		ID: c.ID, Name: c.Name, Kind: forge.CheckRun,
-		Attempt: attempt, Reported: reported,
-		ResultText: cmp.Or(strings.ToLower(c.Conclusion), "no conclusion"),
-		Text: fmt.Sprintf(
-			"CheckRun (app=%s id=%d): status=%s conclusion=%s",
-			c.CheckSuite.App.Slug, c.CheckSuite.App.DatabaseID, c.Status,
-			c.Conclusion,
-		),
+		ID: c.ID, Name: c.Name, Kind: forge.CheckRun, Attempt: attempt,
 		Who: c.CheckSuite.App.Slug, SourceID: c.CheckSuite.App.DatabaseID,
 		RunID: c.DatabaseID, StartedAt: c.StartedAt,
 		CompletedAt: c.CompletedAt, CreatedAt: c.CreatedAt, URL: c.Permalink,

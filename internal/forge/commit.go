@@ -20,11 +20,17 @@ type AttemptResult string
 
 // The results of one check attempt.
 const (
-	AttemptUnknown AttemptResult = ""
-	AttemptPending AttemptResult = "pending"
-	AttemptPassed  AttemptResult = "passed"
-	AttemptFailed  AttemptResult = "failed"
-	AttemptOther   AttemptResult = "other"
+	AttemptUnknown        AttemptResult = ""
+	AttemptPending        AttemptResult = "pending"
+	AttemptPassed         AttemptResult = "passed"
+	AttemptFailed         AttemptResult = "failed"
+	AttemptCancelled      AttemptResult = "cancelled"
+	AttemptTimedOut       AttemptResult = "timed out"
+	AttemptActionRequired AttemptResult = "action required"
+	AttemptStale          AttemptResult = "stale"
+	AttemptStartupFailure AttemptResult = "startup failure"
+	AttemptError          AttemptResult = "error"
+	AttemptUnclear        AttemptResult = "unclear"
 )
 
 // Check is one attempt of a check on a commit.
@@ -33,9 +39,6 @@ type Check struct {
 	Name        string
 	Kind        CheckKind
 	Attempt     AttemptResult
-	Reported    string
-	ResultText  string
-	Text        string
 	Who         string
 	SourceID    int64
 	RunID       int64
@@ -54,7 +57,8 @@ func (c Check) Validate() error {
 	}
 	switch c.Attempt {
 	case AttemptUnknown, AttemptPending, AttemptPassed, AttemptFailed,
-		AttemptOther:
+		AttemptCancelled, AttemptTimedOut, AttemptActionRequired, AttemptStale,
+		AttemptStartupFailure, AttemptError, AttemptUnclear:
 	default:
 		return fmt.Errorf(
 			"%w: unknown check attempt %q", ErrPullRequest, c.Attempt,

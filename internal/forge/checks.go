@@ -132,7 +132,7 @@ func requiredOutcome(name string, matched []Check) RequiredCheckOutcome {
 		return RequiredCheckOutcome{Name: name, Outcome: CheckFailed}
 	default:
 		return RequiredCheckOutcome{
-			Name: name, Outcome: CheckFinished, Text: latest.ResultText,
+			Name: name, Outcome: CheckFinished, Text: string(latest.Attempt),
 		}
 	}
 }
