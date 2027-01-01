@@ -55,24 +55,6 @@ type RequiredCheckOutcome struct {
 	AllPassedOrFailed bool
 }
 
-// Validate checks r's invariants.
-func (r RequiredCheckOutcome) Validate() error {
-	if strings.TrimSpace(r.Name) == "" {
-		return fmt.Errorf(
-			"%w: blank required check outcome name", ErrPullRequest,
-		)
-	}
-	switch r.Outcome {
-	case CheckMissing, CheckRunning, CheckPassed, CheckFailed, CheckFinished,
-		CheckUnclear:
-	default:
-		return fmt.Errorf(
-			"%w: unknown required check outcome %q", ErrPullRequest, r.Outcome,
-		)
-	}
-	return nil
-}
-
 // CheckResult is how a check on a commit ended, as zk writes it back.
 type CheckResult struct {
 	Name    string

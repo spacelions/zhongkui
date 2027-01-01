@@ -30,11 +30,12 @@ import (
 // pull requests and the main branches from their doors.
 type sweepRead struct {
 	store.Snapshot
-	Following    follow.List
-	Issues       []tracker.Issue
-	PullRequests []forge.PullRequest
-	Branches     forge.MainBranches
-	Standings    poll.Standings
+	Following       follow.List
+	Issues          []tracker.Issue
+	PullRequests    []forge.PullRequest
+	Branches        forge.MainBranches
+	MainBranchesErr error
+	Standings       poll.Standings
 }
 
 // read reads the standings first, then what zk follows, then zk's own
@@ -64,6 +65,10 @@ func (w *Worker) read(ctx context.Context) (sweepRead, error) {
 	read.Issues, issuesErr = w.issues(ctx, followed.ProjectIDs())
 	read.PullRequests, pullErr = w.pullRequests.Open(ctx, repoNames)
 	read.Branches, branchesErr = w.pullRequests.MainBranches(ctx)
+	if errors.Is(branchesErr, forge.ErrMainBranches) {
+		read.MainBranchesErr = branchesErr
+		branchesErr = nil
+	}
 	return read, errors.Join(standingsErr, issuesErr, pullErr, branchesErr)
 }
 
@@ -73,6 +78,9 @@ func (w *Worker) refreshDecisions(
 	snap, err := w.read(ctx)
 	if err != nil {
 		return nil, time.Time{}, err
+	}
+	if w.skipDamagedMainBranches(snap.MainBranchesErr) {
+		return nil, time.Time{}, nil
 	}
 	now := time.Now().UTC().Round(0)
 	cands := w.evaluateSnapshot(snap, now)
@@ -263,26 +271,6 @@ func findAction(
 		}
 	}
 	return store.ReviewAction{}, false
-}
-
-func workerDue(now time.Time, dec assemblepullrequest.Decision) time.Time {
-	if !dec.HasInput {
-		return time.Time{}
-	}
-	var earliest time.Time
-	for _, a := range dec.Actions {
-		if a.Due.After(now) {
-			earliest = earlierDue(earliest, a.Due)
-		}
-	}
-	return earliest
-}
-
-func earlierDue(a, b time.Time) time.Time {
-	if a.IsZero() || (!b.IsZero() && b.Before(a)) {
-		return b
-	}
-	return a
 }
 
 func sameReviews(a, b map[string]store.ReviewDecision) (bool, error) {

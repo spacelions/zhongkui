@@ -22,7 +22,6 @@ func TestPullRequestValidateAndHelpers(t *testing.T) {
 			Checks: []Check{{ID: "k1", Kind: CheckRun, Attempt: AttemptPassed, SourceID: 1, RunID: 2}},
 		}},
 		MergeCommitChecks: []Check{{ID: "m1", Kind: CheckStatus, Attempt: AttemptFailed}},
-		RequiredChecks:    []RequiredCheckOutcome{{Name: "Tests", Outcome: CheckPassed}},
 	}
 	if err := valid.Validate(); err != nil {
 		t.Fatalf("valid PR rejected: %v", err)
@@ -83,12 +82,6 @@ func TestPullRequestValidateAndHelpers(t *testing.T) {
 		}, ErrPullRequest},
 		{"bad merge check", PullRequest{
 			Repository: "o/r", Number: 1, MergeCommitChecks: []Check{{Kind: "bad"}},
-		}, ErrPullRequest},
-		{"blank outcome name", PullRequest{
-			Repository: "o/r", Number: 1, RequiredChecks: []RequiredCheckOutcome{{Outcome: CheckPassed}},
-		}, ErrPullRequest},
-		{"bad outcome", PullRequest{
-			Repository: "o/r", Number: 1, RequiredChecks: []RequiredCheckOutcome{{Name: "k", Outcome: "bad"}},
 		}, ErrPullRequest},
 	} {
 		err := c.pr.Validate()

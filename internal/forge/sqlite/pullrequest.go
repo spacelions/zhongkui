@@ -27,8 +27,7 @@ type pullRequestRow struct {
 }
 
 // Open returns the stored open pull requests of repositories (matching
-// repository without regard to case) with required check outcomes evaluated
-// against the stored main branches read in the same transaction.
+// repository without regard to case).
 func (s Store) Open(
 	ctx context.Context, repositories []string,
 ) ([]forge.PullRequest, error) {
@@ -40,21 +39,15 @@ func (s Store) Open(
 	}
 	var out []forge.PullRequest
 	err := s.store.Read(ctx, func(ctx context.Context, tx store.Tx) error {
-		db := tables.DB(tx)
-		kept, openErr := scanPullRequests(ctx, openQuery(db, repositories))
-		branches, branchErr := decodeMainBranches(ctx, db)
-		if err := errors.Join(openErr, branchErr); err != nil {
-			return err
-		}
-		out = withRequiredChecks(kept, branches)
-		return nil
+		var err error
+		out, err = scanPullRequests(ctx, openQuery(tables.DB(tx), repositories))
+		return err
 	})
 	return out, err
 }
 
 // One returns the stored pull request of repository (matching without regard
-// to case) and number, open or closed, with required check outcomes evaluated
-// against the stored main branches read in the same transaction.
+// to case) and number, open or closed.
 func (s Store) One(
 	ctx context.Context, repository string, number int,
 ) (forge.PullRequest, bool, error) {
@@ -64,15 +57,13 @@ func (s Store) One(
 	var out forge.PullRequest
 	var found bool
 	err := s.store.Read(ctx, func(ctx context.Context, tx store.Tx) error {
-		db := tables.DB(tx)
-		kept, oneErr := scanPullRequests(ctx, selectPullRequests(db).
+		kept, err := scanPullRequests(ctx, selectPullRequests(tables.DB(tx)).
 			Where("repository = ? collate nocase and number = ?", repository, number))
-		branches, branchErr := decodeMainBranches(ctx, db)
-		if err := errors.Join(oneErr, branchErr); err != nil {
+		if err != nil {
 			return err
 		}
 		if len(kept) > 0 {
-			out, found = attachRequiredChecks(kept[0], branches), true
+			out, found = kept[0], true
 		}
 		return nil
 	})
@@ -151,24 +142,6 @@ func scanPullRequests(
 		out = append(out, p)
 	}
 	return out, nil
-}
-
-func withRequiredChecks(
-	kept []forge.PullRequest, branches forge.MainBranches,
-) []forge.PullRequest {
-	out := make([]forge.PullRequest, len(kept))
-	for i, p := range kept {
-		out[i] = attachRequiredChecks(p, branches)
-	}
-	return out
-}
-
-func attachRequiredChecks(
-	p forge.PullRequest, branches forge.MainBranches,
-) forge.PullRequest {
-	branch := branches.Of(p.Repository)
-	p.RequiredChecks = forge.EvaluateRequiredChecks(p, branch.RequiredChecks)
-	return p
 }
 
 func pullRequestWrites(

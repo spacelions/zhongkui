@@ -56,7 +56,10 @@ func buildFacts(
 		facts.HeadSHA, facts.CreatedAt = p.Head, p.CreatedAt
 		facts.Fork = forkFact(p.Origin)
 		facts.TruncatedLists = listNames(p.CutShort)
-		facts.Reviews, facts.RequiredChecks = p.Reviews, p.RequiredChecks
+		facts.Reviews = p.Reviews
+		facts.RequiredChecks = forge.EvaluateRequiredChecks(
+			p, branches.Of(name).RequiredChecks,
+		)
 		facts.Issue = buildLinkedIssue(p.Title, snap.Issues)
 	}
 	if branch := branches.Of(name); branch.SHA != "" {

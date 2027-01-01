@@ -110,7 +110,6 @@ type PullRequest struct {
 	Reviews           []Review
 	Commits           []Commit
 	MergeCommitChecks []Check
-	RequiredChecks    []RequiredCheckOutcome
 }
 
 // Key returns the canonical lower-case key for p, repository#number.
@@ -202,11 +201,6 @@ func validatePullRequestItems(p PullRequest) error {
 	}
 	for _, chk := range p.MergeCommitChecks {
 		if err := chk.Validate(); err != nil {
-			return err
-		}
-	}
-	for _, req := range p.RequiredChecks {
-		if err := req.Validate(); err != nil {
 			return err
 		}
 	}
