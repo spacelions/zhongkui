@@ -61,6 +61,8 @@ package verify
 
 import (
 	"context"
+	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/spacelions/zhongkui/internal/check"
@@ -127,10 +129,16 @@ type Result struct {
 }
 
 // Run checks the current commit against the settings on the latest commit
-// of the base branch. It finds that commit first, and every step uses it. It
-// also finds the lines base before any check, so an unknown one stops the run
-// whatever the part is.
+// of the base branch. A part that Parts does not list stops it before
+// anything starts, so no name can skip the protected-files check. It finds
+// the base branch's commit first, and every step uses it. It also finds the
+// lines base before any check, so an unknown one stops the run whatever the
+// part is.
 func (f Flow) Run(ctx context.Context, o Options) (Result, error) {
+	if o.Part != "" && !slices.Contains(Parts(), o.Part) {
+		return Result{}, fmt.Errorf("unknown part %q: must be one of %s",
+			o.Part, strings.Join(Parts(), ", "))
+	}
 	branch, err := f.repo.BaseBranch(ctx, o.Base)
 	if err != nil {
 		return Result{}, err
