@@ -10,14 +10,19 @@ package process
 import (
 	"errors"
 	"fmt"
+	"os"
 	"strconv"
 	"strings"
 
 	"golang.org/x/sys/unix"
 )
 
-// darwinZombie is XNU's SZOMB process state from <sys/proc.h>.
-const darwinZombie = 5
+const (
+	// darwinZombie is XNU's SZOMB process state from <sys/proc.h>.
+	darwinZombie = 5
+	// maxDarwinPID is XNU's PID_MAX from bsd/sys/proc_internal.h.
+	maxDarwinPID = 99999
+)
 
 // readProcess returns the live non-zombie process entry for pid on macOS.
 func readProcess(pid int) (processInfo, bool, error) {
@@ -29,6 +34,14 @@ func readProcess(pid int) (processInfo, bool, error) {
 		errors.Is(err, unix.EIO) {
 		return processInfo{}, false, nil
 	}
+	if errors.Is(err, unix.EPERM) {
+		kerr := unix.Kill(pid, 0)
+		var serr error
+		if kerr == nil {
+			_, serr = unix.Getsid(pid)
+		}
+		return processInfo{}, false, darwinReadPermError(err, kerr, serr)
+	}
 	var info processInfo
 	var ok bool
 	if err == nil {
@@ -37,16 +50,56 @@ func readProcess(pid int) (processInfo, bool, error) {
 	return info, ok, err
 }
 
+// darwinReadPermError treats kern.proc.pid EPERM as missing only when the PID
+// does not exist, belongs outside this sandbox, or is an unreaped zombie.
+func darwinReadPermError(err, killErr, sidErr error) error {
+	if errors.Is(killErr, unix.ESRCH) || errors.Is(killErr, unix.EPERM) {
+		return nil
+	}
+	if killErr == nil && errors.Is(sidErr, unix.ESRCH) {
+		return nil
+	}
+	return err
+}
+
 // listProcesses returns all live non-zombie processes visible on macOS.
 func listProcesses() ([]processInfo, error) {
 	all, err := unix.SysctlKinfoProcSlice("kern.proc.all")
+	if errors.Is(err, unix.EPERM) {
+		return listSignalableProcesses()
+	}
+	if err != nil {
+		return nil, err
+	}
 	procs := make([]processInfo, 0, len(all))
 	for _, kp := range all {
 		if info, ok := kinfoToProcess(kp); ok {
 			procs = append(procs, info)
 		}
 	}
-	return procs, err
+	return procs, nil
+}
+
+// listSignalableProcesses scans PIDs when kern.proc.all is denied inside the
+// macOS sandbox while global process listing stays disabled.
+func listSignalableProcesses() ([]processInfo, error) {
+	if err := unix.Kill(os.Getpid(), 0); err != nil {
+		return nil, err
+	}
+	var procs []processInfo
+	for pid := 2; pid <= maxDarwinPID; pid++ {
+		if unix.Kill(pid, 0) != nil {
+			continue
+		}
+		info, ok, err := readProcess(pid)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			procs = append(procs, info)
+		}
+	}
+	return procs, nil
 }
 
 // sameBoot reports whether startTime is at or after this macOS boot. A

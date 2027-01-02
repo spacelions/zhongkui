@@ -3,7 +3,9 @@
 
 ;; Review run: {{.RunID}}
 ;; Processes inside this sandbox may fork, run approved binaries, inspect only
-;; themselves and their children, and signal only processes in this sandbox.
+;; processes in this sandbox (without listing host processes, reading outside
+;; code signatures, or querying I/O Kit), and signal only processes in this
+;; sandbox.
 (allow process-fork)
 (allow process-exec
   (subpath "/bin")
@@ -20,9 +22,16 @@
   (subpath "{{.CheckoutDir}}")
   (subpath "{{.ScratchDir}}"))
 
+(deny process-info*)
 (allow process-info*
-  (target self)
-  (target children))
+  (target same-sandbox))
+(deny process-info-listpids)
+(deny process-info-codesignature)
+(allow process-info-codesignature
+  (target same-sandbox))
+(deny iokit-get-properties)
+(deny syscall-mig
+  (kernel-mig-routine host_get_io_master))
 
 (allow signal
   (target same-sandbox))

@@ -150,7 +150,13 @@ func TestPrepareAndRenderedFiles(t *testing.T) {
 		"(deny lsopen)",
 		"(deny mach-priv-host-port)",
 		"(deny process-exec file-read*\n  (literal \"/bin/launchctl\")",
-		"(allow process-info*\n  (target self)\n  (target children))",
+		"(deny process-info*)",
+		"(allow process-info*\n  (target same-sandbox))",
+		"(deny process-info-listpids)",
+		"(deny process-info-codesignature)",
+		"(allow process-info-codesignature\n  (target same-sandbox))",
+		"(deny iokit-get-properties)",
+		"(deny syscall-mig\n  (kernel-mig-routine host_get_io_master))",
 		"(deny file-read* file-write*\n  (subpath \"" + realRun + "\"))",
 		"(allow file-read-metadata\n  (literal \"" + realRun + "\"))",
 		"(allow file-read*\n  (subpath \"" + runner.CheckoutDir + "\"))",
@@ -176,6 +182,8 @@ func TestPrepareAndRenderedFiles(t *testing.T) {
 	for _, unwanted := range []string{
 		"(subpath \"/System\")",
 		"(subpath \"/usr\")",
+		"(target self)",
+		"(target children)",
 		"bare git repository",
 	} {
 		if strings.Contains(sb, unwanted) {

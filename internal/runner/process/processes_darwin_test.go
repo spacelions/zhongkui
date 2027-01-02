@@ -3,9 +3,12 @@
 package process
 
 import (
+	"errors"
 	"os"
+	"os/exec"
 	"slices"
 	"testing"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -26,6 +29,68 @@ func TestDarwinProcessReaders(t *testing.T) {
 		return p.PID == self.PID && p.StartTime == self.StartTime
 	}) {
 		t.Fatalf("listProcesses missing self: len=%d err=%v", len(procs), err)
+	}
+	sigProcs, err := listSignalableProcesses()
+	if err != nil || !slices.ContainsFunc(sigProcs, func(p processInfo) bool {
+		return p.PID == self.PID && p.StartTime == self.StartTime
+	}) {
+		t.Fatalf("listSignalableProcesses missing self: len=%d err=%v", len(sigProcs), err)
+	}
+
+	// Live unreaped zombie child is skipped cleanly by both readProcess and
+	// listSignalableProcesses.
+	zombie := exec.CommandContext(t.Context(), "/usr/bin/true")
+	if err := zombie.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = zombie.Wait() })
+	zpid := zombie.Process.Pid
+	ticker := time.NewTicker(10 * time.Millisecond)
+	defer ticker.Stop()
+	timer := time.NewTimer(5 * time.Second)
+	defer timer.Stop()
+waitZombie:
+	for {
+		if _, serr := unix.Getsid(zpid); errors.Is(serr, unix.ESRCH) {
+			break waitZombie
+		}
+		select {
+		case <-timer.C:
+			t.Fatalf("child %d did not reach zombie state", zpid)
+		case <-ticker.C:
+		}
+	}
+	if _, zok, zerr := readProcess(zpid); zerr != nil || zok {
+		t.Errorf("readProcess(zombie %d): ok=%v err=%v", zpid, zok, zerr)
+	}
+	zProcs, err := listSignalableProcesses()
+	if err != nil || slices.ContainsFunc(zProcs, func(p processInfo) bool {
+		return p.PID == zpid
+	}) {
+		t.Errorf("listSignalableProcesses(zombie %d): err=%v", zpid, err)
+	}
+
+	// darwinReadPermError maps only missing, outside, and zombie cases to nil.
+	for _, tc := range []struct {
+		name    string
+		killErr error
+		sidErr  error
+		wantErr bool
+	}{
+		{"kill ESRCH", unix.ESRCH, nil, false},
+		{"kill EPERM", unix.EPERM, nil, false},
+		{"zombie sid ESRCH", nil, unix.ESRCH, false},
+		{"live readable kill nil sid nil", nil, nil, true},
+		{"live unexpected sid EPERM", nil, unix.EPERM, true},
+		{"unexpected kill EINVAL", unix.EINVAL, nil, true},
+	} {
+		got := darwinReadPermError(unix.EPERM, tc.killErr, tc.sidErr)
+		if (got != nil) != tc.wantErr {
+			t.Errorf("darwinReadPermError(%s) = %v, wantErr=%v", tc.name, got, tc.wantErr)
+		}
+		if tc.wantErr && !errors.Is(got, unix.EPERM) {
+			t.Errorf("darwinReadPermError(%s) = %v, want EPERM", tc.name, got)
+		}
 	}
 
 	// Zombie and invalid PID are ignored by kinfoToProcess.
