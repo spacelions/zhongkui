@@ -33,7 +33,7 @@ func TestCutShort(t *testing.T) {
 		"repository": {"nameWithOwner": "o/r"}, "number": 1,
 		"comments": {"totalCount": 1},
 		"reviews": {"totalCount": 2, "nodes": [{"comments": {"totalCount": 1}}]},
-		"commits": {"nodes": [{"commit": {"statusCheckRollup": {
+		"commits": {"nodes": [{"commit": {}}, {"commit": {"statusCheckRollup": {
 			"contexts": {"totalCount": 1}
 		}}}]}
 	}`), &p)

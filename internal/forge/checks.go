@@ -65,13 +65,13 @@ type CheckResult struct {
 }
 
 // EvaluateRequiredChecks returns how each check in required stands on p's
-// latest commit, in required's order. A check that names a source ID is met
+// head commit, in required's order. A check that names a source ID is met
 // only by runs from that source; one with source ID 0 matches any run or
 // status of its name.
 func EvaluateRequiredChecks(
 	p PullRequest, required []RequiredCheck,
 ) []RequiredCheckOutcome {
-	checks := headChecks(p)
+	checks := p.headCommit().Checks
 	results := make([]RequiredCheckOutcome, 0, len(required))
 	for _, req := range required {
 		var matched []Check
@@ -83,17 +83,6 @@ func EvaluateRequiredChecks(
 		results = append(results, requiredOutcome(req.Name, matched))
 	}
 	return results
-}
-
-func headChecks(p PullRequest) []Check {
-	if len(p.Commits) == 0 {
-		return nil
-	}
-	commit := p.Commits[len(p.Commits)-1]
-	if commit.SHA != p.Head {
-		return nil
-	}
-	return commit.Checks
 }
 
 func matchesRequired(req RequiredCheck, c Check) bool {

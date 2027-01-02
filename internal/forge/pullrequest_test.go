@@ -2,6 +2,7 @@ package forge
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -150,9 +151,73 @@ func TestMainBranchAndMainBranches(t *testing.T) {
 			t.Errorf("%s: expected error", name)
 		}
 	}
+	for _, key := range []string{" ", "o/r\x00"} {
+		_, err := NewMainBranches(map[string]MainBranch{key: {}})
+		if !errors.Is(err, ErrRepository) {
+			t.Errorf("main branch %q: %v, want ErrRepository", key, err)
+		}
+	}
 	if _, err := NewMainBranches(map[string]MainBranch{"o/r": {Settings: "bad"}}); !errors.Is(
 		err, ErrPullRequest,
 	) || !strings.Contains(err.Error(), `main branch "o/r"`) {
 		t.Errorf("invalid MainBranch err = %v; want ErrPullRequest naming main branch \"o/r\"", err)
+	}
+}
+
+// TestHeadCommitIsTheNewestWhenItIsHead checks that, with commits listed
+// oldest first, the change log and the required checks both take the newest
+// commit as the head, and neither takes a commit that is not the head.
+func TestHeadCommitIsTheNewestWhenItIsHead(t *testing.T) {
+	followed := testTime("2026-12-26T10:00:00Z")
+	ci := func(attempt AttemptResult, at string) []Check {
+		return []Check{{
+			ID: "k-" + at, Name: "ci", Kind: CheckRun,
+			Attempt: attempt, CompletedAt: testTime(at),
+		}}
+	}
+	oldest := Commit{
+		SHA: "old", Headline: "first try",
+		Checks: ci(AttemptFailed, "2026-12-26T11:00:00Z"),
+	}
+	// seen was already on the kept head, so it is no change.
+	seen := ci(AttemptSkipped, "2026-12-26T11:30:00Z")
+	newest := Commit{
+		SHA: "new", Headline: "second try",
+		Checks: append(ci(AttemptPassed, "2026-12-26T12:00:00Z"), seen...),
+	}
+	kept := PullRequest{
+		Repository: "o/r", Number: 1, State: PullRequestOpen,
+		CreatedAt: followed, Head: "old",
+		Commits: []Commit{{SHA: "base"}, {SHA: "old", Checks: seen}},
+	}
+	watched := Watched{"o/r": {Followed: followed, From: followed}}
+	required := []RequiredCheck{{Name: "ci"}}
+	for _, c := range []struct {
+		name, head string
+		outcome    CheckOutcome
+		changes    []string
+	}{
+		{
+			"newest is head", "new", CheckPassed,
+			[]string{
+				"commit||second try||",
+				"check||ci: passed||2026-12-26T12:00:00Z",
+			},
+		},
+		{"newest is not head", "other", CheckMissing, []string{"commit||||"}},
+	} {
+		came := kept
+		came.Head = c.head
+		came.Commits = []Commit{oldest, newest}
+		got := EvaluateRequiredChecks(came, required)
+		if len(got) != 1 || got[0].Outcome != c.outcome {
+			t.Errorf("%s: required checks %+v, want %s", c.name, got, c.outcome)
+		}
+		changes := formatChanges(Changes(
+			[]PullRequest{kept}, []PullRequest{came}, watched,
+		))
+		if !slices.Equal(changes, c.changes) {
+			t.Errorf("%s: changes %q, want %q", c.name, changes, c.changes)
+		}
 	}
 }

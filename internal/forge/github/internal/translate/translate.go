@@ -97,8 +97,8 @@ func closureOf(p response.GitHubPullRequest) *forge.Closure {
 
 func cutShort(p response.GitHubPullRequest) []forge.List {
 	var cut []forge.List
-	if len(p.Commits.Nodes) > 0 {
-		head := p.Commits.Nodes[0].Commit
+	if n := len(p.Commits.Nodes); n > 0 {
+		head := p.Commits.Nodes[n-1].Commit
 		if head.StatusCheckRollup != nil &&
 			truncated(head.StatusCheckRollup.Contexts) {
 			cut = append(cut, forge.ListChecks)
@@ -191,6 +191,8 @@ func reviewsOf(nodes []response.GitHubReview) []forge.Review {
 	return out
 }
 
+// commitsOf keeps GitHub's order, oldest first, as forge.PullRequest.Commits
+// does.
 func commitsOf(nodes []response.GitHubHeadCommit) []forge.Commit {
 	if len(nodes) == 0 {
 		return nil

@@ -89,7 +89,7 @@ func (s Store) KeepPoll(
 func checkRepositories(repositories []string) error {
 	for _, repo := range repositories {
 		if strings.ContainsRune(repo, 0) {
-			return fmt.Errorf("%w: repository contains NUL byte", forge.ErrRepository)
+			return fmt.Errorf("%q %w: it holds a NUL byte", repo, forge.ErrRepository)
 		}
 	}
 	return nil

@@ -14,7 +14,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/spacelions/zhongkui/internal/forge/github/internal/repository"
 	"github.com/spacelions/zhongkui/internal/sharedkernel"
 )
 
@@ -70,8 +69,8 @@ func (c Client) CreateReview(
 func validateReviewInput(
 	repo string, number int, commitID, body string,
 ) error {
-	if !repository.Valid(repo) {
-		return fmt.Errorf("%q %w", repo, ErrRepository)
+	if err := checkRepository(repo); err != nil {
+		return err
 	}
 	if number < 1 {
 		return errors.New("pull request number must be positive")

@@ -11,13 +11,6 @@ type checkOutcome struct {
 	at                          time.Time
 }
 
-func latestCommitChecks(p PullRequest) []Check {
-	if len(p.Commits) == 0 {
-		return nil
-	}
-	return p.Commits[0].Checks
-}
-
 func finishedCheckOutcomes(checks []Check) []checkOutcome {
 	var all []checkOutcome
 	for _, c := range checks {
@@ -40,7 +33,7 @@ func (d *changeDiff) checks(before PullRequest) {
 	type known struct{ id, result string }
 	stored := map[known]bool{}
 	for _, list := range [][]Check{
-		latestCommitChecks(before), before.MergeCommitChecks,
+		before.headCommit().Checks, before.MergeCommitChecks,
 	} {
 		for _, r := range finishedCheckOutcomes(list) {
 			stored[known{r.id, r.result}] = true
@@ -50,7 +43,7 @@ func (d *changeDiff) checks(before PullRequest) {
 		kind   string
 		checks []Check
 	}{
-		{"check", latestCommitChecks(d.now)},
+		{"check", d.now.headCommit().Checks},
 		{"check after merge", d.now.MergeCommitChecks},
 	} {
 		for _, r := range finishedCheckOutcomes(on.checks) {

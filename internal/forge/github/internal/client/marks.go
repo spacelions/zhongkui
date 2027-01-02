@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/spacelions/zhongkui/internal/forge/github/internal/mainbranch"
-	"github.com/spacelions/zhongkui/internal/forge/github/internal/repository"
 )
 
 // markVersion is bumped whenever stored pull request format or mark fields
@@ -189,27 +188,18 @@ func (w *walk) on(
 	return nil
 }
 
-// PullRequestMarks returns a mark of each open pull request of repo,
-// owner/name, and of each that changed since then, by its ID. With a zero since
-// the other ones are only the newest few. A mark is a text that stays the same
-// until the pull request or its main branch's settings or required checks
-// change. A response that is not whole is an error, never a shorter list: a
-// flow would take what is missing for closed.
-func (c Client) PullRequestMarks(
-	ctx context.Context, repo string, since time.Time,
-) (map[string]string, error) {
-	marks, _, err := c.pullRequestMarks(ctx, repo, since)
-	return marks, err
-}
-
-// pullRequestMarks is the shared reader for PullRequestMarks and Query,
-// returning both the versioned marks and the summary of the main branch.
+// pullRequestMarks returns a mark of each open pull request of repo,
+// owner/name, and of each that changed since then, by its ID, with the summary
+// of its main branch. With a zero since the other ones are only the newest
+// few. A mark is a text that stays the same until the pull request or its main
+// branch's settings or required checks change. A response that is not whole
+// is an error, never a shorter list: a flow would take what is missing for
+// closed.
 func (c Client) pullRequestMarks(
 	ctx context.Context, repo string, since time.Time,
 ) (map[string]string, mainbranch.Summary, error) {
-	if !repository.Valid(repo) {
-		return nil, mainbranch.Summary{}, fmt.Errorf("%q %w", repo,
-			ErrRepository)
+	if err := checkRepository(repo); err != nil {
+		return nil, mainbranch.Summary{}, err
 	}
 	doing := "asking GitHub for the pull requests of " + repo
 	owner, name, _ := strings.Cut(repo, "/")

@@ -17,9 +17,9 @@ import (
 type Poll struct {
 	// Repositories are those followed, each once, whatever their case.
 	Repositories []string
-	// Watched has the names, in lower case, of the repositories whose changes
-	// count. One that it does not have is polled for the first time.
-	Watched map[string]bool
+	// Watched has the repositories whose changes count, whatever their case.
+	// One that it does not have is polled for the first time.
+	Watched forge.Watched
 	// ChangedSince is from when to ask for the pull requests that changed, or
 	// the zero time.
 	ChangedSince time.Time
@@ -75,7 +75,7 @@ func (c Client) marks(
 	branches = map[string]mainbranch.Summary{}
 	for _, repo := range poll.Repositories {
 		key := strings.ToLower(repo)
-		before := poll.Watched[key]
+		_, before := poll.Watched.Of(repo)
 		since := poll.ChangedSince
 		if !before {
 			since = time.Time{}
@@ -119,7 +119,7 @@ func (c Client) changed(
 	}
 	// With no ID, nothing is asked.
 	ids := slices.Sorted(maps.Keys(ask))
-	all, err := c.PullRequestsByID(ctx, ids)
+	all, err := c.pullRequestsByID(ctx, ids)
 	if err != nil {
 		return nil, err
 	}

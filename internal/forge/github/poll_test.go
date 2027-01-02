@@ -411,3 +411,38 @@ func TestPollCommandFollowedWindow(t *testing.T) {
 		t.Error(s.changeKinds())
 	}
 }
+
+// TestPollFindsWatchedWhateverItsCase checks that a followed repository handed
+// over in capitals, which GitHub spells in lower case, is not polled as new
+// again and gets its changes recorded once.
+func TestPollFindsWatchedWhateverItsCase(t *testing.T) {
+	s := newMemStore()
+	api := &withholdingHub{FakeGitHub: testutil.NewFakeGitHub()}
+	gh := servedForge(t, s, api)
+	followed := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	pr := testutil.GitHubPullRequest{
+		Number: 1, Title: "feat[SPA-0]: one", Head: "h1", Created: followed,
+	}
+	api.Put("spacelions/zhongkui", pr)
+	const name = "SpaceLions/ZhongKui"
+	polledForge(t, gh, forge.Poll{Repositories: []string{name}})
+	pr.Checks = []testutil.GitHubCheck{{
+		Name: "ci", Conclusion: "SUCCESS",
+		CompletedAt: time.Date(2099, 1, 1, 0, 0, 0, 0, time.UTC),
+	}}
+	api.Put("spacelions/zhongkui", pr)
+	api.asked = nil
+	p := forge.Poll{
+		Repositories: []string{name},
+		Watched:      forge.Watched{name: {Followed: followed, From: followed}},
+		ChangedSince: followed,
+	}
+	for i, wantAsked := range []int{1, 0} {
+		polledForge(t, gh, p)
+		asked := len(api.asked)
+		api.asked = nil
+		if asked != wantAsked || !slices.Equal(s.changeKinds(), []string{"check"}) {
+			t.Error(i, s.changeKinds(), asked)
+		}
+	}
+}

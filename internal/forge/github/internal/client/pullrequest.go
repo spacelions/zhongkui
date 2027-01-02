@@ -78,10 +78,10 @@ var byIDQuery = `query($ids: [ID!]!) {
 // atOnce is how many pull requests one question asks by ID.
 const atOnce = 10
 
-// PullRequestsByID returns the pull requests with these IDs of GitHub's, open
+// pullRequestsByID returns the pull requests with these IDs of GitHub's, open
 // or not, translated immediately into forge.PullRequest values. One that
 // GitHub does not return is left out.
-func (c Client) PullRequestsByID(
+func (c Client) pullRequestsByID(
 	ctx context.Context, ids []string,
 ) ([]forge.PullRequest, error) {
 	const doing = "asking GitHub for pull requests"
